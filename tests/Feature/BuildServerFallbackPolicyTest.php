@@ -569,3 +569,19 @@ test('a force-started job without a reservation builds on a build server with a 
 
     expect(selectedBuildServer($job)->is($free))->toBeTrue();
 });
+
+test('the Coolify server builds for other servers when it is also a build server', function (bool $isAlsoBuildServer, bool $deploysToCoolifyServer, bool $usesCoolifyServer) {
+    $team = Team::factory()->create();
+    $coolifyServer = Server::factory()->create(['id' => 0, 'team_id' => $team->id]);
+    $coolifyServer->settings()->update(['is_reachable' => true, 'is_usable' => true, 'is_also_build_server' => $isAlsoBuildServer]);
+    [$job, $deploymentQueue] = makeBuildServerSelectionJob($team, $deploysToCoolifyServer ? $coolifyServer->fresh() : makeRoleServer($team, 'both'));
+    $deploymentQueue->shouldReceive('update', 'addLogEntry')->andReturnTrue();
+
+    invokeBuildServerSelection($job);
+
+    expect(usesRemoteBuildServer($job))->toBe($usesCoolifyServer);
+})->with([
+    'enabled' => [true, false, true],
+    'disabled' => [false, false, false],
+    'deployment to the Coolify server' => [true, true, false],
+]);

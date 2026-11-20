@@ -215,6 +215,7 @@ final class ServerTransferCoverage
             'patch_check_result' => self::RUNTIME, 'patch_check_error' => self::RUNTIME, 'patch_checked_at' => self::RUNTIME, 'auto_security_updates_last_run' => self::RUNTIME,
             'image_candidate_scans_today' => self::RUNTIME, 'image_candidate_scans_date' => self::RUNTIME,
             'ssh_host_key_pending' => 'A host key that did not match; the target reads the key again over its own connection.',
+            'is_also_build_server' => 'Only the Coolify server builds for other servers, and it cannot be transferred.',
         ],
         PrivateKey::class => ['team_id' => self::TEAM],
         StandaloneDocker::class => ['server_id' => self::LINKED],

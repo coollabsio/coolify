@@ -94,5 +94,17 @@
                                 helper="New resources can receive generated subdomains from this domain."
                                 :disabled="$isValidating" />
                         </div>
+
+                        @if ($server->is_coolify_host)
+                            <div class="mt-4 border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
+                                <x-forms.listbox canGate="update" :canResource="$server" id="coolifyServerRole"
+                                    label="Server role" onChange="submit"
+                                    helper="Builds can use large amounts of CPU and memory. The Coolify dashboard and the deployments on this server can become slow during a build."
+                                    :disabled="$isValidating" :options="[
+                                        ['value' => 'both', 'label' => 'Deployments and builds', 'description' => 'Builds and runs only the resources on this server. Not used as a build server for other servers.'],
+                                        ['value' => 'build_for_other_servers', 'label' => 'Deployments and builds for all servers', 'description' => 'Builds and runs the resources on this server, and builds images for the other servers of this team.'],
+                                    ]" />
+                            </div>
+                        @endif
                     </x-application.settings-section>
                 </form>

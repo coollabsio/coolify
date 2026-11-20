@@ -81,6 +81,8 @@ class ServerTransferExporter
         'image_candidate_scans_date',
         // A host key that did not match; the target reads the key again over its own connection.
         'ssh_host_key_pending',
+        // Only the Coolify server builds for other servers, and it cannot be transferred.
+        'is_also_build_server',
     ];
 
     /**

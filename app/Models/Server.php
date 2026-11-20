@@ -1532,7 +1532,9 @@ $siteAddress {
             ->whereRelation('settings', 'force_disabled', false)
             ->whereDoesntHave('githubRunnerConfig', fn (Builder $config) => $config->where('is_enabled', true)->where('is_dedicated', true));
 
-        return self::whereServerRole($query, ServerRole::BUILD);
+        // The Coolify server keeps its role and can also build for the other servers of its team.
+        return $query->where(fn (Builder $buildServer) => self::whereServerRole($buildServer, ServerRole::BUILD)
+            ->orWhere(fn (Builder $coolifyServer) => $coolifyServer->whereKey(0)->whereRelation('settings', 'is_also_build_server', true)));
     }
 
     public function isForceDisabled()

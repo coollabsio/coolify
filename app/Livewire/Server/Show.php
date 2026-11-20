@@ -62,6 +62,8 @@ class Show extends Component
     #[Locked]
     public ?string $pendingServerRole = null;
 
+    public string $coolifyServerRole = 'both';
+
     public bool $isMetricsEnabled;
 
     public string $sentinelToken;
@@ -171,6 +173,7 @@ class Show extends Component
             'isSwarmManager' => 'required',
             'isSwarmWorker' => 'required',
             'serverRole' => ['required', 'in:deployment,build,both'],
+            'coolifyServerRole' => ['required', 'in:both,build_for_other_servers'],
             'isMetricsEnabled' => 'required',
             'sentinelToken' => 'required',
             'sentinelUpdatedAt' => 'nullable',
@@ -283,6 +286,9 @@ class Show extends Component
             }
             // The role is only changed through requestServerRoleChange()/confirmServerRoleChange().
             $this->serverRole = $this->server->settings->effectiveServerRole()->value;
+            if ($this->server->is_coolify_host) {
+                $this->server->settings->is_also_build_server = $this->coolifyServerRole === 'build_for_other_servers';
+            }
             $this->server->settings->is_metrics_enabled = $this->isMetricsEnabled;
             $this->server->settings->sentinel_token = $this->sentinelToken;
             $this->server->settings->sentinel_metrics_refresh_rate_seconds = $this->sentinelMetricsRefreshRateSeconds;
@@ -317,6 +323,7 @@ class Show extends Component
             $this->isSwarmManager = $this->server->settings->is_swarm_manager;
             $this->isSwarmWorker = $this->server->settings->is_swarm_worker;
             $this->serverRole = $this->server->settings->effectiveServerRole()->value;
+            $this->coolifyServerRole = $this->server->is_coolify_host && $this->server->settings->is_also_build_server ? 'build_for_other_servers' : 'both';
             $this->isMetricsEnabled = $this->server->settings->is_metrics_enabled;
             $this->sentinelToken = auth()->user()->can('update', $this->server)
                 ? $this->server->settings->ensureValidSentinelToken()
