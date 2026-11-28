@@ -1,6 +1,7 @@
 # Versions
 # https://hub.docker.com/r/serversideup/php/tags?name=8.4-fpm-nginx-alpine
-ARG SERVERSIDEUP_PHP_VERSION=8.4-fpm-nginx-alpine-v5.2.2
+ARG BASE_IMAGE=docker.io/serversideup/php:8.4-fpm-nginx-alpine-v5.2.2@sha256:04c4f61d2d5d8d9f01f34cfbf137606bbdf8f082dcafc4d4162e62401ecad976
+ARG DISTRO=alpine-3.24
 # https://github.com/cloudflare/cloudflared/releases
 ARG CLOUDFLARED_VERSION=2026.11.2
 # https://www.postgresql.org/support/versioning/
@@ -8,8 +9,23 @@ ARG CLOUDFLARED_VERSION=2026.11.2
 ARG POSTGRES_VERSION=18
 # https://nginx.org/en/linux_packages.html
 ARG NGINX_VERSION=1.31.10-r1
+# https://hub.docker.com/r/peakimages/aube/tags?name=node26
+ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.0-node26-v0.1.0@sha256:77780eeb44d92b07585af01d089b678e2410b513014d0d136749d91dc7aa4e31
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
+
+# =================================================================
+# Terminal dependencies (match the development Node.js ABI and libc)
+# =================================================================
+FROM ${AUBE_IMAGE} AS terminal-dependencies
+
+RUN apk add --no-cache make g++ python3
+WORKDIR /terminal
+COPY package.json aube-lock.yaml aube-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/aube \
+    aube install --prod --frozen-lockfile
+COPY docker/coolify-terminal/terminal-server.js /terminal/terminal-server.js
+COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js
 
 # =================================================================
 # Get MinIO client
@@ -19,7 +35,7 @@ FROM ghcr.io/coollabsio/mx:0.2.1 AS minio-client
 # =================================================================
 # Final Stage: Production image
 # =================================================================
-FROM serversideup/php:${SERVERSIDEUP_PHP_VERSION}
+FROM ${BASE_IMAGE}
 
 ARG USER_ID
 ARG GROUP_ID
@@ -60,11 +76,8 @@ RUN apk upgrade --no-cache && \
 # Install system dependencies
 RUN apk add --no-cache \
     postgresql${POSTGRES_VERSION}-client \
-    nodejs \
-    npm \
-    make \
-    g++ \
-    python3 \
+    libstdc++ \
+    libatomic \
     openssh-client \
     openssl \
     git \
@@ -98,12 +111,8 @@ COPY docker/production/etc/php-fpm.d/zzzz-coolify-listen.conf /usr/local/etc/php
 ENV PHP_OPCACHE_ENABLE=0
 
 # Install terminal WebSocket server dependencies
-COPY docker/coolify-terminal/package*.json /terminal/
-RUN npm ci --prefix /terminal && \
-    npm rebuild node-pty --prefix /terminal --update-binary
-COPY docker/coolify-terminal/terminal-server.js /terminal/terminal-server.js
-COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js
-RUN chown -R www-data:www-data /terminal
+COPY --from=terminal-dependencies /usr/local/bin/node /usr/local/bin/node
+COPY --from=terminal-dependencies --chown=www-data:www-data /terminal /terminal
 
 # Configure the Nginx site of the base image
 ENV NGINX_CLIENT_MAX_BODY_SIZE=2048M
@@ -128,7 +137,8 @@ RUN mkdir -p /etc/nginx/conf.d && \
 COPY --from=minio-client /usr/bin/mc /usr/bin/mc
 RUN chmod +x /usr/bin/mc
 
-ARG SERVERSIDEUP_PHP_VERSION
+ARG BASE_IMAGE
+ARG DISTRO
 ARG COOLIFY_VERSION
 ARG CREATED
 ARG GIT_SHA
@@ -136,19 +146,22 @@ ARG GIT_SHA
 LABEL org.opencontainers.image.title="Coolify Development" \
     org.opencontainers.image.description="The development image of Coolify, it runs the checkout that Docker Compose mounts into it." \
     org.opencontainers.image.version="${COOLIFY_VERSION}" \
-    org.opencontainers.image.created="${CREATED}" \
     org.opencontainers.image.revision="${GIT_SHA}" \
+    org.opencontainers.image.created="${CREATED}" \
     org.opencontainers.image.licenses="Apache-2.0" \
-    org.opencontainers.image.authors="coollabsio" \
-    org.opencontainers.image.vendor="coollabsio" \
+    org.opencontainers.image.authors="coolLabs" \
+    org.opencontainers.image.vendor="coolLabs" \
     org.opencontainers.image.url="https://coolify.io" \
-    org.opencontainers.image.source="https://github.com/coollabsio/coolify" \
     org.opencontainers.image.documentation="https://github.com/coollabsio/coolify/blob/main/CONTRIBUTING.md" \
-    org.opencontainers.image.base.name="docker.io/serversideup/php:${SERVERSIDEUP_PHP_VERSION}" \
-    io.coolify.nginx.version="${NGINX_VERSION}" \
-    io.coolify.cloudflared.version="${CLOUDFLARED_VERSION}" \
-    io.coolify.postgresql-client.version="${POSTGRES_VERSION}" \
-    io.coolify.php-uv.version="${PHP_UV_VERSION}"
+    org.opencontainers.image.source="https://github.com/coollabsio/coolify" \
+    org.opencontainers.image.base.name="${BASE_IMAGE%@*}" \
+    org.opencontainers.image.base.digest="${BASE_IMAGE#*@}" \
+    io.coolify.image.version="${COOLIFY_VERSION}" \
+    io.coolify.image.distro="${DISTRO}" \
+    io.coolify.image.variant="development" \
+    io.coolify.image.flavor="" \
+    io.coolify.image.shell="busybox" \
+    io.coolify.image.package-manager="apk"
 
 # Stay as root for s6 init so bind-mounted workspaces work even when the host
 # tree is root-owned (CI, Jean, rootful Docker). PHP-FPM/nginx still run as

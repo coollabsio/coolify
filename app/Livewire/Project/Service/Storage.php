@@ -15,6 +15,7 @@ use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -31,6 +32,13 @@ class Storage extends Component
     public $isSwarm = false;
 
     public string $name = '';
+
+    public ?string $existing_volume = null;
+
+    /** @var array<int, string> */
+    public array $existingVolumes = [];
+
+    public bool $existingVolumesLoaded = false;
 
     public string $mount_path = '';
 
@@ -60,7 +68,7 @@ class Storage extends Component
     public int $cachedDirectoryCount = 0;
 
     /**
-     * External Compose volumes that this resource mounts as written. They have no storage entry,
+     * External Compose volumes that this resource mounts as written and that have no storage entry yet,
      * so the page shows them read-only (see loadExternalVolumes()).
      *
      * @var list<array{key: string, dockerName: string, service: string, mountPaths: list<string>}>
@@ -160,7 +168,8 @@ class Storage extends Component
 
     /**
      * Loads the external volumes that the current Compose file of the resource declares and that the
-     * resource mounts as written. Coolify does not manage these volumes, so they have no storage entry.
+     * resource mounts as written and that have no storage entry yet. A deployment gives them an external
+     * storage entry (see saveComposeExternalVolumeStorage()), and the volume list shows it.
      *
      * Not included:
      * - an external volume for which the resource still has the old storage entry with the generated
@@ -190,10 +199,14 @@ class Storage extends Component
             return;
         }
 
-        $storageNames = $this->resource->persistentStorages()->pluck('name')->all();
+        $storages = $this->resource->persistentStorages()->get(['name', 'mount_path', 'is_external']);
+        $storageNames = $storages->pluck('name')->all();
+        $externalMountPaths = $storages->where('is_external', true)->pluck('mount_path')->all();
         $this->externalVolumes = collect(composeExternalVolumeMounts($compose))
             ->when($serviceName !== null, fn ($mounts) => $mounts->where('service', $serviceName))
             ->reject(fn (array $mount): bool => in_array("{$uuid}_".Str::slug($mount['key'], '-'), $storageNames, true))
+            // A deployment gives the volume an external storage entry, which the volume list shows with its backup.
+            ->reject(fn (array $mount): bool => array_diff(array_map(fn (string $path): string => str($path)->start('/')->value(), $mount['mountPaths']), $externalMountPaths) === [])
             ->values()
             ->all();
     }
@@ -278,10 +291,22 @@ class Storage extends Component
         try {
             $this->authorize('update', $this->resource);
 
+            if (filled($this->existing_volume)) {
+                $this->existingVolumes = $this->existingVolumesOnServer();
+                $this->existingVolumesLoaded = true;
+            }
+
             $this->validate([
-                'name' => ValidationPatterns::volumeNameRules(),
+                'name' => ValidationPatterns::volumeNameRules(required: blank($this->existing_volume)),
+                'existing_volume' => [
+                    ...ValidationPatterns::volumeNameRules(required: false),
+                    Rule::in($this->existingVolumes),
+                ],
                 'mount_path' => 'required|string',
-            ], ValidationPatterns::volumeNameMessages());
+            ], array_merge(ValidationPatterns::volumeNameMessages(), [
+                'existing_volume.in' => 'The selected volume is not available on this server.',
+                'existing_volume.regex' => 'The selected volume has an invalid Docker volume name.',
+            ]));
 
             if ($reason = $this->volumeUnavailableReason) {
                 $this->dispatch('error', 'Failed to add volume.', $reason);
@@ -289,7 +314,9 @@ class Storage extends Component
                 return;
             }
 
-            $name = $this->resource->uuid.'-'.$this->name;
+            $name = filled($this->existing_volume)
+                ? $this->existing_volume
+                : $this->resource->uuid.'-'.$this->name;
 
             $volume = LocalPersistentVolume::create([
                 'name' => $name,
@@ -297,8 +324,11 @@ class Storage extends Component
                 'host_path' => null,
                 'resource_id' => $this->resource->id,
                 'resource_type' => $this->resource->getMorphClass(),
+                'is_external' => filled($this->existing_volume),
+                'is_preview_suffix_enabled' => blank($this->existing_volume),
             ]);
             $this->auditStorageChange($this->resource, 'created', $volume);
+            $this->existingVolumes = array_values(array_diff($this->existingVolumes, [$name]));
             $this->clearForm();
             $this->activeTab = 'volumes';
             $this->refreshStorages();
@@ -307,6 +337,19 @@ class Storage extends Component
             $this->dispatch('closeStorageModal', 'volume');
         } catch (\Throwable $e) {
             return handleError($e, $this);
+        }
+    }
+
+    public function loadExistingVolumes(): void
+    {
+        try {
+            $this->authorize('update', $this->resource);
+
+            $this->existingVolumes = $this->existingVolumesOnServer();
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        } finally {
+            $this->existingVolumesLoaded = true;
         }
     }
 
@@ -430,6 +473,7 @@ class Storage extends Component
     public function clearForm()
     {
         $this->name = $this->generateDefaultVolumeName();
+        $this->existing_volume = null;
         $this->mount_path = '';
         $this->file_storage_path = '';
         $this->file_storage_source = '';
@@ -443,6 +487,36 @@ class Storage extends Component
         } else {
             $this->file_storage_directory_source = application_configuration_dir()."/{$this->resource->uuid}";
         }
+    }
+
+    /**
+     * The Docker volumes of the resource server that a resource can mount. The volumes of Coolify
+     * itself (for example coolify-db and coolify-redis) and the volumes that this resource already
+     * mounts are not in the list.
+     *
+     * @return array<int, string>
+     */
+    private function existingVolumesOnServer(): array
+    {
+        $output = instant_remote_process(
+            ["docker volume ls --format '{{.Name}}'"],
+            $this->storageServer(),
+            throwError: false,
+        );
+
+        if ($output === null) {
+            throw new \Exception('Could not load Docker volumes from the server.');
+        }
+
+        return collect(preg_split('/\r\n|\r|\n/', $output))
+            ->map(fn (string $volume): string => trim($volume))
+            ->filter(fn (string $volume): bool => preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $volume) === 1)
+            ->reject(fn (string $volume): bool => preg_match('/^coolify(?:[-_.]|$)/i', $volume) === 1)
+            ->diff($this->resource->persistentStorages()->pluck('name'))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
     }
 
     public function fileStorageHostPath(): string
