@@ -15,6 +15,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
@@ -218,3 +219,21 @@ test('restricts database import output to authorized sensitive readers', functio
     'member legacy sensitive token' => ['member', ['read', 'read:sensitive'], false, 403, false],
     'member sensitive without ability middleware' => ['member', ['read', 'read:sensitive'], true, 200, false],
 ]);
+
+test('refuses a chunked import upload whose declared total size exceeds the limit', function () {
+    $database = StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $this->environment->id, 'destination_id' => $this->destination->id, 'destination_type' => $this->destination->getMorphClass()]);
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', 'SELECT 1;'),
+        'dzuuid' => $uploadId,
+        'dzchunkindex' => 0,
+        'dztotalchunkcount' => 2,
+        'dzchunksize' => 9,
+        'dzchunkbyteoffset' => 0,
+        'dztotalfilesize' => StartDatabaseImport::MAX_BYTES + 1,
+    ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.file.0', 'The backup exceeds the 10 GiB limit.');
+});

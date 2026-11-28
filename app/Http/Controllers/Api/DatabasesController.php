@@ -56,6 +56,7 @@ class DatabasesController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'UUID of the database.', schema: new OA\Schema(type: 'string')),
         ],
+        requestBody: new OA\RequestBody(required: true, content: new OA\MediaType(mediaType: 'multipart/form-data', schema: new OA\Schema(ref: '#/components/schemas/DatabaseImportUpload'))),
         responses: [
             new OA\Response(response: 201, description: 'Upload completed'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),

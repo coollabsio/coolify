@@ -36,6 +36,22 @@ use OpenApi\Attributes as OA;
             ],
         ),
         new OA\Schema(
+            schema: 'DatabaseImportUpload',
+            description: 'One chunk of a backup file. Send every chunk with the same upload_id. The response is 200 until the last chunk, then 201.',
+            required: ['upload_id', 'file'],
+            type: 'object',
+            properties: [
+                new OA\Property(property: 'upload_id', type: 'string', format: 'uuid'),
+                new OA\Property(property: 'file', description: 'The chunk. The file name must have a supported backup extension.', type: 'string', format: 'binary'),
+                new OA\Property(property: 'dzuuid', description: 'Chunk upload ID. Defaults to upload_id.', type: 'string', format: 'uuid'),
+                new OA\Property(property: 'dzchunkindex', description: 'Zero-based index of the chunk.', type: 'integer'),
+                new OA\Property(property: 'dztotalchunkcount', description: 'Number of chunks.', type: 'integer'),
+                new OA\Property(property: 'dzchunksize', description: 'Chunk size in bytes.', type: 'integer'),
+                new OA\Property(property: 'dzchunkbyteoffset', description: 'Byte offset of the chunk in the file.', type: 'integer'),
+                new OA\Property(property: 'dztotalfilesize', description: 'Total file size in bytes. Uploads above 10 GiB are refused.', type: 'integer'),
+            ],
+        ),
+        new OA\Schema(
             schema: 'Database',
             description: 'Standalone database. The fields that start with an engine name (for example postgres_ or redis_) are only returned for that engine. Passwords, connection URLs and init_scripts are only returned for tokens with the read:sensitive or root ability.',
             type: 'object',
