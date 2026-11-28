@@ -33,7 +33,7 @@ trait HandlesDatabaseImportsApi
         if (! $originalName || ! DatabaseBackupFileValidator::hasAllowedExtension($originalName)) {
             return response()->json(['message' => 'Validation failed.', 'errors' => ['file' => ['Unsupported backup file extension.']]], 422);
         }
-        if ((int) $request->input('dzTotalFilesize', 0) > StartDatabaseImport::MAX_BYTES) {
+        if ((int) $request->input('dztotalfilesize', 0) > StartDatabaseImport::MAX_BYTES) {
             return response()->json(['message' => 'Validation failed.', 'errors' => ['file' => ['The backup exceeds the 10 GiB limit.']]], 422);
         }
 

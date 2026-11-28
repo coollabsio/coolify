@@ -37,7 +37,7 @@ class UploadController extends BaseController
             ], 422);
         }
 
-        $declaredTotalSize = (int) $request->input('dzTotalFilesize', 0);
+        $declaredTotalSize = (int) $request->input('dztotalfilesize', 0);
         if ($declaredTotalSize > self::MAX_BYTES) {
             return response()->json([
                 'error' => 'File exceeds maximum allowed size of '.self::formatMaxSize().'.',
