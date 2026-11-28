@@ -1484,9 +1484,15 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      * The Docker Compose project of this deployment. Each preview has its own project, so Docker
      * Compose does not treat the containers of the application and of the other previews as orphans
      * of the deployed preview, and networks that the Compose file declares are not shared between them.
+     * Replicas with a custom container name prefix use the prefix, because Docker Compose names them after the project.
      */
     private function composeProjectName(): string
     {
+        $prefix = $this->application->settings->custom_container_name_prefix;
+        if ($this->replicas() > 1 && filled($prefix)) {
+            return $prefix;
+        }
+
         return addPreviewDeploymentSuffix($this->application->uuid, $this->pull_request_id);
     }
 
@@ -3706,7 +3712,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private function replicaServiceName(): string
     {
-        return Str::after($this->container_name, "{$this->application->uuid}-");
+        return Str::after($this->container_name, "{$this->composeProjectName()}-");
     }
 
     private function rolling_update()

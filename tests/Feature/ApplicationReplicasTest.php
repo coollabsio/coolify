@@ -95,6 +95,15 @@ it('deploys the replicas with deploy.replicas and the container names of Docker 
         ->and(replicaContainerNames($job))->toBe(["{$name}-1", "{$name}-2"]);
 });
 
+it('names the replicas after the custom container name prefix', function () {
+    $this->application->settings->update(['custom_container_name_prefix' => 'my-api']);
+
+    expect(replicaContainerNames(replicasDeploymentJob()))->sequence(
+        fn ($name) => $name->toMatch('/^my-api-\d{8}T\d{6}-1$/'),
+        fn ($name) => $name->toMatch('/^my-api-\d{8}T\d{6}-2$/'),
+    );
+});
+
 it('runs one container in a preview deployment', function () {
     ApplicationPreview::forceCreate(['application_id' => $this->application->id, 'pull_request_id' => 7, 'pull_request_html_url' => 'https://example.com/pull/7']);
 
