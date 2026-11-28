@@ -13,12 +13,13 @@ class CleanupDatabaseImportUploads extends Command
 
     protected $signature = 'cleanup:database-import-uploads';
 
-    protected $description = 'Delete staged API database import uploads that were not imported within a day';
+    protected $description = 'Delete staged database import uploads (API and cluster databases) that were not imported within a day';
 
     /**
      * Uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore. Starting an import
      * copies the file to the server and deletes it while it holds the import lock of the database, so an
-     * upload is only deleted while this command holds that lock too.
+     * upload is only deleted while this command holds that lock too. The uploads of cluster databases
+     * (decision 0034) use the same path and the same lock (ImportNodeDatabase).
      */
     public function handle(): int
     {

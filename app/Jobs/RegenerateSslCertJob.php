@@ -40,7 +40,8 @@ class RegenerateSslCertJob implements ShouldBeEncrypted, ShouldQueue
             $query->where('valid_until', '<=', now()->addDays(14));
         }
 
-        $query->where('is_ca_certificate', false);
+        // Cluster certificates have no server; RenewNodeDatabaseSslCertificatesJob renews them (decision 0034).
+        $query->whereNotNull('server_id')->where('is_ca_certificate', false);
 
         $regenerated = collect();
 

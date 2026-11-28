@@ -34,6 +34,8 @@ class PrepareNodeWorkloadRevision
                 }
             }
 
+            // A database with SSL gets a new certificate when a name changed or it expires soon (decision 0034).
+            EnsureNodeDatabaseSslCertificate::run($workload);
             $secrets = $workload->runtimeSecrets();
             // Sentinel mounts each secret as /run/secrets/<key>, and Podman stores 1 byte to 512 kB.
             foreach ($secrets as $key => $entry) {

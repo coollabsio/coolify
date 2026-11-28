@@ -333,6 +333,11 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'updated_at', type: 'string', format: 'date-time'),
                 new OA\Property(property: 'credentials', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string', nullable: true), description: 'The credential variables by name. A value shows only for a token that may read sensitive data, and never when it is locked.'),
                 new OA\Property(property: 'internal_db_url', type: 'string', nullable: true, description: 'Only for a token that may read sensitive data.'),
+                new OA\Property(property: 'enable_ssl', type: 'boolean'),
+                new OA\Property(property: 'ssl_mode', type: 'string', nullable: true),
+                new OA\Property(property: 'ssl_host_names', type: 'array', items: new OA\Items(type: 'string')),
+                new OA\Property(property: 'ssl_certificate_valid_until', type: 'string', format: 'date-time', nullable: true),
+                new OA\Property(property: 'ca_certificate', type: 'string', nullable: true, description: 'The public PEM CA certificate of the cluster.'),
             ],
         ),
         new OA\Schema(

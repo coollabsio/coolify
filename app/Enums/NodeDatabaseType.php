@@ -215,19 +215,185 @@ enum NodeDatabaseType: string
      *
      * @param  array<string, string>  $values
      */
-    public function connectionUrl(array $values, string $host): string
+    public function connectionUrl(array $values, string $host, bool $ssl = false, ?string $sslMode = null): string
     {
         $value = fn (string $key): string => rawurlencode($values[$key] ?? '');
-        $address = $host.':'.$this->port();
+        $ssl = $ssl && $this->supportsSsl();
+        $address = $host.':'.($ssl && $this === self::REDIS ? self::REDIS_TLS_PORT : $this->port());
+        $sslMode = $ssl ? ($sslMode ?? $this->defaultSslMode()) : null;
 
+        // The v4 SSL parameters of the internal URL of each engine.
         return match ($this) {
-            self::POSTGRESQL => "postgres://{$value('POSTGRES_USER')}:{$value('POSTGRES_PASSWORD')}@{$address}/{$value('POSTGRES_DB')}",
-            self::MYSQL => "mysql://{$value('MYSQL_USER')}:{$value('MYSQL_PASSWORD')}@{$address}/{$value('MYSQL_DATABASE')}",
+            self::POSTGRESQL => "postgres://{$value('POSTGRES_USER')}:{$value('POSTGRES_PASSWORD')}@{$address}/{$value('POSTGRES_DB')}"
+                .($ssl ? "?sslmode={$sslMode}".(in_array($sslMode, ['verify-ca', 'verify-full'], true) ? '&sslrootcert=/etc/ssl/certs/coolify-ca.crt' : '') : ''),
+            self::MYSQL => "mysql://{$value('MYSQL_USER')}:{$value('MYSQL_PASSWORD')}@{$address}/{$value('MYSQL_DATABASE')}"
+                .($ssl ? "?ssl-mode={$sslMode}".(in_array($sslMode, ['VERIFY_CA', 'VERIFY_IDENTITY'], true) ? '&ssl-ca=/etc/ssl/certs/coolify-ca.crt' : '') : ''),
             self::MARIADB => "mysql://{$value('MARIADB_USER')}:{$value('MARIADB_PASSWORD')}@{$address}/{$value('MARIADB_DATABASE')}",
-            self::MONGODB => "mongodb://{$value('MONGO_INITDB_ROOT_USERNAME')}:{$value('MONGO_INITDB_ROOT_PASSWORD')}@{$address}/?directConnection=true",
-            self::REDIS => "redis://{$value('REDIS_USERNAME')}:{$value('REDIS_PASSWORD')}@{$address}/0",
+            self::MONGODB => "mongodb://{$value('MONGO_INITDB_ROOT_USERNAME')}:{$value('MONGO_INITDB_ROOT_PASSWORD')}@{$address}/?directConnection=true"
+                .($ssl ? '&tls=true&tlsCAFile=/etc/mongo/certs/ca.pem'.($sslMode === 'verify-full' ? '&tlsCertificateKeyFile=/etc/mongo/certs/server.pem' : '') : ''),
+            self::REDIS => ($ssl ? 'rediss' : 'redis')."://{$value('REDIS_USERNAME')}:{$value('REDIS_PASSWORD')}@{$address}/0",
             self::KEYDB, self::DRAGONFLY => "redis://:{$value('REDIS_PASSWORD')}@{$address}/0",
             self::CLICKHOUSE => "clickhouse://{$value('CLICKHOUSE_USER')}:{$value('CLICKHOUSE_PASSWORD')}@{$address}/{$value('CLICKHOUSE_DB')}",
         };
+    }
+
+    /** Redis listens for TLS on this port next to its plain port, like v4. */
+    public const REDIS_TLS_PORT = 6380;
+
+    /** The file names of the SSL secret files (decision 0034). Sentinel mounts each at /run/secrets/<name>. */
+    public const SSL_CA_FILE = 'coolify-ca.crt';
+
+    public const SSL_CERTIFICATE_FILE = 'coolify-ssl-server.crt';
+
+    public const SSL_KEY_FILE = 'coolify-ssl-server.key';
+
+    public const SSL_PEM_FILE = 'coolify-ssl-server.pem';
+
+    /** Whether a cluster database of this engine has SSL (decision 0034). ClickHouse, Dragonfly, and KeyDB come later. */
+    public function supportsSsl(): bool
+    {
+        return in_array($this, [self::POSTGRESQL, self::MYSQL, self::MARIADB, self::MONGODB, self::REDIS], true);
+    }
+
+    /**
+     * The v4 SSL modes of the engine, value => title and label. Empty when v4 has no mode (MariaDB, Redis).
+     *
+     * @return array<string, array{title: string, label: string}>
+     */
+    public function sslModes(): array
+    {
+        return match ($this) {
+            self::POSTGRESQL => [
+                'allow' => ['title' => 'Allow insecure connections', 'label' => 'allow (insecure)'],
+                'prefer' => ['title' => 'Prefer secure connections', 'label' => 'prefer (secure)'],
+                'require' => ['title' => 'Require secure connections', 'label' => 'require (secure)'],
+                'verify-ca' => ['title' => 'Verify CA certificate', 'label' => 'verify-ca (secure)'],
+                'verify-full' => ['title' => 'Verify full certificate', 'label' => 'verify-full (secure)'],
+            ],
+            self::MYSQL => [
+                'PREFERRED' => ['title' => 'Prefer secure connections', 'label' => 'Prefer (secure)'],
+                'REQUIRED' => ['title' => 'Require secure connections', 'label' => 'Require (secure)'],
+                'VERIFY_CA' => ['title' => 'Verify CA certificate', 'label' => 'Verify CA (secure)'],
+                'VERIFY_IDENTITY' => ['title' => 'Verify full certificate', 'label' => 'Verify Full (secure)'],
+            ],
+            self::MONGODB => [
+                'allow' => ['title' => 'Allow insecure connections', 'label' => 'allow (insecure)'],
+                'prefer' => ['title' => 'Prefer secure connections', 'label' => 'prefer (secure)'],
+                'require' => ['title' => 'Require secure connections', 'label' => 'require (secure)'],
+                'verify-full' => ['title' => 'Verify full certificate', 'label' => 'verify-full (secure)'],
+            ],
+            default => [],
+        };
+    }
+
+    /** The v4 default SSL mode, or null when the engine has no mode. */
+    public function defaultSslMode(): ?string
+    {
+        return match ($this) {
+            self::POSTGRESQL, self::MONGODB => 'require',
+            self::MYSQL => 'REQUIRED',
+            default => null,
+        };
+    }
+
+    /**
+     * The start command with the v4 SSL options of the engine. An empty command (the image default)
+     * becomes the server program of the image. A `sh -c` command gets the options at the end of its script.
+     *
+     * @param  list<string>  $command
+     * @return list<string>
+     */
+    public function withSslOptions(array $command, ?string $sslMode): array
+    {
+        $secret = fn (string $file): string => '/run/secrets/'.$file;
+        [$program, $options] = match ($this) {
+            self::POSTGRESQL => ['postgres', [
+                '-c', 'ssl=on',
+                '-c', 'ssl_cert_file='.$secret(self::SSL_CERTIFICATE_FILE),
+                '-c', 'ssl_key_file='.$secret(self::SSL_KEY_FILE),
+            ]],
+            self::MYSQL, self::MARIADB => [$this === self::MYSQL ? 'mysqld' : 'mariadbd', [
+                '--ssl-cert='.$secret(self::SSL_CERTIFICATE_FILE),
+                '--ssl-key='.$secret(self::SSL_KEY_FILE),
+                '--ssl-ca='.$secret(self::SSL_CA_FILE),
+                '--require-secure-transport=1',
+            ]],
+            self::MONGODB => ['mongod', [
+                ...match ($sslMode ?? $this->defaultSslMode()) {
+                    'allow' => ['--tlsMode=allowTLS', '--tlsAllowConnectionsWithoutCertificates', '--tlsAllowInvalidHostnames'],
+                    'prefer' => ['--tlsMode=preferTLS', '--tlsAllowConnectionsWithoutCertificates', '--tlsAllowInvalidHostnames'],
+                    'verify-full' => ['--tlsMode=requireTLS', '--tlsAllowInvalidHostnames'],
+                    default => ['--tlsMode=requireTLS', '--tlsAllowConnectionsWithoutCertificates', '--tlsAllowInvalidHostnames'],
+                },
+                '--tlsCAFile', $secret(self::SSL_CA_FILE),
+                '--tlsCertificateKeyFile', $secret(self::SSL_PEM_FILE),
+            ]],
+            self::REDIS => ['redis-server', [
+                '--tls-port', (string) self::REDIS_TLS_PORT,
+                '--tls-cert-file', $secret(self::SSL_CERTIFICATE_FILE),
+                '--tls-key-file', $secret(self::SSL_KEY_FILE),
+                '--tls-ca-cert-file', $secret(self::SSL_CA_FILE),
+                '--tls-auth-clients', 'optional',
+            ]],
+            default => [null, []],
+        };
+        if ($program === null) {
+            return $command;
+        }
+        if ($command === []) {
+            return [$program, ...$options];
+        }
+        if (count($command) === 3 && in_array($command[0], ['sh', 'bash', '/bin/sh', '/bin/bash'], true) && $command[1] === '-c') {
+            return [$command[0], '-c', $command[2].' '.implode(' ', array_map(escapeshellarg(...), $options))];
+        }
+
+        return [...$command, ...$options];
+    }
+
+    /**
+     * The health check command with the v4 TLS options, for an engine whose check cannot connect
+     * without TLS. Only MongoDB: its server can refuse a connection without TLS.
+     */
+    public function withSslHealthCheck(string $command, ?string $sslMode): string
+    {
+        if ($this !== self::MONGODB || ! str_starts_with($command, 'mongosh ')) {
+            return $command;
+        }
+        $options = ['--tls', '--tlsAllowInvalidHostnames', '--tlsCAFile', '/run/secrets/'.self::SSL_CA_FILE];
+        if (($sslMode ?? $this->defaultSslMode()) === 'verify-full') {
+            $options = [...$options, '--tlsCertificateKeyFile', '/run/secrets/'.self::SSL_PEM_FILE];
+        }
+
+        return 'mongosh '.implode(' ', $options).substr($command, strlen('mongosh'));
+    }
+
+    /**
+     * The SSL secret files of the database (decision 0008), with the owner and the mode that the
+     * engine accepts for its key. Postgres needs a key that only the owner reads, or root with
+     * mode 0640 and the group of the server; its Alpine images use gid 70, the Debian images 999.
+     * MySQL, MariaDB, MongoDB, and Redis run as uid 999 in the official images. MongoDB reads the
+     * certificate and the key from one PEM file. The CA certificate is public and keeps 0444.
+     *
+     * @return array<string, string|array{value: string, uid: int, gid: int, mode: int}>
+     */
+    public function sslSecrets(string $certificate, string $privateKey, string $caCertificate, string $image): array
+    {
+        if (! $this->supportsSsl()) {
+            return [];
+        }
+        $key = fn (string $value, int $uid, int $gid, int $mode): array => ['value' => $value, 'uid' => $uid, 'gid' => $gid, 'mode' => $mode];
+        $secrets = [self::SSL_CA_FILE => $caCertificate];
+        if ($this === self::MONGODB) {
+            $secrets[self::SSL_PEM_FILE] = $key(rtrim($certificate)."\n".$privateKey, 999, 999, 0400);
+        } elseif ($this === self::POSTGRESQL) {
+            $secrets[self::SSL_CERTIFICATE_FILE] = $certificate;
+            $secrets[self::SSL_KEY_FILE] = $key($privateKey, 0, str_contains($image, 'alpine') ? 70 : 999, 0640);
+        } else {
+            $secrets[self::SSL_CERTIFICATE_FILE] = $certificate;
+            $secrets[self::SSL_KEY_FILE] = $key($privateKey, 999, 999, 0400);
+        }
+        ksort($secrets);
+
+        return $secrets;
     }
 }

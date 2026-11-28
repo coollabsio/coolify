@@ -33,6 +33,8 @@
                 ['key' => 'scheduled-tasks', 'label' => 'Scheduled Tasks', 'icon' => 'calendar'],
                 ['key' => 'webhooks', 'label' => 'Webhooks', 'icon' => 'webhook'],
                 ['key' => $hasVolumes ? 'backups' : null, 'label' => 'Backups', 'icon' => 'database'],
+                // Import from a file (decision 0034). ClickHouse has no dump engine.
+                ['key' => 'import', 'label' => 'Import Backup', 'icon' => 'upload', 'visible' => \App\Actions\Node\ImportNodeDatabase::supports($workload)],
             ],
             'Operations' => [
                 ['label' => 'Resource Operations', 'icon' => 'server-update'],
@@ -101,6 +103,7 @@
         'resource-limits' => 'project.cluster-application.resource-limits',
         'webhooks' => 'project.cluster-application.webhooks',
         'backups' => 'project.cluster-application.backups',
+        'import' => 'project.cluster-application.import',
         'scheduled-tasks' => 'project.cluster-application.scheduled-tasks',
         'terminal' => 'project.cluster-application.terminal',
         'danger' => 'project.cluster-application.danger',

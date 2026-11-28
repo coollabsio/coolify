@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CloudProviderTokensController;
 use App\Http\Controllers\Api\ClusterApplicationPreviewsController;
 use App\Http\Controllers\Api\ClusterApplicationsController;
 use App\Http\Controllers\Api\ClusterApplicationSettingsController;
+use App\Http\Controllers\Api\ClusterDatabaseImportsController;
 use App\Http\Controllers\Api\ClusterDatabasesController;
 use App\Http\Controllers\Api\ClusterEnvironmentVariablesController;
 use App\Http\Controllers\Api\ClustersController;
@@ -214,6 +215,9 @@ Route::group([
     Route::delete('/cluster-databases/{uuid}/backups/{backup_uuid}', [ClusterDatabasesController::class, 'deleteBackup'])->middleware(['api.ability:delete']);
     Route::post('/cluster-databases/{uuid}/backups/{backup_uuid}/run', [ClusterDatabasesController::class, 'runBackup'])->middleware(['api.ability:write', 'api.ability:deploy']);
     Route::get('/cluster-databases/{uuid}/backups/{backup_uuid}/executions', [ClusterDatabasesController::class, 'backupExecutions'])->middleware(['api.ability:read']);
+    Route::post('/cluster-databases/{uuid}/imports/uploads', [ClusterDatabaseImportsController::class, 'upload'])->middleware(['api.ability:write'])->name('api.cluster-databases.imports.upload');
+    Route::post('/cluster-databases/{uuid}/imports', [ClusterDatabaseImportsController::class, 'store'])->middleware(['api.ability:write'])->name('api.cluster-databases.imports.store');
+    Route::get('/cluster-databases/{uuid}/imports/{import_id}', [ClusterDatabaseImportsController::class, 'show'])->middleware(['api.ability:read'])->whereUuid('import_id')->name('api.cluster-databases.imports.show');
     Route::get('/cluster-applications/{uuid}/envs', [ClusterEnvironmentVariablesController::class, 'index'])
         ->defaults('cluster_kind', 'application')
         ->middleware(['api.ability:read']);

@@ -11,6 +11,7 @@ use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
 use App\Actions\Node\DetermineWorkloadState;
+use App\Actions\Node\ImportNodeDatabase;
 use App\Actions\Node\MoveNodeWorkload;
 use App\Actions\Node\NotifyNodeReachability;
 use App\Actions\Node\PublishNodeWorkloadPort;
@@ -54,6 +55,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Throwable;
 
@@ -62,7 +64,7 @@ class Show extends Component
     use AuthorizesRequests;
 
     /** @var list<string> */
-    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'servers', 'previews', 'webhooks', 'backups', 'scheduled-tasks', 'terminal', 'danger'];
+    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'servers', 'previews', 'webhooks', 'backups', 'import', 'scheduled-tasks', 'terminal', 'danger'];
 
     /** @var list<string> */
     public const DEPLOYMENT_COMMAND_TYPES = NodeOperation::DEPLOYMENT_COMMAND_TYPES;
@@ -241,6 +243,8 @@ class Show extends Component
         abort_if($this->section === 'webhooks' && $this->workload->isPreview(), 404);
         // Like the v4 Advanced page: the webhook deployment and Git settings of a Git application.
         abort_if($this->section === 'advanced' && ! $this->workload->canHavePreviews(), 404);
+        // Import from a file (decision 0034): databases with a dump engine only, not ClickHouse.
+        abort_if($this->section === 'import' && ! ImportNodeDatabase::supports($this->workload), 404);
         $this->loadDatabase();
     }
 
@@ -1096,6 +1100,13 @@ class Show extends Component
         return false;
     }
 
+    /** The SSL settings changed the connection URL and the pending configuration (decision 0034). */
+    #[On('databaseSslUpdated')]
+    public function refreshAfterSslChange(): void
+    {
+        $this->workload->refresh();
+    }
+
     public function render(): View
     {
         return view('livewire.project.cluster-application.show', [
@@ -1816,7 +1827,7 @@ class Show extends Component
             ->mapWithKeys(fn ($variable): array => [$variable->key => (string) $variable->value])
             ->all();
 
-        return $type->connectionUrl($values, $internalHostname);
+        return $type->connectionUrl($values, $internalHostname, $this->workload->usesDatabaseSsl(), $this->workload->databaseSslMode());
     }
 
     private function loadDetails(): void

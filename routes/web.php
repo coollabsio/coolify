@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\TagCanvasController;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\FileBrowserDownloadController;
 use App\Http\Controllers\ImageScanSbomController;
+use App\Http\Controllers\NodeDatabaseUploadController;
 use App\Http\Controllers\OauthController;
 use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
@@ -473,6 +474,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/webhooks', ClusterApplicationShow::class)->name('project.cluster-application.webhooks');
             Route::get('/backups', ClusterApplicationShow::class)->name('project.cluster-application.backups');
             Route::get('/backups/{backup_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.backup.show');
+            Route::get('/import', ClusterApplicationShow::class)->name('project.cluster-application.import');
             Route::get('/scheduled-tasks', ClusterApplicationShow::class)->name('project.cluster-application.scheduled-tasks');
             Route::get('/terminal', ClusterApplicationShow::class)->name('project.cluster-application.terminal')->middleware('can.access.terminal');
             Route::get('/danger', ClusterApplicationShow::class)->name('project.cluster-application.danger');
@@ -728,6 +730,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
+    Route::post('/upload/cluster-database/{workloadUuid}', [NodeDatabaseUploadController::class, 'upload'])->name('upload.cluster-database');
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');

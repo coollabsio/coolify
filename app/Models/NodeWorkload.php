@@ -132,6 +132,7 @@ class NodeWorkload extends BaseModel
             'is_git_submodules_enabled' => 'boolean',
             'is_git_lfs_enabled' => 'boolean',
             'is_git_shallow_clone_enabled' => 'boolean',
+            'enable_ssl' => 'boolean',
         ];
     }
 
@@ -205,6 +206,7 @@ class NodeWorkload extends BaseModel
             ]));
         });
         static::deleted(function (NodeWorkload $workload): void {
+            SslCertificate::query()->where('resource_type', self::class)->where('resource_id', $workload->id)->delete();
             // The routes, internal name, and published ports of a deleted workload must disappear from every Node.
             NodeCluster::query()
                 ->whereKey($workload->networkClusterIdsBeforeDelete)
@@ -409,6 +411,43 @@ class NodeWorkload extends BaseModel
     public function isDatabase(): bool
     {
         return filled($this->database_type);
+    }
+
+    /** Whether this database has SSL on and its engine supports SSL (decision 0034). */
+    public function usesDatabaseSsl(): bool
+    {
+        return $this->isDatabase() && $this->enable_ssl === true && $this->database_type->supportsSsl();
+    }
+
+    /** The SSL mode of the database, or the v4 default of its engine; null when the engine has no mode. */
+    public function databaseSslMode(): ?string
+    {
+        if (! $this->isDatabase() || $this->database_type->sslModes() === []) {
+            return null;
+        }
+
+        return array_key_exists((string) $this->ssl_mode, $this->database_type->sslModes()) ? $this->ssl_mode : $this->database_type->defaultSslMode();
+    }
+
+    /**
+     * The SSL host names that the user adds to the certificate of the database (decision 0034).
+     *
+     * @return list<string>
+     */
+    public function sslHostNames(): array
+    {
+        return collect(preg_split('/[\s,]+/', (string) $this->ssl_host_names) ?: [])->filter()->unique()->values()->all();
+    }
+
+    /** The certificate of this database; the cluster CA signs it. */
+    public function sslCertificate(): ?SslCertificate
+    {
+        return SslCertificate::query()
+            ->where('resource_type', self::class)
+            ->where('resource_id', $this->id)
+            ->where('is_ca_certificate', false)
+            ->latest('id')
+            ->first();
     }
 
     /** The page of the workload, like `link()` of v4 resources, for notifications. */
@@ -708,9 +747,34 @@ class NodeWorkload extends BaseModel
         $secrets = collect($this->resolvedRuntimeValues($variables))
             ->map(fn (string $value, int|string $key): string|array => $variables[$key]->secretFileEntry($value))
             ->all();
+        // The SSL files of the database replace a variable of the same name (decision 0034).
+        $secrets = [...$secrets, ...$this->databaseSslSecrets()];
         ksort($secrets);
 
         return $secrets;
+    }
+
+    /**
+     * The certificate, the key, and the CA certificate of a database with SSL as secret files
+     * (decision 0034). EnsureNodeDatabaseSslCertificate issues them before a revision is prepared.
+     *
+     * @return array<string, string|array{value: string, uid: int, gid: int, mode: int}>
+     */
+    private function databaseSslSecrets(): array
+    {
+        if (! $this->usesDatabaseSsl()) {
+            return [];
+        }
+        $certificate = $this->sslCertificate();
+        $ca = $certificate?->node_cluster_id === null ? null : SslCertificate::query()
+            ->where('node_cluster_id', $certificate->node_cluster_id)
+            ->where('is_ca_certificate', true)
+            ->first();
+        if ($certificate === null || $ca === null) {
+            return [];
+        }
+
+        return $this->database_type->sslSecrets($certificate->ssl_certificate, $certificate->ssl_private_key, $ca->ssl_certificate, (string) $this->revisions()->latest('id')->value('image'));
     }
 
     /**
@@ -784,6 +848,9 @@ class NodeWorkload extends BaseModel
             return $this->stack_health_check ?: null;
         }
         $command = $this->health_check_type === 'cmd' ? HealthCheckCommand::command($this->health_check_command) : null;
+        if ($command !== null && $this->usesDatabaseSsl()) {
+            $command = $this->database_type->withSslHealthCheck($command, $this->databaseSslMode());
+        }
         if ($command !== null) {
             $check = ['command' => $command, 'description' => $command];
         } else {
@@ -990,6 +1057,10 @@ class NodeWorkload extends BaseModel
     {
         // Assigned in place: the key order is part of the hash and of the revision comparison.
         $settings = ['volumes' => $this->volumeMounts(), 'health_check' => $this->healthCheck() ?? []];
+        if ($this->isDatabase()) {
+            // DispatchWorkloadDeployment adds the v4 SSL options of the engine to the start command (decision 0034).
+            $settings['ssl'] = $this->usesDatabaseSsl() ? array_filter(['mode' => $this->databaseSslMode()]) + ['enabled' => true] : [];
+        }
         if ($this->node_stack_id === null && ! $this->isDatabase()) {
             $runtime = $this->runtimeSettings();
             $settings += ['runtime_options' => $runtime['runtime_options'] ?? [], 'user_labels' => $runtime['user_labels'] ?? [], 'gpu' => $runtime['gpu'] ?? []];

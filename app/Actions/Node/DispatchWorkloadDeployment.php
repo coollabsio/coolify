@@ -202,7 +202,9 @@ class DispatchWorkloadDeployment
         $payload = [
             'name' => $name,
             'image' => $operation->revision->image,
-            'command' => $configuration['command'] ?? [],
+            'command' => isset($configuration['ssl']) && $operation->workload->isDatabase()
+                ? $operation->workload->database_type->withSslOptions($configuration['command'] ?? [], $configuration['ssl']['mode'] ?? null)
+                : ($configuration['command'] ?? []),
             'environment' => $environment === [] ? (object) [] : $environment,
             'ports' => [],
             'labels' => BuildContainerLabels::run($operation->workload, $operation->revision, 'main'),
@@ -368,6 +370,9 @@ class DispatchWorkloadDeployment
         $validator = Validator::make($configuration, [
             'command' => ['sometimes', 'array', 'max:64'],
             'command.*' => ['string', 'max:4096'],
+            'ssl' => ['sometimes', 'array:enabled,mode'],
+            'ssl.enabled' => ['required_with:ssl', 'accepted'],
+            'ssl.mode' => ['sometimes', 'string', 'max:32'],
             'environment' => ['sometimes', 'array'],
             'environment.*' => ['string'],
             'restart_policy' => ['sometimes', 'in:no,always,on-failure,unless-stopped'],

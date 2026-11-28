@@ -242,7 +242,10 @@ final class ServerTransferCoverage
             'resource_type' => self::LINKED, 'resource_id' => self::LINKED,
         ],
         SecretManagerLink::class => ['resourceable_type' => self::LINKED, 'resourceable_id' => self::LINKED, 'integration_token_id' => self::LINKED],
-        SslCertificate::class => ['server_id' => self::LINKED, 'resource_type' => self::LINKED, 'resource_id' => self::LINKED],
+        SslCertificate::class => [
+            'server_id' => self::LINKED, 'resource_type' => self::LINKED, 'resource_id' => self::LINKED,
+            'node_cluster_id' => 'Only the CA and the database certificates of a v5 cluster have it. They have no server, so a transfer does not export them, and Nodes are not transferred.',
+        ],
         ImageScanPolicy::class => [
             'uuid' => 'The target makes its own ID.',
             'scope_type' => 'Exported as scope_kind and scope_uuid. '.self::LINKED,

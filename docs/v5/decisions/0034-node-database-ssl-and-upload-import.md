@@ -1,6 +1,6 @@
 # Decision 0034: SSL and import from an upload for cluster databases
 
-**Status: Accepted**
+**Status: Accepted, built**
 
 **Date: 2026-11-23**
 
@@ -235,3 +235,73 @@ the text above.
 - ZIP, TAR, BZ2, and XZ files.
 - A resumable upload after a restart of the Coolify container.
 - Import of a v4 database directly into a cluster database (decision 0010).
+
+## Implementation notes (2026-11-28)
+
+Built in Sentinel `def9ae5` and `cd82818`, and in Coolify on `v5-progress`.
+Flux, the builder, and `sentinel-host` are pinned to `main-cd82818`.
+
+### Sentinel and Flux
+
+- `database.import.v1` uses `DatabaseRestoreRequest` with the new fields
+  `compression`, `format`, and `transfer_id`. `database.restore.v1` refuses
+  them. Postgres takes `dump` and `sql`. MySQL and MariaDB take `sql`. MongoDB,
+  Redis, KeyDB, and Dragonfly take `dump`.
+- A Postgres SQL import into one database uses `ON_ERROR_STOP=1`, like v4. An
+  all-databases SQL import does not, because a `pg_dumpall` file has normal
+  errors (for example, a role that exists).
+- The download is the gRPC call `Agent.Download` on port 7443, not an HTTP
+  route. It uses the same connection and credential as the control stream.
+  Flux removes the transfer when the download starts. A transfer of another
+  Node gives `not_found`.
+- Flux serves files only from `FLUX_TRANSFER_ROOT`
+  (`storage/app/upload/imports`, set by `FluxRuntime`), only regular files
+  with the registered size, and at most 256 transfers.
+- The MongoDB dump, restore, and import connect with TLS and the server
+  certificate as the client certificate when the database has SSL
+  (`cd82818`). The MongoDB tools have no option that skips only the host name
+  check, so they use `--tlsInsecure` on the connection in the container.
+
+### Coolify
+
+- SSL: `EnsureNodeDatabaseSslCertificate`, `UpdateNodeDatabaseSsl`, the
+  `DatabaseSsl` component on the `General` page, and
+  `RenewNodeDatabaseSslCertificatesJob` (two times each day).
+  `ssl_certificates` has a check that a row has exactly one of `server_id` and
+  `node_cluster_id`. `node_workloads` has `enable_ssl`, `ssl_mode`, and
+  `ssl_host_names`.
+- The secret files are `coolify-ca.crt`, `coolify-ssl-server.crt`, and
+  `coolify-ssl-server.key` (`coolify-ssl-server.pem` for MongoDB). The
+  Postgres key is root, gid 70 (Alpine images) or 999, mode 0640. The keys of
+  MySQL, MariaDB, Redis, and the MongoDB PEM file are 999:999, mode 0400.
+- Like v4, the server refuses a connection without SSL only for MySQL and
+  MariaDB (`--require-secure-transport`), and for MongoDB with `require` and
+  `verify-full`. The Postgres mode is a client setting. Redis keeps the plain
+  port 6379 and adds TLS on 6380.
+- Import: `StageNodeDatabaseUpload`, `NodeDatabaseUploadController`
+  (`POST /upload/cluster-database/{uuid}`), `ImportNodeDatabase`,
+  `ImportNodeDatabaseJob`, the `Import Backup` page, and the API
+  `/api/v1/cluster-databases/{uuid}/imports`.
+- Changes from the text above:
+  - The SHA-256 of an upload is computed in the job, not at the last chunk,
+    so a large upload request does not wait for it.
+  - An S3 import reads the object one time on the Coolify host for the
+    SHA-256 and the checks, because Sentinel needs the checksum.
+  - A Postgres file with zstd compression is refused, because the Coolify
+    image has no zstd for the Postgres check.
+  - The v4 MySQL filters (system databases, client commands) and the Postgres
+    options `Replace existing` and `Keep owners` are not in the cluster import.
+
+### Live check on dev cluster 1
+
+| Database | SSL connection with the CA | Without SSL | Import through the UI upload |
+| --- | --- | --- | --- |
+| PostgreSQL 17 | `verify-full` by Node IP: TLSv1.3; a wrong host name fails | Accepted (client mode, like v4) | `.sql.gz`: rows present |
+| MySQL 8 | `VERIFY_IDENTITY`: TLSv1.3 | Refused (error 3159) | `.sql`: rows present |
+| MariaDB 11 | `--ssl-verify-server-cert`: TLSv1.3 | Refused (error 3159) | `.sql`: rows present |
+| MongoDB 8 | `require`, CA and host name checked | Refused | `.archive.gz` (all databases): document present; failed before `cd82818` |
+| Redis 7.2 | TLS port, CA and host name checked with `openssl s_client` | Plain port open (like v4) | `.rdb`: key present |
+
+A member of the team without write access gets 403 on the SSL actions, the
+import actions, and the upload route. A read token gets 403 on `PATCH` and on
+the import routes. The API response has the public CA certificate and no key.

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\Node\CreateClusterDatabaseWorkload;
 use App\Actions\Node\ManageNodeDatabaseBackups;
+use App\Actions\Node\UpdateNodeDatabaseSsl;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
 use App\Enums\NodeDatabaseType;
 use App\Enums\NodeWorkloadAction;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Controller;
 use App\Models\NodeWorkload;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
+use App\Models\SslCertificate;
 use App\Rules\DockerImageFormat;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -251,6 +253,9 @@ class ClusterDatabasesController extends Controller
                 'description' => new OA\Property(property: 'description', type: 'string'),
                 'image' => new OA\Property(property: 'image', type: 'string'),
                 'credentials' => new OA\Property(property: 'credentials', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string')),
+                'enable_ssl' => new OA\Property(property: 'enable_ssl', type: 'boolean', description: 'SSL with a certificate of the CA of the cluster (PostgreSQL, MySQL, MariaDB, MongoDB, Redis). Applies at the next deploy.'),
+                'ssl_mode' => new OA\Property(property: 'ssl_mode', type: 'string', description: 'PostgreSQL: allow, prefer, require, verify-ca, verify-full. MySQL: PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY. MongoDB: allow, prefer, require, verify-full. MariaDB and Redis have no mode.'),
+                'ssl_host_names' => new OA\Property(property: 'ssl_host_names', type: 'string', nullable: true, description: 'More DNS names or IP addresses of the certificate, separated by commas.'),
             ],
         )),
         responses: [
@@ -267,7 +272,10 @@ class ClusterDatabasesController extends Controller
             return response()->json(['message' => 'Cluster database not found.'], 404);
         }
         $this->authorize('update', $workload);
-        $invalid = $this->validateRequest($request, ['name' => 'string', 'description' => 'string|nullable', 'image' => 'string', 'credentials' => 'array']);
+        $invalid = $this->validateRequest($request, [
+            'name' => 'string', 'description' => 'string|nullable', 'image' => 'string', 'credentials' => 'array',
+            'enable_ssl' => 'boolean', 'ssl_mode' => 'string|nullable', 'ssl_host_names' => 'string|nullable',
+        ]);
         if ($invalid !== null) {
             return $invalid;
         }
@@ -280,6 +288,10 @@ class ClusterDatabasesController extends Controller
                 (string) $request->input('image', $workload->revisions()->latest('id')->value('image')),
                 $request->input('credentials', []),
             );
+            $ssl = $request->only(['enable_ssl', 'ssl_mode', 'ssl_host_names']);
+            if ($ssl !== []) {
+                UpdateNodeDatabaseSsl::run($workload->refresh(), $ssl);
+            }
 
             return response()->json($this->databaseResponse($workload->refresh()));
         });
@@ -667,8 +679,31 @@ class ClusterDatabasesController extends Controller
             ...$response,
             'credentials' => collect($keys)->mapWithKeys(fn (string $key): array => [$key => $sensitive && ! $variables->get($key)?->is_shown_once ? $variables->get($key)?->value : null])->all(),
             'internal_db_url' => $sensitive && ! $locked && $type !== null && $response['internal_hostname'] !== null
-                ? $type->connectionUrl($variables->mapWithKeys(fn ($variable): array => [$variable->key => (string) $variable->value])->all(), $response['internal_hostname'])
+                ? $type->connectionUrl($variables->mapWithKeys(fn ($variable): array => [$variable->key => (string) $variable->value])->all(), $response['internal_hostname'], $workload->usesDatabaseSsl(), $workload->databaseSslMode())
                 : null,
+            ...$this->sslResponse($workload),
+        ];
+    }
+
+    /**
+     * The SSL settings (decision 0034). The CA certificate is public; the keys never leave Coolify.
+     *
+     * @return array<string, mixed>
+     */
+    private function sslResponse(NodeWorkload $workload): array
+    {
+        if ($workload->database_type?->supportsSsl() !== true) {
+            return ['enable_ssl' => false, 'ssl_mode' => null, 'ssl_host_names' => [], 'ssl_certificate_valid_until' => null, 'ca_certificate' => null];
+        }
+        $certificate = $workload->usesDatabaseSsl() ? $workload->sslCertificate() : null;
+        $clusterId = $workload->cluster()?->id;
+
+        return [
+            'enable_ssl' => $workload->enable_ssl === true,
+            'ssl_mode' => $workload->databaseSslMode(),
+            'ssl_host_names' => $workload->sslHostNames(),
+            'ssl_certificate_valid_until' => $certificate?->valid_until?->toIso8601String(),
+            'ca_certificate' => $clusterId === null ? null : SslCertificate::query()->where('node_cluster_id', $clusterId)->where('is_ca_certificate', true)->first()?->ssl_certificate,
         ];
     }
 }

@@ -60,6 +60,12 @@ class FluxRuntime
             }
         }
 
+        // Flux serves the staged import uploads of cluster databases from this directory only (decision 0034).
+        $transferRoot = storage_path('app/upload/imports');
+        if (! is_dir($transferRoot)) {
+            @mkdir($transferRoot, 0750, true);
+        }
+
         $environment = [
             'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
             'RUST_LOG' => getenv('RUST_LOG') ?: null,
@@ -74,6 +80,7 @@ class FluxRuntime
             'FLUX_PREVIOUS_SIGNING_PUBLIC_KEY' => config('constants.flux.previous_signing_public_key'),
             'FLUX_TLS_CERT_PATH' => $directory.'/server.pem',
             'FLUX_TLS_KEY_PATH' => $directory.'/server-key.pem',
+            'FLUX_TRANSFER_ROOT' => is_dir($transferRoot) ? $transferRoot : null,
         ];
         foreach (['FLUX_INTERNAL_TOKEN', 'FLUX_ISSUER', 'FLUX_SIGNING_KEY_ID', 'FLUX_SIGNING_PUBLIC_KEY'] as $required) {
             if (blank($environment[$required])) {

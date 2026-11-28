@@ -24,6 +24,7 @@ use App\Jobs\RecoverStaleNodeOperationsJob;
 use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\RemoveClosedNodePreviewsJob;
+use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\ScheduledJobManager;
 use App\Jobs\ServerManagerJob;
@@ -164,6 +165,7 @@ class Kernel extends ConsoleKernel
             $this->scheduleScheduledJobManager();
 
             $this->scheduleInstance->job(new RegenerateSslCertJob)->twiceDaily()->onOneServer();
+            $this->scheduleInstance->job(new RenewNodeDatabaseSslCertificatesJob)->twiceDaily()->onOneServer();
 
             $this->scheduleInstance->command('cleanup:database --yes')->daily();
             $this->scheduleInstance->command('uploads:clear')->everyTwoMinutes();
