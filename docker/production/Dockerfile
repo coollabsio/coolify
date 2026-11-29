@@ -14,7 +14,7 @@ ARG NODE_VERSION=24.22.1
 ARG PHP_UV_VERSION=0.3.0
 # Flux, the Node connection broker (decision 0021). Pin a published ghcr.io/coollabsio/flux tag with its multi-arch digest:
 # docker buildx imagetools inspect ghcr.io/coollabsio/flux:<tag> --format '{{json .Manifest.Digest}}'
-ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:main-e161374@sha256:2219fc8b9455464119a6e05aee9c5fda30061a75d0e5bca3b9c52fc7c7bbd490
+ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:main-3f7be66@sha256:aef471e1a408f24dbab4652d5a708a042f300b3765f00c7d3ce8f6ed7d77356a
 
 # Add user/group
 ARG USER_ID=9999
