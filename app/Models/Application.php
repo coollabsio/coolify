@@ -3641,12 +3641,13 @@ class Application extends BaseModel
         }
 
         if ($hasHealthcheck && ($this->isHealthcheckDisabled() || $isInit)) {
-            $options = dockerfileHealthcheckOptions($healthcheckCommand);
-
-            $this->health_check_interval = $options['interval'] ?? $this->health_check_interval;
-            $this->health_check_timeout = $options['timeout'] ?? $this->health_check_timeout;
-            $this->health_check_start_period = $options['start_period'] ?? $this->health_check_start_period;
-            $this->health_check_retries = $options['retries'] ?? $this->health_check_retries;
+            // Set only the options that the HEALTHCHECK has, so the others keep their value. A new application
+            // has no health check values loaded yet, and copying those would write null over the column defaults.
+            foreach (dockerfileHealthcheckOptions($healthcheckCommand) as $option => $value) {
+                if ($value !== null) {
+                    $this->{"health_check_{$option}"} = $value;
+                }
+            }
             $this->custom_healthcheck_found = true;
             $this->save();
         }
