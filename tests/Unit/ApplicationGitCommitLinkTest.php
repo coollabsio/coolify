@@ -134,3 +134,23 @@ it('links full repository URLs of applications with a git source', function (str
         'https://gitlab.com/coollabsio/coolify/commit/abc1234',
     ],
 ]);
+
+it('has no git links when the application is not deployed from a git repository', function (array $attributes) {
+    $application = new Application;
+    $application->setRelation('source', new GithubApp(['html_url' => 'https://github.com']));
+    $application->forceFill([
+        'git_repository' => 'coollabsio/coolify',
+        'git_branch' => 'main',
+        'base_directory' => '/',
+        ...$attributes,
+    ]);
+
+    expect($application->gitBranchLocation)->toBeNull()
+        ->and($application->gitCommits)->toBeNull()
+        ->and($application->gitWebhook)->toBeNull()
+        ->and($application->gitCommitLink('HEAD'))->toBeNull();
+})->with([
+    'pasted Dockerfile' => [['build_pack' => 'dockerfile', 'dockerfile' => "FROM nginx:alpine\n"]],
+    'Docker image' => [['build_pack' => 'dockerimage']],
+    'uploaded static site' => [['build_pack' => 'static', 'is_archive_source' => true]],
+]);
