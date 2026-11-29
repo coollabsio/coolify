@@ -461,6 +461,10 @@ it('deploys an opened GitHub pull request preview by fork status, not by author 
 
     expect(ApplicationPreview::where('application_id', $this->application->id)->where('pull_request_id', 42)->exists())->toBe($deploys)
         ->and(ApplicationDeploymentQueue::where('application_id', $this->application->id)->where('pull_request_id', 42)->exists())->toBe($deploys);
+    if ($deploys) {
+        // ApplicationDeploymentJob uses the trusted Git credentials only for a preview from the same repository.
+        expect(ApplicationPreview::where('application_id', $this->application->id)->where('pull_request_id', 42)->value('is_same_repository'))->toBe(! $isForkPullRequest);
+    }
 })->with([
     'same-repository branch with public deployments off' => [false, false, true],
     'fork with public deployments off' => [true, false, false],

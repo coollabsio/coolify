@@ -906,6 +906,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         'status' => 'running:healthy',
         'git_type' => 'github',
         'keeps_production_values' => true,
+        'is_same_repository' => true,
     ]);
     $preview->uuid = 'preview-pr-42';
     $preview->save();
@@ -1017,6 +1018,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($importedApp->previews)->toHaveCount(1)
         ->and($importedApp->previews->first()->uuid)->toBe('preview-pr-42')
         ->and($importedApp->previews->first()->keeps_production_values)->toBeTrue()
+        ->and($importedApp->previews->first()->is_same_repository)->toBeTrue()
         ->and($importedApp->previews->first()->persistentStorages)->toHaveCount(1);
 
     $importedVolBackup = ScheduledVolumeBackup::where('uuid', 'svc-app-vol-backup')->first();
