@@ -1,8 +1,12 @@
 <?php
 
+use App\Jobs\InspectNodeClusterNetworksJob;
+use App\Jobs\NotifyNodeHealthJob;
+use App\Jobs\RecoverStaleNodeOperationsJob;
 use App\Jobs\RefreshConnectedNodesJob;
 use App\Jobs\RefreshNodeContainersJob;
 use App\Jobs\RefreshNodeInformationJob;
+use App\Jobs\RenewNodeDatabaseSslCertificatesJob;
 use App\Models\InstanceSettings;
 use App\Models\Node;
 use App\Models\PrivateKey;
@@ -89,3 +93,26 @@ it('schedules connected Node inventory every minute on one scheduler', function 
         ->and($event->expression)->toBe('* * * * *')
         ->and($event->onOneServer)->toBeTrue();
 });
+
+it('runs the Node jobs only while Nodes are in use', function (string $job) {
+    $event = collect(app(Schedule::class)->events())->first(
+        fn ($event) => str_contains((string) $event->description, $job),
+    );
+    expect($event)->not->toBeNull();
+
+    setNodesEnabled(false);
+    expect($event->filtersPass(app()))->toBeTrue();
+
+    // An instance without Nodes (most v4 instances) queues none of them.
+    Node::query()->delete();
+    expect($event->filtersPass(app()))->toBeFalse();
+
+    setNodesEnabled(true);
+    expect($event->filtersPass(app()))->toBeTrue();
+})->with([
+    RefreshConnectedNodesJob::class,
+    NotifyNodeHealthJob::class,
+    RecoverStaleNodeOperationsJob::class,
+    InspectNodeClusterNetworksJob::class,
+    RenewNodeDatabaseSslCertificatesJob::class,
+]);

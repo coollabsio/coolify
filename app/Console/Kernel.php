@@ -82,13 +82,16 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(30);
         $this->scheduleInstance->job(new RefreshConnectedNodesJob)
             ->everyMinute()
-            ->onOneServer();
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new NotifyNodeHealthJob)
             ->everyMinute()
-            ->onOneServer();
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new RecoverStaleNodeOperationsJob)
             ->everyFiveMinutes()
-            ->onOneServer();
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new ProcessNodeBuildQueueJob)
             ->everyMinute()
             ->onOneServer()
@@ -104,7 +107,8 @@ class Kernel extends ConsoleKernel
         $this->scheduleInstance->job(new InspectNodeClusterNetworksJob)
             ->everyMinute()
             ->onOneServer()
-            ->withoutOverlapping(10);
+            ->withoutOverlapping(10)
+            ->when(fn () => nodesInUse());
         // Every cloud node reads its own versions.json, so each node refreshes it (no onOneServer).
         $this->scheduleInstance->call(fn () => refresh_versions_file())
             ->name('versions:refresh-local')
@@ -165,7 +169,7 @@ class Kernel extends ConsoleKernel
             $this->scheduleScheduledJobManager();
 
             $this->scheduleInstance->job(new RegenerateSslCertJob)->twiceDaily()->onOneServer();
-            $this->scheduleInstance->job(new RenewNodeDatabaseSslCertificatesJob)->twiceDaily()->onOneServer();
+            $this->scheduleInstance->job(new RenewNodeDatabaseSslCertificatesJob)->twiceDaily()->onOneServer()->when(fn () => nodesInUse());
 
             $this->scheduleInstance->command('cleanup:database --yes')->daily();
             $this->scheduleInstance->command('uploads:clear')->everyTwoMinutes();
