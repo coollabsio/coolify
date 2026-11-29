@@ -60,6 +60,7 @@ class FetchFluxNodeInformation
             'gpu_cdi_devices' => ['nullable', 'array', 'max:256'],
             'gpu_cdi_devices.*' => ['string', 'max:200'],
             'gpu_cdi_check' => ['nullable', 'string'],
+            'runtime_events' => ['nullable', 'string'],
         ]);
         if ($validator->fails()) {
             throw new RuntimeException('Flux returned an invalid server information response.');
@@ -113,6 +114,10 @@ class FetchFluxNodeInformation
             ...(array_key_exists('gpu_cdi_check', $information) ? [
                 'gpu_cdi_devices' => array_values(array_filter($information['gpu_cdi_devices'] ?? [], fn (string $name): bool => str_starts_with($name, 'nvidia.com/gpu='))),
                 'gpu_cdi_check' => mb_substr((string) $information['gpu_cdi_check'], 0, 500),
+            ] : []),
+            // The Podman events watcher of decision 0038. An older Sentinel does not report it.
+            ...(isset($information['runtime_events']) ? [
+                'runtime_events' => $information['runtime_events'] === 'unavailable' ? 'unavailable' : 'watching',
             ] : []),
             'collected_at' => $observedAt->toIso8601String(),
             'source' => 'flux',

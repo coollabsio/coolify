@@ -41,6 +41,12 @@
         </x-callout>
     @endif
 
+    @if (data_get($node->metadata, 'runtime_events') === 'unavailable')
+        <x-callout type="warning" title="Crash detection is slow" class="mb-4">
+            Podman events are not available. Sentinel sees a stopped or crashed container only at its check of each 15 seconds. The Sentinel log on the server shows the reason.
+        </x-callout>
+    @endif
+
     <div class="flex items-start gap-3">
         <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 dark:bg-white/[0.06] dark:text-fg-dim">
             <x-reicon name="servers" class="size-4.5" />
