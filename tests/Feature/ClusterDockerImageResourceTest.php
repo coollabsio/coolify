@@ -3,6 +3,7 @@
 use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Node\CreateDeploymentOperation;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
+use App\Actions\Node\ReadImageArchitectures;
 use App\Actions\Node\UpdateNodeWorkloadConfiguration;
 use App\Enums\NodeContainerManagementState;
 use App\Enums\NodeOperationStatus;
@@ -164,13 +165,14 @@ it('rejects a team member who cannot deploy resources', function () {
         $this->cluster,
         'nginx:latest',
         $member,
-    ))->toThrow(RuntimeException::class, 'The user cannot deploy resources for this project team.');
+    ))->toThrow(RuntimeException::class, 'You cannot create resources in this environment. You need write access on the environment.');
 
     expect(NodeWorkload::query()->count())->toBe(0);
 });
 
 it('requires an available workload node in the selected cluster', function () {
     $this->node->update(['is_usable' => false]);
+    ReadImageArchitectures::shouldRun()->andReturn(['amd64', 'arm64']);
 
     expect(fn () => CreateClusterDockerImageWorkload::run(
         $this->project,

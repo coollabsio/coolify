@@ -122,7 +122,8 @@ class CreateClusterDockerImageWorkload
                 throw new RuntimeException("{$mismatch} Select a server with one of these architectures.");
             }
         } else {
-            $matching = $availableNodes->get()
+            $available = $availableNodes->get();
+            $matching = $available
                 ->filter(fn (Node $candidate): bool => CpuArchitecture::mismatch($candidate, $architectures) === null);
             $fitting = $matching->filter(fn (Node $candidate): bool => $placedBy === null || Gate::forUser($placedBy)->allows('placeResource', $candidate));
             $node = $fitting->first(function (Node $candidate): bool {
@@ -133,7 +134,7 @@ class CreateClusterDockerImageWorkload
                 } catch (\DomainException) {
                     return false;
                 }
-            }) ?? throw ($matching->isEmpty() && $architectures !== null
+            }) ?? throw ($available->isNotEmpty() && $matching->isEmpty() && $architectures !== null
                 ? new RuntimeException('The cluster has no workload server with a CPU architecture of the image ('.(implode(', ', $architectures) ?: 'none in common').'). Coolify does not emulate another architecture.')
                 : ($placedBy !== null && ! app(AccessResolver::class)->allowsTeamWide($placedBy, AccessLevel::Write, (int) $cluster->team_id)
                     ? new NodePlacementDeniedException('The cluster has no workload server where you may place resources that can accept a deployment. You need write access on a resource that runs on the server.')
