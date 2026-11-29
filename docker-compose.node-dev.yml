@@ -1,7 +1,6 @@
 services:
   coolify:
     environment:
-      SENTINEL_HOST_ENABLED: "true"
       FLUX_PORT: "${FLUX_PORT:-7443}"
       # Nodes resolve coolify-flux to the libvirt gateway and reach the published host port.
       FLUX_PUBLIC_URL: "https://coolify-flux:${FLUX_PORT:-7443}"
