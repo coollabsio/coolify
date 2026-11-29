@@ -1,8 +1,8 @@
 {
 	"stable": {
-		"coolify": "4.7.9"
+		"coolify": "4.7.10"
 	},
 	"preview": {
-		"coolify": "4.5.3"
+		"coolify": "4.8.0-rc.1"
 	}
 }
