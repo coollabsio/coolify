@@ -1,6 +1,5 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
-Export of one resource as a `coolify.json` file from `Resource Operations` and from the API at `GET /api/v1/applications/{uuid}/config/export`
-
-- The file holds only that resource of its environment, without secret values
+Export of one resource as a `coolify.json` file without secret values, from `Resource Operations` and the API
