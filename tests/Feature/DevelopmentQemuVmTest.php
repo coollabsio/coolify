@@ -76,6 +76,8 @@ it('provides root and non-root profiles for every supported distribution', funct
         'node-worker-a',
         'node-worker-b',
         'node-onboarding',
+        'node-onboarding-b',
+        'node-onboarding-c',
         'ubuntu-root',
         'ubuntu-non-root',
         'debian-root',
@@ -84,11 +86,11 @@ it('provides root and non-root profiles for every supported distribution', funct
         'centos-non-root',
         'alpine-root',
         'alpine-non-root',
-    ])->and($profiles->pluck('ip')->unique()->count())->toBe(11)
-        ->and($profiles->pluck('mac')->unique()->count())->toBe(11)
-        ->and($profiles->pluck('uuid')->unique()->count())->toBe(11)
-        ->and($profiles->pluck('domain')->unique()->count())->toBe(11)
-        ->and($profiles->filter(fn (array $profile) => $profile['user'] === 'root')->count())->toBe(7)
+    ])->and($profiles->pluck('ip')->unique()->count())->toBe(13)
+        ->and($profiles->pluck('mac')->unique()->count())->toBe(13)
+        ->and($profiles->pluck('uuid')->unique()->count())->toBe(13)
+        ->and($profiles->pluck('domain')->unique()->count())->toBe(13)
+        ->and($profiles->filter(fn (array $profile) => $profile['user'] === 'root')->count())->toBe(9)
         ->and($profiles->filter(fn (array $profile) => $profile['user'] !== 'root')->count())->toBe(4);
 });
 
@@ -347,10 +349,11 @@ it('runs the node-dev stack through the instance launcher', function () {
         ->and($launcher)->toContain('exec -T coolify php artisan dev:qemu:bootstrap-nodes');
 
     $compose = File::get(base_path('docker-compose.node-dev.yml'));
-    expect($compose)->toContain("postgres:\n        condition: service_healthy")
-        ->toContain('container_name: "${COMPOSE_PROJECT_NAME:-coolify}-flux"')
-        ->toContain("aliases:\n          - coolify-flux")
-        ->toContain('DEVELOPMENT_QEMU_COOLIFY_PORT: "${APP_PORT:-8000}"');
+    expect($compose)->toContain('FLUX_PUBLIC_URL: "https://coolify-flux:${FLUX_PORT:-7443}"')
+        ->toContain('- "${FLUX_PORT:-7443}:7443"')
+        ->toContain('DEVELOPMENT_QEMU_COOLIFY_PORT: "${APP_PORT:-8000}"')
+        ->not->toContain('flux-pki-init:')
+        ->not->toContain('SENTINEL_HOST_ENABLED');
 });
 
 it('prepares the onboarding node with ssh only and points it at the instance flux gateway', function () {
@@ -852,7 +855,8 @@ it('resolves isolated per-instance values from the environment', function () {
         ->and($config['profiles']['node-worker-a']['ip'])->toBe('10.221.7.50')
         ->and($config['profiles']['node-worker-b']['ip'])->toBe('10.221.7.51')
         ->and($config['profiles']['node-onboarding']['ip'])->toBe('10.221.7.52')
-        ->and($profiles->pluck('ip')->unique()->count())->toBe(11)
+        ->and($config['profiles']['node-onboarding-c']['ip'])->toBe('10.221.7.54')
+        ->and($profiles->pluck('ip')->unique()->count())->toBe(13)
         ->and($profiles->pluck('mac')->all())->toBe(collect($legacy['profiles'])->pluck('mac')->all())
         ->and($profiles->pluck('uuid')->all())->toBe(collect($legacy['profiles'])->pluck('uuid')->all());
 });

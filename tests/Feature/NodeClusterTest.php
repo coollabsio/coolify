@@ -535,12 +535,12 @@ it('queues cluster network reconciliation once', function () {
 });
 
 it('prevents members from reconciling cluster networking', function () {
-    Queue::fake();
     $team = $this->user->teams()->firstOrFail();
     $cluster = CreateNodeCluster::run($team, $this->user, 'Protected mesh');
     AssignNodeToCluster::run($cluster, Node::factory()->create(['team_id' => $team->id]));
     $team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
     auth()->user()->unsetRelation('teams');
+    Queue::fake();
 
     Livewire::test(Show::class, ['cluster_uuid' => $cluster->uuid])
         ->call('reconcileNetwork')
@@ -553,6 +553,7 @@ it('runs the scoped SSH network repair from the cluster page', function () {
     $team = $this->user->teams()->firstOrFail();
     $cluster = CreateNodeCluster::run($team, $this->user, 'Repairable mesh');
     AssignNodeToCluster::run($cluster, Node::factory()->create(['team_id' => $team->id]));
+    $cluster->update(['network_status' => 'degraded']);
     RepairNodeClusterNetwork::mock()
         ->shouldReceive('handle')
         ->once();
@@ -631,7 +632,7 @@ it('derives the active section from the route', function (string $routeName, str
     ['node-cluster.nodes', 'Servers'],
     ['node-cluster.firewall', 'Firewall'],
     ['node-cluster.advanced', 'Advanced'],
-    ['node-cluster.delete', 'Danger'],
+    ['node-cluster.delete', 'Danger Zone'],
 ]);
 
 it('does not let the client change the locked section', function () {

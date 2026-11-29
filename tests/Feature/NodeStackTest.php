@@ -188,17 +188,20 @@ describe('availability', function () {
         $withUnderscores = $reasons(true);
         $withoutUnderscores = $reasons(false);
 
-        // Decision 0023 counts 316 runnable templates; step 1 ran 296. Decision 0024 shares a volume between
-        // the services of a stack (also with volumes_from), which adds 20: 22 templates had that as their
-        // first reason, and appwrite and trigger also mount the Docker socket. 9 runnable templates have a
-        // service name with `_`, which needs discovery.names.underscore.v1 on every Node.
-        expect($withUnderscores->filter(fn (?string $reason): bool => $reason === null)->count())->toBe(316)
-            ->and($withoutUnderscores->filter(fn (?string $reason): bool => $reason === null)->count())->toBe(307)
+        // Without Sentinel capabilities. The catalog grows, so the count is a lower bound: decision 0023
+        // counted 316 of 354, and the capabilities of decisions 0016, 0028, and 0036 unlock more. A service
+        // name with `_` needs discovery.names.underscore.v1 on every Node, and allowing it unlocks templates only.
+        $underscoreOnly = $withoutUnderscores->filter(fn (?string $reason, string $template): bool => $reason !== null && $withUnderscores[$template] === null);
+
+        expect($withUnderscores->filter(fn (?string $reason): bool => $reason === null)->count())->toBeGreaterThan(300)
+            ->and($underscoreOnly)->not->toBeEmpty()
+            ->and($underscoreOnly->every(fn (string $reason): bool => str_contains($reason, 'has a name with _, which needs Sentinel with discovery.names.underscore.v1')))->toBeTrue()
+            ->and($withoutUnderscores->filter(fn (?string $reason, string $template): bool => $reason === null && $withUnderscores[$template] !== null))->toBeEmpty()
             ->and($withUnderscores['twenty'])->toBeNull()
             ->and($withUnderscores['espocrm'])->toBeNull()
-            ->and($withUnderscores['appwrite'])->toBe('The service openruntimes-executor mounts the Docker socket.')
-            ->and($withUnderscores['trigger'])->toBe('The service docker-proxy mounts the Docker socket.')
-            ->and($withUnderscores['portainer'])->toBe('The service portainer mounts the Docker socket.')
+            ->and($withUnderscores['appwrite'])->toBe('The service openruntimes-executor mounts the Docker socket, which needs Sentinel with workload.container_socket.v1 on every server of the cluster.')
+            ->and($withUnderscores['trigger'])->toBe('The service trigger sets user:, which needs Sentinel with workload.user.v1 on every server of the cluster.')
+            ->and($withUnderscores['portainer'])->toBe('The service portainer mounts the Docker socket, which needs Sentinel with workload.container_socket.v1 on every server of the cluster.')
             ->and($withUnderscores['gitea'])->toContain('publishes ports')
             ->and($withUnderscores['n8n-with-postgresql'])->toBeNull()
             ->and($withUnderscores['rallly'])->toBeNull()
@@ -210,17 +213,24 @@ describe('availability', function () {
 
         expect(NodeStackCompose::unavailableReason($yaml))->toBe("The service web {$reason}.");
     })->with([
-        'socket' => ["    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n", 'mounts the Docker socket'],
-        'host path' => ["    volumes:\n      - /srv/data:/data\n", 'mounts the host path /srv/data'],
-        'privileged' => ["    privileged: true\n", 'runs privileged'],
-        'cap_add' => ["    cap_add: [NET_ADMIN]\n", 'adds Linux capabilities (cap_add)'],
+        'socket' => ["    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n", 'mounts the Docker socket, which needs Sentinel with workload.container_socket.v1 on every server of the cluster'],
+        'system host path' => ["    volumes:\n      - /etc/app:/data\n", 'mounts the host path /etc/app, which has content of its server. A volume of the stack does not give that content'],
+        'host path with a variable' => ["    volumes:\n      - ~/data:/data\n", 'mounts the host path ~/data. Nodes cannot resolve a path with ~ or a variable'],
+        'privileged' => ["    privileged: true\n", 'runs privileged, which Nodes do not allow, because it gives the container root on its server'],
+        'cap_add' => ["    cap_add: [NET_ADMIN]\n", 'sets cap_add, which needs Sentinel with workload.runtime_options.v2 on every server of the cluster'],
         'devices' => ["    devices: ['/dev/fuse']\n", 'uses host devices'],
-        'security_opt' => ["    security_opt: ['seccomp:unconfined']\n", 'changes security options (security_opt)'],
-        'network_mode' => ["    network_mode: host\n", 'sets network_mode'],
-        'pid' => ["    pid: host\n", 'shares a PID namespace (pid)'],
-        'sysctls' => ["    sysctls: {net.core.somaxconn: 1024}\n", 'sets kernel parameters (sysctls)'],
+        'security_opt' => ["    security_opt: ['seccomp:unconfined']\n", 'sets security_opt, which needs Sentinel with workload.runtime_options.v2 on every server of the cluster'],
+        'network_mode' => ["    network_mode: host\n", 'sets network_mode, which Nodes do not allow: each container on a Node has its own network, and the host network shares the ports and the firewall of the server'],
+        'pid' => ["    pid: host\n", 'shares a PID namespace (pid), which Nodes do not allow, because the container then sees the processes of its server or of another container'],
+        'sysctls' => ["    sysctls: {net.core.somaxconn: 1024}\n", 'sets sysctls, which needs Sentinel with workload.runtime_options.v2 on every server of the cluster'],
         'ports' => ["    ports: ['8080:80']\n", 'publishes ports, which needs Sentinel with network.firewall.published_ports.v1 on every server of the cluster'],
     ]);
+
+    it('runs a service with a host path that is not a system path, as a stack volume', function () {
+        $yaml = NodeStackCompose::parse("services:\n  web:\n    image: nginx\n    volumes:\n      - /srv/data:/data\n");
+
+        expect(NodeStackCompose::unavailableReason($yaml))->toBeNull();
+    });
 
     it('shows Not available on Nodes in the template picker when a cluster is the destination', function () {
         $parameters = ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid];
@@ -234,7 +244,7 @@ describe('availability', function () {
             ->call('loadServers')
             ->call('setType', 'one-click-service-portainer')
             ->assertSet('current_step', 'targets')
-            ->assertSet('nodesUnavailableReason', 'The service portainer mounts the Docker socket.')
+            ->assertSet('nodesUnavailableReason', 'The service portainer mounts the Docker socket, which needs Sentinel with workload.container_socket.v1 on every server of the cluster.')
             ->assertSee('Not available on Nodes')
             ->assertDontSee('setCluster');
     });
