@@ -18,7 +18,9 @@
         $healthStatus = trim($matches[2]);
     }
 
-    $containerLabel = str($containerStatus ?: 'unknown')->headline()->value();
+    // A cluster resource before its first deployment: a neutral state, not an error.
+    $notDeployed = $containerStatus === 'not deployed';
+    $containerLabel = $notDeployed ? 'Not deployed' : str($containerStatus ?: 'unknown')->headline()->value();
     $healthLabel = match (true) {
         $monitoringExcluded => 'Monitoring disabled',
         $healthStatus === 'healthy' => 'Healthy',
@@ -29,6 +31,7 @@
     };
 
     $containerType = match (true) {
+        $notDeployed => 'neutral',
         str($containerStatus)->startsWith('running') => 'success',
         str($containerStatus)->startsWith(['starting', 'restarting', 'degraded']) => 'warning',
         default => 'error',
@@ -42,6 +45,7 @@
     };
 
     [$summaryLabel, $summaryType] = match (true) {
+        $notDeployed => [$containerLabel, 'neutral'],
         $containerType === 'error' => [$containerLabel, 'error'],
         str($containerStatus)->startsWith('degraded') => ['Degraded', 'warning'],
         $healthType === 'error' => ['Degraded', 'error'],
@@ -62,6 +66,7 @@
             'bg-success' => $summaryType === 'success',
             'bg-warning' => $summaryType === 'warning',
             'bg-error' => $summaryType === 'error',
+            'bg-neutral-400 dark:bg-neutral-500' => $summaryType === 'neutral',
         ])></span>
         <span>{{ $summaryLabel }}</span>
         <span class="inline-flex transition-transform" :class="open && 'rotate-180'">
@@ -82,6 +87,7 @@
                 'bg-success' => $containerType === 'success',
                 'bg-warning' => $containerType === 'warning',
                 'bg-error' => $containerType === 'error',
+                'bg-neutral-400 dark:bg-neutral-500' => $containerType === 'neutral',
             ])></span>
             <span class="flex-1">{{ $containerName }}</span>
             <span>{{ $containerLabel }}</span>

@@ -7,6 +7,7 @@ use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\ManageNodeDatabaseBackups;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
 use App\Actions\Node\SyncNodeStackCompose;
+use App\Actions\Node\UpdateNodeWorkloadDomains;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
 use App\Enums\NodeVolumeCopyState;
 use App\Enums\NodeWorkloadAction;
@@ -221,7 +222,7 @@ class Show extends Component
         return view('livewire.project.cluster-stack.show', [
             'routeParameters' => $routeParameters,
             'status' => $status,
-            'isRunning' => ! str_starts_with($status, 'exited'),
+            'isRunning' => ! in_array($status, ['exited', 'not deployed'], true),
             'services' => $this->services($workloads),
             'workloads' => $workloads,
             'composeChanges' => $this->composeChanges(),
@@ -279,7 +280,7 @@ class Show extends Component
                 'running' => $container?->state === 'running',
                 'status' => $container === null ? 'not deployed' : trim($container->state.' '.($container->health_status && $container->health_status !== 'unknown' ? "({$container->health_status})" : '')),
                 'statusType' => $statusType,
-                'domains' => $workload->domains ?? [],
+                'domains' => array_map(UpdateNodeWorkloadDomains::url(...), $workload->domain_routes ?? []),
                 'depends_on' => $dependencies[$workload->stack_service] ?? [],
                 'href' => route('project.cluster-application.show', $serviceParameters),
                 'domainsHref' => route('project.cluster-application.domains', $serviceParameters),

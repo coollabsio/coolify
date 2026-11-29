@@ -82,7 +82,7 @@ class DeployNodePreview
         if ($node === null || $cluster === null) {
             throw new RuntimeException('The application has no server in a cluster. Deploy it first.');
         }
-        if (! in_array($cluster->network_status, ['active', 'degraded'], true)) {
+        if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready.');
         }
 
@@ -168,7 +168,7 @@ class DeployNodePreview
         }
 
         return [UpdateNodeWorkloadDomains::normalizeRoute([
-            'scheme' => $cluster->supportsIngressTls() ? 'https' : 'http',
+            'scheme' => $cluster->generatedDomainScheme(),
             'host' => $host("{$parent->uuid}.{$base}"),
             'port' => (int) ($parent->health_check_port ?: 80),
             'path' => '',

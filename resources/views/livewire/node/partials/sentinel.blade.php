@@ -7,7 +7,7 @@
         $lastHeartbeatLabel = $lastHeartbeat;
     }
     $sentinelVersion = $node->runningSentinelVersion();
-    $latestSentinelVersion = data_get($sentinelRelease, 'version');
+    $latestSentinelVersion = App\Actions\Node\FetchLatestSentinelRelease::label(data_get($sentinelRelease, 'version'), data_get($sentinelRelease, 'image'));
     $sentinelUpgradeAvailable = $node->needsSentinelUpgrade($sentinelRelease);
     $sentinelReconnectTimeout = Carbon\CarbonInterval::seconds(App\Actions\Node\UpgradeSentinel::reconnectTimeoutSeconds())->cascade()->forHumans();
     $sentinelUpgradeStatus = data_get($sentinelUpgrade, 'status');
@@ -31,7 +31,7 @@
     $connectionDetails = [
         'Last heartbeat' => $lastHeartbeatLabel ?? 'Waiting for heartbeat',
         'Transport' => $fluxConnection ? strtoupper(data_get($fluxConnection, 'transport', 'unknown')) : 'Not connected',
-        'Running version' => $sentinelVersion ?? 'Unknown',
+        'Running version' => App\Actions\Node\FetchLatestSentinelRelease::label($sentinelVersion, $node->installedSentinelImage()) ?? 'Unknown',
     ];
 @endphp
 

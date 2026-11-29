@@ -41,7 +41,7 @@ class CreateClusterDatabaseWorkload
             throw new RuntimeException('The cluster does not belong to this project team.');
         }
         CreateClusterDockerImageWorkload::ensureMayCreate($requestedBy, $environment, $targetNode);
-        if (! in_array($cluster->network_status, ['active', 'degraded'], true)) {
+        if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready. Wait until the cluster shows the network as active, then try again.');
         }
         $image = filled($image) ? trim($image) : $type->defaultImage();

@@ -133,8 +133,12 @@ return [
 
     'sentinel' => [
         'dev_url' => env('DEV_SENTINEL_URL'),
-        // Fallback install image, used only when versions.json has no valid `coolify.sentinel-host` release.
-        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:main'),
+        // The image that Coolify installs on a cluster server. With a digest it is the pinned image for installs and upgrades:
+        // pin it to the Sentinel commit of FLUX_IMAGE (Dockerfiles) and `nodes.builder_image`, and set `host_version` to the
+        // version that its binary reports. Without a digest, the `coolify.sentinel-host` release of versions.json is installed
+        // and this image is only the fallback.
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:main-3f7be66@sha256:b85a81d56f1a63e52b0951e8b546a37fca5dc9c9ff5cbdb486445ec321796446'),
+        'host_version' => env('SENTINEL_HOST_VERSION', '1.1.8'),
         // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
         'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),
         // How long an upgraded Node has to reconnect to Flux with its capabilities before the previous Sentinel is restored (10 to 300).

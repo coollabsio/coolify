@@ -12,6 +12,7 @@ use App\Support\NodeImages;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -176,6 +177,28 @@ class NodeCluster extends BaseModel
     public function hasActivatedNetwork(): bool
     {
         return in_array($this->network_status, ['active', 'degraded'], true) || $this->last_reconciled_at !== null;
+    }
+
+    /**
+     * Whether resources can be created on the cluster: the network is up, or it was up and waits
+     * for a newer revision. Each change of the routes or DNS names bumps the desired revision, so
+     * the status of a healthy network is `pending` or `reconciling` for a moment. A deployment
+     * waits for the revision (ApplyNodeClusterNetworkRevision). Keep in sync with
+     * scopeAcceptingNewResources().
+     */
+    public function acceptsNewResources(): bool
+    {
+        return in_array($this->network_status, ['active', 'degraded'], true)
+            || (in_array($this->network_status, ['pending', 'reconciling'], true) && $this->last_reconciled_at !== null);
+    }
+
+    public function scopeAcceptingNewResources(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $query) => $query
+            ->whereIn('node_clusters.network_status', ['active', 'degraded'])
+            ->orWhere(fn (Builder $query) => $query
+                ->whereIn('node_clusters.network_status', ['pending', 'reconciling'])
+                ->whereNotNull('node_clusters.last_reconciled_at')));
     }
 
     /** A cluster without servers has no network yet, so it shows no network status. */
@@ -390,6 +413,19 @@ class NodeCluster extends BaseModel
         }
 
         return sslipHostLabel($ip).'.sslip.io';
+    }
+
+    /**
+     * The protocol of a generated domain, like the generated domains of v4: the protocol of the
+     * wildcard domain, and HTTP for an sslip.io name, because an address that is not public gets
+     * no certificate. Without HTTPS on the cluster, always HTTP.
+     */
+    public function generatedDomainScheme(): string
+    {
+        $ingress = $this->nodes()->where('is_ingress', true)->orderBy('name')->first();
+        $wildcard = data_get($ingress?->settings, 'wildcard_domain');
+
+        return filled($wildcard) && parse_url($wildcard, PHP_URL_SCHEME) === 'https' && $this->supportsIngressTls() ? 'https' : 'http';
     }
 
     /**

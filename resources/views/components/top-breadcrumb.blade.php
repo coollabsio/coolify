@@ -316,16 +316,10 @@
                     @elseif ($currentDatabase)
                         <livewire:project.database.status :database="$currentDatabase"
                             :wire:key="'database-status-'.$currentDatabase->uuid" />
-                    @elseif ($currentStack)
-                        <x-status-summary :status="$currentStack->statusSummary()" title="Stack status" />
-                    @elseif ($currentWorkload)
-                        @php
-                            $workloadNode = $currentWorkload->nodes()->first();
-                            $workloadState = $workloadNode
-                                ? \App\Actions\Node\DetermineWorkloadState::run($workloadNode, $currentWorkload)
-                                : \App\Enums\NodeWorkloadState::UNKNOWN;
-                        @endphp
-                        <x-status-summary :status="$workloadState === \App\Enums\NodeWorkloadState::RUNNING && ($workloadHealth = $currentWorkload->observedHealth()) ? $workloadState->value.':'.$workloadHealth : $workloadState->value" />
+                    @elseif ($currentStack ?? $currentWorkload)
+                        @php $clusterResource = $currentStack ?? $currentWorkload; @endphp
+                        <livewire:project.cluster-status :resource="$clusterResource"
+                            :wire:key="'cluster-status-'.$clusterResource->uuid" />
                     @else
                         <livewire:project.service.status :service="$currentService"
                             :wire:key="'service-status-'.$currentService->uuid" />

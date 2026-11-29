@@ -49,7 +49,7 @@ class CreateClusterInlineDockerfileWorkload
             throw new RuntimeException('The environment or cluster does not belong to this project.');
         }
         CreateClusterDockerImageWorkload::ensureMayCreate($requestedBy, $environment, $targetNode);
-        if (! in_array($cluster->network_status, ['active', 'degraded'], true)) {
+        if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready.');
         }
 

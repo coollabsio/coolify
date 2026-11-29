@@ -4,12 +4,14 @@ namespace App\Actions\Node;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
 /**
- * Reads the latest host Sentinel release from the `sentinel-host` entry of the followed channel in versions.json.
- * Returns null when host Sentinel is disabled or the entry is missing or invalid, so no upgrade is offered.
+ * Resolves the host Sentinel that Coolify installs: the digest-pinned `constants.sentinel.host_image`, otherwise the
+ * `sentinel-host` entry of the followed channel in versions.json.
+ * Returns null when host Sentinel is disabled or neither is valid, so no upgrade is offered.
  */
 class FetchLatestSentinelRelease
 {
@@ -28,6 +30,11 @@ class FetchLatestSentinelRelease
             return null;
         }
 
+        $pinned = self::pinned();
+        if ($pinned !== null) {
+            return $pinned;
+        }
+
         $cached = Cache::remember(self::CACHE_KEY, now()->addMinutes(10), function (): array {
             try {
                 $response = Http::connectTimeout(3)->timeout(5)->get(config('constants.coolify.versions_url'));
@@ -43,6 +50,29 @@ class FetchLatestSentinelRelease
         }
 
         return [...$release, 'image' => self::image($release['digest'])];
+    }
+
+    /** @return array{version: string, digest: string, image: string}|null */
+    public static function pinned(): ?array
+    {
+        $image = config('constants.sentinel.host_image');
+        $version = config('constants.sentinel.host_version');
+        if (! is_string($image) || ! preg_match('/@(sha256:[a-f0-9]{64})\z/', $image, $matches) || ! self::isStableVersion($version)) {
+            return null;
+        }
+
+        return ['version' => $version, 'digest' => $matches[1], 'image' => $image];
+    }
+
+    /** The version with the image tag when the image has one, for example `1.1.8 (main-3f7be66)`. */
+    public static function label(?string $version, mixed $image): ?string
+    {
+        if ($version === null) {
+            return null;
+        }
+        $tag = is_string($image) && preg_match('/:([a-zA-Z0-9._-]+)\z/', Str::before($image, '@'), $matches) ? $matches[1] : null;
+
+        return $tag === null ? $version : "{$version} ({$tag})";
     }
 
     /** @return array{version: string, digest: string}|null */
@@ -74,15 +104,21 @@ class FetchLatestSentinelRelease
     /**
      * An upgrade is available when the release is valid and the running version is older or not a release
      * version (for example `main` or `1.0.2-dev+abc`). An unknown version means Sentinel never reported one.
+     * A `main-<sha>` image reports only its Cargo version, so with the same version the installed image decides.
      *
-     * @param  array{version: string}|null  $release
+     * @param  array{version: string, image?: string}|null  $release
      */
-    public static function isUpgradeAvailable(?string $runningVersion, ?array $release): bool
+    public static function isUpgradeAvailable(?string $runningVersion, ?array $release, ?string $installedImage = null): bool
     {
         if ($release === null || ! self::isStableVersion($release['version'] ?? null) || blank($runningVersion)) {
             return false;
         }
+        if (! self::isStableVersion($runningVersion) || version_compare($runningVersion, $release['version'], '<')) {
+            return true;
+        }
 
-        return ! self::isStableVersion($runningVersion) || version_compare($runningVersion, $release['version'], '<');
+        return filled($installedImage) && isset($release['image'])
+            && version_compare($runningVersion, $release['version'], '=')
+            && $installedImage !== $release['image'];
     }
 }

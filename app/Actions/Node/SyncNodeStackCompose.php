@@ -17,6 +17,7 @@ use App\Services\NodeStack\NodeStackCompose;
 use App\Services\NodeStack\NodeStackComposeDiff;
 use App\Services\NodeStack\NodeStackComposeMapper;
 use App\Services\NodeStack\NodeStackServiceChange;
+use App\Support\NodePlacementMemory;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -61,6 +62,49 @@ class SyncNodeStackCompose
         }
 
         return $this->sync($stack, $compose, '', $requestedBy, userIsActor: true);
+    }
+
+    /**
+     * After a user changed the domains of a service of a stack: the `SERVICE_URL_*` and
+     * `SERVICE_FQDN_*` values of the stack follow the domain, and each value of the Compose file
+     * that uses them follows by the three-way rule. The next deploy starts the services with them.
+     *
+     * @param  list<array<string, mixed>>  $previousRoutes  The routes of the service before the change.
+     */
+    public function domainsChanged(NodeWorkload $workload, array $previousRoutes, User $requestedBy): void
+    {
+        if ($workload->node_stack_id === null || $workload->stack_service === null) {
+            return;
+        }
+        DB::transaction(function () use ($workload, $previousRoutes, $requestedBy): void {
+            $stack = NodeStack::query()->withoutGlobalScopes()->lockForUpdate()->findOrFail($workload->node_stack_id);
+            $yaml = $stack->compose_parsed ?? ['services' => []];
+            $stored = $stack->variables ?? [];
+            $variables = NodeStackComposeMapper::variablesForRoutes($yaml, (string) $workload->stack_service, $stored, array_values($previousRoutes), array_values($workload->domain_routes ?? []));
+            if ($variables === $stored) {
+                return;
+            }
+            $composeDirectory = $stack->composeDirectory();
+            $sharedKeys = $this->sharedKeys($stack, [NodeStackComposeMapper::services($yaml, $stored, $composeDirectory)]);
+            $workloads = NodeWorkload::query()->withoutGlobalScopes()
+                ->where('node_stack_id', $stack->id)
+                ->whereNotNull('stack_service')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('stack_service');
+            $diff = NodeStackComposeDiff::between(
+                $stack,
+                self::asMappedBefore($stack, NodeStackComposeMapper::services($yaml, $stored, $composeDirectory, $sharedKeys)),
+                NodeStackComposeMapper::services($yaml, $variables, $composeDirectory, $sharedKeys),
+                $workloads,
+            );
+            $cluster = NodeCluster::query()->findOrFail($stack->node_cluster_id);
+            foreach ($diff->changed as $change) {
+                $this->applyChange($cluster, $change, $requestedBy);
+            }
+            $stack->update(['variables' => $variables]);
+        });
     }
 
     /**
@@ -263,8 +307,8 @@ class SyncNodeStackCompose
             return CreateClusterDockerImageWorkload::placementNode($cluster, $placement, $architectures);
         }
         $stackNodeIds = $services->flatMap(fn (NodeWorkload $workload) => $workload->nodes()->pluck('nodes.id'))->unique();
-        $candidates = $cluster->nodes()->get()
-            ->filter($allowed)
+        $candidates = $cluster->nodes()->get()->filter($allowed)->values();
+        $candidates = NodePlacementMemory::rank($candidates, NodePlacementMemory::scores($candidates))
             ->sortBy(fn (Node $node): int => $stackNodeIds->contains($node->id) ? 0 : 1)
             ->values();
         foreach ($candidates as $candidate) {

@@ -91,7 +91,7 @@ class DockerImage extends Component
                 if ($cluster->available_nodes_count === 0 && ! $cluster->nodes()->get()->contains(fn (Node $node): bool => Gate::allows('placeResource', $node))) {
                     return [];
                 }
-                $ready = in_array($cluster->network_status, ['active', 'degraded'], true) && $cluster->available_nodes_count > 0;
+                $ready = $cluster->acceptsNewResources() && $cluster->available_nodes_count > 0;
 
                 $targets = [[
                     'value' => 'cluster:'.$cluster->uuid,

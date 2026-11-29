@@ -22,6 +22,7 @@ use App\Services\NodeStack\NodeStackCompose;
 use App\Services\NodeStack\NodeStackComposeMapper;
 use App\Services\NodeStack\NodeStackGitSource;
 use App\Support\CpuArchitecture;
+use App\Support\NodePlacementMemory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -70,7 +71,7 @@ class CreateClusterStack
         if ($git !== null) {
             CreateClusterGitWorkload::ensureSource($project, $git->repository, $git->githubApp, $git->privateKey);
         }
-        if (! in_array($cluster->network_status, ['active', 'degraded'], true)) {
+        if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready.');
         }
         $yaml = NodeStackCompose::parse($compose);
@@ -163,10 +164,10 @@ class CreateClusterStack
     /**
      * The server of each service when the stack spreads across the cluster. A placement unit is
      * the services that share a volume (decision 0024), or one service. Each unit goes to the
-     * server with the fewest workloads that can take it, with the checks of a normal placement:
+     * server with the most free memory (NodePlacementMemory) that can take it, with the checks of a normal placement:
      * the CPU architectures of the unit, the capacity of the server, and, for a user without
      * team-wide access, a server where the user may place resources. The units of this stack
-     * count as workloads of their server.
+     * claim memory on their server.
      *
      * @param  list<array{service: string, image: ?string, build: ?array<string, mixed>, stack_volumes: list<array{key: string}>}>  $services  See NodeStackComposeMapper::services().
      * @return array<string, Node> By service.
@@ -178,12 +179,11 @@ class CreateClusterStack
             ->where('is_usable', true)
             ->whereIn('role', [NodeRole::WORKER, NodeRole::CONTROLLER_WORKER])
             ->onDeployableClusterNetwork()
-            ->withCount('workloads')
             ->orderBy('id')
             ->get()
             ->filter(fn (Node $node): bool => $teamWide || Gate::forUser($requestedBy)->allows('placeResource', $node))
             ->values();
-        $load = $candidates->mapWithKeys(fn (Node $node): array => [$node->id => (int) $node->workloads_count])->all();
+        $scores = NodePlacementMemory::scores($candidates);
         $placements = [];
         foreach (self::placementUnits($services) as $unit) {
             $architectures = CpuArchitecture::common(array_map(fn (array $service): ?array => $service['build'] !== null
@@ -191,7 +191,7 @@ class CreateClusterStack
                 : ReadImageArchitectures::run((string) $service['image']), $unit));
             $node = null;
             $reason = null;
-            foreach ($candidates->sortBy(fn (Node $candidate): array => [$load[$candidate->id], $candidate->id]) as $candidate) {
+            foreach (NodePlacementMemory::rank($candidates, $scores) as $candidate) {
                 try {
                     $node = CreateClusterDockerImageWorkload::placementNode($cluster, $candidate, $architectures);
 
@@ -207,7 +207,10 @@ class CreateClusterStack
                 throw new $exception((count($unit) > 1 ? "The services {$names} share a volume and must run on one server, but no server can take them." : "No server can take the service {$names}.")
                     .($reason === null ? ($teamWide ? '' : ' You may place resources only on servers where you have write access on a resource.') : " {$reason}"));
             }
-            $load[$node->id] += count($unit);
+            $scores[$node->id]['workloads'] += count($unit);
+            if ($scores[$node->id]['free_bytes'] !== null) {
+                $scores[$node->id]['free_bytes'] -= count($unit) * NodePlacementMemory::UNSTARTED_WORKLOAD_BYTES;
+            }
             foreach ($unit as $service) {
                 $placements[$service['service']] = $node;
             }
@@ -351,7 +354,7 @@ class CreateClusterStack
             throw new RuntimeException('Turn on ingress for a server of the cluster to generate the domains of this stack.');
         }
 
-        return NodeStackComposeMapper::variables($yaml, $existing, $stack->uuid, (string) $base, $cluster->supportsIngressTls() ? 'https' : 'http');
+        return NodeStackComposeMapper::variables($yaml, $existing, $stack->uuid, (string) $base, $cluster->generatedDomainScheme());
     }
 
     /**

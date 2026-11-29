@@ -6,6 +6,7 @@ use App\Actions\Node\MoveNodeWorkload;
 use App\Actions\Node\PublishNodeWorkloadPort;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\RemoveNodePublishedPort;
+use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadDomains;
 use App\Actions\Node\UpdateNodeWorkloadProxyOptions;
 use App\Actions\Node\UpdateNodeWorkloadResources;
@@ -106,12 +107,14 @@ class ClusterApplicationSettingsController extends Controller
             $proxyValues = $request->hasAny($proxyKeys)
                 ? UpdateNodeWorkloadProxyOptions::validated($workload, $request->only($proxyKeys), $user)
                 : null;
+            $previousRoutes = $workload->domain_routes ?? [];
             $changed = UpdateNodeWorkloadDomains::withLock(fn (): bool => DB::transaction(function () use ($workload, $proxyValues, $domainValues, $user): bool {
                 $proxyChanged = $proxyValues !== null && UpdateNodeWorkloadProxyOptions::apply($workload, $proxyValues);
 
                 return UpdateNodeWorkloadDomains::apply($workload, $domainValues, $user) || $proxyChanged;
             }));
             $workload->refresh();
+            SyncNodeStackCompose::make()->domainsChanged($workload, $previousRoutes, $user);
             if ($changed) {
                 NodeCluster::query()
                     ->whereKey($workload->clusterIds())

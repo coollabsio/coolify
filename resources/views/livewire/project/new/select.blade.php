@@ -693,13 +693,17 @@
             </script>
         </div>
     @endif
+    @if ($current_step === 'loading-targets')
+        <x-loading text="Loading deployment targets..." class="mt-6" />
+    @endif
     @if ($current_step === 'targets')
         <x-application.settings-section title="Select a deployment target"
             description="{{ match (true) {
                 in_array($type, ['public', 'private-gh-app', 'private-deploy-key'], true) => 'Build this Git repository on a cluster, or deploy it to a Docker server.',
                 \App\Enums\NodeDatabaseType::tryFrom((string) $type) !== null => 'Run this database on a cluster server, or on a Docker server.',
                 str_starts_with((string) $type, 'one-click-service-') => 'Run this service as a stack on a cluster server, or on a Docker server.',
-                default => 'Deploy this Docker image to a cluster or a Docker server.',
+                $type === 'docker-image' => 'Deploy this Docker image to a cluster or a Docker server.',
+                default => 'Choose the cluster or the Docker server that runs this resource.',
             } }}" flush>
             <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
                 @if ($nodesUnavailableReason !== null)
@@ -708,14 +712,14 @@
                     </x-callout>
                 @endif
                 @foreach($nodesUnavailableReason === null ? ($clusters ?? []) : [] as $cluster)
-                    @if (isset($clusterPortReasons[$cluster->uuid]))
+                    @if (isset($clusterReasons[$cluster->uuid]))
                         <div class="flex min-h-14 w-full items-center gap-3 px-4 py-3 opacity-70">
                             <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
                                 <x-reicon name="layers" class="size-4" />
                             </span>
                             <span class="min-w-0 flex-1">
                                 <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $cluster->name }}</span>
-                                <span class="block text-[11px] text-amber-700 dark:text-warning">Not available on this cluster. {{ $clusterPortReasons[$cluster->uuid] }}</span>
+                                <span class="block text-[11px] text-amber-700 dark:text-warning">{{ $clusterReasons[$cluster->uuid] }}</span>
                             </span>
                         </div>
                         @continue

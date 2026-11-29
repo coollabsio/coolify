@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\NodeOperationStatus;
 use App\Services\NodeStack\NodeStackComposeMapper;
 use App\Services\NodeStack\NodeStackGitSource;
 use App\Traits\ClearsGlobalSearchCache;
@@ -184,13 +185,14 @@ class NodeStack extends BaseModel
     /**
      * The status of the stack in the v4 service format, for `x-status-summary`: `running:<health>`
      * when every service runs (a one-time service that exited with 0 counts as done), `degraded:unhealthy`
-     * when only some do, and `exited` when none does.
+     * when only some do, `exited` when none does, and `not deployed` until a first deployment
+     * succeeds or leaves a container.
      */
     public function statusSummary(): string
     {
         $workloads = $this->workloads()->get(['id']);
         if ($workloads->isEmpty()) {
-            return 'exited';
+            return 'not deployed';
         }
         $containers = NodeContainer::query()
             ->whereIn('node_workload_id', $workloads->pluck('id'))
@@ -210,7 +212,13 @@ class NodeStack extends BaseModel
             }
         }
         if ($running === 0) {
-            return 'exited';
+            $deployed = $containers->isNotEmpty() || NodeOperation::query()
+                ->whereIn('node_workload_id', $workloads->pluck('id'))
+                ->where('command_type', 'workload.deploy.v1')
+                ->where('status', NodeOperationStatus::SUCCEEDED)
+                ->exists();
+
+            return $deployed ? 'exited' : 'not deployed';
         }
         if ($running < $workloads->count() || $health->contains('unhealthy')) {
             return 'degraded:unhealthy';

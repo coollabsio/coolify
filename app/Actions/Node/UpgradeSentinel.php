@@ -158,6 +158,7 @@ class UpgradeSentinel
                 throw new RuntimeException('Sentinel upgrades are not available on this instance.');
             }
             $startedAt = now()->startOfSecond();
+            $previousImage = $node->installedSentinelImage();
             try {
                 InstallSentinel::run($node, (string) data_get($operation->request, 'image'));
             } catch (Throwable $exception) {
@@ -169,6 +170,7 @@ class UpgradeSentinel
                 $within = CarbonInterval::seconds(self::reconnectTimeoutSeconds())->cascade()->forHumans();
                 try {
                     RollbackSentinel::run($node);
+                    $node->mergeMetadata(['sentinel_host_image' => $previousImage]);
                     $result['rolled_back'] = true;
                     $error = "Sentinel {$version} did not reconnect with its capabilities within {$within}. The previous version was restored.";
                 } catch (Throwable $exception) {

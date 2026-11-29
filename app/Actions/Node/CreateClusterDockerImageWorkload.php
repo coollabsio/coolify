@@ -16,6 +16,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Support\CpuArchitecture;
+use App\Support\NodePlacementMemory;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -49,7 +50,7 @@ class CreateClusterDockerImageWorkload
             throw new RuntimeException('The cluster does not belong to this project team.');
         }
         self::ensureMayCreate($requestedBy, $environment, $targetNode);
-        if (! in_array($cluster->network_status, ['active', 'degraded'], true)) {
+        if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready.');
         }
 
@@ -98,7 +99,7 @@ class CreateClusterDockerImageWorkload
 
     /**
      * The worker Node that a new cluster application runs on: the selected one, or the
-     * usable worker with the fewest workloads that accepts a deployment. With the CPU
+     * usable worker with the most free memory (NodePlacementMemory) that accepts a deployment. With the CPU
      * architectures of the image (ReadImageArchitectures), only a Node of one of them.
      *
      * @param  list<string>|null  $architectures  Null when they are unknown: every Node fits.
@@ -111,8 +112,6 @@ class CreateClusterDockerImageWorkload
             ->whereIn('role', [NodeRole::WORKER, NodeRole::CONTROLLER_WORKER])
             ->onDeployableClusterNetwork()
             ->with('cluster')
-            ->withCount('workloads')
-            ->orderBy('workloads_count')
             ->orderBy('id');
         if ($targetNode !== null) {
             $node = $availableNodes->whereKey($targetNode->id)->first()
@@ -123,6 +122,7 @@ class CreateClusterDockerImageWorkload
             }
         } else {
             $available = $availableNodes->get();
+            $available = NodePlacementMemory::rank($available, NodePlacementMemory::scores($available));
             $matching = $available
                 ->filter(fn (Node $candidate): bool => CpuArchitecture::mismatch($candidate, $architectures) === null);
             $fitting = $matching->filter(fn (Node $candidate): bool => $placedBy === null || Gate::forUser($placedBy)->allows('placeResource', $candidate));

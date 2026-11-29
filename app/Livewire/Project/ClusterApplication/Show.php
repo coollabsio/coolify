@@ -10,7 +10,6 @@ use App\Actions\Node\DeleteNodeVolumeCopy;
 use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
-use App\Actions\Node\DetermineWorkloadState;
 use App\Actions\Node\ImportNodeDatabase;
 use App\Actions\Node\MoveNodeWorkload;
 use App\Actions\Node\NotifyNodeReachability;
@@ -21,6 +20,7 @@ use App\Actions\Node\RemoveNodePublishedPort;
 use App\Actions\Node\RemoveNodeVolume;
 use App\Actions\Node\RollbackNodeWorkload;
 use App\Actions\Node\RunNodeDeploymentCommand;
+use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadDomains;
 use App\Actions\Node\UpdateNodeWorkloadResources;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
@@ -28,7 +28,6 @@ use App\Enums\NodeBuildStatus;
 use App\Enums\NodeOperationStatus;
 use App\Enums\NodeVolumeCopyState;
 use App\Enums\NodeWorkloadAction;
-use App\Enums\NodeWorkloadState;
 use App\Livewire\Project\Shared\ConfigurationChecker;
 use App\Models\Environment;
 use App\Models\Node;
@@ -99,8 +98,6 @@ class Show extends Component
     public ?Node $node = null;
 
     public string $status = 'Unknown';
-
-    public string $statusType = 'neutral';
 
     /** Whether any server still has a container of this application, like v4 `container_present`. */
     public bool $containerPresent = false;
@@ -456,6 +453,7 @@ class Show extends Component
             return;
         }
         $this->{$field}['host'] = $suggestedDomain;
+        $this->{$field}['scheme'] = $this->node->cluster->generatedDomainScheme();
     }
 
     public function editDomain(string $host, string $path = ''): void
@@ -552,7 +550,9 @@ class Show extends Component
     private function persistDomains(array $routes, string $errorField, array $redirects = []): bool
     {
         try {
+            $previousRoutes = $this->workload->domain_routes ?? [];
             $this->workload = UpdateNodeWorkloadDomains::run($this->workload, $routes, auth()->user(), $redirects);
+            SyncNodeStackCompose::make()->domainsChanged($this->workload, $previousRoutes, auth()->user());
         } catch (ValidationException $exception) {
             $this->addError($errorField, collect($exception->errors())->flatten()->first());
             $this->loadDomains();
@@ -1772,31 +1772,14 @@ class Show extends Component
         if ($this->workload->nodes->where('uuid', $this->moveSource)->isEmpty()) {
             $this->moveSource = $this->node?->uuid ?? '';
         }
-        // Worst state wins across servers, like the Resources page of a cluster.
-        $states = $this->workload->nodes->map(fn (Node $node): NodeWorkloadState => DetermineWorkloadState::run($node, $this->workload));
-        $state = $states->first(fn (NodeWorkloadState $state): bool => $state !== NodeWorkloadState::RUNNING)
-            ?? $states->first()
-            ?? NodeWorkloadState::UNKNOWN;
-        $this->status = str($state->value)->title()->toString();
-        $this->statusType = $state->badgeType();
-        if ($state === NodeWorkloadState::RUNNING) {
-            // Like v4: "Running (healthy)".
-            $health = $this->workload->observedHealth();
-            if ($health !== null) {
-                $this->status .= " ({$health})";
-                $this->statusType = $health === 'healthy' ? 'success' : 'warning';
-            }
-        }
+        [$state, $health] = array_pad(explode(':', $this->workload->statusSummary(), 2), 2, null);
+        // Like v4: "Running (healthy)".
+        $this->status = str($state)->title()->toString().($health === null ? '' : " ({$health})");
         $this->containerPresent = NodeContainer::query()
             ->where('node_workload_id', $this->workload->id)
             ->whereIn('node_id', $this->workload->nodes->modelKeys())
             ->where('is_managed', true)
             ->exists();
-        // A new application is created stopped and has no container until its first deployment, like v4 shows it.
-        if (! $this->containerPresent && $this->workload->isExited()) {
-            $this->status = 'Exited';
-            $this->statusType = 'error';
-        }
     }
 
     private function loadDatabase(): void

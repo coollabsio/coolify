@@ -346,14 +346,18 @@ class Node extends BaseModel
             ->whereHas('cluster', fn (Builder $query) => $query->whereColumn('node_clusters.desired_revision', 'nodes.network_applied_revision'));
     }
 
-    /** Nodes in an active cluster network, or converged Nodes in a degraded one. */
+    /**
+     * Nodes that a new resource can be placed on: the cluster accepts new resources, and the Node
+     * applied a network revision and did not fail or drift since. A Node that waits for a newer
+     * revision counts, because its network works and a deployment waits for the revision.
+     */
     public function scopeOnDeployableClusterNetwork(Builder $query): Builder
     {
-        return $query->where(fn (Builder $query) => $query
-            ->whereHas('cluster', fn (Builder $query) => $query->where('network_status', 'active'))
-            ->orWhere(fn (Builder $query) => $query
-                ->whereHas('cluster', fn (Builder $query) => $query->where('network_status', 'degraded'))
-                ->networkConverged()));
+        return $query
+            ->whereHas('cluster', fn (Builder $query) => $query->acceptingNewResources())
+            ->whereNotNull('nodes.network_applied_revision')
+            ->whereNull('nodes.network_error')
+            ->where(fn (Builder $query) => $query->whereNull('nodes.network_status')->orWhere('nodes.network_status', '!=', 'error'));
     }
 
     public function supportsCapability(string $capability): ?bool
@@ -434,10 +438,17 @@ class Node extends BaseModel
         return is_string($version) && $version !== '' ? $version : null;
     }
 
-    /** @param array{version: string}|null $release */
+    public function installedSentinelImage(): ?string
+    {
+        $image = data_get($this->metadata, 'sentinel_host_image');
+
+        return is_string($image) && $image !== '' ? $image : null;
+    }
+
+    /** @param array{version: string, image?: string}|null $release */
     public function needsSentinelUpgrade(?array $release): bool
     {
-        return FetchLatestSentinelRelease::isUpgradeAvailable($this->runningSentinelVersion(), $release);
+        return FetchLatestSentinelRelease::isUpgradeAvailable($this->runningSentinelVersion(), $release, $this->installedSentinelImage());
     }
 
     public function restartSentinel(): ?string

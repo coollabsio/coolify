@@ -3,12 +3,14 @@
 namespace App\Models;
 
 use App\Actions\Node\BuildNodeClusterIngressRoutes;
+use App\Actions\Node\DetermineWorkloadState;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Enums\NodeContainerSlot;
 use App\Enums\NodeDatabaseType;
 use App\Enums\NodeOperationStatus;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Enums\NodeWorkloadSourceType;
+use App\Enums\NodeWorkloadState;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\HealthCheckCommand;
 use App\Support\NodeImages;
@@ -803,6 +805,34 @@ class NodeWorkload extends BaseModel
                 $variable->key => (string) $variable->get_real_environment_variables_with_server($variable->value, $this),
             ])
             ->all();
+    }
+
+    /**
+     * The status in the v4 format, for `x-status-summary`: `running:<health>`, a state of
+     * `NodeWorkloadState` (the worst one across its servers), `exited` when it is stopped and has
+     * no container, and `not deployed` until its first deployment succeeds or leaves a container.
+     */
+    public function statusSummary(): string
+    {
+        $nodes = $this->nodes()->get();
+        $hasContainer = NodeContainer::query()
+            ->where('node_workload_id', $this->id)
+            ->whereIn('node_id', $nodes->modelKeys())
+            ->where('is_managed', true)
+            ->exists();
+        if (! $hasContainer && $this->deployedRevision() === null) {
+            return 'not deployed';
+        }
+        if (! $hasContainer && $this->isExited()) {
+            return 'exited';
+        }
+        $states = $nodes->map(fn (Node $node): NodeWorkloadState => DetermineWorkloadState::run($node, $this));
+        $state = $states->first(fn (NodeWorkloadState $state): bool => $state !== NodeWorkloadState::RUNNING)
+            ?? $states->first()
+            ?? NodeWorkloadState::UNKNOWN;
+        $health = $state === NodeWorkloadState::RUNNING ? $this->observedHealth() : null;
+
+        return $health === null ? $state->value : "{$state->value}:{$health}";
     }
 
     public function deployedRevision(): ?NodeWorkloadRevision

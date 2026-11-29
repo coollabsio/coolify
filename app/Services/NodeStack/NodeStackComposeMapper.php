@@ -53,8 +53,9 @@ class NodeStackComposeMapper
      * The version of the mapping that a stack stores in `compose_mapping_version`. Version 2 maps
      * `deploy.resources` (decision 0028). Before it, the services of a file got no resources.
      * Version 3 maps `cap_drop`, which version 2 ignored, and the host paths of decision 0036.
+     * Version 4 has no container port in the value of `SERVICE_URL_<NAME>_<PORT>`.
      */
-    public const MAPPING_VERSION = 3;
+    public const MAPPING_VERSION = 4;
 
     public const ULIMIT_NAMES = ['nofile', 'nproc', 'memlock', 'core', 'stack', 'msgqueue', 'sigpending', 'rtprio'];
 
@@ -95,9 +96,10 @@ class NodeStackComposeMapper
                 $host = $domain($name).$path;
                 $variables["SERVICE_FQDN_{$name}"] ??= $host;
                 $variables["SERVICE_URL_{$name}"] ??= "{$scheme}://{$host}";
+                // The port of the key is the container port of the route, not a part of the public URL.
                 if ($parsed['has_port']) {
-                    $variables["SERVICE_FQDN_{$name}_{$parsed['port']}"] ??= "{$host}:{$parsed['port']}";
-                    $variables["SERVICE_URL_{$name}_{$parsed['port']}"] ??= "{$scheme}://{$host}:{$parsed['port']}";
+                    $variables["SERVICE_FQDN_{$name}_{$parsed['port']}"] = $variables["SERVICE_FQDN_{$name}"];
+                    $variables["SERVICE_URL_{$name}_{$parsed['port']}"] = $variables["SERVICE_URL_{$name}"];
                 }
             }
         }
@@ -794,28 +796,84 @@ class NodeStackComposeMapper
     private static function routes(array $service, array $variables): array
     {
         $routes = [];
-        foreach (self::environment($service) as $key => $value) {
-            $prefix = str_starts_with($key, 'SERVICE_URL_') ? 'SERVICE_URL_' : (str_starts_with($key, 'SERVICE_FQDN_') ? 'SERVICE_FQDN_' : null);
-            if ($prefix === null) {
-                continue;
-            }
-            $parsed = parseServiceEnvironmentVariable($key);
-            $name = $parsed['has_port'] ? str($key)->after($prefix)->beforeLast('_')->value() : str($key)->after($prefix)->value();
+        foreach (self::domainKeys($service) as ['name' => $name, 'port' => $port, 'path' => $path]) {
             $host = str($variables["SERVICE_FQDN_{$name}"] ?? '')->before('/')->value();
             if ($host === '') {
                 continue;
             }
-            $path = is_string($value) && str_starts_with($value, '/') && $value !== '/' ? rtrim($value, '/') : '';
             $routes[$host.$path] = [
                 'scheme' => str($variables["SERVICE_URL_{$name}"] ?? 'http://')->before('://')->value(),
                 'host' => $host,
-                'port' => (int) ($parsed['port'] ?? 80),
+                'port' => (int) ($port ?? 80),
                 'path' => $path,
                 'noindex' => false,
             ];
         }
 
         return array_values($routes);
+    }
+
+    /**
+     * The `SERVICE_URL_<NAME>[_<PORT>]` and `SERVICE_FQDN_<NAME>[_<PORT>]` keys of the service.
+     *
+     * @param  array<string, mixed>  $service
+     * @return list<array{name: string, port: ?string, path: string}>
+     */
+    private static function domainKeys(array $service): array
+    {
+        $keys = [];
+        foreach (self::environment($service) as $key => $value) {
+            $prefix = str_starts_with($key, 'SERVICE_URL_') ? 'SERVICE_URL_' : (str_starts_with($key, 'SERVICE_FQDN_') ? 'SERVICE_FQDN_' : null);
+            if ($prefix === null) {
+                continue;
+            }
+            $parsed = parseServiceEnvironmentVariable($key);
+            $keys[] = [
+                'name' => $parsed['has_port'] ? str($key)->after($prefix)->beforeLast('_')->value() : str($key)->after($prefix)->value(),
+                'port' => $parsed['port'],
+                'path' => is_string($value) && str_starts_with($value, '/') && $value !== '/' ? rtrim($value, '/') : '',
+            ];
+        }
+
+        return $keys;
+    }
+
+    /**
+     * The variables of the stack after a user changed the domains of a service, like the v4 parser
+     * updates `SERVICE_URL_*` from the FQDN of the service: the URL and the FQDN of each name that
+     * the service declares follow the route that replaced the route of the name. That is the route
+     * with the same host and path, else the route at the same position when no route was added or
+     * removed. A name whose route was removed keeps its values.
+     *
+     * @param  array<string, mixed>  $yaml
+     * @param  array<string, string>  $variables
+     * @param  list<array{scheme: string, host: string, path: string}>  $previousRoutes
+     * @param  list<array{scheme: string, host: string, path: string}>  $routes
+     * @return array<string, string>
+     */
+    public static function variablesForRoutes(array $yaml, string $service, array $variables, array $previousRoutes, array $routes): array
+    {
+        $declared = $yaml['services'][$service] ?? null;
+        $at = fn (array $list, string $host, string $path): ?int => array_find_key($list, fn (array $route): bool => $route['host'] === $host && $route['path'] === $path);
+        foreach (self::domainKeys(is_array($declared) ? $declared : []) as ['name' => $name, 'port' => $port, 'path' => $path]) {
+            $host = str($variables["SERVICE_FQDN_{$name}"] ?? '')->before('/')->value();
+            $position = $at($previousRoutes, $host, $path);
+            if ($host === '' || $position === null) {
+                continue;
+            }
+            $route = $routes[$at($routes, $host, $path) ?? (count($routes) === count($previousRoutes) ? $position : -1)] ?? null;
+            if ($route === null) {
+                continue;
+            }
+            $variables["SERVICE_FQDN_{$name}"] = $route['host'].$route['path'];
+            $variables["SERVICE_URL_{$name}"] = "{$route['scheme']}://{$route['host']}{$route['path']}";
+            if ($port !== null) {
+                $variables["SERVICE_FQDN_{$name}_{$port}"] = $variables["SERVICE_FQDN_{$name}"];
+                $variables["SERVICE_URL_{$name}_{$port}"] = $variables["SERVICE_URL_{$name}"];
+            }
+        }
+
+        return $variables;
     }
 
     /**

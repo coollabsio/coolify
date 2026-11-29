@@ -53,7 +53,7 @@ class CreateClusterGitWorkload
         }
         CreateClusterDockerImageWorkload::ensureMayCreate($requestedBy, $environment, $targetNode);
         self::ensureSource($project, $repository, $githubApp, $privateKey);
-        if (! in_array($cluster->network_status, ['active', 'degraded'], true)) {
+        if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready.');
         }
 
