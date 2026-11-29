@@ -208,7 +208,7 @@ class Previews extends Component
     public function delete(string $previewUuid): void
     {
         try {
-            $preview = $this->preview($previewUuid);
+            $preview = $this->preview($previewUuid, 'delete');
             RemoveNodePreview::run($preview, auth()->user());
             $this->dispatch('success', "The preview of pull request #{$preview->pull_request_id} is being deleted.");
         } catch (Throwable $exception) {

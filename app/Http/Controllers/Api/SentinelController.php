@@ -301,10 +301,12 @@ class SentinelController extends Controller
 
         $token = substr($authorization, 7);
         try {
-            $payload = json_decode(decrypt($token), true);
+            // Tokens are encrypt(json) values. Unserialize them without classes: the endpoint has no login yet.
+            $decrypted = unserialize(decrypt($token, false), ['allowed_classes' => false]);
         } catch (Exception) {
             return null;
         }
+        $payload = is_string($decrypted) ? json_decode($decrypted, true) : null;
 
         $nodeUuid = data_get($payload, 'node_uuid');
         if (! is_string($nodeUuid) || $nodeUuid === '') {

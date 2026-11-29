@@ -182,6 +182,14 @@ it('does not accept a legacy server token for node assignment', function () {
     requestSentinelAssignment($server->settings->sentinel_token)->assertUnauthorized();
 });
 
+it('refuses a Node token whose encrypted payload is not a JSON string', function () {
+    // The endpoint has no login: it reads the payload without restoring PHP objects.
+    $token = encrypt(new ArrayObject(['node_uuid' => $this->node->uuid]));
+    $this->node->forceFill(['sentinel_token' => $token])->save();
+
+    requestSentinelAssignment($token)->assertUnauthorized();
+});
+
 it('serves assignments in production over TLS', function () {
     config()->set('app.env', 'production');
     config()->set('constants.flux.public_url', 'https://flux.example.com:7443');
