@@ -10,9 +10,12 @@
                 <x-forms.button type="submit" isHighlighted>Create application</x-forms.button>
             </div>
             <div class="application-settings-section-body space-y-4">
-                <x-forms.listbox id="deploymentTarget" label="Deployment target" required
-                    helper="Choose automatic cluster placement, a specific cluster server, or the selected Docker server."
-                    placeholder="Select a deployment target" :options="$deploymentTargets" />
+                {{-- With Nodes off, the target is the Docker server of the URL, as in v4. --}}
+                @if (nodesEnabled())
+                    <x-forms.listbox id="deploymentTarget" label="Deployment target" required
+                        helper="Choose automatic cluster placement, a specific cluster server, or the selected Docker server."
+                        placeholder="Select a deployment target" :options="$deploymentTargets" />
+                @endif
                 <x-forms.input id="imageName" label="Image name"
                     placeholder="nginx, ghcr.io/user/app:v1.2.3, or nginx:stable@sha256:…"
                     helper="Paste a complete image reference, or enter a name and use one of the optional fields below."
@@ -29,10 +32,12 @@
                         placeholder="59e02939b1bf39f16c93138a28727aec…"
                         helper="Use the 64-character digest without the sha256: prefix." />
                 </div>
-                <div x-cloak x-show="/^(cluster|node):/.test($wire.deploymentTarget ?? '')">
-                    <x-forms.input id="name" label="Name" placeholder="Defaults to the image name, for example nginx"
-                        helper="Leave empty to name the application after the image." />
-                </div>
+                @if (nodesEnabled())
+                    <div x-cloak x-show="/^(cluster|node):/.test($wire.deploymentTarget ?? '')">
+                        <x-forms.input id="name" label="Name" placeholder="Defaults to the image name, for example nginx"
+                            helper="Leave empty to name the application after the image." />
+                    </div>
+                @endif
             </div>
         </section>
     </form>
