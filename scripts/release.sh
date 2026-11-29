@@ -175,20 +175,36 @@ print_notes() {
 	local section entries
 	for section in "${SECTIONS[@]}"; do
 		entries="$(awk -v section="$section" '
-			FNR == 1 { fences = 0; type = ""; breaking = 0; summary = "" }
+			function add(i) {
+				if (entry == "") return
+				if (order != "") {
+					for (i = count++; i > 0 && orders[i - 1] > order + 0; i--) {
+						orders[i] = orders[i - 1]
+						ordered[i] = ordered[i - 1]
+					}
+					orders[i] = order + 0
+					ordered[i] = entry
+				} else if (summary ~ / from [^ ]*[0-9][^ ]* to [^ ]*[0-9][^ ]*$/) bumps = bumps entry
+				else entries = entries entry
+				entry = ""
+			}
+			FNR == 1 { add(); fences = 0; type = ""; breaking = 0; order = ""; summary = "" }
 			fences < 2 {
 				if ($0 == "---") fences++
 				else if ($1 == "type:") type = $2
+				else if ($1 == "order:") order = $2
 				else if ($0 == "breaking: true") breaking = 1
 				next
 			}
 			NF && tolower(section) == (breaking ? "breaking changes" : type) {
 				if (summary == "") summary = $0
-				entry = (/^- / ? "  " : "- ") $0 "\n"
-				if (summary ~ / from [^ ]*[0-9][^ ]* to [^ ]*[0-9][^ ]*$/) bumps = bumps entry
-				else entries = entries entry
+				entry = entry (/^- / ? "  " : "- ") $0 "\n"
 			}
-			END { printf "%s%s", entries, bumps }
+			END {
+				add()
+				for (i = 0; i < count; i++) printf "%s", ordered[i]
+				printf "%s%s", entries, bumps
+			}
 		' "$CHANGE_DIRECTORY"/*.md)"
 		[ -z "$entries" ] || printf '### %s\n\n%s\n\n' "$section" "$entries"
 	done
