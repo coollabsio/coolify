@@ -1042,6 +1042,9 @@ class Application extends BaseModel
     {
         return Attribute::make(
             get: function () {
+                if (! $this->git_based()) {
+                    return null;
+                }
                 $base_dir = $this->base_directory ?? '/';
                 if (! is_null($this->source?->html_url) && ! is_null($this->git_repository) && ! is_null($this->git_branch)) {
                     if ($this->source instanceof GiteaApp) {
@@ -1071,6 +1074,9 @@ class Application extends BaseModel
     {
         return Attribute::make(
             get: function () {
+                if (! $this->git_based()) {
+                    return null;
+                }
                 if (! is_null($this->source?->html_url) && ! is_null($this->git_repository) && ! is_null($this->git_branch)) {
                     return "{$this->sourceRepositoryUrl()}/settings/hooks";
                 }
@@ -1088,6 +1094,9 @@ class Application extends BaseModel
     {
         return Attribute::make(
             get: function () {
+                if (! $this->git_based()) {
+                    return null;
+                }
                 if (! is_null($this->source?->html_url) && ! is_null($this->git_repository) && ! is_null($this->git_branch)) {
                     if ($this->source instanceof GiteaApp) {
                         return "{$this->sourceRepositoryUrl()}/commits/branch/{$this->git_branch}";
@@ -1120,6 +1129,10 @@ class Application extends BaseModel
 
     public function gitCommitLink($link): ?string
     {
+        if (! $this->git_based()) {
+            return null;
+        }
+
         if (! is_null(data_get($this, 'source.html_url')) && ! is_null(data_get($this, 'git_repository')) && ! is_null(data_get($this, 'git_branch'))) {
             if (str($this->source->html_url)->contains('bitbucket')) {
                 return "{$this->sourceRepositoryUrl()}/commits/{$link}";
