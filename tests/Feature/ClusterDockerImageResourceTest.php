@@ -32,6 +32,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportRedirects\Redirector;
 use Livewire\Livewire;
@@ -41,6 +42,9 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     InstanceSettings::forceCreate(['id' => 0]);
     setNodesEnabled(true);
+    // No registry calls: an unreadable image fits every server, unless a test mocks the architectures.
+    Http::preventStrayRequests();
+    Http::fake(['*' => Http::response(null, 503)]);
     $this->user = User::factory()->create();
     $this->team = $this->user->teams()->firstOrFail();
     $this->team->update(['show_boarding' => false]);
