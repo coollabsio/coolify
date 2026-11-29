@@ -1,5 +1,6 @@
 ---
 type: added
+order: 1
 ---
 A `Replicas` setting on the `Scaling` page of an application, to run up to 20 containers on one server with Docker Compose replicas
 

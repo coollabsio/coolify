@@ -1,5 +1,6 @@
 ---
 type: added
+order: 5
 ---
 Logs of removed containers on the `Logs` page, saved by Sentinel on the server
 

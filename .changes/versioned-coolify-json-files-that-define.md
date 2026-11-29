@@ -1,5 +1,6 @@
 ---
 type: added
+order: 3
 ---
 Versioned `coolify.json` files that define the resources of a project environment
 

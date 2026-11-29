@@ -1,5 +1,6 @@
 ---
 type: added
+order: 2
 ---
 A `Load balancer` section on the `Scaling` page of an application, to choose how the proxy shares the requests between the replicas
 
