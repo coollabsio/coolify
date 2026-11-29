@@ -194,9 +194,12 @@ trait StartsClusterWebhookBuilds
             $query->where('github_app_id', $githubAppId);
         }
 
-        return $this->manualWebhookApplications($query, $fullName)
+        $workloads = $this->manualWebhookApplications($query, $fullName)
             ->filter(fn (NodeWorkload $workload): bool => $workload->buildsFromGit())
             ->values();
+
+        // Turning Nodes off blocks new cluster work, so webhooks build only v4 applications.
+        return $workloads->isEmpty() || nodesEnabled() ? $workloads : collect();
     }
 
     /**

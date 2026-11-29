@@ -446,6 +446,10 @@ class DeployController extends Controller
         foreach ($uuids as $uuid) {
             $resource = getResourceByUuid($uuid, $teamId)
                 ?? NodeWorkload::query()->where('uuid', $uuid)->where('team_id', $teamId)->first();
+            // Cluster applications do not exist while Nodes are off.
+            if ($resource instanceof NodeWorkload && ! nodesEnabled()) {
+                $resource = null;
+            }
             if ($resource instanceof NodeWorkload) {
                 $result = $this->deployClusterWorkload($resource, $pr, $dockerTag);
                 $deployments->push(array_filter(['message' => $result['message'], 'resource_uuid' => $uuid, 'deployment_uuid' => $result['deployment_uuid']]));

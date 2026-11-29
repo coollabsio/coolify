@@ -730,7 +730,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
-    Route::post('/upload/cluster-database/{workloadUuid}', [NodeDatabaseUploadController::class, 'upload'])->name('upload.cluster-database');
+    Route::post('/upload/cluster-database/{workloadUuid}', [NodeDatabaseUploadController::class, 'upload'])->name('upload.cluster-database')->middleware('nodes.enabled');
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');
