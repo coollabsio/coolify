@@ -12,6 +12,8 @@ use App\Models\NodeOperation;
 use App\Models\NodeWorkload;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
@@ -28,6 +30,9 @@ beforeEach(function () {
     config()->set('constants.flux.signing_private_key', base64_encode(sodium_crypto_sign_secretkey($keyPair)));
     config()->set('constants.flux.signing_public_key', base64_encode(sodium_crypto_sign_publickey($keyPair)));
     config()->set('constants.flux.issuer', 'coolify-dev');
+    config()->set('constants.flux.internal_url', 'http://flux-internal:7080');
+    config()->set('constants.flux.internal_token', 'internal-secret');
+    Http::fake(['flux-internal:7080/v1/servers/revoke' => Http::response(null, 204)]);
 
     $this->user = User::factory()->create();
     $this->team = $this->user->teams()->firstOrFail();
@@ -160,4 +165,44 @@ it('denies admins of another team', function () {
     $outsider = User::factory()->create();
     expect($outsider->can('manageSentinel', $this->node))->toBeFalse()
         ->and($outsider->can('delete', $this->node))->toBeFalse();
+});
+
+function assertFluxRevoked(string $nodeUuid): void
+{
+    Http::assertSent(fn (Request $request): bool => $request->url() === 'http://flux-internal:7080/v1/servers/revoke'
+        && $request->hasHeader('Authorization', 'Bearer internal-secret')
+        && $request['server_id'] === $nodeUuid);
+}
+
+it('revokes the Flux credentials of the previous token after a rotation', function () {
+    InstallSentinel::shouldRun()->once()->andReturn('ok');
+
+    RotateSentinelToken::run($this->node);
+
+    assertFluxRevoked($this->node->uuid);
+});
+
+it('keeps the Flux credentials when the rotation fails', function () {
+    InstallSentinel::shouldRun()->once()->andThrow(new RuntimeException('ssh failed'));
+
+    expect(fn () => RotateSentinelToken::run($this->node))->toThrow(RuntimeException::class);
+
+    Http::assertNothingSent();
+});
+
+it('revokes the Flux credentials of a deleted node', function () {
+    Livewire::test(Show::class, ['node_uuid' => $this->node->uuid])
+        ->call('deleteNode', 'password')
+        ->assertRedirect(route('server.index'));
+
+    assertFluxRevoked($this->node->uuid);
+});
+
+it('still rotates the token when Flux cannot revoke the credentials', function () {
+    Http::fake(['flux-internal:7080/v1/servers/revoke' => Http::response('not found', 404)]);
+    InstallSentinel::shouldRun()->once()->andReturn('ok');
+
+    RotateSentinelToken::run($this->node);
+
+    expect($this->node->fresh()->sentinel_token)->not->toBe($this->token);
 });

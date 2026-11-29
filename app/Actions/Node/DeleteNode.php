@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Actions\Sentinel\RevokeFluxCredentials;
 use App\Models\Node;
 use App\Models\NodeVolume;
 use App\Models\NodeVolumeCopy;
@@ -58,6 +59,7 @@ class DeleteNode
         if (! $deleted) {
             throw new DomainException(self::IN_USE_ERROR);
         }
+        RevokeFluxCredentials::run($node->uuid);
     }
 
     /**

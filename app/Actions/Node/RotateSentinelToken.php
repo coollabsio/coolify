@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Actions\Sentinel\RevokeFluxCredentials;
 use App\Enums\NodeOperationStatus;
 use App\Models\Node;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -37,5 +38,7 @@ class RotateSentinelToken
 
             throw $exception;
         }
+        // After the reinstall: a refused credential sends the running Sentinel for a new assignment with its token.
+        RevokeFluxCredentials::run($node->uuid);
     }
 }
