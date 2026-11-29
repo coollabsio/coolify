@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
 Servers as a scope of API tokens on the `Keys & Tokens` > `API Tokens` page
 

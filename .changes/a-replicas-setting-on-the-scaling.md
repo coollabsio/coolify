@@ -1,6 +1,7 @@
 ---
 type: added
 order: 1
+version: 4.8.0-rc.1
 ---
 A `Replicas` setting on the `Scaling` page of an application, to run up to 20 containers on one server with Docker Compose replicas ([#3862](https://github.com/coollabsio/coolify/discussions/3862))
 

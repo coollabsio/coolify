@@ -1,5 +1,6 @@
 ---
 type: security
+version: 4.8.0-rc.1
 ---
 Required an admin approval for each commit of a fork pull request before its preview deploys
 

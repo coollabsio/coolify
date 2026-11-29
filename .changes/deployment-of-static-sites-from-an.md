@@ -1,6 +1,7 @@
 ---
 type: added
 order: 4
+version: 4.8.0-rc.1
 ---
 Deployment of static sites from an uploaded `.tar`, `.tar.gz`, or `.tgz` archive, with the `Static Site (Upload)` resource type and the API
 

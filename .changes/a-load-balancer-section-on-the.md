@@ -1,6 +1,7 @@
 ---
 type: added
 order: 2
+version: 4.8.0-rc.1
 ---
 A `Load balancer` section on the `Scaling` page of an application, to choose how the proxy shares the requests between the replicas
 

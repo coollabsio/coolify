@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
 `POST /api/v1/servers/{uuid}/exec` and `POST /api/v1/applications/{uuid}/exec` endpoints that run a one-shot shell command on a server or in an application container
 

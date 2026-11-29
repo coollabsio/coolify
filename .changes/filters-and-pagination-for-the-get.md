@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
 Filters and pagination for the `GET /api/v1/applications`, `GET /api/v1/databases`, and `GET /api/v1/services` API endpoints ([#5567](https://github.com/coollabsio/coolify/issues/5567))
 

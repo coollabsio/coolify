@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
 Starred pages in the resource menus of applications, services, databases, and servers
 

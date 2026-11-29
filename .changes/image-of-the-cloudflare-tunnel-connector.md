@@ -1,5 +1,6 @@
 ---
 type: changed
+version: 4.8.0-rc.1
 ---
 Image of the Cloudflare Tunnel integration to `peakimages/cloudflared`, which is more secure and a third of the size of `cloudflare/cloudflared`
 

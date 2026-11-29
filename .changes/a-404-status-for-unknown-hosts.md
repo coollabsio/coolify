@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
 A `Status for unknown hosts` setting on the `Proxy` page, to answer unknown domains with 404 instead of 503
 
