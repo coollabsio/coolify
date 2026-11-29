@@ -824,9 +824,10 @@
             </div>
     </div>
 
-    {{-- Create resource modals: always mounted with stable Livewire keys so
-         Alpine teleport can open them. Do not loop @livewire() — Livewire
-         ignores a third positional key arg and collides component ids. --}}
+    {{-- Create resource modals: placed with stable Livewire keys so Alpine
+         teleport can open them. Do not loop @livewire() — Livewire ignores a
+         third positional key arg and collides component ids. The forms are lazy:
+         they load when their modal first shows, not on every page. --}}
     @php
         $createModalShell = 'application-settings-form application-settings-section relative max-h-[calc(100dvh-2rem)] w-full lg:w-auto lg:min-w-2xl lg:max-w-4xl';
         $createModalClose = 'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg';
@@ -837,10 +838,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -866,7 +870,7 @@
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:project.add-empty key="create-modal-project" />
+                            <livewire:project.add-empty key="create-modal-project" lazy />
                         </div>
                     </div>
                 </div>
@@ -879,10 +883,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -908,7 +915,7 @@
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:team.create key="create-modal-team" />
+                            <livewire:team.create key="create-modal-team" lazy />
                         </div>
                     </div>
                 </div>
@@ -921,10 +928,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -950,7 +960,7 @@
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:storage.create key="create-modal-storage" />
+                            <livewire:storage.create key="create-modal-storage" lazy />
                         </div>
                     </div>
                 </div>
@@ -963,10 +973,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -992,7 +1005,7 @@
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:security.private-key.create key="create-modal-private-key" />
+                            <livewire:security.private-key.create key="create-modal-private-key" lazy />
                         </div>
                     </div>
                 </div>
@@ -1005,10 +1018,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -1034,7 +1050,7 @@
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:source.github.create key="create-modal-source" />
+                            <livewire:source.github.create key="create-modal-source" lazy />
                         </div>
                     </div>
                 </div>

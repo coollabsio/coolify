@@ -210,6 +210,8 @@ describe('GET canvas', function () {
     test('does not run more queries for more applications', function () {
         environmentCanvasActingAs($this->admin, $this->team);
         $countQueries = function (): int {
+            // Each real request starts with fresh request-scoped services, such as the access resolver cache.
+            app()->forgetScopedInstances();
             DB::flushQueryLog();
             DB::enableQueryLog();
             $this

@@ -58,6 +58,9 @@ class AccessResolver
     /** @var array<string, AccessGrants> */
     private array $layers = [];
 
+    /** @var array<int, array{0: int, 1: int}|null> team and project of each located environment */
+    private array $environmentLocations = [];
+
     private bool $resolving = false;
 
     private int $unscopedDepth = 0;
@@ -89,6 +92,7 @@ class AccessResolver
     public function flush(): void
     {
         $this->layers = [];
+        $this->environmentLocations = [];
     }
 
     /**
@@ -485,22 +489,29 @@ class AccessResolver
             return null;
         }
 
-        $this->resolving = true;
-        try {
-            $environment = Environment::withoutGlobalScope(VisibleThroughAccessGrants::class)
-                ->with(['project' => fn ($query) => $query->withoutGlobalScope(VisibleThroughAccessGrants::class)])
-                ->find($environmentId);
-        } finally {
-            $this->resolving = false;
+        if (! array_key_exists($environmentId, $this->environmentLocations)) {
+            $this->resolving = true;
+            try {
+                $environment = Environment::withoutGlobalScope(VisibleThroughAccessGrants::class)
+                    ->with(['project' => fn ($query) => $query->withoutGlobalScope(VisibleThroughAccessGrants::class)])
+                    ->find($environmentId);
+            } finally {
+                $this->resolving = false;
+            }
+
+            $this->environmentLocations[$environmentId] = $environment?->project === null
+                ? null
+                : [$environment->project->team_id, $environment->project_id];
         }
 
-        if ($environment?->project === null) {
+        $location = $this->environmentLocations[$environmentId];
+        if ($location === null) {
             return null;
         }
 
         $resourceUuid = $target instanceof Environment ? null : $target->getAttribute('uuid');
 
-        return [$environment->project->team_id, $environment->project_id, $environment->id, $resourceUuid];
+        return [$location[0], $location[1], (int) $environmentId, $resourceUuid];
     }
 
     /**

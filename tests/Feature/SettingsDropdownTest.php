@@ -65,3 +65,47 @@ it('opens the changelog modal when there are no entries', function () {
         ->call('openWhatsNewModal')
         ->assertSet('showWhatsNewModal', true);
 });
+
+it('does not load or render the changelog until the modal opens', function () {
+    $user = new User(['email' => 'test@example.com']);
+    $user->id = 1;
+
+    Auth::setUser($user);
+
+    $service = new class extends ChangelogService
+    {
+        public int $entryLoads = 0;
+
+        public function getEntriesForUser(User $user): Collection
+        {
+            $this->entryLoads++;
+
+            return collect([
+                (object) [
+                    'tag_name' => 'v1.0.0',
+                    'title' => 'Test Release',
+                    'content' => 'Release notes',
+                    'content_html' => '<p>Release notes</p>',
+                    'published_at' => Carbon::parse('2026-05-01'),
+                    'is_read' => false,
+                ],
+            ]);
+        }
+
+        public function getUnreadCountForUser(User $user): int
+        {
+            return 1;
+        }
+    };
+    app()->instance(ChangelogService::class, $service);
+
+    $component = Livewire::test(SettingsDropdown::class, ['trigger' => 'account-menu'])
+        ->assertDontSee('Test Release')
+        ->assertDontSee('Release notes');
+
+    expect($service->entryLoads)->toBe(0);
+
+    $component->call('openWhatsNewModal')->assertSee('Test Release');
+
+    expect($service->entryLoads)->toBe(1);
+});

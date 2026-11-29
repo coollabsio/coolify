@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\ReiconSpriteController;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
@@ -33,6 +34,10 @@ class RouteServiceProvider extends ServiceProvider
 
             Route::prefix('webhooks')
                 ->group(base_path('routes/webhooks.php'));
+
+            // Outside the web group: the icon sprite needs no session, and the redirects of
+            // that group (password reset, onboarding, two-factor) would break every icon.
+            Route::get('/reicons.svg', ReiconSpriteController::class)->name('reicons');
 
             Route::middleware('web')
                 ->group(base_path('routes/web.php'));

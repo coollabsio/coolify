@@ -1785,6 +1785,64 @@ $siteAddress {
     }
 
     /**
+     * The number of resources of each server, as `definedResources()->count()` counts them, with a fixed number
+     * of count queries for all servers instead of loading every resource of every server.
+     *
+     * @param  Collection<int, Server>  $servers
+     * @return array<int, int> server ID => resource count
+     */
+    public static function definedResourceCounts(Collection $servers): array
+    {
+        $serverIds = $servers->pluck('id');
+        $counts = array_fill_keys($serverIds->all(), 0);
+        $serverOfDestination = [
+            StandaloneDocker::class => StandaloneDocker::whereIn('server_id', $serverIds)->pluck('server_id', 'id'),
+            SwarmDocker::class => SwarmDocker::whereIn('server_id', $serverIds)->pluck('server_id', 'id'),
+        ];
+        $models = [Application::class, StandalonePostgresql::class, StandaloneRedis::class, StandaloneMongodb::class, StandaloneMysql::class,
+            StandaloneMariadb::class, StandaloneKeydb::class, StandaloneDragonfly::class, StandaloneClickhouse::class, StandaloneSqlite::class];
+
+        foreach ($models as $model) {
+            foreach ($serverOfDestination as $destinationType => $serverOf) {
+                if ($serverOf->isEmpty()) {
+                    continue;
+                }
+                // withRelations (Application) adds count subqueries that PostgreSQL rejects in a GROUP BY.
+                $model::query()
+                    ->withoutGlobalScope('withRelations')
+                    ->where('destination_type', $destinationType)
+                    ->whereIn('destination_id', $serverOf->keys())
+                    ->when($model === StandalonePostgresql::class, fn ($query) => $query->whereKeyNot(0))
+                    ->toBase()
+                    ->selectRaw('destination_id, count(*) as aggregate')
+                    ->groupBy('destination_id')
+                    ->pluck('aggregate', 'destination_id')
+                    ->each(function ($count, $destinationId) use ($serverOf, &$counts) {
+                        $counts[$serverOf[$destinationId]] += (int) $count;
+                    });
+            }
+        }
+
+        $additional = DB::table('additional_destinations')->whereIn('server_id', $serverIds)->get(['server_id', 'application_id']);
+        $existingApplicationIds = Application::whereIn('id', $additional->pluck('application_id')->unique())->pluck('id')->flip();
+        foreach ($additional as $row) {
+            if ($existingApplicationIds->has($row->application_id)) {
+                $counts[$row->server_id]++;
+            }
+        }
+
+        Service::query()->whereIn('server_id', $serverIds)->toBase()
+            ->selectRaw('server_id, count(*) as aggregate')
+            ->groupBy('server_id')
+            ->pluck('aggregate', 'server_id')
+            ->each(function ($count, $serverId) use (&$counts) {
+                $counts[$serverId] += (int) $count;
+            });
+
+        return $counts;
+    }
+
+    /**
      * The resources that deleting this server with "Delete all resources" deletes. An application that has this server
      * only as an additional destination runs on another server, so it is detached instead.
      *
