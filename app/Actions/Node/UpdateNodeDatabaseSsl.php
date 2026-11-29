@@ -29,8 +29,8 @@ class UpdateNodeDatabaseSsl
      */
     public function handle(NodeWorkload $workload, array $input): NodeWorkload
     {
-        if (! $workload->isDatabase() || ! $workload->database_type->supportsSsl()) {
-            throw ValidationException::withMessages(['enable_ssl' => 'SSL is not available for this database type yet.']);
+        if (! $workload->isDatabase()) {
+            throw ValidationException::withMessages(['enable_ssl' => 'SSL is available only for databases.']);
         }
         $modes = array_keys($workload->database_type->sslModes());
         $validated = Validator::make($input, [

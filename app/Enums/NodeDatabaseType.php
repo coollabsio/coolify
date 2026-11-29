@@ -218,8 +218,7 @@ enum NodeDatabaseType: string
     public function connectionUrl(array $values, string $host, bool $ssl = false, ?string $sslMode = null): string
     {
         $value = fn (string $key): string => rawurlencode($values[$key] ?? '');
-        $ssl = $ssl && $this->supportsSsl();
-        $address = $host.':'.($ssl && $this === self::REDIS ? self::REDIS_TLS_PORT : $this->port());
+        $address = $host.':'.($ssl ? $this->sslPort() : $this->port());
         $sslMode = $ssl ? ($sslMode ?? $this->defaultSslMode()) : null;
 
         // The v4 SSL parameters of the internal URL of each engine.
@@ -232,13 +231,21 @@ enum NodeDatabaseType: string
             self::MONGODB => "mongodb://{$value('MONGO_INITDB_ROOT_USERNAME')}:{$value('MONGO_INITDB_ROOT_PASSWORD')}@{$address}/?directConnection=true"
                 .($ssl ? '&tls=true&tlsCAFile=/etc/mongo/certs/ca.pem'.($sslMode === 'verify-full' ? '&tlsCertificateKeyFile=/etc/mongo/certs/server.pem' : '') : ''),
             self::REDIS => ($ssl ? 'rediss' : 'redis')."://{$value('REDIS_USERNAME')}:{$value('REDIS_PASSWORD')}@{$address}/0",
-            self::KEYDB, self::DRAGONFLY => "redis://:{$value('REDIS_PASSWORD')}@{$address}/0",
-            self::CLICKHOUSE => "clickhouse://{$value('CLICKHOUSE_USER')}:{$value('CLICKHOUSE_PASSWORD')}@{$address}/{$value('CLICKHOUSE_DB')}",
+            self::KEYDB, self::DRAGONFLY => ($ssl ? 'rediss' : 'redis')."://:{$value('REDIS_PASSWORD')}@{$address}/0",
+            self::CLICKHOUSE => "clickhouse://{$value('CLICKHOUSE_USER')}:{$value('CLICKHOUSE_PASSWORD')}@{$address}/{$value('CLICKHOUSE_DB')}".($ssl ? '?secure=true' : ''),
         };
     }
 
-    /** Redis listens for TLS on this port next to its plain port, like v4. */
+    /** Redis, KeyDB, and Dragonfly listen for TLS on this port next to the plain port, like v4 Redis and KeyDB. */
     public const REDIS_TLS_PORT = 6380;
+
+    /** ClickHouse listens for TLS on these ports next to its plain ports 9000 and 8123. */
+    public const CLICKHOUSE_TLS_PORT = 9440;
+
+    public const CLICKHOUSE_HTTPS_PORT = 8443;
+
+    /** The path of the cluster CA certificate in the applications of the cluster (decision 0034), which the connection URLs name. */
+    public const CLUSTER_CA_PATH = '/etc/ssl/certs/coolify-ca.crt';
 
     /** The file names of the SSL secret files (decision 0034). Sentinel mounts each at /run/secrets/<name>. */
     public const SSL_CA_FILE = 'coolify-ca.crt';
@@ -249,10 +256,14 @@ enum NodeDatabaseType: string
 
     public const SSL_PEM_FILE = 'coolify-ssl-server.pem';
 
-    /** Whether a cluster database of this engine has SSL (decision 0034). ClickHouse, Dragonfly, and KeyDB come later. */
-    public function supportsSsl(): bool
+    /** The port of the connection URL with SSL: a separate TLS port, or the plain port when the engine uses TLS on it. */
+    public function sslPort(): int
     {
-        return in_array($this, [self::POSTGRESQL, self::MYSQL, self::MARIADB, self::MONGODB, self::REDIS], true);
+        return match ($this) {
+            self::REDIS, self::KEYDB, self::DRAGONFLY => self::REDIS_TLS_PORT,
+            self::CLICKHOUSE => self::CLICKHOUSE_TLS_PORT,
+            default => $this->port(),
+        };
     }
 
     /**
@@ -328,20 +339,40 @@ enum NodeDatabaseType: string
                 '--tlsCAFile', $secret(self::SSL_CA_FILE),
                 '--tlsCertificateKeyFile', $secret(self::SSL_PEM_FILE),
             ]],
-            self::REDIS => ['redis-server', [
+            self::REDIS, self::KEYDB => [$this === self::REDIS ? 'redis-server' : 'keydb-server', [
                 '--tls-port', (string) self::REDIS_TLS_PORT,
                 '--tls-cert-file', $secret(self::SSL_CERTIFICATE_FILE),
                 '--tls-key-file', $secret(self::SSL_KEY_FILE),
                 '--tls-ca-cert-file', $secret(self::SSL_CA_FILE),
                 '--tls-auth-clients', 'optional',
             ]],
-            default => [null, []],
+            // Dragonfly has TLS only on its main port, so the main port moves to 6380 and the admin
+            // port keeps plain connections on 6379, with the password. The health check, the dumps of
+            // Sentinel, and clients without SSL keep using 6379. `--tls_ca_cert_file` would require a
+            // client certificate, so it is not set.
+            self::DRAGONFLY => ['dragonfly', [
+                '--port', (string) self::REDIS_TLS_PORT,
+                '--tls',
+                '--tls_cert_file', $secret(self::SSL_CERTIFICATE_FILE),
+                '--tls_key_file', $secret(self::SSL_KEY_FILE),
+                '--admin_port', (string) $this->port(),
+                '--admin_bind', '0.0.0.0',
+                '--no_tls_on_admin_port',
+            ]],
+            // The entrypoint of the image passes the arguments after `--` to clickhouse-server as
+            // configuration. The plain ports 9000 and 8123 stay open, like the plain port of Redis.
+            self::CLICKHOUSE => ['--', [
+                '--tcp_port_secure='.self::CLICKHOUSE_TLS_PORT,
+                '--https_port='.self::CLICKHOUSE_HTTPS_PORT,
+                '--openSSL.server.certificateFile='.$secret(self::SSL_CERTIFICATE_FILE),
+                '--openSSL.server.privateKeyFile='.$secret(self::SSL_KEY_FILE),
+            ]],
         };
-        if ($program === null) {
-            return $command;
-        }
         if ($command === []) {
             return [$program, ...$options];
+        }
+        if ($this === self::CLICKHOUSE && ! in_array('--', $command, true)) {
+            $options = ['--', ...$options];
         }
         if (count($command) === 3 && in_array($command[0], ['sh', 'bash', '/bin/sh', '/bin/bash'], true) && $command[1] === '-c') {
             return [$command[0], '-c', $command[2].' '.implode(' ', array_map(escapeshellarg(...), $options))];
@@ -371,16 +402,14 @@ enum NodeDatabaseType: string
      * The SSL secret files of the database (decision 0008), with the owner and the mode that the
      * engine accepts for its key. Postgres needs a key that only the owner reads, or root with
      * mode 0640 and the group of the server; its Alpine images use gid 70, the Debian images 999.
-     * MySQL, MariaDB, MongoDB, and Redis run as uid 999 in the official images. MongoDB reads the
+     * MySQL, MariaDB, MongoDB, and Redis run as uid 999 in the official images. KeyDB and Dragonfly
+     * get 999 too; their start commands run as root. ClickHouse runs as uid 101. MongoDB reads the
      * certificate and the key from one PEM file. The CA certificate is public and keeps 0444.
      *
      * @return array<string, string|array{value: string, uid: int, gid: int, mode: int}>
      */
     public function sslSecrets(string $certificate, string $privateKey, string $caCertificate, string $image): array
     {
-        if (! $this->supportsSsl()) {
-            return [];
-        }
         $key = fn (string $value, int $uid, int $gid, int $mode): array => ['value' => $value, 'uid' => $uid, 'gid' => $gid, 'mode' => $mode];
         $secrets = [self::SSL_CA_FILE => $caCertificate];
         if ($this === self::MONGODB) {
@@ -389,8 +418,9 @@ enum NodeDatabaseType: string
             $secrets[self::SSL_CERTIFICATE_FILE] = $certificate;
             $secrets[self::SSL_KEY_FILE] = $key($privateKey, 0, str_contains($image, 'alpine') ? 70 : 999, 0640);
         } else {
+            $owner = $this === self::CLICKHOUSE ? 101 : 999;
             $secrets[self::SSL_CERTIFICATE_FILE] = $certificate;
-            $secrets[self::SSL_KEY_FILE] = $key($privateKey, 999, 999, 0400);
+            $secrets[self::SSL_KEY_FILE] = $key($privateKey, $owner, $owner, 0400);
         }
         ksort($secrets);
 

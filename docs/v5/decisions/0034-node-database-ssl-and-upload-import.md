@@ -229,7 +229,6 @@ the text above.
 
 ## Not decided here
 
-- The automatic trust of the cluster CA in the applications of the cluster.
 - Mutual TLS with client certificates.
 - Import of ClickHouse files, because ClickHouse has no dump engine.
 - ZIP, TAR, BZ2, and XZ files.
@@ -305,3 +304,59 @@ Flux, the builder, and `sentinel-host` are pinned to `main-cd82818`.
 A member of the team without write access gets 403 on the SSL actions, the
 import actions, and the upload route. A read token gets 403 on `PATCH` and on
 the import routes. The API response has the public CA certificate and no key.
+
+## Implementation notes (2026-11-29)
+
+SSL for KeyDB, Dragonfly, and ClickHouse, and the trust of the cluster CA in
+applications. No Sentinel change: the existing `workload.files.v1` mounts the
+CA file.
+
+- KeyDB uses the Redis options with `keydb-server`: TLS on port 6380, the
+  plain port 6379 stays.
+- Dragonfly has TLS only on its main port. The main port moves to 6380 with
+  `--tls`, and `--admin_port 6379 --no_tls_on_admin_port` keeps plain
+  connections on 6379 with the password. So the health check, the Sentinel
+  dump and restore (`SAVE RDB`, `DFLY LOAD`), and clients without SSL do not
+  change. `--tls_ca_cert_file` (v4) makes Dragonfly require a client
+  certificate, so Coolify does not set it.
+- ClickHouse gets `-- --tcp_port_secure=9440 --https_port=8443
+  --openSSL.server.certificateFile=... --openSSL.server.privateKeyFile=...`.
+  The entrypoint of the image passes the arguments after `--` to
+  clickhouse-server. The plain ports 9000 and 8123 stay. The key is
+  101:101 (the `clickhouse` user), mode 0400. The URL is
+  `clickhouse://...:9440/<db>?secure=true`.
+- KeyDB, Dragonfly, and ClickHouse have no SSL mode, like Redis.
+- The SSL section shows the TLS port. A client in the cluster needs a
+  firewall rule for the TLS port, because workloads reach each other only
+  through firewall rules.
+
+### Trust of the cluster CA in applications
+
+- Each workload of a cluster that is not a database (applications, stack
+  services, previews) gets the public CA certificate of its cluster as a file
+  at `/etc/ssl/certs/coolify-ca.crt`, root, mode 0444. This is the path that
+  the connection URLs name (`sslrootcert`, `ssl-ca`).
+- `NodeWorkload::withWorkloadSettings` adds `cluster_ca` to the revision when
+  the cluster has a CA. `DispatchWorkloadDeployment` turns it into a file of
+  `workload.files.v1`. So the application gets the CA, or a new CA after a
+  regeneration, at its next deploy, and the configuration shows a change
+  until then.
+- A file or a volume of the user at that path or at a directory above it
+  wins, so Coolify never writes into a volume of the user.
+- The file is not in the system trust store of the image: Coolify does not
+  run `update-ca-certificates` in a container. A client uses the path, like
+  the connection URLs do.
+
+### Live check on dev cluster 1
+
+From a `redis:7.2` application with the mounted CA and firewall rules for
+the ports:
+
+| Database | SSL connection with the CA | Without SSL |
+| --- | --- | --- |
+| KeyDB | `redis-cli --tls` on 6380; `openssl s_client -verify_hostname`: TLSv1.3, verify ok | Plain 6379 open; plain on 6380 refused |
+| Dragonfly | `redis-cli --tls` on 6380; `s_client -verify_hostname`: TLSv1.3, verify ok | Plain 6379 (admin port) open, health check healthy; plain on 6380 refused |
+| ClickHouse 25.11 | HTTPS query on 8443 with `curl --cacert`; native TLS on 9440; a wrong host name fails | Plain 8123 open, health check healthy |
+
+The Dragonfly dump and restore commands of Sentinel work on the admin port
+(checked in a local container).

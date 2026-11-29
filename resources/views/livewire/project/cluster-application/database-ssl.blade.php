@@ -53,6 +53,13 @@
             </div>
         </form>
 
+        @if ($enableSsl && $databaseType->sslPort() !== $databaseType->port())
+            <div class="mt-3 text-sm text-neutral-600 dark:text-fg-dim">
+                TLS port: {{ $databaseType->sslPort() }}@if ($databaseType === \App\Enums\NodeDatabaseType::CLICKHOUSE), HTTPS port: {{ \App\Enums\NodeDatabaseType::CLICKHOUSE_HTTPS_PORT }}@endif.
+                The plain port {{ $databaseType->port() }} stays open. A client in the cluster needs a firewall rule for the TLS port.
+            </div>
+        @endif
+
         @if ($certificateNames !== [])
             <div class="mt-3 text-xs text-neutral-500 dark:text-fg-dim">
                 Names of the certificate: {{ implode(', ', array_map(fn ($name) => \Illuminate\Support\Str::after($name, ':'), $certificateNames)) }}
@@ -60,7 +67,7 @@
         @endif
 
         <x-application.settings-subsection id="ca-certificate-section" title="CA certificate"
-            helper="One CA of the cluster signs the certificates of its databases. Clients use it with verify-ca or verify-full. It is public data.">
+            helper="One CA of the cluster signs the certificates of its databases. Clients use it with verify-ca or verify-full. It is public data. Each application of the cluster gets it at /etc/ssl/certs/coolify-ca.crt at its next deploy.">
             @if ($caCertificate)
                 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
                     <div class="text-sm text-neutral-600 dark:text-fg-dim">Valid until:

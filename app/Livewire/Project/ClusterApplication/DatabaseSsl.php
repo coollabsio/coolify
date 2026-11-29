@@ -38,7 +38,7 @@ class DatabaseSsl extends Component
     public function mount(NodeWorkload $workload): void
     {
         $this->authorize('view', $workload);
-        abort_unless($workload->isDatabase() && $workload->database_type->supportsSsl(), 404);
+        abort_unless($workload->isDatabase(), 404);
         $this->workload = $workload;
         $this->loadSettings();
     }

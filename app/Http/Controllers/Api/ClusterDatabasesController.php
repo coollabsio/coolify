@@ -253,8 +253,8 @@ class ClusterDatabasesController extends Controller
                 'description' => new OA\Property(property: 'description', type: 'string'),
                 'image' => new OA\Property(property: 'image', type: 'string'),
                 'credentials' => new OA\Property(property: 'credentials', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string')),
-                'enable_ssl' => new OA\Property(property: 'enable_ssl', type: 'boolean', description: 'SSL with a certificate of the CA of the cluster (PostgreSQL, MySQL, MariaDB, MongoDB, Redis). Applies at the next deploy.'),
-                'ssl_mode' => new OA\Property(property: 'ssl_mode', type: 'string', description: 'PostgreSQL: allow, prefer, require, verify-ca, verify-full. MySQL: PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY. MongoDB: allow, prefer, require, verify-full. MariaDB and Redis have no mode.'),
+                'enable_ssl' => new OA\Property(property: 'enable_ssl', type: 'boolean', description: 'SSL with a certificate of the CA of the cluster. Applies at the next deploy.'),
+                'ssl_mode' => new OA\Property(property: 'ssl_mode', type: 'string', description: 'PostgreSQL: allow, prefer, require, verify-ca, verify-full. MySQL: PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY. MongoDB: allow, prefer, require, verify-full. MariaDB, Redis, KeyDB, Dragonfly, and ClickHouse have no mode.'),
                 'ssl_host_names' => new OA\Property(property: 'ssl_host_names', type: 'string', nullable: true, description: 'More DNS names or IP addresses of the certificate, separated by commas.'),
             ],
         )),
@@ -692,7 +692,7 @@ class ClusterDatabasesController extends Controller
      */
     private function sslResponse(NodeWorkload $workload): array
     {
-        if ($workload->database_type?->supportsSsl() !== true) {
+        if (! $workload->isDatabase()) {
             return ['enable_ssl' => false, 'ssl_mode' => null, 'ssl_host_names' => [], 'ssl_certificate_valid_until' => null, 'ca_certificate' => null];
         }
         $certificate = $workload->usesDatabaseSsl() ? $workload->sslCertificate() : null;

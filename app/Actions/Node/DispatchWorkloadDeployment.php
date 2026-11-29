@@ -3,6 +3,7 @@
 namespace App\Actions\Node;
 
 use App\Enums\NodeContainerSlot;
+use App\Enums\NodeDatabaseType;
 use App\Enums\NodeWorkloadAction;
 use App\Models\Node;
 use App\Models\NodeOperation;
@@ -145,7 +146,7 @@ class DispatchWorkloadDeployment
                 $operation->node->ensureReportedCapability(self::HEALTHCHECK_EXEC_CAPABILITY);
             }
         }
-        $files = $configuration['files'] ?? [];
+        $files = $this->withClusterCa($configuration['files'] ?? [], $configuration['volumes'] ?? [], $configuration['cluster_ca']['certificate'] ?? null);
         if ($files !== []) {
             // An older Sentinel ignores unknown fields and would start the container without its files.
             $operation->node->ensureReportedCapability(self::FILES_CAPABILITY);
@@ -362,6 +363,27 @@ class DispatchWorkloadDeployment
             ." on server {$server}, so it runs only there. Move the service to move all of them.";
     }
 
+    /**
+     * The files of the container with the CA certificate of the cluster at the path that the
+     * connection URLs of the cluster databases name (decision 0034). A file or a volume of the user at
+     * that path or at a directory above it wins, so Coolify never writes into a volume of the user.
+     *
+     * @param  list<array{path: string, content_base64: string, mode: string, directory: bool}>  $files
+     * @param  list<array{container_path: string}>  $volumes
+     * @return list<array{path: string, content_base64: string, mode: string, directory: bool}>
+     */
+    private function withClusterCa(array $files, array $volumes, ?string $certificate): array
+    {
+        $path = NodeDatabaseType::CLUSTER_CA_PATH;
+        $taken = collect([...array_column($files, 'path'), ...array_column($volumes, 'container_path')])
+            ->contains(fn (string $used): bool => $used === $path || str_starts_with($path, rtrim($used, '/').'/'));
+        if ($certificate === null || $taken) {
+            return $files;
+        }
+
+        return [...$files, ['path' => $path, 'content_base64' => base64_encode($certificate), 'mode' => '0444', 'directory' => false]];
+    }
+
     /** @param array<string, mixed> $configuration
      * @return array<string, mixed>
      */
@@ -373,6 +395,8 @@ class DispatchWorkloadDeployment
             'ssl' => ['sometimes', 'array:enabled,mode'],
             'ssl.enabled' => ['required_with:ssl', 'boolean'],
             'ssl.mode' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'cluster_ca' => ['sometimes', 'array:certificate'],
+            'cluster_ca.certificate' => ['required_with:cluster_ca', 'string', 'max:16384'],
             'environment' => ['sometimes', 'array'],
             'environment.*' => ['string'],
             'restart_policy' => ['sometimes', 'in:no,always,on-failure,unless-stopped'],

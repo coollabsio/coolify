@@ -416,7 +416,7 @@ class NodeWorkload extends BaseModel
     /** Whether this database has SSL on and its engine supports SSL (decision 0034). */
     public function usesDatabaseSsl(): bool
     {
-        return $this->isDatabase() && $this->enable_ssl === true && $this->database_type->supportsSsl();
+        return $this->isDatabase() && $this->enable_ssl === true;
     }
 
     /** The SSL mode of the database, or the v4 default of its engine; null when the engine has no mode. */
@@ -437,6 +437,20 @@ class NodeWorkload extends BaseModel
     public function sslHostNames(): array
     {
         return collect(preg_split('/[\s,]+/', (string) $this->ssl_host_names) ?: [])->filter()->unique()->values()->all();
+    }
+
+    /**
+     * The public CA certificate of the cluster of this workload, or null before the first database of
+     * the cluster gets SSL (decision 0034). The applications of the cluster trust it at their next deploy.
+     */
+    public function clusterCaCertificate(): ?string
+    {
+        $clusterId = $this->clusterIds()[0] ?? $this->stack?->node_cluster_id;
+
+        return $clusterId === null ? null : SslCertificate::query()
+            ->where('node_cluster_id', $clusterId)
+            ->where('is_ca_certificate', true)
+            ->value('ssl_certificate');
     }
 
     /** The certificate of this database; the cluster CA signs it. */
@@ -1060,6 +1074,10 @@ class NodeWorkload extends BaseModel
         if ($this->isDatabase()) {
             // DispatchWorkloadDeployment adds the v4 SSL options of the engine to the start command (decision 0034).
             $settings['ssl'] = $this->usesDatabaseSsl() ? array_filter(['mode' => $this->databaseSslMode()]) + ['enabled' => true] : [];
+        } else {
+            // DispatchWorkloadDeployment mounts it at NodeDatabaseType::CLUSTER_CA_PATH (decision 0034).
+            $ca = $this->clusterCaCertificate();
+            $settings['cluster_ca'] = $ca === null ? [] : ['certificate' => $ca];
         }
         if ($this->node_stack_id === null && ! $this->isDatabase()) {
             $runtime = $this->runtimeSettings();
