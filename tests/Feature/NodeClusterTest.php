@@ -567,6 +567,20 @@ it('runs the scoped SSH network repair from the cluster page', function () {
         ->assertDispatched('success');
 });
 
+it('refuses the SSH network repair of a healthy cluster network', function () {
+    $team = $this->user->teams()->firstOrFail();
+    $cluster = CreateNodeCluster::run($team, $this->user, 'Healthy mesh');
+    AssignNodeToCluster::run($cluster, Node::factory()->create(['team_id' => $team->id]));
+    $cluster->update(['network_status' => 'active']);
+    RepairNodeClusterNetwork::mock()->shouldNotReceive('handle');
+
+    Livewire::test(Show::class, ['cluster_uuid' => $cluster->uuid])
+        ->call('repairNetwork')
+        ->assertDispatched('error', 'The cluster network is healthy and needs no repair. Reconcile the network to check it again.');
+
+    expect($cluster->refresh()->network_status)->toBe('active');
+});
+
 it('builds an SSH repair script that restores only Coolify network state', function () {
     $script = RepairNodeClusterNetwork::repairScript('coolify0');
 

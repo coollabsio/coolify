@@ -56,6 +56,9 @@ class ManageNodeClusterNetwork
     public function repair(NodeCluster $cluster, User $user): void
     {
         Gate::forUser($user)->authorize('update', $cluster);
+        if (! $cluster->needsNetworkRepair()) {
+            throw new RuntimeException('The cluster network is healthy and needs no repair. Reconcile the network to check it again.');
+        }
         RepairNodeClusterNetwork::run($cluster);
         $cluster->update(['network_status' => 'pending']);
     }

@@ -709,7 +709,7 @@ class ClustersController extends Controller
         parameters: [new OA\Parameter(name: 'uuid', in: 'path', description: 'UUID of the cluster.', required: true, schema: new OA\Schema(type: 'string'))],
         responses: [
             new OA\Response(response: 200, description: 'The network state is restored.', content: new OA\JsonContent(type: 'object', properties: [new OA\Property(property: 'message', type: 'string'), new OA\Property(property: 'network_status', type: 'string')])),
-            new OA\Response(response: 400, description: 'A reconciliation runs, or a server could not be repaired.'),
+            new OA\Response(response: 400, description: 'A reconciliation runs, the network is healthy and needs no repair, or a server could not be repaired.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Not an admin or owner of the team.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
