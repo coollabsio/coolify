@@ -53,6 +53,9 @@ class Show extends Component
     #[Locked]
     public string $section = 'general';
 
+    /** The `Delete stack` checkbox: also delete the volumes of the services and the shared volumes. */
+    public bool $delete_volumes = true;
+
     public string $name = '';
 
     public string $composeRaw = '';
@@ -192,10 +195,13 @@ class Show extends Component
         $this->dispatch('success', $changes === null ? 'The Compose file did not change.' : 'Compose file saved. Deploy the stack to apply it.');
     }
 
-    public function delete(bool $deleteVolumes = true): mixed
+    public function delete(string $password = ''): mixed
     {
         $this->authorize('delete', $this->stack);
-        DeleteNodeStackJob::dispatch($this->stack->id, auth()->id(), $deleteVolumes);
+        if (! verifyPasswordConfirmation($password, $this)) {
+            return 'The provided password is incorrect.';
+        }
+        DeleteNodeStackJob::dispatch($this->stack->id, auth()->id(), $this->delete_volumes);
 
         return redirectRoute($this, 'project.resource.index', [
             'project_uuid' => $this->project->uuid,

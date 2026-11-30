@@ -256,7 +256,8 @@ class Index extends Component
 
     private function nodeWorkloadsToSearchableArray(): array
     {
-        return $this->nodeWorkloads->map(function ($workload): array {
+        // A service of a stack is listed only through its stack, like the applications of a v4 service.
+        return $this->nodeWorkloads->whereNull('node_stack_id')->map(function ($workload): array {
             $node = $workload->nodes->first();
             $container = $workload->containers
                 ->where('node_id', $node?->id)
@@ -272,8 +273,8 @@ class Index extends Component
             return [
                 'uuid' => $workload->uuid,
                 'name' => $workload->name,
-                'type' => 'application',
-                'typeLabel' => $workload->node_stack_id === null ? 'Cluster application' : 'Stack service',
+                'type' => $workload->isDatabase() ? 'cluster-database' : 'cluster-application',
+                'typeLabel' => $workload->isDatabase() ? 'Cluster database' : 'Cluster application',
                 'fqdn' => null,
                 'description' => $workload->revisions->first()?->image,
                 'status' => $status,
@@ -307,15 +308,13 @@ class Index extends Component
             ->map(fn (NodeStack $stack): array => [
                 'uuid' => $stack->uuid,
                 'name' => $stack->name,
-                'type' => 'service',
+                'type' => 'cluster-stack',
                 'typeLabel' => 'Cluster stack',
                 'fqdn' => null,
                 'description' => $stack->template,
                 'status' => match ($stack->deploy_status) {
-                    'deployed' => 'running',
                     'queued', 'deploying' => 'starting',
-                    'failed' => 'failed',
-                    default => 'exited',
+                    default => $stack->statusSummary(),
                 },
                 'restartLimitReached' => false,
                 'restartCount' => 0,

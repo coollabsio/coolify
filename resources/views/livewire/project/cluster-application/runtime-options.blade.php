@@ -1,6 +1,6 @@
 <div>
     <x-application.settings-section id="cluster-application-runtime-options" title="Container options"
-        helper="The v4 container settings. Coolify checks them on save. The next deploy applies them.">
+        helper="Extra container settings. Coolify checks them on save. The next deploy applies them.">
         <form wire:submit="save" class="application-settings-form flex flex-col gap-4">
             @unless ($supported)
                 <x-callout type="warning" title="Upgrade Sentinel to use the new options">

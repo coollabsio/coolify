@@ -430,7 +430,7 @@ class ClusterStacksController extends Controller
 
     #[OA\Post(
         summary: 'Start',
-        description: 'Start a cluster stack. This is the same as a deploy, like the start of a v4 service.',
+        description: 'Start a cluster stack. This is the same as a deploy, like the start of a service.',
         path: '/cluster-stacks/{uuid}/start',
         operationId: 'start-cluster-stack-by-uuid',
         security: [['bearerAuth' => []]],
