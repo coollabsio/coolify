@@ -104,7 +104,19 @@ class Unreachable extends CustomEmailNotification
         $more = count($this->applications) - count($names);
 
         return $description.' Affected applications: '.implode(', ', $names).($more > 0 ? " and {$more} more" : '')
-            .'. Coolify does not move them automatically. To recover one now, use Move to another server on its page.';
+            .'. '.$this->failoverText().' To recover one now, use Move to another server on its page.';
+    }
+
+    /** What happens next with automatic failover (decision 0039). */
+    private function failoverText(): string
+    {
+        $cluster = $this->node->cluster;
+        if ($cluster === null || $cluster->is_failover_paused || $cluster->nodes()->count() < 2) {
+            return 'Automatic failover is off for this cluster, so Coolify does not move them.';
+        }
+        $seconds = $cluster->failover_delay_seconds;
+
+        return "If the server stays offline for {$seconds} more seconds and no other server reaches it, Coolify moves the applications with automatic failover and without volume data to other servers, and sends a second notification. Databases and applications with volume data stay.";
     }
 
     private function url(): string

@@ -130,3 +130,16 @@
         </div>
     </x-application.settings-section>
 </form>
+
+<x-application.settings-section id="cluster-stack-failover" title="Failover"
+    helper="What Coolify does when a server of this stack goes offline.">
+    <div class="w-full sm:w-1/2">
+        <x-forms.listbox id="isFailoverEnabled" label="Automatic failover" onChange="saveFailover"
+            canGate="update" :canResource="$stack"
+            helper="When a server stays offline for the failover delay of the cluster and no other server reaches it, Coolify moves the services of this stack that have no volume data to another server. Services with volume data and databases stay until the server comes back. Choose Manual when a service must never run two times."
+            :options="[
+                ['value' => true, 'label' => 'Automatic'],
+                ['value' => false, 'label' => 'Manual'],
+            ]" />
+    </div>
+</x-application.settings-section>

@@ -42,6 +42,11 @@ class NotifyNodeReachability
 
     private function handleReachable(Node $node): void
     {
+        // A running failover ends on its own and tells what it moved (decision 0039).
+        if ($node->failover_state !== null && $node->failover_state !== FailOverNode::STATE_RUNNING) {
+            Node::query()->whereKey($node->getKey())->where('failover_state', $node->failover_state)
+                ->update(['failover_state' => null, 'failover_started_at' => null]);
+        }
         if ($node->unreachable_notified_at !== null) {
             $claimed = Node::query()
                 ->whereKey($node->getKey())

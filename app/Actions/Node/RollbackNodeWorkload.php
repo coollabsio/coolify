@@ -64,7 +64,7 @@ class RollbackNodeWorkload
         }
 
         if (NodeImages::isLocalImage($revision->image) && ! self::localImageAvailable($workload, $revision->image)) {
-            return ['operation' => null, 'build' => StartNodeBuild::run($workload, $user, rebuildOf: $this->buildOf($workload, $revision))];
+            return ['operation' => null, 'build' => StartNodeBuild::run($workload, $user, rebuildOf: self::buildOf($workload, $revision))];
         }
 
         $rollback = PrepareNodeWorkloadRevision::run($workload, $image);
@@ -179,7 +179,7 @@ class RollbackNodeWorkload
     }
 
     /** The successful build that made the image of the revision, with a source that can be built again. */
-    private function buildOf(NodeWorkload $workload, NodeWorkloadRevision $revision): NodeBuild
+    public static function buildOf(NodeWorkload $workload, NodeWorkloadRevision $revision): NodeBuild
     {
         $build = $workload->builds()
             ->where('status', NodeBuildStatus::SUCCEEDED)

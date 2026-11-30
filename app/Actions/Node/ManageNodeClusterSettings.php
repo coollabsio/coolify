@@ -84,6 +84,27 @@ class ManageNodeClusterSettings
     }
 
     /**
+     * Saves the automatic failover settings of the cluster (decision 0039): the seconds that a
+     * server stays offline after the unreachable notification before Coolify moves its
+     * applications, and the pause for planned work.
+     *
+     * @param  array{failover_delay_seconds: int, is_failover_paused: bool}  $input
+     *
+     * @throws ValidationException
+     */
+    public function updateFailover(NodeCluster $cluster, array $input, User $user): NodeCluster
+    {
+        Gate::forUser($user)->authorize('update', $cluster);
+        $validated = Validator::make($input, [
+            'failover_delay_seconds' => ['required', 'integer', 'between:60,86400'],
+            'is_failover_paused' => ['required', 'boolean'],
+        ])->validate();
+        $cluster->update($validated);
+
+        return $cluster->refresh();
+    }
+
+    /**
      * Saves where the builds of the cluster are stored: on its servers (decision 0030) or in an
      * external registry. Images in the previous storage are not copied. The registry credential
      * must be of the team of the cluster and of the registry of the repository.

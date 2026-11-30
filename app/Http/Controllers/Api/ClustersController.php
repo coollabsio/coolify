@@ -357,6 +357,8 @@ class ClustersController extends Controller
             new OA\Property(property: 'memory_pressure_threshold', type: 'integer', description: 'Percent, 1 to 100.'),
             new OA\Property(property: 'disk_pressure_threshold', type: 'integer', description: 'Percent, 1 to 100.'),
             new OA\Property(property: 'resource_stale_after_minutes', type: 'integer', description: '1 to 60.'),
+            new OA\Property(property: 'failover_delay_seconds', type: 'integer', description: 'Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 60 to 86400.'),
+            new OA\Property(property: 'is_failover_paused', type: 'boolean', description: 'Pause automatic failover, for example for planned work.'),
             new OA\Property(property: 'image_storage', type: 'string', enum: ['local', 'external'], description: '`local`: builds stay on the servers, and each server copies an image from a server that has it. `external`: a registry of the team.'),
             new OA\Property(property: 'image_repository', type: 'string', nullable: true, description: 'For `external`: a repository without a tag, for example ghcr.io/acme/coolify-builds.'),
             new OA\Property(property: 'image_registry_credential_uuid', type: 'string', nullable: true, description: 'For `external`: a registry credential of the team for the registry of the repository.'),
@@ -387,6 +389,8 @@ class ClustersController extends Controller
             'memory_pressure_threshold' => 'sometimes|integer',
             'disk_pressure_threshold' => 'sometimes|integer',
             'resource_stale_after_minutes' => 'sometimes|integer',
+            'failover_delay_seconds' => 'sometimes|integer',
+            'is_failover_paused' => 'sometimes|boolean',
             'image_storage' => 'sometimes|string',
             'image_repository' => 'sometimes|nullable|string',
             'image_registry_credential_uuid' => 'sometimes|nullable|string',
@@ -416,6 +420,12 @@ class ClustersController extends Controller
                     'memory_pressure_threshold' => $request->input('memory_pressure_threshold', $cluster->memory_pressure_threshold),
                     'disk_pressure_threshold' => $request->input('disk_pressure_threshold', $cluster->disk_pressure_threshold),
                     'resource_stale_after_minutes' => $request->input('resource_stale_after_minutes', $cluster->resource_stale_after_minutes),
+                ], $user);
+            }
+            if ($request->hasAny(['failover_delay_seconds', 'is_failover_paused'])) {
+                $cluster = $settings->updateFailover($cluster, [
+                    'failover_delay_seconds' => $request->input('failover_delay_seconds', $cluster->failover_delay_seconds),
+                    'is_failover_paused' => $request->has('is_failover_paused') ? $request->boolean('is_failover_paused') : $cluster->is_failover_paused,
                 ], $user);
             }
             if ($request->hasAny(['image_storage', 'image_repository', 'image_registry_credential_uuid'])) {
@@ -862,6 +872,8 @@ class ClustersController extends Controller
             'memory_pressure_threshold' => $cluster->memory_pressure_threshold,
             'disk_pressure_threshold' => $cluster->disk_pressure_threshold,
             'resource_stale_after_minutes' => $cluster->resource_stale_after_minutes,
+            'failover_delay_seconds' => $cluster->failover_delay_seconds,
+            'is_failover_paused' => (bool) $cluster->is_failover_paused,
             'image_storage' => $cluster->image_storage,
             'image_repository' => $cluster->image_repository,
             'image_registry_credential_uuid' => $cluster->imageRegistryCredential?->uuid,

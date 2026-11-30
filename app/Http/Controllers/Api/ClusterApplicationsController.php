@@ -298,6 +298,7 @@ class ClusterApplicationsController extends Controller
                 'is_git_submodules_enabled' => new OA\Property(property: 'is_git_submodules_enabled', type: 'boolean', description: 'Fetch the Git submodules. Only for a Git application. Default: true.'),
                 'is_git_lfs_enabled' => new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean', description: 'Pull the Git LFS objects. A failed pull fails the build. Only for a Git application. Default: true.'),
                 'is_git_shallow_clone_enabled' => new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean', description: 'Fetch only the commit (--depth=1), not the history. Only for a Git application. Default: true.'),
+                'is_failover_enabled' => new OA\Property(property: 'is_failover_enabled', type: 'boolean', description: 'Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.'),
                 'custom_docker_run_options' => new OA\Property(property: 'custom_docker_run_options', type: 'string', nullable: true, description: 'The v4 Docker run options. Coolify refuses a flag that Nodes do not support, with the name of the flag. --cap-add and --sysctl values of the admin tier need a team admin.'),
                 'custom_labels' => new OA\Property(property: 'custom_labels', type: 'string', nullable: true, description: 'One key=value on each line. Keys that start with coolify., io.containers., or io.podman. are refused.'),
                 'is_gpu_enabled' => new OA\Property(property: 'is_gpu_enabled', type: 'boolean', description: 'Every server of the application must allow GPU workloads.'),
@@ -335,6 +336,7 @@ class ClusterApplicationsController extends Controller
             'gpu_count' => 'string|nullable', 'gpu_device_ids' => 'string|nullable', 'pre_deployment_command' => 'string|nullable',
             'post_deployment_command' => 'string|nullable', 'deployment_command_timeout' => 'integer',
             'watch_paths' => 'string|nullable', 'is_git_submodules_enabled' => 'boolean', 'is_git_lfs_enabled' => 'boolean', 'is_git_shallow_clone_enabled' => 'boolean',
+            'is_failover_enabled' => 'boolean',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -387,6 +389,9 @@ class ClusterApplicationsController extends Controller
             }
             if ($request->has('watch_paths')) {
                 $settings->watchPaths($workload, $request->input('watch_paths'));
+            }
+            if ($request->has('is_failover_enabled')) {
+                $settings->failover($workload, $request->boolean('is_failover_enabled'));
             }
             if ($request->hasAny(['is_auto_deploy_enabled', 'is_auto_cancel_queued_deployments_enabled', 'is_auto_cancel_building_deployments_enabled'])) {
                 $settings->deploymentSettings(

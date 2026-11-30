@@ -64,6 +64,7 @@ class NodeWorkload extends BaseModel
         'is_git_submodules_enabled' => true,
         'is_git_lfs_enabled' => true,
         'is_git_shallow_clone_enabled' => true,
+        'is_failover_enabled' => true,
     ];
 
     /** The container runtime options and the deploy commands (decision 0032). A preview copies them from its parent. */
@@ -135,6 +136,7 @@ class NodeWorkload extends BaseModel
             'is_git_lfs_enabled' => 'boolean',
             'is_git_shallow_clone_enabled' => 'boolean',
             'enable_ssl' => 'boolean',
+            'is_failover_enabled' => 'boolean',
         ];
     }
 

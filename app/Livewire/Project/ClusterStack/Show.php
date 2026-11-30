@@ -64,6 +64,8 @@ class Show extends Component
 
     public bool $isGitShallowCloneEnabled = true;
 
+    public bool $isFailoverEnabled = true;
+
     public function mount(string $project_uuid, string $environment_uuid, string $stack_uuid): void
     {
         abort_unless(nodesEnabled(), 404);
@@ -156,6 +158,21 @@ class Show extends Component
         $this->isGitSubmodulesEnabled = (bool) $this->stack->is_git_submodules_enabled;
         $this->isGitLfsEnabled = (bool) $this->stack->is_git_lfs_enabled;
         $this->isGitShallowCloneEnabled = (bool) $this->stack->is_git_shallow_clone_enabled;
+        $this->isFailoverEnabled = $this->stack->is_failover_enabled !== false;
+    }
+
+    /** Saves the automatic failover setting of the stack (decision 0039). */
+    public function saveFailover(): void
+    {
+        try {
+            $this->authorize('update', $this->stack);
+            UpdateNodeWorkloadSettings::make()->failover($this->stack, $this->isFailoverEnabled);
+            $this->dispatch('success', 'Failover setting saved.');
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        } finally {
+            $this->loadGitOptions();
+        }
     }
 
     /** Saves a new Compose file of a stack without Git (decision 0029); the next deploy applies it. */

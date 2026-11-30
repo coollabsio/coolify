@@ -105,4 +105,4 @@ These items have no decision. Decide them after the first release.
 | P4 | Log export and retention | 0003 |
 | P5 | Volume replication, shared volumes, quotas, and resize | 0007 |
 | P6 | Combined mode (control plane and Node on one host), and a join without SSH | 0002 amendment |
-| P7 | Automatic placement and automatic failover | 0014 |
+| P7 | ~~Automatic placement and automatic failover~~ Built: [0039](decisions/0039-node-automatic-failover.md). Applications and stack services without volume data move after the offline grace plus the cluster delay, unless another Node still sees the offline Node. Verified on dev with a Node power-off (2026-11-30). | 0014 |

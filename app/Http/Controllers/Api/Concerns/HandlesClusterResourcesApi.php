@@ -323,6 +323,7 @@ trait HandlesClusterResourcesApi
             'is_git_submodules_enabled' => $workload->is_git_submodules_enabled !== false,
             'is_git_lfs_enabled' => $workload->is_git_lfs_enabled !== false,
             'is_git_shallow_clone_enabled' => $workload->is_git_shallow_clone_enabled !== false,
+            'is_failover_enabled' => $workload->is_failover_enabled !== false,
             'preview_deployments_enabled' => (bool) $workload->preview_deployments_enabled,
             'stack_uuid' => $workload->node_stack_id === null ? null : $workload->stack?->uuid,
             'stack_service' => $workload->stack_service,

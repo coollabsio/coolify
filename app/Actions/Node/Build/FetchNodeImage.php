@@ -3,6 +3,7 @@
 namespace App\Actions\Node\Build;
 
 use App\Actions\Node\CreateOperation;
+use App\Actions\Node\NotifyNodeReachability;
 use App\Actions\Node\TransitionOperation;
 use App\Enums\NodeBuildStatus;
 use App\Enums\NodeOperationStatus;
@@ -49,16 +50,17 @@ class FetchNodeImage
 
     /**
      * Why a move of a local image from the source to the target cannot run, or null when it can. A move
-     * copies the image from the source (decision 0030), so the source must be online: a recovery move
-     * from an offline server cannot get it.
+     * copies the image from the source (decision 0030), so the source must be online. A recovery move
+     * from an offline server copies it from another online server that built or ran it.
      */
-    public static function moveBlockedReason(Node $source, Node $target, ?string $image, bool $recovery): ?string
+    public static function moveBlockedReason(Node $source, Node $target, NodeWorkloadRevision $revision, bool $recovery): ?string
     {
+        $image = $revision->image;
         if (! NodeImages::isLocalImage($image) || $source->id === $target->id) {
             return null;
         }
         if ($recovery) {
-            return "The image is only on {$source->name}, which is offline. Deploy the application again, then recover it.";
+            return self::hasOnlineSource($target, $revision) ? null : "The image is only on {$source->name}, which is offline. Deploy the application again, then recover it.";
         }
         $old = collect([
             $source->supportsCapability(NodeImages::SERVE_CAPABILITY) === true ? null : $source->name,
@@ -140,6 +142,26 @@ class FetchNodeImage
         $reason = $errors === [] ? ' No online server of the cluster has it.' : ' Copies failed: '.implode(' ', $errors);
 
         throw new RuntimeException("The image {$image} is not on server {$target->name}.{$reason}{$rebuild}");
+    }
+
+    /**
+     * Whether the target can get the local image of the revision without the offline source: it built
+     * or ran the image itself, or another online server of the cluster can serve it.
+     */
+    public static function hasOnlineSource(Node $target, NodeWorkloadRevision $revision): bool
+    {
+        $fetch = new self;
+        $revisionIds = NodeWorkloadRevision::query()
+            ->where('node_workload_id', $revision->node_workload_id)
+            ->where('image', $revision->image)
+            ->pluck('id');
+        $build = $fetch->build($revision);
+        if ($build?->node_id === $target->id || $fetch->ranOn($target, $revisionIds)) {
+            return true;
+        }
+
+        return $fetch->sources($target, $revisionIds, $build)
+            ->contains(fn (Node $node): bool => ! NotifyNodeReachability::isOffline($node));
     }
 
     /** The successful build of the image, also for a rollback revision that reuses it. */

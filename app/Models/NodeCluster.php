@@ -30,6 +30,8 @@ class NodeCluster extends BaseModel
         'memory_pressure_threshold' => 90,
         'disk_pressure_threshold' => 90,
         'resource_stale_after_minutes' => 5,
+        'failover_delay_seconds' => 120,
+        'is_failover_paused' => false,
     ];
 
     protected $guarded = [];
@@ -59,6 +61,8 @@ class NodeCluster extends BaseModel
             'memory_pressure_threshold' => 'integer',
             'disk_pressure_threshold' => 'integer',
             'resource_stale_after_minutes' => 'integer',
+            'failover_delay_seconds' => 'integer',
+            'is_failover_paused' => 'boolean',
             'last_reconciled_at' => 'datetime',
             'image_storage' => NodeImageStorage::class,
         ];

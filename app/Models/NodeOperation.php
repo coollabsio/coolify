@@ -140,6 +140,12 @@ class NodeOperation extends BaseModel
         return $this->belongsTo(NodeWorkloadRevision::class, 'node_workload_revision_id');
     }
 
+    /** A move without a user: the automatic failover of an offline server started it (decision 0039). */
+    public function isAutomaticFailover(): bool
+    {
+        return $this->command_type === 'workload.move.v1' && $this->requested_by_id === null;
+    }
+
     public function requestedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by_id');

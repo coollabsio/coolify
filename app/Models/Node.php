@@ -97,6 +97,7 @@ class Node extends BaseModel
             'is_usable' => 'boolean',
             'network_observed_state' => 'array',
             'wireguard_last_handshake_at' => 'datetime',
+            'failover_started_at' => 'datetime',
             'flux_trust_bundle_version' => 'integer',
             'flux_trust_bundle_acknowledged_at' => 'datetime',
             'network_attempts' => 'integer',

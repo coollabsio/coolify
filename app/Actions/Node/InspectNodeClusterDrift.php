@@ -83,7 +83,7 @@ class InspectNodeClusterDrift
      * @param  array<string, mixed>  $request
      * @return array<string, mixed>
      */
-    private function runOperation(Node $node, string $commandType, array $request): array
+    public function runOperation(Node $node, string $commandType, array $request): array
     {
         $operation = CreateOperation::run($node, $commandType, 'network-drift:'.Str::uuid(), request: $request);
 

@@ -104,10 +104,12 @@ class CreateClusterDockerImageWorkload
      *
      * @param  list<string>|null  $architectures  Null when they are unknown: every Node fits.
      * @param  ?User  $placedBy  The user of the placement. Automatic placement uses only servers where this user may place resources.
+     * @param  list<int>  $exceptNodeIds  Servers that automatic placement skips, such as the offline source of a failover.
      */
-    public static function placementNode(NodeCluster $cluster, ?Node $targetNode, ?array $architectures = null, ?User $placedBy = null): Node
+    public static function placementNode(NodeCluster $cluster, ?Node $targetNode, ?array $architectures = null, ?User $placedBy = null, array $exceptNodeIds = []): Node
     {
         $availableNodes = $cluster->nodes()
+            ->whereKeyNot($exceptNodeIds)
             ->where('is_usable', true)
             ->whereIn('role', [NodeRole::WORKER, NodeRole::CONTROLLER_WORKER])
             ->onDeployableClusterNetwork()

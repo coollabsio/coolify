@@ -181,6 +181,17 @@ class UpdateNodeWorkloadSettings
     }
 
     /** The webhook deployment settings, like the v4 Advanced > Deployment settings. */
+    /** Automatic failover of a cluster application or stack (decision 0039). A stack service uses the setting of its stack. */
+    public function failover(NodeWorkload|NodeStack $resource, bool $enabled): NodeWorkload|NodeStack
+    {
+        if ($resource instanceof NodeWorkload && ($resource->isDatabase() || $resource->isPreview() || $resource->node_stack_id !== null)) {
+            throw ValidationException::withMessages(['is_failover_enabled' => 'Only a cluster application or stack has this setting. A stack service uses the setting of its stack.']);
+        }
+        $resource->update(['is_failover_enabled' => $enabled]);
+
+        return $resource;
+    }
+
     public function deploymentSettings(NodeWorkload $workload, bool $autoDeploy, bool $autoCancelQueued, bool $autoCancelBuilding): NodeWorkload
     {
         $workload->update([

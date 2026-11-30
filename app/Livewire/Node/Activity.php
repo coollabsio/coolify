@@ -260,7 +260,7 @@ class Activity extends Component
             'error' => $operation->error,
             'canRecover' => $operation->status === NodeOperationStatus::UNCERTAIN
                 && in_array($operation->command_type, ['workload.deploy.v1', 'workload.lifecycle.v1'], true),
-            'requestedBy' => $requestedBy ? ($requestedBy->name ?: $requestedBy->email) : 'Coolify',
+            'requestedBy' => $requestedBy ? ($requestedBy->name ?: $requestedBy->email) : ($operation->isAutomaticFailover() ? 'Automatic failover' : 'Coolify'),
             'createdAt' => $operation->created_at,
         ];
     }

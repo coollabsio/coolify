@@ -41,6 +41,26 @@
     </form>
 </x-application.settings-section>
 
+<x-application.settings-section id="node-cluster-failover-section" title="Automatic failover"
+    helper="When a server stays offline, Coolify moves its applications and stack services without volume data to other servers. It waits 3 minutes before the unreachable notification, then the delay below. It does not move anything while another server still reaches the offline server. Databases and applications with volume data stay until the server comes back.">
+    <form wire:submit="saveFailover" class="flex flex-col gap-4">
+        @if ($canUpdateCluster)
+            <x-unsaved-bar action="saveFailover" targets="failoverDelaySeconds,isFailoverPaused" />
+        @endif
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <x-forms.input id="failoverDelaySeconds" type="number" min="60" max="86400"
+                label="Failover delay (seconds)" required canGate="update" :canResource="$cluster"
+                helper="The time after the unreachable notification before Coolify moves the applications. 60 to 86400." />
+            <x-forms.listbox id="isFailoverPaused" label="Status" canGate="update" :canResource="$cluster"
+                helper="Pause it for planned work, such as a reboot of several servers. Sentinel upgrades need no pause."
+                :options="[
+                    ['value' => false, 'label' => 'On'],
+                    ['value' => true, 'label' => 'Paused'],
+                ]" />
+        </div>
+    </form>
+</x-application.settings-section>
+
 @php
     $currentImageStorage = $cluster->imageStorage();
 @endphp

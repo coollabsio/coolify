@@ -44,3 +44,36 @@
         @endforelse
     </div>
 </x-application.settings-section>
+
+@if ($workload->isDatabase())
+    <x-application.settings-section id="cluster-application-failover" title="Failover"
+        helper="What Coolify does when the server of this database goes offline.">
+        <p class="text-sm text-neutral-500 dark:text-fg-dim">Coolify does not move a database away from an offline server, because
+            its data is on that server. When the server goes offline, you get a notification. The database runs again when the
+            server comes back.</p>
+    </x-application.settings-section>
+@elseif ($workload->node_stack_id !== null)
+    <x-application.settings-section id="cluster-application-failover" title="Failover"
+        helper="What Coolify does when the server of this service goes offline.">
+        <p class="text-sm text-neutral-500 dark:text-fg-dim">This service uses the Failover setting of its stack.</p>
+    </x-application.settings-section>
+@elseif (! $workload->isPreview())
+    <x-application.settings-section id="cluster-application-failover" title="Failover"
+        helper="What Coolify does when the server of this application goes offline.">
+        <div class="flex flex-col gap-3">
+            <div class="w-full sm:w-1/2">
+                <x-forms.listbox id="isFailoverEnabled" label="Automatic failover" onChange="saveFailover"
+                    canGate="update" :canResource="$workload"
+                    helper="When the server stays offline for the failover delay of the cluster and no other server reaches it, Coolify moves this application to another server. Choose Manual for a worker that must never run two times, such as a queue consumer or a bot with one connection: if only the connection to Coolify is down, the old copy can still run until the server comes back."
+                    :options="[
+                        ['value' => true, 'label' => 'Automatic'],
+                        ['value' => false, 'label' => 'Manual'],
+                    ]" />
+            </div>
+            @if ($workload->hasVolumesWithData())
+                <p class="text-sm text-warning">This application has volume data, so Coolify does not move it away from an offline
+                    server. It runs again when the server comes back.</p>
+            @endif
+        </div>
+    </x-application.settings-section>
+@endif

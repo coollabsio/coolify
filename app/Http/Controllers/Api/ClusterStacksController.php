@@ -270,6 +270,7 @@ class ClusterStacksController extends Controller
                 'is_git_submodules_enabled' => new OA\Property(property: 'is_git_submodules_enabled', type: 'boolean', description: 'Fetch the Git submodules for the builds of the services. Only for a Git stack. Default: true.'),
                 'is_git_lfs_enabled' => new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean', description: 'Pull the Git LFS objects. A failed pull fails the build. Only for a Git stack. Default: true.'),
                 'is_git_shallow_clone_enabled' => new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean', description: 'Fetch only the commit (--depth=1). Only for a Git stack. Default: true.'),
+                'is_failover_enabled' => new OA\Property(property: 'is_failover_enabled', type: 'boolean', description: 'Move the services without volume data to another server when their server stays offline (decision 0039). Default: true.'),
             ],
         )),
         responses: [
@@ -302,6 +303,7 @@ class ClusterStacksController extends Controller
             'name' => 'sometimes|string|min:1|max:255',
             'docker_compose_raw' => 'sometimes|string|min:1|max:262144',
             ...array_fill_keys(UpdateNodeWorkloadSettings::GIT_OPTION_KEYS, 'sometimes|boolean'),
+            'is_failover_enabled' => 'sometimes|boolean',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -313,6 +315,9 @@ class ClusterStacksController extends Controller
                 : null;
             if ($request->hasAny(UpdateNodeWorkloadSettings::GIT_OPTION_KEYS)) {
                 UpdateNodeWorkloadSettings::make()->gitOptions($stack, $request->only(UpdateNodeWorkloadSettings::GIT_OPTION_KEYS));
+            }
+            if ($request->has('is_failover_enabled')) {
+                UpdateNodeWorkloadSettings::make()->failover($stack, $request->boolean('is_failover_enabled'));
             }
             if ($request->has('name')) {
                 $stack->update(['name' => trim((string) $request->input('name'))]);
@@ -556,6 +561,7 @@ class ClusterStacksController extends Controller
             'is_git_submodules_enabled' => $stack->is_git_submodules_enabled !== false,
             'is_git_lfs_enabled' => $stack->is_git_lfs_enabled !== false,
             'is_git_shallow_clone_enabled' => $stack->is_git_shallow_clone_enabled !== false,
+            'is_failover_enabled' => $stack->is_failover_enabled !== false,
             'github_app_uuid' => $stack->githubApp?->uuid,
             'private_key_uuid' => $stack->privateKey?->uuid,
             'docker_compose_raw' => $sensitive ? $stack->compose_raw : null,

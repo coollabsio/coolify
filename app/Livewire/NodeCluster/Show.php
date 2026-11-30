@@ -73,6 +73,10 @@ class Show extends Component
 
     public int $resourceStaleAfterMinutes = 5;
 
+    public int $failoverDelaySeconds = 120;
+
+    public bool $isFailoverPaused = false;
+
     /** `local` or `external`. */
     public string $imageStorage = '';
 
@@ -161,6 +165,27 @@ class Show extends Component
         }
         $this->fillFromCluster();
         $this->dispatch('success', 'Deployment pressure policy saved.');
+    }
+
+    public function saveFailover(): void
+    {
+        $this->authorize('update', $this->cluster);
+        $this->resetErrorBag();
+        try {
+            $this->cluster = ManageNodeClusterSettings::make()->updateFailover($this->cluster, [
+                'failover_delay_seconds' => $this->failoverDelaySeconds,
+                'is_failover_paused' => $this->isFailoverPaused,
+            ], auth()->user());
+        } catch (ValidationException $exception) {
+            $this->addErrors($exception, [
+                'failover_delay_seconds' => 'failoverDelaySeconds',
+                'is_failover_paused' => 'isFailoverPaused',
+            ]);
+
+            return;
+        }
+        $this->fillFromCluster();
+        $this->dispatch('success', 'Failover settings saved.');
     }
 
     public function removeNode(string $nodeUuid): void
@@ -598,6 +623,8 @@ class Show extends Component
         $this->memoryPressureThreshold = $this->cluster->memory_pressure_threshold;
         $this->diskPressureThreshold = $this->cluster->disk_pressure_threshold;
         $this->resourceStaleAfterMinutes = $this->cluster->resource_stale_after_minutes;
+        $this->failoverDelaySeconds = $this->cluster->failover_delay_seconds;
+        $this->isFailoverPaused = $this->cluster->is_failover_paused;
         // Builds stay on the servers until the user selects an external registry (decision 0030).
         $this->imageStorage = $this->cluster->image_storage?->value ?? NodeImageStorage::LOCAL->value;
         $this->imageRepository = (string) $this->cluster->image_repository;

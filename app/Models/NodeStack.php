@@ -33,6 +33,7 @@ class NodeStack extends BaseModel
         'is_git_submodules_enabled' => true,
         'is_git_lfs_enabled' => true,
         'is_git_shallow_clone_enabled' => true,
+        'is_failover_enabled' => true,
     ];
 
     protected function casts(): array
@@ -41,6 +42,7 @@ class NodeStack extends BaseModel
             'is_git_submodules_enabled' => 'boolean',
             'is_git_lfs_enabled' => 'boolean',
             'is_git_shallow_clone_enabled' => 'boolean',
+            'is_failover_enabled' => 'boolean',
             'compose_parsed' => 'array',
             // The summary of the last change of the Compose file from Git; see SyncNodeStackCompose.
             'compose_changes' => 'array',

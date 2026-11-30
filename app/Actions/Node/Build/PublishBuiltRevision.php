@@ -3,6 +3,7 @@
 namespace App\Actions\Node\Build;
 
 use App\Actions\Node\CreateDeploymentOperation;
+use App\Actions\Node\FailOverNode;
 use App\Actions\Node\NotifyNodeDeployment;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
 use App\Jobs\DeployNodeWorkloadJob;
@@ -45,6 +46,11 @@ class PublishBuiltRevision
         $build->update(['image_digest' => $digest, 'node_workload_revision_id' => $revision->id]);
 
         if ($build->skip_deploy) {
+            if ($build->failover_source_node_id !== null) {
+                // The image was only on the offline server; the failover moves the workload now (decision 0039).
+                FailOverNode::moveAfterBuild($build);
+            }
+
             return $revision;
         }
         $nodes = $build->workload->nodes()->get();

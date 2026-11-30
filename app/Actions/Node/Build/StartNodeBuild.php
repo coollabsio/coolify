@@ -6,6 +6,7 @@ use App\Enums\NodeBuildStatus;
 use App\Enums\NodeWorkloadSourceType;
 use App\Jobs\DeployDockerfileWorkloadJob;
 use App\Jobs\DeployRailpackWorkloadJob;
+use App\Models\Node;
 use App\Models\NodeBuild;
 use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
@@ -31,10 +32,10 @@ class StartNodeBuild
 {
     use AsAction;
 
-    public function handle(NodeWorkload $workload, ?User $user, ?string $commitSha = null, ?NodeBuild $rebuildOf = null, bool $skipDeploy = false, bool $fromWebhook = false): NodeBuild
+    public function handle(NodeWorkload $workload, ?User $user, ?string $commitSha = null, ?NodeBuild $rebuildOf = null, bool $skipDeploy = false, bool $fromWebhook = false, ?Node $failoverSource = null): NodeBuild
     {
         $superseded = collect();
-        $build = DB::transaction(function () use ($workload, $user, $commitSha, $rebuildOf, $skipDeploy, $fromWebhook, &$superseded): NodeBuild {
+        $build = DB::transaction(function () use ($workload, $user, $commitSha, $rebuildOf, $skipDeploy, $fromWebhook, $failoverSource, &$superseded): NodeBuild {
             $workload = NodeWorkload::query()->lockForUpdate()->findOrFail($workload->id);
             // The build deploys its revision; refuse before the build, not after it.
             if ($workload->mountsContainerSocket()) {
@@ -64,6 +65,9 @@ class StartNodeBuild
                     'node_cluster_id' => $clusterId,
                     'requested_by_user_id' => $user?->id,
                     ...$rebuildOf->only(['source_type', 'git_repository', 'git_branch', 'commit_sha', 'base_directory', 'dockerfile_location', 'dockerfile']),
+                    'skip_deploy' => $skipDeploy,
+                    // An automatic failover moves the workload off this server after the build (decision 0039).
+                    'failover_source_node_id' => $failoverSource?->id,
                     'status' => NodeBuildStatus::QUEUED,
                 ]);
             }

@@ -132,6 +132,8 @@ class Show extends Component
     /** The v4 deployment settings of the Webhooks tab of a Git application. */
     public bool $isAutoDeployEnabled = true;
 
+    public bool $isFailoverEnabled = true;
+
     public bool $isAutoCancelQueuedDeploymentsEnabled = true;
 
     public bool $isAutoCancelBuildingDeploymentsEnabled = false;
@@ -380,6 +382,20 @@ class Show extends Component
             ]);
             UpdateNodeWorkloadSettings::make()->deploymentSettings($this->workload, $this->isAutoDeployEnabled, $this->isAutoCancelQueuedDeploymentsEnabled, $this->isAutoCancelBuildingDeploymentsEnabled);
             $this->dispatch('success', 'Deployment settings updated.');
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        } finally {
+            $this->loadConfiguration();
+        }
+    }
+
+    /** Saves the automatic failover setting (decision 0039). */
+    public function saveFailover(): void
+    {
+        try {
+            $this->authorize('update', $this->workload);
+            UpdateNodeWorkloadSettings::make()->failover($this->workload, $this->isFailoverEnabled);
+            $this->dispatch('success', 'Failover setting saved.');
         } catch (Throwable $exception) {
             handleError($exception, $this);
         } finally {
@@ -1387,7 +1403,7 @@ class Show extends Component
             $lines[] = ['timestamp' => Carbon::parse($at)->format('Y-M-d H:i:s'), 'line' => $line, 'stderr' => $stderr];
         };
         $nodeName = $operation->node?->name ?? 'the server';
-        $requestedBy = $operation->requestedBy?->name ?: $operation->requestedBy?->email;
+        $requestedBy = $operation->isAutomaticFailover() ? 'automatic failover' : ($operation->requestedBy?->name ?: $operation->requestedBy?->email);
 
         $isMove = $operation->command_type === 'workload.move.v1';
         $targetName = null;
@@ -1888,6 +1904,7 @@ class Show extends Component
         $this->dockerfileLocation = (string) $this->workload->dockerfile_location;
         $this->publishDirectory = (string) $this->workload->publish_directory;
         $this->isAutoDeployEnabled = (bool) $this->workload->is_auto_deploy_enabled;
+        $this->isFailoverEnabled = $this->workload->is_failover_enabled !== false;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;
         $this->watchPaths = (string) $this->workload->watch_paths;

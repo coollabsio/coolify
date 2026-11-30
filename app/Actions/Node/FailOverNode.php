@@ -1,0 +1,347 @@
+<?php
+
+namespace App\Actions\Node;
+
+use App\Actions\Node\Build\FetchNodeImage;
+use App\Actions\Node\Build\StartNodeBuild;
+use App\Enums\NodeOperationStatus;
+use App\Jobs\MoveNodeWorkloadJob;
+use App\Models\Node;
+use App\Models\NodeBuild;
+use App\Models\NodeOperation;
+use App\Models\NodeWorkload;
+use App\Models\NodeWorkloadRevision;
+use App\Notifications\Node\Failover;
+use App\Support\NodeImages;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Lorisleiva\Actions\Concerns\AsAction;
+use Throwable;
+
+/**
+ * Automatic failover (decision 0039): moves the cluster applications and stack services without
+ * volume data off a Node that stays offline, with the recovery move of decision 0014. Fencing
+ * removes the old containers when the Node comes back (FenceRecoveredNodeWorkloads).
+ *
+ * `nodes.failover_state` is null, `witnessed` (another Node still sees the Node, so only the
+ * connection to Coolify is down; checked again after WITNESS_RECHECK_SECONDS), `running`, or
+ * `done`. NotifyNodeReachability clears it when the Node reports again, except while it runs.
+ */
+class FailOverNode
+{
+    use AsAction;
+
+    public const STATE_WITNESSED = 'witnessed';
+
+    public const STATE_RUNNING = 'running';
+
+    public const STATE_DONE = 'done';
+
+    /** A peer handshake younger than this proves that the Node is alive. WireGuard renews it about each 2 minutes (keepalive 25 s). */
+    public const WITNESS_WINDOW_SECONDS = 180;
+
+    public const WITNESS_RECHECK_SECONDS = 300;
+
+    /** The most moves of one failover at the same time, so that many moves do not fill one target. */
+    public const CONCURRENCY = 5;
+
+    /** How long the job waits before it looks at the moves again. */
+    public const POLL_SECONDS = 15;
+
+    /** Whether the health job should queue a failover run for the Node. Only cheap checks. */
+    public static function isDue(Node $node): bool
+    {
+        $cluster = $node->cluster;
+        // A cluster with one Node has no witness, so it never fails over.
+        if ($cluster === null || $cluster->is_failover_paused || $node->unreachable_notified_at === null || $cluster->nodes()->count() < 2) {
+            return false;
+        }
+        if ($node->failover_state === self::STATE_RUNNING) {
+            return true;
+        }
+        if ($node->failover_state === self::STATE_DONE || ! NotifyNodeReachability::isOffline($node)) {
+            return false;
+        }
+        if ($node->failover_state === self::STATE_WITNESSED && $node->failover_started_at?->isAfter(now()->subSeconds(self::WITNESS_RECHECK_SECONDS))) {
+            return false;
+        }
+
+        return Carbon::parse($node->unreachable_notified_at)->addSeconds($cluster->failover_delay_seconds)->isPast()
+            && self::candidates($node)->isNotEmpty();
+    }
+
+    /**
+     * Runs one step. Returns the seconds after which the job runs the next step, or null when the
+     * failover ended or did not start.
+     */
+    public function handle(Node $node): ?int
+    {
+        $node->refresh();
+        if ($node->failover_state !== self::STATE_RUNNING && ! $this->start($node)) {
+            return null;
+        }
+
+        return $this->step($node->refresh());
+    }
+
+    /**
+     * The workloads on the Node that fail over: failover on, not a database or a preview, and no
+     * volume data in their volume group (decision 0024). Coolify never restores a backup (decision 0014).
+     *
+     * @return Collection<int, NodeWorkload>
+     */
+    public static function candidates(Node $node): Collection
+    {
+        return self::workloadsOn($node)->filter(fn (NodeWorkload $workload): bool => self::skipReason($workload) === null)->values();
+    }
+
+    /** Starts the recovery move of a workload whose rebuild ended (StartNodeBuild with `failoverSource`). */
+    public static function moveAfterBuild(NodeBuild $build): void
+    {
+        $source = Node::query()->find($build->failover_source_node_id);
+        $workload = $build->workload;
+        if ($source === null || $workload === null || ! NotifyNodeReachability::isOffline($source)
+            || ! $workload->nodes()->whereKey($source->id)->exists()) {
+            return;
+        }
+        try {
+            self::move($source, $workload);
+        } catch (Throwable $exception) {
+            self::recordFailure($source, $workload, $exception->getMessage());
+        }
+    }
+
+    /** Why a workload on the offline Node stays there, or null when it fails over. */
+    private static function skipReason(NodeWorkload $workload): ?string
+    {
+        if ($workload->isPreview()) {
+            return 'preview';
+        }
+        if ($workload->isDatabase()) {
+            return 'A database has its data on the offline server.';
+        }
+        $enabled = $workload->node_stack_id !== null
+            ? $workload->stack()->withoutGlobalScopes()->value('is_failover_enabled') !== false
+            : $workload->is_failover_enabled !== false;
+        if (! $enabled) {
+            return 'Automatic failover is off.';
+        }
+        if ($workload->volumeGroup()->contains(fn (NodeWorkload $member): bool => $member->hasVolumesWithData())) {
+            return 'It has volume data on the offline server.';
+        }
+
+        return null;
+    }
+
+    /** @return Collection<int, NodeWorkload> */
+    private static function workloadsOn(Node $node): Collection
+    {
+        return NodeWorkload::query()
+            ->withoutGlobalScopes()
+            ->whereHas('nodes', fn ($nodes) => $nodes->whereKey($node->id))
+            ->orderByRaw('node_stack_id is null')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /** The witness check, then the claim of the run. */
+    private function start(Node $node): bool
+    {
+        if (! self::isDue($node)) {
+            return false;
+        }
+        $witness = $this->witness($node);
+        if ($witness === null) {
+            // No other Node answered: Coolify cannot tell a dead Node from its own isolation.
+            return false;
+        }
+        if ($witness === true) {
+            $first = $node->failover_state === null;
+            Node::query()->whereKey($node->id)->update(['failover_state' => self::STATE_WITNESSED, 'failover_started_at' => now()]);
+            if ($first) {
+                $node->team?->notify(Failover::paused($node));
+            }
+
+            return false;
+        }
+
+        return Node::query()
+            ->whereKey($node->id)
+            ->where(fn ($query) => $query->whereNull('failover_state')->orWhere('failover_state', self::STATE_WITNESSED))
+            ->update(['failover_state' => self::STATE_RUNNING, 'failover_started_at' => now()]) === 1;
+    }
+
+    /**
+     * Whether another online Node of the cluster saw a WireGuard handshake from the Node in the
+     * witness window: true (alive), false (no peer sees it), or null when no peer answered.
+     */
+    private function witness(Node $node): ?bool
+    {
+        $cluster = $node->cluster;
+        if (blank($node->wireguard_public_key)) {
+            return null;
+        }
+        $peers = $cluster->nodes()
+            ->whereKeyNot($node->id)
+            ->where('is_usable', true)
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (Node $peer): bool => $peer->canReceiveNetworkCommands()
+                && $peer->supportsCapability('network.wireguard.inspect.v1') === true);
+        $answered = false;
+        foreach ($peers as $peer) {
+            try {
+                $result = InspectNodeClusterDrift::make()->runOperation($peer, 'network.wireguard.inspect.v1', [
+                    'interface' => $cluster->wireguard_interface,
+                    'expected_revision' => $cluster->desired_revision,
+                    'expected_hash' => (string) data_get($peer->network_observed_state, 'configuration_hash', ''),
+                ]);
+            } catch (Throwable) {
+                continue;
+            }
+            $answered = true;
+            $handshake = (int) data_get(collect(data_get($result, 'peers', []))->firstWhere('public_key', $node->wireguard_public_key), 'latest_handshake_unix_seconds', 0);
+            // Both times come from the clock of the peer.
+            $observed = intdiv((int) data_get($result, 'observed_at_unix_ms', 0), 1000);
+            if ($handshake > 0 && $observed - $handshake < self::WITNESS_WINDOW_SECONDS) {
+                return true;
+            }
+        }
+
+        return $answered ? false : null;
+    }
+
+    private function step(Node $node): ?int
+    {
+        $since = $node->failover_started_at ?? now();
+        $moves = $this->moves($node, $since);
+        $builds = NodeBuild::query()->where('failover_source_node_id', $node->id)->where('created_at', '>=', $since)->get();
+        $active = $moves->filter(fn (NodeOperation $move): bool => ! $move->status->isFinal())->count()
+            + $builds->filter(fn (NodeBuild $build): bool => ! $build->status->isFinal())->count();
+        $attempted = $moves->pluck('node_workload_id')
+            ->merge($moves->flatMap(fn (NodeOperation $move): array => $move->groupWorkloadIds()))
+            ->merge($builds->pluck('node_workload_id'))
+            ->merge(array_keys(self::failures($node)))
+            ->unique();
+        $pending = NotifyNodeReachability::isOffline($node) && ! $node->cluster?->is_failover_paused
+            ? self::candidates($node)->reject(fn (NodeWorkload $workload): bool => $attempted->contains($workload->id))->values()
+            : collect();
+
+        $handled = 0;
+        foreach ($pending->take(max(0, self::CONCURRENCY - $active)) as $workload) {
+            $handled++;
+            // A manual move, or the move of its volume group, is already running.
+            if (NodeOperation::movingWorkloadIds([$workload->id]) !== []) {
+                continue;
+            }
+            try {
+                self::startFor($node, $workload);
+                $active++;
+            } catch (Throwable $exception) {
+                self::recordFailure($node, $workload, $exception->getMessage());
+            }
+        }
+
+        // A finished rebuild starts its move in PublishBuiltRevision before the build ends, so active work covers it.
+        if ($pending->count() > $handled || $active > 0) {
+            return self::POLL_SECONDS;
+        }
+        $this->finish($node, $since);
+
+        return null;
+    }
+
+    /** Starts the recovery move, or a build of the same commit when the target cannot get the local image without the offline Node. */
+    private static function startFor(Node $source, NodeWorkload $workload): void
+    {
+        $revision = $workload->revisions()->latest('id')->firstOrFail();
+        $target = self::target($source, $revision);
+        if (NodeImages::isLocalImage($revision->image) && ! FetchNodeImage::hasOnlineSource($target, $revision)) {
+            StartNodeBuild::run($workload, null, rebuildOf: RollbackNodeWorkload::buildOf($workload, $revision), skipDeploy: true, failoverSource: $source);
+
+            return;
+        }
+        self::move($source, $workload);
+    }
+
+    private static function move(Node $source, NodeWorkload $workload): void
+    {
+        $revision = $workload->revisions()->latest('id')->firstOrFail();
+        // A move without a user is an automatic failover (NodeOperation::isAutomaticFailover()).
+        $operation = CreateMoveOperation::run($source, self::target($source, $revision), $revision, null, recovery: true);
+        MoveNodeWorkloadJob::dispatch($operation->id);
+    }
+
+    private static function target(Node $source, NodeWorkloadRevision $revision): Node
+    {
+        return CreateClusterDockerImageWorkload::placementNode(
+            $source->cluster,
+            null,
+            ReadImageArchitectures::forRevision($revision),
+            exceptNodeIds: [$source->id],
+        );
+    }
+
+    /** @return Collection<int, NodeOperation> */
+    private function moves(Node $node, Carbon $since): Collection
+    {
+        return NodeOperation::query()
+            ->where('node_id', $node->id)
+            ->where('command_type', 'workload.move.v1')
+            ->whereNull('requested_by_id')
+            ->where('created_at', '>=', $since)
+            ->get();
+    }
+
+    private function finish(Node $node, Carbon $since): void
+    {
+        $claimed = Node::query()->whereKey($node->id)->where('failover_state', self::STATE_RUNNING)
+            ->update(['failover_state' => self::STATE_DONE]);
+        if ($claimed !== 1) {
+            return;
+        }
+        $moves = $this->moves($node, $since);
+        $moved = $moves
+            ->filter(fn (NodeOperation $move): bool => $move->status === NodeOperationStatus::SUCCEEDED && $move->workload !== null)
+            ->map(fn (NodeOperation $move): array => [
+                'name' => $move->workload->name,
+                'target' => (string) Node::query()->where('uuid', data_get($move->request, 'target_node_uuid'))->value('name'),
+            ])->values()->all();
+        $failures = self::failures($node);
+        foreach ($moves as $move) {
+            if ($move->status->isFinal() && $move->status !== NodeOperationStatus::SUCCEEDED && $move->workload !== null) {
+                $failures[$move->workload->id] = ['name' => $move->workload->name, 'reason' => (string) ($move->error ?: 'The move failed.')];
+            }
+        }
+        foreach (NodeBuild::query()->with('workload')->where('failover_source_node_id', $node->id)->where('created_at', '>=', $since)->get() as $build) {
+            if ($build->status->isFinal() && $build->node_workload_revision_id === null && $build->workload !== null) {
+                $failures[$build->workload->id] = ['name' => $build->workload->name, 'reason' => 'The build of its image failed.'];
+            }
+        }
+        $manual = self::workloadsOn($node)
+            ->reject(fn (NodeWorkload $workload): bool => isset($failures[$workload->id]) || $workload->isPreview())
+            ->map(fn (NodeWorkload $workload): array => ['name' => $workload->name, 'reason' => self::skipReason($workload) ?? 'The server came back before the move.'])
+            ->values()->all();
+        Cache::forget(self::failureKey($node));
+        $node->team?->notify(Failover::finished($node, $moved, [...array_values($failures), ...$manual]));
+    }
+
+    private static function recordFailure(Node $node, NodeWorkload $workload, string $reason): void
+    {
+        $failures = self::failures($node);
+        $failures[$workload->id] = ['name' => $workload->name, 'reason' => mb_substr($reason, 0, 500)];
+        Cache::put(self::failureKey($node), $failures, now()->addDay());
+    }
+
+    /** @return array<int, array{name: string, reason: string}> */
+    private static function failures(Node $node): array
+    {
+        return Cache::get(self::failureKey($node), []);
+    }
+
+    private static function failureKey(Node $node): string
+    {
+        return "node-failover-failures:{$node->id}:".($node->failover_started_at?->timestamp ?? 0);
+    }
+}

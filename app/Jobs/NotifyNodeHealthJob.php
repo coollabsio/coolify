@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Actions\Node\FailOverNode;
 use App\Actions\Node\NotifyNodeClusterNetworkHealth;
 use App\Actions\Node\NotifyNodeReachability;
 use App\Models\Node;
@@ -28,6 +29,9 @@ class NotifyNodeHealthJob implements ShouldBeUnique, ShouldQueue
             ->chunkById(500, function ($nodes): void {
                 foreach ($nodes as $node) {
                     NotifyNodeReachability::run($node);
+                    if (FailOverNode::isDue($node->refresh())) {
+                        FailOverNodeJob::dispatch($node->id);
+                    }
                 }
             });
 
