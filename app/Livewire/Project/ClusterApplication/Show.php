@@ -368,7 +368,7 @@ class Show extends Component
         $this->loadData();
         $this->loadResourceSettings();
         $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
-        $this->dispatch('success', 'Resource settings saved. A running application applies them automatically within about a minute, or redeploy to apply them now.');
+        $this->dispatch('success', 'Resource settings saved. Redeploy to apply them.');
     }
 
     /** Saves the webhook deployment settings, like the v4 Advanced > Deployment settings. */
@@ -427,7 +427,7 @@ class Show extends Component
         $this->loadData();
         $this->loadConfiguration();
         $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
-        $this->dispatch('success', 'Configuration saved. A running application applies it automatically within about a minute, or redeploy to apply it now.');
+        $this->dispatch('success', 'Configuration saved. Redeploy to apply it.');
     }
 
     public function addDomain(): void

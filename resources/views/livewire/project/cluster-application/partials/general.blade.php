@@ -77,7 +77,7 @@
     @endcan
 
     <x-application.settings-section id="cluster-application-build" title="Build & deploy"
-        helper="How Coolify deploys the application. Changes create a new revision. A running application applies it automatically within about a minute, or redeploy to apply it now.">
+        helper="How Coolify deploys the application. Changes create a new revision. Redeploy to apply it.">
         @if ($workload->buildsFromSource() && ! $workload->buildsFromGit())
             <p class="text-sm text-neutral-500 dark:text-fg-dim">Deploy builds this Dockerfile on a builder server of the cluster. The build context is empty, so COPY and ADD can only use remote sources.</p>
             <div class="mt-6">
@@ -165,7 +165,7 @@
     </x-application.settings-section>
 
     <x-application.settings-section id="cluster-application-container" title="Container"
-        helper="Options applied to the container when it starts. Changes create a new revision. A running application applies it automatically within about a minute, or redeploy to apply it now.">
+        helper="Options applied to the container when it starts. Changes create a new revision. Redeploy to apply it.">
         <x-forms.input id="startCommand" label="Start command" placeholder="nginx -g &quot;daemon off;&quot;"
             canGate="update" :canResource="$workload"
             helper="Overrides the image command. Use double quotes for arguments with spaces. Leave empty to use the image default." />

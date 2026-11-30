@@ -128,7 +128,7 @@ class ClusterApplicationSettingsController extends Controller
 
     #[OA\Patch(
         summary: 'Update Resource Limits',
-        description: 'Set the CPU and memory limits and reservations of a cluster application. Null removes a value. A running application applies them within about a minute.',
+        description: 'Set the CPU and memory limits and reservations of a cluster application. Null removes a value. A redeploy applies them.',
         path: '/cluster-applications/{uuid}/resources',
         operationId: 'update-cluster-application-resources',
         security: [['bearerAuth' => []]],
