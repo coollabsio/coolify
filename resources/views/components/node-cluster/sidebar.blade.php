@@ -56,10 +56,10 @@
 <x-main-nav-menu back-label="Servers">
     <div hidden data-settings-search-items="{{ json_encode(settingsSearchItems($groupedClusterMenuItems, $clusterRouteParameters)) }}"></div>
     <nav aria-label="Cluster configuration sections"
-        class="grid grid-cols-2 gap-0.5 border-y border-neutral-200 py-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-1 xl:border-y-0 xl:py-0 dark:border-white/[0.06]">
+        class="grid grid-cols-1 gap-0.5">
         @foreach ($groupedClusterMenuItems as $groupLabel => $groupItems)
             @unless ($loop->first)
-                <div class="my-2 hidden border-t border-neutral-200 xl:block dark:border-white/[0.06]"
+                <div class="my-2 border-t border-neutral-200 dark:border-white/[0.06]"
                     aria-hidden="true"></div>
             @endunless
             @foreach ($groupItems as $menuItem)
