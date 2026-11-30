@@ -289,9 +289,12 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         return $this->modelClass()::query()->where('environment_id', $environment->id)->whereNull('config_key')->where('id', '!=', 0)->orderBy('id')->get();
     }
 
-    public function canonical(string $key, array $desired): array
+    public function canonical(string $key, array $desired, ?Model $current = null): array
     {
         $desired['name'] ??= $key;
+        if ($current !== null) {
+            $desired = $this->withStoredImage($current, $desired);
+        }
         $desired = $this->dropMappedDefaults($this->fieldMap(), $desired);
         foreach ($this->children() as $child) {
             $value = $child->canonical($desired[$child->key()] ?? null);
@@ -384,8 +387,19 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         $server = $this->server($desired, $ctx) ?? throw new LogicException("Server \"{$desired['server']}\" not found.");
         $destination = $this->destination($server, $desired['destination'] ?? null) ?? throw new LogicException('Destination not found.');
         $resource->forceFill(['destination_id' => $destination->id, 'destination_type' => $destination->getMorphClass()]);
+        $desired = $this->withStoredImage($resource, $desired);
         $this->fill($resource, (string) $resource->config_key, $desired);
         $this->writeChildren($resource, $desired, $ctx);
+    }
+
+    /**
+     * An omitted image keeps the stored image, so a new default image never changes the major version of existing data.
+     */
+    private function withStoredImage(Model $database, array $desired): array
+    {
+        $desired['image'] ??= $database->getAttribute('image');
+
+        return $desired;
     }
 
     private function fill(Model $database, string $key, array $desired): void
