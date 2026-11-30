@@ -302,7 +302,7 @@ class ApplicationAdapter implements ResourceAdapter
         return (bool) $application->custom_healthcheck_found && ! ($entry['health_check']['enabled'] ?? false);
     }
 
-    public function canonical(string $key, array $desired): array
+    public function canonical(string $key, array $desired, ?Model $current = null): array
     {
         $desired['name'] ??= $key;
         if (isset($desired['domains'])) {
