@@ -19,7 +19,7 @@
 
     {{-- Standard resource settings workspace (matches Logs/Configuration) so the
          heading spacing and sidebar behave identically to every other page. --}}
-    <section @class(['application-settings-workspace mt-4 w-full max-w-none lg:mt-0' => $type !== 'cluster'])
+    <section @class(['application-settings-workspace mt-4 w-full max-w-none lg:mt-0' => $type !== 'cluster', 'min-w-0' => $type === 'cluster'])
         x-data="{
             busy: null,
             {{-- Show a label for the running action over the listing. The short
@@ -38,7 +38,7 @@
                 }));
             },
         }">
-        <div @class(['grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8' => $type !== 'cluster'])>
+        <div @class(['grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8' => $type !== 'cluster', 'min-w-0' => $type === 'cluster'])>
             @if ($type === 'application')
                 <x-application.configuration-sidebar :application="$resource"
                     current-route="project.application.files" />

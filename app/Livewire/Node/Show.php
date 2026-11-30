@@ -595,6 +595,7 @@ class Show extends Component
                 $this->node,
                 fn () => $workload->revisions->first(),
                 fn () => $workload->containers,
+                $workload->isRunning(),
             );
             $project = $workload->environment?->project;
             $routeParameters = $project ? [
@@ -609,7 +610,7 @@ class Show extends Component
                 'revision' => $workload->revisions->first(),
                 'status' => str($state->value)->title()->toString(),
                 'statusType' => $state->badgeType(),
-                'isRunning' => $state === NodeWorkloadState::RUNNING,
+                'isRunning' => in_array($state, [NodeWorkloadState::RUNNING, NodeWorkloadState::RESTARTING], true),
                 'containerPresent' => $workload->containers->isNotEmpty(),
                 'href' => $routeParameters ? route('project.cluster-application.show', $routeParameters) : null,
                 'lastActivity' => $this->lastActivity($latestOperations->get($workload->id), $routeParameters),

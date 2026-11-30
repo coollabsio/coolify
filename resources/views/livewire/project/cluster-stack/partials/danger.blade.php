@@ -1,5 +1,5 @@
-@can('delete', $stack)
-    <x-application.settings-section title="Danger zone" helper="Destructive resource actions cannot be undone.">
+<x-application.settings-section title="Danger zone" helper="Destructive resource actions cannot be undone.">
+    @can('delete', $stack)
         <x-danger-zone title="Delete stack">
             <p>
                 Permanently delete <strong class="font-semibold text-black dark:text-fg">{{ $stack->name }}</strong>
@@ -17,5 +17,9 @@
                     shortConfirmationLabel="Stack name" />
             </x-slot:action>
         </x-danger-zone>
-    </x-application.settings-section>
-@endcan
+    @else
+        <x-callout type="danger" title="Insufficient permissions">
+            Contact a team administrator if this stack must be deleted.
+        </x-callout>
+    @endcan
+</x-application.settings-section>

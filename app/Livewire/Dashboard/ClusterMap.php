@@ -195,6 +195,7 @@ class ClusterMap extends Component
             $node,
             fn () => $workload->revisions->first(),
             fn () => $workload->containers->where('node_id', $node->id)->values(),
+            $workload->isRunning(),
         );
         $environment = $workload->environment;
         $project = $environment?->project;

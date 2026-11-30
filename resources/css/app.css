@@ -3250,6 +3250,22 @@ input[type="search"]::-webkit-search-results-decoration {
     grid-template-columns: 1.75rem minmax(10rem, 1fr) 5rem 6rem 6rem 5rem 11rem 10rem;
 }
 
+/* The table sits in narrower page columns too (cluster pages): drop owner and group when they do not fit. */
+.data-table:has(> .file-table-grid) {
+    container-type: inline-size;
+}
+
+@container (max-width: 1040px) {
+    .file-table-grid {
+        grid-template-columns: 1.75rem minmax(10rem, 1fr) 5rem 5rem 11rem 10rem;
+    }
+
+    .file-table-grid > :nth-child(4),
+    .file-table-grid > :nth-child(5) {
+        display: none;
+    }
+}
+
 @media (max-width: 768px) {
     .data-table-header.file-table-grid {
         display: none;

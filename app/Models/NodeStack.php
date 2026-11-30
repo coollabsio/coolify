@@ -211,12 +211,14 @@ class NodeStack extends BaseModel
         $containers = NodeContainer::query()
             ->whereIn('node_workload_id', $workloads->pluck('id'))
             ->where('is_managed', true)
-            ->get(['node_workload_id', 'state', 'health_status', 'exit_code'])
+            ->get(['node_workload_id', 'state', 'health_status', 'exit_code', 'restart_count', 'runtime_started_at'])
             ->groupBy('node_workload_id');
         $running = 0;
+        $restarting = false;
         $health = collect();
         foreach ($workloads as $workload) {
             $serviceContainers = $containers->get($workload->id, collect());
+            $restarting = $restarting || $workload->isRunning() && $serviceContainers->contains(fn (NodeContainer $container): bool => $container->isRestarting());
             $runningContainer = $serviceContainers->firstWhere('state', 'running');
             if ($runningContainer !== null) {
                 $running++;
@@ -233,6 +235,9 @@ class NodeStack extends BaseModel
                 ->exists();
 
             return $deployed ? 'exited' : 'not deployed';
+        }
+        if ($restarting) {
+            return 'degraded:restarting';
         }
         if ($running < $workloads->count() || $health->contains('unhealthy')) {
             return 'degraded:unhealthy';

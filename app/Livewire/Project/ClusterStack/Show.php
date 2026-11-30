@@ -19,6 +19,7 @@ use App\Models\NodeVolume;
 use App\Models\NodeVolumeMount;
 use App\Models\NodeWorkload;
 use App\Models\Project;
+use App\Models\ScheduledTask;
 use App\Models\ScheduledVolumeBackup;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -84,6 +85,12 @@ class Show extends Component
         $this->environmentUuid = $environment->uuid;
         $section = str((string) request()->route()?->getName())->after('project.cluster-stack.')->toString();
         $this->section = in_array($section, self::SECTIONS, true) ? $section : 'general';
+        // Like the v4 scheduled task page: a link to a task that no service of this stack has is a 404.
+        $taskUuid = request()->query('task_uuid');
+        abort_if($this->section === 'scheduled-tasks' && is_string($taskUuid) && $taskUuid !== '' && ! ScheduledTask::query()
+            ->where('uuid', $taskUuid)
+            ->whereIn('node_workload_id', $this->stack->workloads()->select('id'))
+            ->exists(), 404);
         $this->name = $this->stack->name;
         $this->loadGitOptions();
         // The Compose file can hold secrets, like a v4 service: only users who may change the stack see it.
@@ -276,7 +283,7 @@ class Show extends Component
             $container = $containers->get($workload->id)?->sortByDesc(fn (NodeContainer $container): int => $container->state === 'running' ? 1 : 0)->first();
             $statusType = match (true) {
                 $container === null => 'neutral',
-                $container->health_status === 'unhealthy' => 'error',
+                $container->health_status === 'unhealthy' || ($workload->isRunning() && $container->isRestarting()) => 'error',
                 $container->state === 'running' => $container->health_status === 'starting' ? 'warning' : 'success',
                 $container->exit_code === 0 && $workload->isRunning() => 'success',
                 default => 'error',
@@ -300,7 +307,7 @@ class Show extends Component
                 'servers' => $workload->nodes,
                 'mountsContainerSocket' => $workload->mountsContainerSocket(),
                 'running' => $container?->state === 'running',
-                'status' => $container === null ? 'not deployed' : trim($container->state.' '.($container->health_status && $container->health_status !== 'unknown' ? "({$container->health_status})" : '')),
+                'status' => $container === null ? 'not deployed' : trim(($workload->isRunning() && $container->isRestarting() ? 'restarting' : $container->state).' '.($container->health_status && $container->health_status !== 'unknown' ? "({$container->health_status})" : '')),
                 'statusType' => $statusType,
                 'domains' => array_map(UpdateNodeWorkloadDomains::url(...), $workload->domain_routes ?? []),
                 'depends_on' => $dependencies[$workload->stack_service] ?? [],

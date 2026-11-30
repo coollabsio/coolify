@@ -28,7 +28,8 @@ class DetermineWorkloadState
             fn (): Collection => $workload->containers()
                 ->where('node_id', $node->id)
                 ->where('is_managed', true)
-                ->get(['node_workload_revision_id', 'state']),
+                ->get(['node_workload_revision_id', 'state', 'restart_count', 'runtime_started_at']),
+            $workload->isRunning(),
         );
     }
 
@@ -39,8 +40,9 @@ class DetermineWorkloadState
      *
      * @param  callable(): ?NodeWorkloadRevision  $currentRevision  the latest revision of the workload
      * @param  callable(): Collection<int, NodeContainer>  $managedContainers  managed containers of the workload on this Node
+     * @param  bool  $shouldRun  false when the workload is stopped on purpose, so its last restarts do not count as a crash loop
      */
-    public function fromInventory(Node $node, callable $currentRevision, callable $managedContainers): NodeWorkloadState
+    public function fromInventory(Node $node, callable $currentRevision, callable $managedContainers, bool $shouldRun = true): NodeWorkloadState
     {
         if (NotifyNodeReachability::isOffline($node)) {
             return NodeWorkloadState::SERVER_OFFLINE;
@@ -73,6 +75,9 @@ class DetermineWorkloadState
             $currentContainers = $containers->whereIn('node_workload_revision_id', $sameConfiguration);
         }
 
+        if ($shouldRun && $currentContainers->contains(fn (NodeContainer $container): bool => $container->isRestarting())) {
+            return NodeWorkloadState::RESTARTING;
+        }
         if ($currentContainers->contains('state', 'running')) {
             return NodeWorkloadState::RUNNING;
         }

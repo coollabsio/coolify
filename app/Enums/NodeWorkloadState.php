@@ -5,6 +5,8 @@ namespace App\Enums;
 enum NodeWorkloadState: string
 {
     case RUNNING = 'running';
+    /** The container crashed and restarted within the restart window (NodeContainer::isRestarting()). */
+    case RESTARTING = 'restarting';
     case STOPPED = 'stopped';
     case OUTDATED = 'outdated';
     case MISSING = 'missing';
@@ -17,7 +19,7 @@ enum NodeWorkloadState: string
     {
         return match ($this) {
             self::RUNNING => 'success',
-            self::STOPPED, self::OUTDATED, self::MISSING, self::STALE => 'warning',
+            self::RESTARTING, self::STOPPED, self::OUTDATED, self::MISSING, self::STALE => 'warning',
             self::UNKNOWN => 'neutral',
             self::SERVER_OFFLINE => 'error',
         };

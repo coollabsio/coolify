@@ -136,7 +136,7 @@ class Index extends Component
             ->with([
                 'nodes:id,uuid,name,node_cluster_id,unreachable_notified_at',
                 'nodes.cluster:id,uuid,name',
-                'containers:id,node_workload_id,node_id,state,is_managed',
+                'containers:id,node_workload_id,node_id,state,is_managed,restart_count,runtime_started_at',
                 'operations' => fn ($query) => $query->latest('id')->limit(1),
                 'revisions' => fn ($query) => $query->latest('id')->limit(1),
                 'tags',
@@ -265,7 +265,7 @@ class Index extends Component
                 ->where('is_managed', true)
                 ->first();
             $operationStatus = $workload->operations->first()?->status?->value;
-            $status = ($node !== null && NotifyNodeReachability::isOffline($node)) ? 'server offline' : ($container?->state ?? match ($operationStatus) {
+            $status = ($node !== null && NotifyNodeReachability::isOffline($node)) ? 'server offline' : (($workload->isRunning() && $container?->isRestarting() ? 'restarting' : $container?->state) ?? match ($operationStatus) {
                 'queued', 'dispatched', 'running', 'verifying' => 'starting',
                 'failed' => 'failed',
                 null => 'not deployed',
@@ -281,7 +281,7 @@ class Index extends Component
                 'description' => $workload->revisions->first()?->image,
                 'status' => $status,
                 'restartLimitReached' => false,
-                'restartCount' => 0,
+                'restartCount' => (int) ($container?->restart_count ?? 0),
                 'maxRestartCount' => 0,
                 'server_status' => null,
                 'hrefLink' => route('project.cluster-application.show', [
