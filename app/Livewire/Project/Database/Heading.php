@@ -8,6 +8,7 @@ use App\Actions\Database\StopDatabase;
 use App\Actions\Docker\GetContainersStatus;
 use App\Events\ServiceStatusChanged;
 use App\Support\ResourceStartActivity;
+use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -140,7 +141,9 @@ class Heading extends Component
             $this->authorize('manage', $this->database);
 
             $this->dispatch('info', 'Gracefully stopping database.');
+            StopProgress::start($this->database, StopDatabase::STOP_TIMEOUT_SECONDS);
             StopDatabase::dispatch($this->database, false, $this->docker_cleanup);
+            $this->dispatch('resourceStopStarted');
             $this->auditDatabaseAction('ui.database.stopped');
         } catch (\Exception $e) {
             $this->dispatch('error', $e->getMessage());
