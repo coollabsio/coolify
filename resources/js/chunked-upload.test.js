@@ -45,7 +45,7 @@ function fakeServer(respond = () => ({ status: 200, body: { status: true } })) {
                 }
                 this.upload.onprogress?.({ loaded: form.get('file').size });
                 this.status = answer.status;
-                this.responseText = JSON.stringify(answer.body);
+                this.responseText = 'raw' in answer ? answer.raw : JSON.stringify(answer.body);
                 this.onload?.();
                 this.onloadend?.();
             });
@@ -127,4 +127,16 @@ test('stops the upload when it is cancelled', async () => {
         { message: 'The upload was cancelled.' },
     );
     assert.equal(requests.length, 2);
+});
+
+test('accepts an empty response and rejects a response that is not JSON', async () => {
+    fakeServer(() => ({ status: 200, raw: '' }));
+    assert.deepEqual(await uploadInChunks('/upload', new File(['x'], 'small.sql')).then((result) => result.response), null);
+
+    const requests = fakeServer(() => ({ status: 200, raw: '<html>Login</html>' }));
+    await assert.rejects(
+        uploadInChunks('/upload', new File([new Uint8Array(25 * MB)], 'big.sql')),
+        { message: 'The upload failed: the response of Coolify is not valid JSON (HTTP 200).' },
+    );
+    assert.equal(requests.length, 1);
 });

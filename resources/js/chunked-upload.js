@@ -31,9 +31,18 @@ function sendChunk(url, form, onProgress, signal) {
         request.setRequestHeader('Accept', 'application/json');
         request.setRequestHeader('X-CSRF-TOKEN', document.querySelector('meta[name=csrf-token]').getAttribute('content'));
         request.upload.onprogress = (event) => onProgress(event.loaded);
-        request.onload = () => request.status >= 200 && request.status < 300
-            ? resolve(request.responseText ? JSON.parse(request.responseText) : null)
-            : reject(new Error(errorMessage(request)));
+        request.onload = () => {
+            if (request.status < 200 || request.status >= 300) {
+                reject(new Error(errorMessage(request)));
+
+                return;
+            }
+            try {
+                resolve(request.responseText ? JSON.parse(request.responseText) : null);
+            } catch {
+                reject(new Error(`The upload failed: the response of Coolify is not valid JSON (HTTP ${request.status}).`));
+            }
+        };
         request.onerror = () => reject(new Error('The browser could not reach Coolify. Check the connection and try again.'));
         request.onabort = () => reject(new Error('The upload was cancelled.'));
         request.onloadend = () => signal?.removeEventListener('abort', abort);
