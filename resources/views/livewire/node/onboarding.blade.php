@@ -72,7 +72,7 @@
                         <x-forms.input wire:model="clusterName" label="Cluster name" required />
                     @endif
                 </div>
-                <details class="mt-4 rounded-lg border border-neutral-200 dark:border-white/[0.08]"><summary class="cursor-pointer px-3 py-2.5 text-[12px] font-medium">Technical details</summary><dl class="grid grid-cols-2 gap-3 border-t border-neutral-200 p-3 text-[12px] dark:border-white/[0.08] sm:grid-cols-3">@foreach (['hostname' => 'Hostname', 'os' => 'Operating system', 'arch' => 'Architecture', 'cpus' => 'CPU cores', 'package_manager' => 'Package manager'] as $key => $label)<div><dt class="text-neutral-500 dark:text-fg-faint">{{ $label }}</dt><dd class="mt-0.5 font-medium">{{ data_get($inspection, $key, 'Unknown') }}</dd></div>@endforeach<div><dt class="text-neutral-500 dark:text-fg-faint">Podman</dt><dd class="mt-0.5 font-medium">{{ data_get($inspection, 'podman_installed') ? 'Installed' : 'Will be installed' }}</dd></div></dl></details>
+                <details class="group/technical mt-4 rounded-lg border border-neutral-200 dark:border-white/[0.08]"><summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2.5 text-[12px] font-medium text-neutral-600 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coollabs dark:text-fg-dim dark:hover:text-fg dark:focus-visible:outline-brand [&::-webkit-details-marker]:hidden"><x-reicon name="chevron-down" class="size-3.5 shrink-0 -rotate-90 transition-transform group-open/technical:rotate-0" />Technical details</summary><dl class="grid grid-cols-2 gap-3 border-t border-neutral-200 p-3 text-[12px] dark:border-white/[0.08] sm:grid-cols-3">@foreach (['hostname' => 'Hostname', 'os' => 'Operating system', 'arch' => 'Architecture', 'cpus' => 'CPU cores', 'package_manager' => 'Package manager'] as $key => $label)<div><dt class="text-neutral-500 dark:text-fg-faint">{{ $label }}</dt><dd class="mt-0.5 font-medium">{{ data_get($inspection, $key, 'Unknown') }}</dd></div>@endforeach<div><dt class="text-neutral-500 dark:text-fg-faint">Podman</dt><dd class="mt-0.5 font-medium">{{ data_get($inspection, 'podman_installed') ? 'Installed' : 'Will be installed' }}</dd></div></dl></details>
             </x-application.settings-section>
         </form>
     @else
@@ -100,8 +100,8 @@
                 </div>
                 @if ($status === 'failed')
                     <div class="mt-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-[12px] text-red-700 dark:text-red-300">{{ data_get($onboarding, 'error') }}</div>
-                    <details class="mt-3 rounded-lg border border-neutral-200 dark:border-white/[0.08]">
-                        <summary class="cursor-pointer px-3 py-2.5 text-[12px] font-semibold">Technical details</summary>
+                    <details class="group/technical mt-3 rounded-lg border border-neutral-200 dark:border-white/[0.08]">
+                        <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2.5 text-[12px] font-medium text-neutral-600 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coollabs dark:text-fg-dim dark:hover:text-fg dark:focus-visible:outline-brand [&::-webkit-details-marker]:hidden"><x-reicon name="chevron-down" class="size-3.5 shrink-0 -rotate-90 transition-transform group-open/technical:rotate-0" />Technical details</summary>
                         <div class="border-t border-neutral-200 p-3 dark:border-white/[0.08]">
                             <dl class="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
                                 <div><dt class="text-neutral-500 dark:text-fg-faint">Failed step</dt><dd class="mt-0.5 font-medium">{{ data_get($steps, $currentStep.'.0', str($currentStep)->replace('_', ' ')->title()) }}</dd></div>
