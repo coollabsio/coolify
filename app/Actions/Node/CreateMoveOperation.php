@@ -8,7 +8,6 @@ use App\Models\NodeOperation;
 use App\Models\NodeVolume;
 use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadRevision;
-use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\User;
 use App\Services\NodeStack\NodeStackCompose;
 use App\Support\ContainerIsolation;
@@ -24,12 +23,11 @@ class CreateMoveOperation
     use AsAction;
 
     /**
-     * @param  array{volume_uuid: string, execution_uuid: string}|null  $restore  A restore of a volume backup
-     *                                                                            (decision 0009): the volume comes from S3, also to the same server.
-     * @param  bool  $recovery  A recovery move from an offline server (decision 0014): nothing runs on the source, and each
-     *                          volume comes from its latest backup. The source container is removed when the server comes back.
+     * @param  bool  $recovery  A recovery move from an offline server (decision 0014): nothing runs on the source, and the
+     *                          source container is removed when the server comes back. Only a workload without volume data
+     *                          can recover, because Coolify never restores data from a backup.
      */
-    public function handle(Node $source, Node $target, NodeWorkloadRevision $revision, ?User $requestedBy = null, ?array $restore = null, bool $recovery = false): NodeOperation
+    public function handle(Node $source, Node $target, NodeWorkloadRevision $revision, ?User $requestedBy = null, bool $recovery = false): NodeOperation
     {
         $source->refresh();
         $target->refresh();
@@ -37,12 +35,12 @@ class CreateMoveOperation
         $target->ensureCapability('workload.deploy.v1');
         if ($source->id !== $target->id && $recovery !== NotifyNodeReachability::isOffline($source)) {
             throw new RuntimeException($recovery
-                ? "Server {$source->name} is online again. Move the application normally, so that Coolify copies its current data."
-                : "Server {$source->name} is offline. Move the application from its page: Coolify restores its volumes from their latest backups on the target server.");
+                ? "Server {$source->name} is online again. Move the {$revision->workload->kindLabel()} normally, so that Coolify copies its current data."
+                : "Server {$source->name} is offline. Move the {$revision->workload->kindLabel()} from its page.");
         }
 
-        return DB::transaction(function () use ($source, $target, $revision, $requestedBy, $restore, $recovery): NodeOperation {
-            if (($source->id === $target->id && $restore === null)
+        return DB::transaction(function () use ($source, $target, $revision, $requestedBy, $recovery): NodeOperation {
+            if ($source->id === $target->id
                 || $source->team_id !== $target->team_id
                 || $source->node_cluster_id === null
                 || $source->node_cluster_id !== $target->node_cluster_id
@@ -65,17 +63,17 @@ class CreateMoveOperation
             foreach ($group as $member) {
                 // The target deployment copies a local image from the source (decision 0030). A restore
                 // on the same server keeps it.
-                $reason = FetchNodeImage::moveBlockedReason($source, $target, $member['revision']->image, $recovery);
+                $reason = FetchNodeImage::moveBlockedReason($source, $target, $member['revision'], $recovery);
                 if ($reason !== null) {
-                    $name = $group->count() > 1 ? "The service {$member['workload']->stack_service}" : 'This application';
+                    $name = $group->count() > 1 ? "The service {$member['workload']->stack_service}" : 'This '.$member['workload']->kindLabel();
                     throw new RuntimeException("{$name} cannot move. {$reason}");
                 }
                 if ($member['revision']->mountsContainerSocket()) {
                     // The move deploys the socket on the target server.
-                    NodeStackCompose::ensureMayMountContainerSocket($requestedBy, (int) $workload->team_id, $group->count() > 1 ? "The service {$member['workload']->stack_service}" : 'This application');
+                    NodeStackCompose::ensureMayMountContainerSocket($requestedBy, (int) $workload->team_id, $group->count() > 1 ? "The service {$member['workload']->stack_service}" : 'This '.$member['workload']->kindLabel());
                 }
                 // The move deploys the isolation options of the team-admin tier on the target server (decisions 0032 and 0036).
-                ContainerIsolation::ensureMayUseAdminTier($requestedBy, (int) $workload->team_id, (array) data_get($member['revision']->configuration, 'runtime_options', []), $member['workload']->stack_service !== null ? "The service {$member['workload']->stack_service}" : 'This application');
+                ContainerIsolation::ensureMayUseAdminTier($requestedBy, (int) $workload->team_id, (array) data_get($member['revision']->configuration, 'runtime_options', []), $member['workload']->stack_service !== null ? "The service {$member['workload']->stack_service}" : 'This '.$member['workload']->kindLabel());
                 $mismatch = CpuArchitecture::mismatch($target, ReadImageArchitectures::forRevision($member['revision']));
                 if ($mismatch !== null) {
                     throw new RuntimeException(($group->count() > 1 ? "The service {$member['workload']->stack_service} cannot move. " : '').$mismatch.' Select a server with one of these architectures.');
@@ -85,10 +83,9 @@ class CreateMoveOperation
                 throw new RuntimeException($group->count() > 1 ? 'A service of this volume group already has an active move.' : 'This workload already has an active move.');
             }
             $workloads = $group->pluck('workload');
-            $recoveryBackups = null;
             if ($recovery) {
-                $recoveryBackups = array_map(fn (ScheduledVolumeBackupExecution $execution): string => $execution->uuid, self::recoveryBackups($workloads, $source, $target, $restore));
-            } elseif ($source->id !== $target->id) {
+                self::ensureRecoverable($workloads, $source);
+            } else {
                 self::volumesToTransfer($workloads, $source, $target);
             }
             $members = $group->slice(1)->map(fn (array $member): array => [
@@ -100,14 +97,13 @@ class CreateMoveOperation
             return CreateOperation::run(
                 $source,
                 'workload.move.v1',
-                ($restore === null ? 'move' : 'restore').":{$source->uuid}:{$target->uuid}:{$workload->uuid}:".Str::uuid(),
+                "move:{$source->uuid}:{$target->uuid}:{$workload->uuid}:".Str::uuid(),
                 $workload,
                 $revision,
                 [
                     'revision_uuid' => $revision->uuid,
                     'target_node_uuid' => $target->uuid,
-                    ...($restore === null ? [] : ['restore' => $restore]),
-                    ...($recoveryBackups === null ? [] : ['recovery' => $recoveryBackups]),
+                    ...($recovery ? ['recovery' => true] : []),
                     ...($members === [] ? [] : ['group' => $members]),
                 ],
                 $requestedBy,
@@ -173,37 +169,20 @@ class CreateMoveOperation
     }
 
     /**
-     * The backup that a recovery move restores for each volume with data, keyed by volume UUID:
-     * the latest successful one, or the one that the user selected for `$restore`. Throws when a
-     * volume has no backup, because the data on the offline server cannot be copied.
+     * Throws when a workload of a recovery move has volume data. The only current copy of the data
+     * is on the offline server, and Coolify never restores data from a backup (decision 0014):
+     * the workload waits until the server comes back.
      *
      * @param  NodeWorkload|Collection<int, NodeWorkload>  $workloads
-     * @param  array{volume_uuid: string, execution_uuid: string}|null  $restore
-     * @return array<string, ScheduledVolumeBackupExecution>
      */
-    public static function recoveryBackups(NodeWorkload|Collection $workloads, Node $source, Node $target, ?array $restore = null): array
+    public static function ensureRecoverable(NodeWorkload|Collection $workloads, Node $source): void
     {
-        $volumes = self::volumesOn($workloads, $source);
-        if ($volumes->isEmpty()) {
-            return [];
+        if (self::volumesOn($workloads, $source)->isEmpty()) {
+            return;
         }
-        BackupNodeVolume::ensureNodeSupportsBackups($target);
-        foreach (['volume.mounts.v1', 'volume.delete.v1'] as $capability) {
-            $target->ensureReportedCapability($capability);
-        }
-        $backups = [];
-        foreach ($volumes as $volume) {
-            $execution = $volume->uuid === data_get($restore, 'volume_uuid')
-                ? RestoreNodeVolume::executions($volume)->where('uuid', data_get($restore, 'execution_uuid'))->first()
-                : RestoreNodeVolume::latestExecution($volume);
-            if ($execution === null) {
-                throw new RuntimeException("The volume {$volume->name} has no successful backup, so Coolify cannot restore it while server {$source->name} is offline. Bring {$source->name} back online, then move the application.");
-            }
-            BackupNodeVolume::storage($execution->scheduledVolumeBackup, $volume->backupWorkload() ?? self::workloads($workloads)->first());
-            $backups[$volume->uuid] = $execution;
-        }
+        $kind = self::workloads($workloads)->first()?->kindLabel() ?? 'application';
 
-        return $backups;
+        throw new RuntimeException("This {$kind} has volume data on server {$source->name}, which is offline. Coolify does not restore data from backups, so the {$kind} cannot move until {$source->name} is back online.");
     }
 
     /**

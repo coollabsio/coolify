@@ -81,8 +81,8 @@ use RuntimeException;
 /**
  * The volumes and the volume backups of cluster applications, databases, and the services of
  * stacks (decision 0029). The calls use the actions of the storage pages, so the rules of
- * decisions 0007, 0009, and 0024 apply: a volume is a Podman volume (no host bind mount), and a
- * restore stops the workload. A stack call names the `service`. Without `service`, the volume
+ * decisions 0007, 0009, and 0024 apply: a volume is a Podman volume (no host bind mount). A
+ * stack call names the `service`. Without `service`, the volume
  * list and the volume delete work on the volumes of the stack.
  */
 class ClusterVolumesController extends Controller
@@ -977,111 +977,6 @@ class ClusterVolumesController extends Controller
             'created_at' => $execution->created_at,
             'finished_at' => $execution->finished_at,
         ])->values());
-    }
-
-    #[OA\Post(
-        summary: 'Restore Volume Backup',
-        description: 'Restore a backup run to a server of the cluster. The restore stops the workload, replaces the data of the volume, and starts the workload again.',
-        path: '/cluster-applications/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid}/restore',
-        operationId: 'restore-volume-backup-by-application-cluster-uuid',
-        security: [['bearerAuth' => []]],
-        tags: ['Cluster Applications'],
-        parameters: [
-            new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'UUID of the cluster application.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'backup_uuid', in: 'path', required: true, description: 'UUID of the backup schedule.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'execution_uuid', in: 'path', required: true, description: 'UUID of the backup run.', schema: new OA\Schema(type: 'string')),
-        ],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', required: [], properties: [
-            new OA\Property(property: 'server_uuid', type: 'string', description: 'A server of the cluster. The default is the server of the volume.'),
-        ])),
-        responses: [
-            new OA\Response(response: 200, description: 'The restore is queued.'),
-            new OA\Response(response: 400, ref: '#/components/responses/400'),
-            new OA\Response(response: 401, ref: '#/components/responses/401'),
-            new OA\Response(response: 403, description: 'The token or the user may not do this.'),
-            new OA\Response(response: 404, ref: '#/components/responses/404'),
-            new OA\Response(response: 422, ref: '#/components/responses/422'),
-        ]
-    )]
-    #[OA\Post(
-        summary: 'Restore Volume Backup',
-        description: 'Restore a backup run to a server of the cluster. The restore stops the workload, replaces the data of the volume, and starts the workload again.',
-        path: '/cluster-databases/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid}/restore',
-        operationId: 'restore-volume-backup-by-database-cluster-uuid',
-        security: [['bearerAuth' => []]],
-        tags: ['Cluster Databases'],
-        parameters: [
-            new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'UUID of the cluster database.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'backup_uuid', in: 'path', required: true, description: 'UUID of the backup schedule.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'execution_uuid', in: 'path', required: true, description: 'UUID of the backup run.', schema: new OA\Schema(type: 'string')),
-        ],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', required: [], properties: [
-            new OA\Property(property: 'server_uuid', type: 'string', description: 'A server of the cluster. The default is the server of the volume.'),
-        ])),
-        responses: [
-            new OA\Response(response: 200, description: 'The restore is queued.'),
-            new OA\Response(response: 400, ref: '#/components/responses/400'),
-            new OA\Response(response: 401, ref: '#/components/responses/401'),
-            new OA\Response(response: 403, description: 'The token or the user may not do this.'),
-            new OA\Response(response: 404, ref: '#/components/responses/404'),
-            new OA\Response(response: 422, ref: '#/components/responses/422'),
-        ]
-    )]
-    #[OA\Post(
-        summary: 'Restore Volume Backup',
-        description: 'Restore a backup run to a server of the cluster. The restore stops the workload, replaces the data of the volume, and starts the workload again.',
-        path: '/cluster-stacks/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid}/restore',
-        operationId: 'restore-volume-backup-by-stack-cluster-uuid',
-        security: [['bearerAuth' => []]],
-        tags: ['Cluster Stacks'],
-        parameters: [
-            new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'UUID of the cluster stack.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'backup_uuid', in: 'path', required: true, description: 'UUID of the backup schedule.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'execution_uuid', in: 'path', required: true, description: 'UUID of the backup run.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'service', in: 'query', required: true, description: 'The service of the stack.', schema: new OA\Schema(type: 'string')),
-        ],
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', required: [], properties: [
-            new OA\Property(property: 'server_uuid', type: 'string', description: 'A server of the cluster. The default is the server of the volume.'),
-        ])),
-        responses: [
-            new OA\Response(response: 200, description: 'The restore is queued.'),
-            new OA\Response(response: 400, ref: '#/components/responses/400'),
-            new OA\Response(response: 401, ref: '#/components/responses/401'),
-            new OA\Response(response: 403, description: 'The token or the user may not do this.'),
-            new OA\Response(response: 404, ref: '#/components/responses/404'),
-            new OA\Response(response: 422, ref: '#/components/responses/422'),
-        ]
-    )]
-    public function restore(Request $request): JsonResponse
-    {
-        [$workload, $backup] = $this->backup($request);
-        if ($workload instanceof JsonResponse) {
-            return $workload;
-        }
-        if ($backup === null) {
-            return response()->json(['message' => 'Backup schedule not found.'], 404);
-        }
-        $execution = $backup->executions()->where('uuid', (string) $request->route('execution_uuid'))->first();
-        if ($execution === null) {
-            return response()->json(['message' => 'Backup run not found.'], 404);
-        }
-        $this->authorize('update', $workload);
-        $invalid = $this->validateRequest($request, ['server_uuid' => 'sometimes|string']);
-        if ($invalid !== null) {
-            return $invalid;
-        }
-        $targets = ManageNodeVolumeBackups::restoreTargets($workload, $backup, $request->user());
-        $target = $request->has('server_uuid') ? $targets->firstWhere('uuid', (string) $request->input('server_uuid')) : $targets->first();
-
-        return $this->runClusterAction(function () use ($request, $workload, $backup, $execution, $target): JsonResponse {
-            try {
-                $operation = ManageNodeVolumeBackups::make()->restore($workload, $backup, $execution, $target, $request->user(), 'api');
-            } catch (ValidationException $exception) {
-                throw $this->renamed($exception);
-            }
-
-            return response()->json(['message' => 'Restore queued.', 'deployment_uuid' => $operation->uuid]);
-        });
     }
 
     /** A stack call without `service` works on the volumes of the stack. */

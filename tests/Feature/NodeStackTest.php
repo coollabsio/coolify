@@ -15,7 +15,6 @@ use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\ReconcileNodeClusterNetwork;
 use App\Actions\Node\ReconcileNodeWorkloads;
 use App\Actions\Node\RemoveNodeVolume;
-use App\Actions\Node\RestoreNodeVolume;
 use App\Enums\NodeOperationStatus;
 use App\Jobs\DeleteNodeStackJob;
 use App\Jobs\DeleteNodeWorkloadJob;
@@ -35,7 +34,6 @@ use App\Models\NodeVolume;
 use App\Models\NodeWorkload;
 use App\Models\PrivateKey;
 use App\Models\Project;
-use App\Models\S3Storage;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\NodeStack\NodeStackCompose;
@@ -701,7 +699,7 @@ function sharedVolumeCapabilities(): array
 {
     return stackNodeCapabilities([
         'volume.delete.v1', 'volume.serve.v1', 'volume.receive.v1', 'volume.transfer.v1', 'volume.verify.v1',
-        'workload.stop_timeout.v1', 'volume.backup.v1', 'volume.restore.v1',
+        'workload.stop_timeout.v1', 'volume.backup.v1',
     ]);
 }
 
@@ -745,8 +743,8 @@ function deploySharedStack(NodeStack $stack, Node $node, ?ArrayObject $log = nul
 }
 
 /**
- * Fakes Flux for moves and restores of shared volumes: containers per server, lifecycle actions,
- * the volume transfer, the restore steps, and volume deletion. Each command goes to $log.
+ * Fakes Flux for moves of shared volumes: containers per server, lifecycle actions,
+ * the volume transfer, and volume deletion. Each command goes to $log.
  *
  * @param  ArrayObject<string, array<string, array<string, mixed>>>  $containers
  */
@@ -793,10 +791,6 @@ function fakeSharedVolumeFlux(NodeStack $stack, ArrayObject $containers, ArrayOb
                 $log[] = "receive {$data['pass']}";
 
                 return Http::response(['command_id' => $data['command_id'], 'observed_at_unix_ms' => $now, 'state' => 'succeeded', 'bytes_total' => 10, 'bytes_done' => 10]);
-            case 'volume.restore':
-                $log[] = "restore {$data['step']}";
-
-                return Http::response(['command_id' => $data['command_id'], 'state' => 'succeeded', 'bytes_total' => 10, 'bytes_done' => 10]);
             case 'volume.delete':
                 $log[] = 'delete '.implode(',', $data['names']);
 
@@ -965,31 +959,6 @@ YAML);
             ->toThrow(RuntimeException::class, 'moving with its volumes')
             ->and(fn () => CreateMoveOperation::run($this->node, $target, $services['reader']->revisions()->latest('id')->first(), $this->user))
             ->toThrow(RuntimeException::class, 'A service of this volume group already has an active move.');
-    });
-
-    it('restores a stack volume by stopping every service that mounts it and starting them in depends_on order', function () {
-        $stack = createStack($this, sharedVolumeCompose());
-        $log = new ArrayObject;
-        deploySharedStack($stack, $this->node, $log);
-        $services = $stack->workloads()->get()->keyBy('stack_service');
-        $data = $stack->volumes()->sole();
-        $s3 = S3Storage::query()->create(['team_id' => $this->team->id, 'name' => 'Backups', 'region' => 'us-east-1', 'key' => 'key', 'secret' => 'secret', 'bucket' => 'backups', 'endpoint' => 'https://8.8.8.8', 'is_usable' => true]);
-        $backup = $data->scheduledBackups()->create(['team_id' => $this->team->id, 's3_storage_id' => $s3->id, 'frequency' => '0 0 * * *', 'enabled' => true, 'save_s3' => true, 'disable_local_backup' => true]);
-        $execution = $backup->executions()->create(['status' => 'success', 'filename' => 'volume-backups/x.tar.zst', 'sha256' => str_repeat('a', 64), 'size' => 10, 's3_storage_id' => $s3->id]);
-
-        $operation = RestoreNodeVolume::queue($data, $execution, $this->node, $this->user, $services['app']);
-        (new MoveNodeWorkloadJob($operation->id))->handle();
-
-        $a = $this->node->uuid;
-        expect($operation->refresh()->status)->toBe(NodeOperationStatus::SUCCEEDED)
-            ->and($log->getArrayCopy())->toBe([
-                'restore download',
-                "stop app on {$a}",
-                "stop reader on {$a}",
-                'restore switch',
-                "start reader on {$a}",
-                "start app on {$a}",
-            ]);
     });
 
     it('keeps a backup of a shared volume from stopping a container', function () {

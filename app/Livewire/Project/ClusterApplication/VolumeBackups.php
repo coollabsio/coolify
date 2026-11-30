@@ -58,8 +58,6 @@ class VolumeBackups extends Component
 
     public int $missingBackupNotificationDays = 0;
 
-    public string $restoreNodeUuid = '';
-
     public bool $delete_backup_s3 = true;
 
     public bool $delete_associated_backups_s3 = false;
@@ -172,27 +170,6 @@ class VolumeBackups extends Component
         $this->dispatch('success', 'Storage backup queued.');
     }
 
-    public function restore(int $executionId): void
-    {
-        $this->authorize('update', $this->workload);
-        $backup = $this->backup();
-        $execution = $backup->executions()->whereKey($executionId)->firstOrFail();
-        try {
-            $operation = ManageNodeVolumeBackups::make()->restore($this->workload, $backup, $execution, $this->restoreTargets($backup)->firstWhere('uuid', $this->restoreNodeUuid), auth()->user());
-        } catch (ValidationException $exception) {
-            $this->addError('restoreNodeUuid', collect($exception->errors())->flatten()->first());
-
-            return;
-        } catch (Throwable $exception) {
-            $this->dispatch('error', $exception->getMessage());
-
-            return;
-        }
-        $this->dispatch('close-modal');
-        $this->dispatch('success', 'Restore queued.');
-        $this->redirectRoute('project.cluster-application.deployment.show', [...$this->routeParameters(), 'deployment_uuid' => $operation->uuid], navigate: true);
-    }
-
     public function deleteBackup(int $executionId, string $password, array $selectedActions = []): bool|string
     {
         $this->authorize('delete', $this->workload);
@@ -257,11 +234,6 @@ class VolumeBackups extends Component
                 ->map(fn (S3Storage $s3): array => ['value' => (string) $s3->id, 'label' => $s3->name.($s3->is_usable ? '' : ' (unavailable)')])
                 ->all(),
             'executions' => $backup?->executions()->with('s3Replicas.s3')->paginate($this->perPage),
-            'restoreOptions' => $backup ? $this->restoreTargets($backup)
-                ->map(fn (Node $node): array => [
-                    'value' => $node->uuid,
-                    'label' => $node->name.($node->id === $backup->backupable?->node_id ? ' (current server)' : ''),
-                ])->values()->all() : [],
             'nodeSupportsBackups' => $backup === null || $this->supportsBackups($backup->backupable?->node),
             'routeParameters' => $this->routeParameters(),
         ]);
@@ -288,12 +260,6 @@ class VolumeBackups extends Component
     private function storages(?int $currentId = null): Builder
     {
         return ManageNodeVolumeBackups::storages($this->workload, $currentId);
-    }
-
-    /** @return Collection<int, Node> */
-    private function restoreTargets(ScheduledVolumeBackup $backup): Collection
-    {
-        return ManageNodeVolumeBackups::restoreTargets($this->workload, $backup, auth()->user());
     }
 
     private function supportsBackups(?Node $node): bool

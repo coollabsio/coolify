@@ -55,7 +55,6 @@ class IssueFluxCredential
             'volume.transfer.v1',
             'volume.verify.v1',
             'volume.backup.v1',
-            'volume.restore.v1',
             'database.dump.v1',
             'database.restore.v1',
             'database.import.v1',

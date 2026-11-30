@@ -93,21 +93,21 @@
                             <div class="hidden" aria-hidden="true"
                                 wire:key="node-workload-confirmations-{{ $workload->uuid }}-{{ $row['isRunning'] ? 'running' : 'exited' }}">
                                 <x-modal-confirmation
-                                    title="{{ $row['isRunning'] ? 'Confirm Application Stopping?' : 'Confirm Container Removal?' }}"
+                                    title="{{ $row['isRunning'] ? 'Confirm '.ucfirst($workload->kindLabel()).' Stopping?' : 'Confirm Container Removal?' }}"
                                     buttonTitle="{{ $row['isRunning'] ? 'Stop' : 'Remove container' }}"
                                     submitAction="manageWorkload({{ $row['isRunning'] ? 'stop' : 'remove' }}, {{ $workload->uuid }})"
                                     :actions="$row['isRunning']
-                                        ? ['This application will be stopped on '.$node->name.'.', 'Other servers of the application are not affected.']
-                                        : ['The exited application container will be removed from '.$node->name.'.', 'Deploy the application to create it again.']"
+                                        ? ['This '.$workload->kindLabel().' will be stopped on '.$node->name.'.', 'Other servers of the '.$workload->kindLabel().' are not affected.']
+                                        : ['The exited '.$workload->kindLabel().' container will be removed from '.$node->name.'.', 'Deploy the '.$workload->kindLabel().' to create it again.']"
                                     :confirmWithText="false" :confirmWithPassword="false"
                                     step1ButtonText="Continue" step2ButtonText="Confirm">
                                     <x-slot:trigger>
                                         <button id="{{ $triggerPrefix }}-stop-trigger" type="button">Stop</button>
                                     </x-slot:trigger>
                                 </x-modal-confirmation>
-                                <x-modal-confirmation title="Confirm Application Restart?" buttonTitle="Restart"
+                                <x-modal-confirmation title="Confirm {{ ucfirst($workload->kindLabel()) }} Restart?" buttonTitle="Restart"
                                     submitAction="manageWorkload(restart, {{ $workload->uuid }})" :actions="[
-                                        'This application will be restarted on '.$node->name.' without rebuilding.',
+                                        'This '.$workload->kindLabel().' will be restarted on '.$node->name.' without rebuilding.',
                                     ]" :confirmWithText="false" :confirmWithPassword="false"
                                     step2ButtonText="Confirm">
                                     <x-slot:trigger>
@@ -125,12 +125,12 @@
                                                 htmlId="move-target-{{ $workload->uuid }}" label="Target server"
                                                 placeholder="Select a server" :options="$row['moveTargetOptions']" portal required />
                                             <p class="text-[12px] text-neutral-500 dark:text-fg-dim">
-                                                The application keeps running here until it is ready on the target server.
+                                                The {{ $workload->kindLabel() }} keeps running here until it is ready on the target server.
                                             </p>
                                             <div class="flex justify-end">
                                                 <x-forms.button type="submit" isHighlighted
                                                     wire:target="moveWorkload('{{ $workload->uuid }}')">
-                                                    Move application
+                                                    Move {{ $workload->kindLabel() }}
                                                 </x-forms.button>
                                             </div>
                                         </form>

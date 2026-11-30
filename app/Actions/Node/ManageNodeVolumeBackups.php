@@ -4,12 +4,10 @@ namespace App\Actions\Node;
 
 use App\Jobs\VolumeBackupJob;
 use App\Models\Node;
-use App\Models\NodeOperation;
 use App\Models\NodeVolume;
 use App\Models\NodeWorkload;
 use App\Models\S3Storage;
 use App\Models\ScheduledVolumeBackup;
-use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -139,29 +137,6 @@ class ManageNodeVolumeBackups
         ]);
     }
 
-    /**
-     * Queues the restore of a backup run to a server of the cluster (decision 0009). The restore
-     * stops the workload, replaces the data, and starts it again.
-     *
-     * @throws ValidationException `server` when the user may not restore to that server.
-     */
-    public function restore(NodeWorkload $workload, ScheduledVolumeBackup $backup, ScheduledVolumeBackupExecution $execution, ?Node $target, User $user, string $source = 'ui'): NodeOperation
-    {
-        if ($target === null || ! self::restoreTargets($workload, $backup, $user)->contains('id', $target->id)) {
-            throw ValidationException::withMessages(['server' => 'Select a server of the cluster.']);
-        }
-        $operation = RestoreNodeVolume::queue($backup->backupable, $execution, $target, $user, $workload);
-        auditLog("{$source}.volume_backup.restore_started", [
-            'team_id' => $workload->team_id,
-            'resource_uuid' => $workload->uuid,
-            'backup_uuid' => $backup->uuid,
-            'execution_uuid' => $execution->uuid,
-            'node_uuid' => $target->uuid,
-        ]);
-
-        return $operation;
-    }
-
     /** @return array<string, list<string>> */
     public static function scheduleRules(): array
     {
@@ -217,29 +192,6 @@ class ManageNodeVolumeBackups
         if (! self::schedulesOf($workload)->where('s3_storage_id', $s3->id)->exists()) {
             Gate::forUser($user)->authorize('useTeamCredentials', $workload);
         }
-    }
-
-    /**
-     * Servers of the cluster of the volume that can take the restored volume, where the user may
-     * place resources: the server of the volume first.
-     *
-     * @return Collection<int, Node>
-     */
-    public static function restoreTargets(NodeWorkload $workload, ScheduledVolumeBackup $backup, User $user): Collection
-    {
-        $current = $backup->backupable?->node;
-        if ($current === null || $current->node_cluster_id === null) {
-            return collect();
-        }
-
-        return Node::query()
-            ->where('team_id', $workload->team_id)
-            ->where('node_cluster_id', $current->node_cluster_id)
-            ->orderBy('name')
-            ->get()
-            ->filter(fn (Node $node): bool => $node->role->runsWorkloads() && self::supportsBackups($node) && Gate::forUser($user)->allows('placeResource', $node))
-            ->sortBy(fn (Node $node): int => $node->id === $current->id ? 0 : 1)
-            ->values();
     }
 
     public static function supportsBackups(?Node $node): bool

@@ -27,7 +27,7 @@ class BackupNodeVolume
 {
     use AsAction;
 
-    public const array CAPABILITIES = ['volume.backup.v1', 'volume.restore.v1'];
+    public const array CAPABILITIES = ['volume.backup.v1'];
 
     public const int POLL_SECONDS = 2;
 

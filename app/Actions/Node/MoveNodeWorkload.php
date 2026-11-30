@@ -9,14 +9,13 @@ use App\Models\NodeWorkload;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * Moves a cluster application from one of its servers to another server of the same cluster
  * (decision 0014). The user must be allowed to place resources on the target. A move from an
- * offline server is a recovery move: it restores the volumes from their latest backups, which
- * the user must confirm. The caller authorizes `update` on the workload.
+ * offline server is a recovery move. It is possible only without volume data, because Coolify
+ * never restores data from a backup. The caller authorizes `update` on the workload.
  */
 class MoveNodeWorkload
 {
@@ -24,10 +23,8 @@ class MoveNodeWorkload
 
     /**
      * @return array{operation: NodeOperation, source: Node, target: Node, recovery: bool, has_volumes: bool, group: Collection<int, string>}
-     *
-     * @throws ValidationException `recovery_confirmed` when a recovery move with volumes is not confirmed.
      */
-    public function handle(NodeWorkload $workload, string $sourceUuid, string $targetUuid, User $user, bool $recoveryConfirmed = false): array
+    public function handle(NodeWorkload $workload, string $sourceUuid, string $targetUuid, User $user): array
     {
         $source = $workload->nodes()->where('nodes.uuid', $sourceUuid)->firstOrFail();
         $target = Node::query()
@@ -40,9 +37,6 @@ class MoveNodeWorkload
         $revision = $workload->revisions()->latest('id')->firstOrFail();
         $recovery = NotifyNodeReachability::isOffline($source);
         $hasVolumes = $workload->hasVolumesWithData();
-        if ($recovery && $hasVolumes && ! $recoveryConfirmed) {
-            throw ValidationException::withMessages(['recovery_confirmed' => 'Confirm that the volumes are restored from their latest backups.']);
-        }
         $operation = CreateMoveOperation::run($source, $target, $revision, $user, recovery: $recovery);
         MoveNodeWorkloadJob::dispatch($operation->id);
 

@@ -13,7 +13,6 @@ use App\Actions\Node\EnsureNodeWorkloadAddress;
 use App\Actions\Node\FetchContainers;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\ReceiveNodeVolumes;
-use App\Actions\Node\RestoreNodeVolume;
 use App\Actions\Node\ServeNodeVolumes;
 use App\Actions\Node\TransitionOperation;
 use App\Enums\NodeOperationStatus;
@@ -120,29 +119,27 @@ class MoveNodeWorkloadJob implements ShouldQueue
                 ->where('team_id', $operation->node->team_id)
                 ->where('node_cluster_id', $operation->node->node_cluster_id)
                 ->firstOrFail();
-            if (data_get($operation->request, 'restore') !== null && $target->id === $operation->node->id) {
-                $this->restoreInPlace($operation, $target);
-
-                return;
-            }
-            $recovery = self::recoveryBackups($operation);
+            $recovery = self::isRecovery($operation);
             $group = self::movingGroup($operation);
             if ($group->count() !== count($operation->groupWorkloadIds()) + 1) {
                 throw new RuntimeException('A service of the volume group was deleted after the move was queued. Start the move again.');
             }
             $workloads = $group->pluck('workload');
-            $volumes = $recovery === null
-                ? CreateMoveOperation::volumesToTransfer($workloads, $operation->node, $target)
-                : CreateMoveOperation::volumesOn($workloads, $operation->node);
-            if (($volumes->isNotEmpty() && $this->timeout < self::STATEFUL_TIMEOUT)
-                || ($recovery !== null && $volumes->pluck('uuid')->diff(array_keys($recovery))->isNotEmpty())) {
-                throw new RuntimeException('The application got a volume after the move was queued. Start the move again.');
+            if ($recovery) {
+                // The workload may have written volume data after the move was queued.
+                CreateMoveOperation::ensureRecoverable($workloads, $operation->node);
+            }
+            $volumes = $recovery
+                ? collect()
+                : CreateMoveOperation::volumesToTransfer($workloads, $operation->node, $target);
+            if ($volumes->isNotEmpty() && $this->timeout < self::STATEFUL_TIMEOUT) {
+                throw new RuntimeException('The '.($operation->workload?->kindLabel() ?? 'application').' got a volume after the move was queued. Start the move again.');
             }
             if (ClaimOperation::run($operation, NodeOperationStatus::DISPATCHED) === null) {
                 return;
             }
             $operation = TransitionOperation::run($operation, NodeOperationStatus::RUNNING);
-            if ($recovery !== null) {
+            if ($recovery) {
                 // Recorded before the target runs, so the old container on the source is removed when it comes back.
                 self::checkpoint($operation, ['fence' => 'pending']);
             }
@@ -221,7 +218,7 @@ class MoveNodeWorkloadJob implements ShouldQueue
 
             // An offline source gets no command: FenceRecoveredNodeWorkloads removes its container when it comes back.
             $removalOperation = null;
-            foreach ($recovery !== null ? [] : $group as ['workload' => $workload, 'revision' => $revision]) {
+            foreach ($recovery ? [] : $group as ['workload' => $workload, 'revision' => $revision]) {
                 $removal = CreateLifecycleOperation::run(
                     $operation->node,
                     $revision,
@@ -270,24 +267,9 @@ class MoveNodeWorkloadJob implements ShouldQueue
         }
     }
 
-    /** A restore of a volume backup on the server of the volume (decision 0009). */
-    private function restoreInPlace(NodeOperation $operation, Node $target): void
-    {
-        if (ClaimOperation::run($operation, NodeOperationStatus::DISPATCHED) === null) {
-            return;
-        }
-        $operation = TransitionOperation::run($operation, NodeOperationStatus::RUNNING);
-        self::checkpoint($operation, ['stateful' => true]);
-        RestoreNodeVolume::run($operation, now()->addSeconds($this->timeout - self::STATEFUL_RESERVE_SECONDS));
-        $result = [...($operation->refresh()->result ?? []), 'target_node_uuid' => $target->uuid];
-        $operation = TransitionOperation::run($operation, NodeOperationStatus::VERIFYING, result: $result);
-        TransitionOperation::run($operation, NodeOperationStatus::SUCCEEDED, result: $result);
-    }
-
     /**
      * Copies the volumes to the target and switches them there: serve on the source, warm pass,
-     * stop the source, final pass, switch. A restore (decision 0009) downloads the restored
-     * volume from S3 on the target instead and copies only the other volumes. Each step writes a checkpoint first, so cleanUp()
+     * stop the source, final pass, verify, switch. Each step writes a checkpoint first, so cleanUp()
      * knows what to undo after any failure.
      *
      * @param  Collection<int, NodeVolume>  $volumes
@@ -295,24 +277,18 @@ class MoveNodeWorkloadJob implements ShouldQueue
     private function copyVolumes(NodeOperation $operation, Node $target, Collection $volumes, Carbon $deadline): void
     {
         $source = $operation->node;
-        $recovery = self::recoveryBackups($operation);
-        $restored = $volumes->firstWhere('uuid', data_get($operation->request, 'restore.volume_uuid'));
-        $names = $recovery !== null ? [] : $volumes->reject(fn (NodeVolume $volume): bool => $volume->is($restored))
-            ->map(fn (NodeVolume $volume): string => $volume->podmanName())->values()->all();
+        $names = $volumes->map(fn (NodeVolume $volume): string => $volume->podmanName())->values()->all();
         $secret = self::transferSecret($operation);
 
-        $service = null;
-        if ($names !== []) {
-            self::checkpoint($operation, ['transfer_served' => true]);
-            $service = ServeNodeVolumes::run($source, $operation->uuid, $names, (string) $target->wireguard_ip, $secret, now()->addSeconds($this->timeout));
+        self::checkpoint($operation, ['transfer_served' => true]);
+        $service = ServeNodeVolumes::run($source, $operation->uuid, $names, (string) $target->wireguard_ip, $secret, now()->addSeconds($this->timeout));
 
-            $required = array_sum(array_column($service['volumes'], 'used_bytes'));
-            $available = data_get($target->fresh()?->metadata, 'disk_available_bytes');
-            // 10% headroom: the reported free disk is from the last inventory, and the copy adds metadata.
-            if (is_numeric($available) && (int) $available < (int) ceil($required * 1.1)) {
-                throw new RuntimeException("Server {$target->name} has ".formatBytes((int) $available).' of free disk, but the volumes use '
-                    .formatBytes($required).'. The source remains active.');
-            }
+        $required = array_sum(array_column($service['volumes'], 'used_bytes'));
+        $available = data_get($target->fresh()?->metadata, 'disk_available_bytes');
+        // 10% headroom: the reported free disk is from the last inventory, and the copy adds metadata.
+        if (is_numeric($available) && (int) $available < (int) ceil($required * 1.1)) {
+            throw new RuntimeException("Server {$target->name} has ".formatBytes((int) $available).' of free disk, but the volumes use '
+                .formatBytes($required).'. The source remains active.');
         }
 
         // Recorded before the first pass writes to the target, so cleanup deletes the partial data.
@@ -326,50 +302,34 @@ class MoveNodeWorkloadJob implements ShouldQueue
             }
             self::checkpoint($operation, ['receive_started' => true]);
         });
-        if ($service !== null) {
-            $this->runPass($operation, $target, 'warm', $service, $secret, $names, $deadline);
-        }
-        if ($recovery !== null) {
-            foreach ($volumes as $volume) {
-                $execution = RestoreNodeVolume::executions($volume)->where('uuid', $recovery[$volume->uuid])->firstOrFail();
-                // One restore ID for each volume: Sentinel keys its download state by it.
-                RestoreNodeVolume::download($target, $operation, $volume->podmanName(), $execution, $deadline, substr(hash('sha256', $operation->uuid.':'.$volume->uuid), 0, 32));
-            }
-        } elseif ($restored !== null) {
-            RestoreNodeVolume::download($target, $operation, $restored->podmanName(), RestoreNodeVolume::target($operation)['execution'], $deadline);
-        }
+        $this->runPass($operation, $target, 'warm', $service, $secret, $names, $deadline);
 
         // Downtime starts. A fresh inventory decides whether a container runs; a stale one could miss writes.
-        // The offline source of a recovery gets no command; fencing removes its container later.
         // Every service of a volume group stops, so nothing writes a shared volume during the final pass.
-        if ($recovery === null) {
-            FetchContainers::run($source);
-            foreach (self::movingGroup($operation) as ['workload' => $workload, 'revision' => $revision]) {
-                $running = $source->containers()
-                    ->where('node_workload_id', $workload->id)
-                    ->where('is_managed', true)
-                    ->whereNotIn('state', ['exited', 'stopped', 'created', 'configured', 'dead'])
-                    ->exists();
-                if (! $running) {
-                    continue;
-                }
-                self::checkpoint($operation, [
-                    'source_stopped' => true,
-                    'source_stopped_ids' => array_values(array_unique([...(data_get($operation->refresh()->result, 'source_stopped_ids') ?? []), $workload->id])),
-                ]);
-                $stop = CreateLifecycleOperation::run($source, $revision, NodeWorkloadAction::STOP, $operation->requestedBy, updateDesiredState: false, partOfMove: true, stopTimeoutSeconds: self::SOURCE_STOP_TIMEOUT_SECONDS);
-                (new ManageNodeWorkloadJob($stop->id))->handle();
-                if ($stop->refresh()->status !== NodeOperationStatus::SUCCEEDED) {
-                    throw new RuntimeException('The source workload could not be stopped for the final copy. '.($stop->error ?? ''));
-                }
+        FetchContainers::run($source);
+        foreach (self::movingGroup($operation) as ['workload' => $workload, 'revision' => $revision]) {
+            $running = $source->containers()
+                ->where('node_workload_id', $workload->id)
+                ->where('is_managed', true)
+                ->whereNotIn('state', ['exited', 'stopped', 'created', 'configured', 'dead'])
+                ->exists();
+            if (! $running) {
+                continue;
+            }
+            self::checkpoint($operation, [
+                'source_stopped' => true,
+                'source_stopped_ids' => array_values(array_unique([...(data_get($operation->refresh()->result, 'source_stopped_ids') ?? []), $workload->id])),
+            ]);
+            $stop = CreateLifecycleOperation::run($source, $revision, NodeWorkloadAction::STOP, $operation->requestedBy, updateDesiredState: false, partOfMove: true, stopTimeoutSeconds: self::SOURCE_STOP_TIMEOUT_SECONDS);
+            (new ManageNodeWorkloadJob($stop->id))->handle();
+            if ($stop->refresh()->status !== NodeOperationStatus::SUCCEEDED) {
+                throw new RuntimeException('The source workload could not be stopped for the final copy. '.($stop->error ?? ''));
             }
         }
 
-        if ($service !== null) {
-            $this->runPass($operation, $target, 'final', $service, $secret, $names, $deadline);
-            // Compares every file by checksum while the source is still stopped, so the switch happens only to an exact copy.
-            $this->runPass($operation, $target, 'verify', $service, $secret, $names, $deadline);
-        }
+        $this->runPass($operation, $target, 'final', $service, $secret, $names, $deadline);
+        // Compares every file by checksum while the source is still stopped, so the switch happens only to an exact copy.
+        $this->runPass($operation, $target, 'verify', $service, $secret, $names, $deadline);
 
         DB::transaction(function () use ($operation, $volumes, $source, $target): void {
             $locked = NodeVolume::query()->whereKey($volumes->modelKeys())->lockForUpdate()->get();
@@ -473,12 +433,6 @@ class MoveNodeWorkloadJob implements ShouldQueue
         if (data_get($operation->result, 'cleaned_up')) {
             return;
         }
-        if (data_get($operation->result, 'restore_in_place')) {
-            RestoreNodeVolume::cleanUp($operation);
-
-            return;
-        }
-
         self::stopTransferService($operation);
         if (data_get($operation->refresh()->result, 'target_ready')) {
             // The target runs on the data already: nothing to roll back. The source placement goes,
@@ -591,16 +545,12 @@ class MoveNodeWorkloadJob implements ShouldQueue
     }
 
     /**
-     * The backup execution UUID of each volume, keyed by volume UUID, when the move is a recovery
-     * from an offline server (decision 0014); null for a move that copies from the source.
-     *
-     * @return array<string, string>|null
+     * Whether the move is a recovery from an offline server (decision 0014). A recovery has no
+     * volume data to copy, and the old container is removed when the server comes back.
      */
-    public static function recoveryBackups(NodeOperation $operation): ?array
+    public static function isRecovery(NodeOperation $operation): bool
     {
-        $recovery = data_get($operation->request, 'recovery');
-
-        return is_array($recovery) ? $recovery : null;
+        return data_get($operation->request, 'recovery') !== null;
     }
 
     /** The text that a failed stateful move adds to its error after cleanUp(). */
@@ -610,15 +560,11 @@ class MoveNodeWorkloadJob implements ShouldQueue
         if (! data_get($result, 'stateful') || data_get($result, 'target_ready')) {
             return '';
         }
-        if (data_get($result, 'restore_in_place')) {
-            return str_starts_with((string) data_get($result, 'rollback.switch_back', 'done'), 'failed')
-                ? ' The volume data could not be switched back. The application stays stopped; both copies are kept.'
-                : ' The volume keeps its data from before the restore.';
-        }
+        $kind = $operation->workload?->kindLabel() ?? 'application';
 
         return match (true) {
-            str_starts_with((string) data_get($result, 'rollback.source_start', 'succeeded'), 'failed') => ' The volumes stay on the source server, but the application could not be started there. Start it again.',
-            (bool) data_get($result, 'source_stopped') => ' The volumes stay on the source server, and the application was started there again.',
+            str_starts_with((string) data_get($result, 'rollback.source_start', 'succeeded'), 'failed') => ' The volumes stay on the source server, but the '.$kind.' could not be started there. Start it again.',
+            (bool) data_get($result, 'source_stopped') => ' The volumes stay on the source server, and the '.$kind.' was started there again.',
             default => ' The volumes stay on the source server.',
         };
     }

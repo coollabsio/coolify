@@ -130,9 +130,9 @@ Each step is a durable `NodeOperation`. A retry continues the copy, because
 | During the final pass or the check (steps 5–6) | Coolify starts the source again. No data is lost. |
 | During the start on the target (step 8) | Coolify rolls back automatically: it sets `node_id` back, removes the target container, and starts the source on its volumes. The target never ran, so no writes are lost. |
 
-When the source Node is offline, a direct copy is not possible. The user can
-restore the latest volume backup on the target Node instead. The UI shows the
-time of the backup, so the user knows which data is lost.
+When the source Node is offline, a direct copy is not possible. The workload
+waits until the Node comes back, because Coolify never restores data from a
+backup (decision 0014, amendment of 2026-11-30).
 
 ### Protocol
 

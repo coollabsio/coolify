@@ -275,7 +275,6 @@ Route::group([
             Route::delete("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}", [ClusterVolumesController::class, 'deleteBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:delete']);
             Route::post("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}/run", [ClusterVolumesController::class, 'runBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write', 'api.ability:deploy']);
             Route::get("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}/executions", [ClusterVolumesController::class, 'backupExecutions'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
-            Route::post("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}/executions/{execution_uuid}/restore", [ClusterVolumesController::class, 'restore'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write', 'api.ability:deploy']);
             Route::get("/{$clusterPrefix}/{uuid}/scheduled-tasks", [ScheduledTasksController::class, 'clusterTasks'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
             Route::post("/{$clusterPrefix}/{uuid}/scheduled-tasks", [ScheduledTasksController::class, 'createClusterTask'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
             Route::patch("/{$clusterPrefix}/{uuid}/scheduled-tasks/{task_uuid}", [ScheduledTasksController::class, 'updateClusterTask'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);

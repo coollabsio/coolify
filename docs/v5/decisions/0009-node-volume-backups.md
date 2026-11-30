@@ -126,3 +126,19 @@ These notes record the details that the decision leaves open.
   S3 on the target instead of the source: Sentinel downloads it into the
   receiving volume, and rsync copies only the other volumes of the workload.
   The source must be online, because the move stops it.
+
+## Amendment (2026-11-30): no restore
+
+Coolify does not restore volume backups. A backup is older than the current
+data, so a restore loses the writes after the backup. Decision 0014 does not
+recover a failed Node from backups for the same reason.
+
+- The restore of a backup run (UI and API) and the recovery move from backups
+  are removed. The `Restore` section above and the restore parts of the
+  context and the decision no longer apply.
+- Coolify no longer sends `volume.restore.v1`, and a backup needs only
+  `volume.backup.v1` on the Node.
+- Volume backups stay: Coolify still makes, uploads, and lists them, so the
+  user has an off-site copy of the data in S3.
+- Retained copies of old restores (`node_volume_copies.podman_name`) expire
+  and are deleted as before.

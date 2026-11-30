@@ -115,7 +115,7 @@
 
         @unless ($nodeSupportsBackups)
             <x-callout type="warning" title="The server cannot run backups">
-                The server of this volume does not report volume.backup.v1 and volume.restore.v1. Upgrade Sentinel on it. Scheduled backups are skipped until then.
+                The server of this volume does not report volume.backup.v1. Upgrade Sentinel on it. Scheduled backups are skipped until then.
             </x-callout>
         @endunless
 
@@ -203,7 +203,7 @@
         @endphp
         <div @if ($hasRunning) wire:poll.5000ms @endif>
             <x-application.settings-section title="Executions"
-                description="Archives in S3, with their size and SHA-256 checksum. Restore one to a server of the cluster." flush>
+                description="Archives in S3, with their size and SHA-256 checksum." flush>
                 @if ($executionCount > 0)
                     <div class="data-table w-full overflow-x-auto">
                         <div class="data-table-header grid grid-cols-[6.5rem_minmax(11rem,1fr)_9.5rem_5rem_8rem_4.5rem] border-b border-neutral-200 bg-neutral-50 dark:border-white/[0.08] dark:bg-white/[0.05]">
@@ -254,27 +254,6 @@
                                     @endforeach
                                 </span>
                                 <span class="flex items-center justify-end gap-1">
-                                    @can('update', $workload)
-                                        @if ($live && $restoreOptions !== [])
-                                            <x-modal-input title="Restore backup" :subtitle="$backup->targetName()" :wireIgnore="false">
-                                                <x-slot:content>
-                                                    <button type="button" class="icon-button shrink-0" title="Restore backup" aria-label="Restore backup">
-                                                        <x-reicon name="time-back" class="size-3.5" />
-                                                    </button>
-                                                </x-slot:content>
-                                                <form wire:submit="restore({{ $execution->id }})" class="flex flex-col gap-4">
-                                                    <x-forms.listbox id="restoreNodeUuid" htmlId="cluster-volume-restore-node-{{ $execution->id }}"
-                                                        label="Restore to server" placeholder="Select a server" :options="$restoreOptions" portal required />
-                                                    <p class="text-[12px] text-neutral-500 dark:text-fg-dim">
-                                                        The backup is downloaded into a new volume while the application runs. Then the application stops, switches to the restored volume, and starts again. On another server, the other volumes move with the application. The old volume is kept for 7 days.
-                                                    </p>
-                                                    <div class="flex justify-end">
-                                                        <x-forms.button type="submit" isHighlighted wire:target="restore">Restore</x-forms.button>
-                                                    </div>
-                                                </form>
-                                            </x-modal-input>
-                                        @endif
-                                    @endcan
                                     @if ($execution->status !== 'running')
                                         <x-modal-confirmation title="Confirm Backup Deletion?" isErrorButton canGate="delete" :canResource="$workload"
                                             submitAction="deleteBackup({{ $execution->id }})"

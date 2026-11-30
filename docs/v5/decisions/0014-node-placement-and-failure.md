@@ -18,7 +18,8 @@ if a Node is only partly down, two containers can write the same data.
   the state of each affected application and sends a notification.
 - The user recovers with **Move to another Node**. A stateless application moves
   at once. An application with volumes restores each volume from its latest
-  backup (decision 0009) on the new Node.
+  backup (decision 0009) on the new Node. (Replaced by the amendment of
+  2026-11-30: a workload with volume data waits for its Node.)
 
 ## Consequences
 
@@ -35,6 +36,20 @@ group of services that share a volume goes to one Node, and the other
 services go to the least loaded Nodes (decision 0023, step 3). This happens
 only when a resource is created. Coolify still does not move a running
 workload by itself, and there is no automatic failover (P7).
+
+## Amendment (2026-11-30): no recovery from backups
+
+Coolify never restores data from a backup to recover from a failed Node. A
+backup is older than the data on the failed Node, so a restore loses the
+writes after the backup, and the old copy and the restored copy go apart.
+
+- A recovery move is possible only for a workload without volume data. Its
+  old container is removed when the Node comes back (fencing).
+- A workload with volume data (every database, and every application or stack
+  service with volume data) cannot move away from an offline Node. The move
+  dialog and the API say why. The workload waits until the Node comes back,
+  then it can move normally, with a copy of its current data (decision 0007).
+- Decision 0009 no longer has a restore. See its amendment.
 
 ## Not decided here
 

@@ -279,7 +279,7 @@ class ClusterApplicationSettingsController extends Controller
 
     #[OA\Post(
         summary: 'Move',
-        description: 'Move a cluster application from one of its servers to another server of the same cluster (decision 0014). With volumes, Coolify copies the data first and stops the application only for the final copy. A move from an offline server restores the volumes from their latest backups and needs `recovery_confirmed`.',
+        description: 'Move a cluster application from one of its servers to another server of the same cluster (decision 0014). With volumes, Coolify copies the data first and stops the application only for the final copy. A move from an offline server is possible only without volume data, because Coolify never restores data from a backup.',
         path: '/cluster-applications/{uuid}/move',
         operationId: 'move-cluster-application',
         security: [['bearerAuth' => []]],
@@ -291,7 +291,6 @@ class ClusterApplicationSettingsController extends Controller
             properties: [
                 'source_server_uuid' => new OA\Property(property: 'source_server_uuid', type: 'string', description: 'Default: the first server of the application.'),
                 'target_server_uuid' => new OA\Property(property: 'target_server_uuid', type: 'string'),
-                'recovery_confirmed' => new OA\Property(property: 'recovery_confirmed', type: 'boolean'),
             ],
         )),
         responses: [
@@ -313,18 +312,18 @@ class ClusterApplicationSettingsController extends Controller
             return response()->json(['message' => 'Cluster application not found.'], 404);
         }
         $this->authorize('update', $workload);
-        $invalid = $this->validateRequest($request, ['source_server_uuid' => 'string|nullable', 'target_server_uuid' => 'required|string', 'recovery_confirmed' => 'boolean']);
+        $invalid = $this->validateRequest($request, ['source_server_uuid' => 'string|nullable', 'target_server_uuid' => 'required|string']);
         if ($invalid !== null) {
             return $invalid;
         }
         $source = (string) ($request->input('source_server_uuid') ?: $workload->nodes()->orderBy('nodes.id')->value('nodes.uuid'));
 
         return $this->runClusterAction(function () use ($request, $workload, $source): JsonResponse {
-            $move = MoveNodeWorkload::run($workload, $source, (string) $request->input('target_server_uuid'), $request->user(), $request->boolean('recovery_confirmed'));
+            $move = MoveNodeWorkload::run($workload, $source, (string) $request->input('target_server_uuid'), $request->user());
 
             return response()->json([
                 'message' => $move['recovery']
-                    ? "Recovery move queued. The application starts on {$move['target']->name}. Its old container on {$move['source']->name} is removed when that server comes back."
+                    ? "Recovery move queued. The {$workload->kindLabel()} starts on {$move['target']->name}. Its old container on {$move['source']->name} is removed when that server comes back."
                     : "Move to {$move['target']->name} queued.",
                 'move_uuid' => $move['operation']->uuid,
                 'recovery' => $move['recovery'],

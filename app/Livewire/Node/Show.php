@@ -319,9 +319,10 @@ class Show extends Component
                 ->firstOrFail();
             $operation = CreateLifecycleOperation::run($this->node, $revision, $action, auth()->user());
             ManageNodeWorkloadJob::dispatch($operation->id);
+            $kind = $revision->workload->kindLabel();
             match ($action) {
-                NodeWorkloadAction::STOP => $this->dispatch('info', 'Gracefully stopping application.<br/>It could take a while depending on the application.'),
-                NodeWorkloadAction::REMOVE => $this->dispatch('info', 'Removing the application container.'),
+                NodeWorkloadAction::STOP => $this->dispatch('info', 'Gracefully stopping '.$kind.'.<br/>It could take a while depending on the '.$kind.'.'),
+                NodeWorkloadAction::REMOVE => $this->dispatch('info', 'Removing the '.$kind.' container.'),
                 default => $this->dispatch('success', str($action->value)->title().' command queued.'),
             };
             $this->loadNodeData();
@@ -437,7 +438,7 @@ class Show extends Component
                 return;
             }
             $this->dispatch('success', data_get($operation->result, 'stateful') || $operation->workload?->hasVolumesWithData()
-                ? 'Workload move queued. Coolify copies the volumes first; the application is stopped only for the final copy.'
+                ? 'Workload move queued. Coolify copies the volumes first; the '.$operation->workload?->kindLabel().' is stopped only for the final copy.'
                 : 'Workload move queued. The source stays active until the target is ready.');
             $this->loadNodeData();
         } catch (ValidationException $exception) {

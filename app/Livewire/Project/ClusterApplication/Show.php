@@ -198,9 +198,6 @@ class Show extends Component
     /** Uuid of the server to move the application to. */
     public string $moveTarget = '';
 
-    /** The user accepts that a recovery move from an offline server restores the volumes from their backups. */
-    public bool $moveRecoveryConfirmed = false;
-
     /** The full image reference of a database, like the v4 database Image field. */
     public string $databaseImage = '';
 
@@ -280,7 +277,7 @@ class Show extends Component
             return;
         }
         if ($operation === null) {
-            $this->dispatch('info', 'This application already has an active operation.');
+            $this->dispatch('info', 'This '.$this->workload->kindLabel().' already has an active operation.');
             $this->loadData();
 
             return;
@@ -799,15 +796,8 @@ class Show extends Component
                 'moveSource' => ['required', 'string'],
                 'moveTarget' => ['required', 'string'],
             ]);
-            try {
-                ['operation' => $operation] = MoveNodeWorkload::run($this->workload, $this->moveSource, $this->moveTarget, auth()->user(), $this->moveRecoveryConfirmed);
-            } catch (ValidationException $exception) {
-                $this->addError('moveRecoveryConfirmed', collect($exception->errors())->flatten()->first());
-
-                return;
-            }
+            ['operation' => $operation] = MoveNodeWorkload::run($this->workload, $this->moveSource, $this->moveTarget, auth()->user());
             $this->moveTarget = '';
-            $this->moveRecoveryConfirmed = false;
             $this->dispatch('close-modal');
             // Like a deploy: open the log of the move.
             redirectRoute($this, 'project.cluster-application.deployment.show', [
@@ -849,7 +839,7 @@ class Show extends Component
             'moveSourceOptions' => $sources->map(fn (Node $node): array => ['value' => $node->uuid, 'label' => $node->name])->all(),
             // A server of another CPU architecture is listed, but disabled with the reason (decision 0020).
             'moveTargetOptions' => $targets->map(fn (Node $node): array => CpuArchitecture::nodeOption($node, $architectures))->values()->all(),
-            'moveRecovery' => $this->moveRecovery($sources->firstWhere('uuid', $this->moveSource), $targets->firstWhere('uuid', $this->moveTarget) ?? $targets->first()),
+            'moveRecovery' => $this->moveRecovery($sources->firstWhere('uuid', $this->moveSource) ?? $sources->first()),
             // The services that share stack volumes with this one move with it (decision 0024).
             'moveGroup' => $this->workload->volumeGroup()->slice(1)->pluck('stack_service')->filter()->values()->all(),
             'moveImage' => $this->moveImage($sources->firstWhere('uuid', $this->moveSource) ?? $sources->first(), $targets->firstWhere('uuid', $this->moveTarget) ?? $targets->first()),
@@ -869,39 +859,29 @@ class Show extends Component
             return null;
         }
 
-        return ['error' => FetchNodeImage::moveBlockedReason($source, $target, $revision->image, NotifyNodeReachability::isOffline($source))];
+        return ['error' => FetchNodeImage::moveBlockedReason($source, $target, $revision, NotifyNodeReachability::isOffline($source))];
     }
 
     /**
-     * What a move from an offline server restores (decision 0014): the backup of each volume, or
-     * the reason why the move is blocked. Null while the source is online.
+     * A move from an offline server (decision 0014): the name of the server, and the reason why
+     * the move is blocked. A workload with volume data waits for its server, because Coolify never
+     * restores data from a backup. Null while the source is online.
      *
-     * @return array{source: string, backups: list<array{volume: string, finished_at: ?string, size: ?string}>, error: ?string}|null
+     * @return array{source: string, error: ?string}|null
      */
-    private function moveRecovery(?Node $source, ?Node $target): ?array
+    private function moveRecovery(?Node $source): ?array
     {
-        if ($source === null || $target === null || ! NotifyNodeReachability::isOffline($source)) {
+        if ($source === null || ! NotifyNodeReachability::isOffline($source)) {
             return null;
         }
         try {
-            $group = $this->workload->volumeGroup();
-            $backups = collect(CreateMoveOperation::recoveryBackups($group, $source, $target));
-            $volumes = NodeVolume::query()->where('team_id', $this->workload->team_id)->whereIn('uuid', $backups->keys())->pluck('name', 'uuid');
+            CreateMoveOperation::ensureRecoverable($this->workload->volumeGroup(), $source);
             $error = null;
         } catch (\RuntimeException $exception) {
-            $backups = collect();
             $error = $exception->getMessage();
         }
 
-        return [
-            'source' => $source->name,
-            'backups' => $backups->map(fn ($execution, string $uuid): array => [
-                'volume' => (string) ($volumes[$uuid] ?? $uuid),
-                'finished_at' => ($execution->finished_at ?? $execution->created_at)?->copy()->setTimezone(instanceSettings()->instance_timezone ?: config('app.timezone'))->format('Y-m-d H:i T'),
-                'size' => $execution->size ? formatBytes((int) $execution->size) : null,
-            ])->values()->all(),
-            'error' => $error,
-        ];
+        return ['source' => $source->name, 'error' => $error];
     }
 
     /**
@@ -1056,13 +1036,13 @@ class Show extends Component
             ['operations' => $operations, 'failures' => $failures] = QueueNodeWorkloadLifecycle::run($this->workload, $action, auth()->user());
             if ($operations !== []) {
                 match ($action) {
-                    NodeWorkloadAction::STOP => $this->dispatch('info', 'Gracefully stopping application.<br/>It could take a while depending on the application.'),
-                    NodeWorkloadAction::REMOVE => $this->dispatch('info', 'Removing the application container.'),
+                    NodeWorkloadAction::STOP => $this->dispatch('info', 'Gracefully stopping '.$this->workload->kindLabel().'.<br/>It could take a while depending on the '.$this->workload->kindLabel().'.'),
+                    NodeWorkloadAction::REMOVE => $this->dispatch('info', 'Removing the '.$this->workload->kindLabel().' container.'),
                     default => $this->dispatch('success', str($action->value)->title().' command queued.'),
                 };
             }
             if ($failures !== []) {
-                $this->dispatch('error', 'Failed to '.$action->value.' the application on every server.', implode('<br>', array_map('e', $failures)));
+                $this->dispatch('error', 'Failed to '.$action->value.' the '.$this->workload->kindLabel().' on every server.', implode('<br>', array_map('e', $failures)));
             }
         } catch (Throwable $exception) {
             handleError($exception, $this);
@@ -1094,7 +1074,7 @@ class Show extends Component
         if ($this->workload->nodes()->exists()) {
             return true;
         }
-        $this->dispatch('error', 'This application is not placed on any server.', 'Delete it from the Danger Zone and create it again on a cluster.');
+        $this->dispatch('error', 'This '.$this->workload->kindLabel().' is not placed on any server.', 'Delete it from the Danger Zone and create it again on a cluster.');
         $this->loadData();
 
         return false;
@@ -1410,13 +1390,12 @@ class Show extends Component
         $requestedBy = $operation->requestedBy?->name ?: $operation->requestedBy?->email;
 
         $isMove = $operation->command_type === 'workload.move.v1';
-        $isRestore = $isMove && data_get($operation->request, 'restore') !== null;
         $targetName = null;
         $inner = null;
         if ($isMove) {
             $targetName = Node::query()->where('team_id', $this->workload->team_id)
                 ->where('uuid', data_get($operation->request, 'target_node_uuid'))->value('name');
-            $add($operation->created_at, ($isRestore ? 'Restore of a volume backup on ' : 'Move to ')
+            $add($operation->created_at, 'Move to '
                 .($targetName ?? 'another server').' queued'.($requestedBy ? " by {$requestedBy}." : '.'));
             // The deploy on the target that the move runs; its steps are part of this log.
             $innerUuid = data_get($operation->result, 'deployment_operation_uuid');
@@ -1456,9 +1435,7 @@ class Show extends Component
         }
         if ($isMove) {
             if ($operation->started_at) {
-                $add($operation->started_at, $isRestore
-                    ? 'Restore started.'
-                    : "Move started. The application keeps running on {$nodeName} until it is ready on ".($targetName ?? 'the target server').'.');
+                $add($operation->started_at, "Move started. The {$this->workload->kindLabel()} keeps running on {$nodeName} until it is ready on ".($targetName ?? 'the target server').'.');
             }
         } else {
             if ($operation->dispatched_at) {
@@ -1530,7 +1507,7 @@ class Show extends Component
         }
 
         if ($inner !== null) {
-            $add($inner->created_at, 'The application starts on '.($inner->node?->name ?? $targetName ?? 'the target server').'.');
+            $add($inner->created_at, 'The '.$this->workload->kindLabel().' starts on '.($inner->node?->name ?? $targetName ?? 'the target server').'.');
             foreach ($this->deploymentLogLines($inner, nested: true) as $line) {
                 $lines[] = $line;
             }
@@ -1549,7 +1526,7 @@ class Show extends Component
         }
 
         $finishedAt = $operation->completed_at ?? $operation->updated_at;
-        $action = $isRestore ? 'Restore' : ($isMove ? 'Move' : 'Deployment');
+        $action = $isMove ? 'Move' : 'Deployment';
         match ($operation->status) {
             NodeOperationStatus::SUCCEEDED => $add($finishedAt, "{$action} finished successfully."),
             NodeOperationStatus::FAILED => $add($finishedAt, "{$action} failed.", true),

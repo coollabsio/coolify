@@ -415,6 +415,12 @@ class NodeWorkload extends BaseModel
         return filled($this->database_type);
     }
 
+    /** The word that the UI uses for this workload: "database" or "application". */
+    public function kindLabel(): string
+    {
+        return $this->isDatabase() ? 'database' : 'application';
+    }
+
     /** Whether this database has SSL on and its engine supports SSL (decision 0034). */
     public function usesDatabaseSsl(): bool
     {
