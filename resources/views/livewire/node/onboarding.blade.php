@@ -30,8 +30,8 @@
                         @if ($privateKeys->isEmpty())<a href="{{ route('security.private-key.index') }}" {{ wireNavigate() }} class="mt-2 inline-block text-[12px]">Add an SSH private key</a>@endif
                     </div>
                 </div>
-                <details class="mt-4 rounded-lg border border-neutral-200 dark:border-white/[0.08]">
-                    <summary class="cursor-pointer px-3 py-2.5 text-[12px] font-medium">Advanced connection settings</summary>
+                <details class="group/advanced mt-4 rounded-lg border border-neutral-200 dark:border-white/[0.08]">
+                    <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2.5 text-[12px] font-medium text-neutral-600 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coollabs dark:text-fg-dim dark:hover:text-fg dark:focus-visible:outline-brand [&::-webkit-details-marker]:hidden"><x-reicon name="chevron-down" class="size-3.5 shrink-0 -rotate-90 transition-transform group-open/advanced:rotate-0" />Advanced connection settings</summary>
                     <div class="grid gap-4 border-t border-neutral-200 p-3 dark:border-white/[0.08] sm:grid-cols-2">
                         <x-forms.input wire:model="user" label="SSH user" required />
                         <x-forms.input wire:model="port" type="number" label="SSH port" required />
