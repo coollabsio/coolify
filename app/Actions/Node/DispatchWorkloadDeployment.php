@@ -406,7 +406,7 @@ class DispatchWorkloadDeployment
             'ssl.enabled' => ['required_with:ssl', 'boolean'],
             'ssl.mode' => ['sometimes', 'nullable', 'string', 'max:32'],
             'database_config' => ['sometimes', 'array:enabled'],
-            'database_config.enabled' => ['required_with:database_config', 'accepted'],
+            'database_config.enabled' => ['sometimes', 'required_with:database_config', 'accepted'],
             'cluster_ca' => ['sometimes', 'array:certificate'],
             'cluster_ca.certificate' => ['required_with:cluster_ca', 'string', 'max:16384'],
             'environment' => ['sometimes', 'array'],
