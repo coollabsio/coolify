@@ -206,7 +206,7 @@ class Danger extends Component
             // A cluster application has no Docker networks or configuration files to choose from.
             return view('livewire.project.shared.danger', [
                 'checkboxes' => $this->resource->volumes()->exists()
-                    ? [['id' => 'delete_volumes', 'label' => 'Permanently delete the persistent volumes of this application and their retained copies on every server.']]
+                    ? [['id' => 'delete_volumes', 'label' => 'Permanently delete the persistent volumes of this '.($this->resource->isDatabase() ? 'database' : 'application').' and their retained copies on every server.']]
                     : [],
                 'unreachableServers' => $this->resource->nodes()
                     ->orderBy('name')

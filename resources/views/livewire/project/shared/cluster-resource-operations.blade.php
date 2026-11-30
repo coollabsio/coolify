@@ -47,10 +47,10 @@
             <x-callout type="info" title="What is copied">
                 @if ($kind === 'stack')
                     Cloning creates a new stack from the same Compose file{{ $resource->hasGitSource() ? ' and Git source' : '' }}.
-                    Generated values, such as passwords and domains, are new. Variables that you added to a service
-                    and scheduled tasks are copied.
+                    Generated values, such as passwords and domains, are new. Variables that you added to a service,
+                    scheduled tasks, and tags are copied.
                 @else
-                    Cloning copies the settings, environment variables, scheduled tasks, backup schedules, and volumes.
+                    Cloning copies the settings, environment variables, scheduled tasks, backup schedules, tags, and volumes.
                     Published ports are not copied{{ $kind === 'application' ? ', and domains are not copied' : '' }},
                     because each one can belong to only one resource. Add them to the clone.
                 @endif

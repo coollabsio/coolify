@@ -4,10 +4,12 @@ namespace App\Livewire\Tags;
 
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
+use App\Enums\NodeOperationStatus;
 use App\Http\Controllers\Api\DeployController;
 use App\Livewire\Concerns\CreatesTags;
 use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\NodeOperation;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\Tag;
@@ -120,10 +122,48 @@ class Show extends Component
                 'server_name',
                 'server_id',
                 'status',
-            ])->sortBy('id')->groupBy('server_name')->toArray();
+            ])->toBase()->map(fn (ApplicationDeploymentQueue $deployment): array => $deployment->toArray())
+                ->concat($this->clusterDeployments())
+                ->sortBy('id')->groupBy('server_name')->toArray();
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
+    }
+
+    /**
+     * The queued and running deployments of the tagged cluster applications, databases, and stack
+     * services, in the shape of an ApplicationDeploymentQueue row.
+     *
+     * @return Collection<int, array{id: int, application_name: string, deployment_url: string, server_name: string, status: string}>
+     */
+    private function clusterDeployments(): Collection
+    {
+        $workloadIds = ($this->clusterApplications ?? collect())->pluck('id')
+            ->concat(NodeWorkload::query()->whereIn('node_stack_id', ($this->clusterStacks ?? collect())->pluck('id'))->pluck('id'));
+        if ($workloadIds->isEmpty()) {
+            return collect();
+        }
+
+        return NodeOperation::query()
+            ->with(['node', 'workload.environment.project', 'workload.stack'])
+            ->whereIn('node_workload_id', $workloadIds->unique())
+            ->whereIn('command_type', NodeOperation::DEPLOYMENT_COMMAND_TYPES)
+            ->whereIn('status', [NodeOperationStatus::QUEUED, NodeOperationStatus::DISPATCHED, NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING])
+            ->get()
+            ->map(function (NodeOperation $operation): array {
+                $workload = $operation->workload;
+                $routeParameters = ['project_uuid' => $workload->environment->project->uuid, 'environment_uuid' => $workload->environment->uuid];
+
+                return [
+                    'id' => $operation->id,
+                    'application_name' => $workload->stack === null ? $workload->name : "{$workload->stack->name} / {$workload->name}",
+                    'deployment_url' => $workload->stack === null
+                        ? route('project.cluster-application.deployment.show', [...$routeParameters, 'workload_uuid' => $workload->uuid, 'deployment_uuid' => $operation->uuid])
+                        : route('project.cluster-stack.deployments', [...$routeParameters, 'stack_uuid' => $workload->stack->uuid]),
+                    'server_name' => $operation->node?->name ?? '-',
+                    'status' => in_array($operation->status, [NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING], true) ? 'in_progress' : 'queued',
+                ];
+            });
     }
 
     public function setDeploymentSort(string $sort): void

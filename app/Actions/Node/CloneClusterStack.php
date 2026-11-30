@@ -53,6 +53,7 @@ class CloneClusterStack
             spread: $services->flatMap(fn (NodeWorkload $service) => $service->nodes->pluck('id'))->unique()->count() > 1,
         );
         $clone->update($source->only(['is_git_submodules_enabled', 'is_git_lfs_enabled', 'is_git_shallow_clone_enabled', 'is_failover_enabled']));
+        $clone->tags()->attach($source->tags()->pluck('tags.id'));
 
         $cloneServices = app(AccessResolver::class)->withoutVisibilityScope(fn () => $clone->workloads()->get()->keyBy('stack_service'));
         foreach ($services as $service) {

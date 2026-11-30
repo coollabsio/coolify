@@ -7,6 +7,7 @@ use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasSafeStringAttribute;
 use App\Traits\ScopedByAccessGrants;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Collection;
 use OpenApi\Attributes as OA;
 
@@ -180,6 +181,12 @@ class Project extends BaseModel
     public function nodeWorkloads()
     {
         return $this->hasManyThrough(NodeWorkload::class, Environment::class)->whereNull('node_workloads.preview_of_id');
+    }
+
+    /** The cluster stacks of the project. */
+    public function nodeStacks(): HasManyThrough
+    {
+        return $this->hasManyThrough(NodeStack::class, Environment::class);
     }
 
     public function databases(array $with = []): Collection

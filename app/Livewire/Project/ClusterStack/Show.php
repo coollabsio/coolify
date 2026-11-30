@@ -278,7 +278,7 @@ class Show extends Component
                 $container === null => 'neutral',
                 $container->health_status === 'unhealthy' => 'error',
                 $container->state === 'running' => $container->health_status === 'starting' ? 'warning' : 'success',
-                $container->exit_code === 0 => 'success',
+                $container->exit_code === 0 && $workload->isRunning() => 'success',
                 default => 'error',
             };
             $serviceParameters = [

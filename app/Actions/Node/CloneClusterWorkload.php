@@ -74,6 +74,7 @@ class CloneClusterWorkload
             }
             self::copyVariables($source, $clone);
             self::copyScheduledTasks($source, $clone);
+            $clone->tags()->attach($source->tags()->pluck('tags.id'));
             foreach (ScheduledDatabaseBackup::query()->where('database_type', $source->getMorphClass())->where('database_id', $source->id)->get() as $backup) {
                 $copy = $backup->replicate(['id', 'created_at', 'updated_at'])->fill([
                     'uuid' => new_public_id(),

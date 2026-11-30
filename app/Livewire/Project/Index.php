@@ -37,6 +37,9 @@ class Index extends Component
                 'mysqls',
                 'mariadbs',
                 'sqlites',
+                // A service of a stack counts through its stack, like the environment resource list.
+                'nodeWorkloads' => fn ($query) => $query->whereNull('node_workloads.node_stack_id'),
+                'nodeStacks',
             ])
             ->get();
     }
@@ -58,6 +61,8 @@ class Index extends Component
                     $project->mysqls_count,
                     $project->mariadbs_count,
                     $project->sqlites_count,
+                    $project->node_workloads_count,
+                    $project->node_stacks_count,
                 ])->sum();
 
                 return [

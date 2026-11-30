@@ -268,6 +268,7 @@ class Index extends Component
             $status = ($node !== null && NotifyNodeReachability::isOffline($node)) ? 'server offline' : ($container?->state ?? match ($operationStatus) {
                 'queued', 'dispatched', 'running', 'verifying' => 'starting',
                 'failed' => 'failed',
+                null => 'not deployed',
                 default => 'unknown',
             });
 
@@ -288,6 +289,7 @@ class Index extends Component
                     'environment_uuid' => $this->environment->uuid,
                     'workload_uuid' => $workload->uuid,
                 ]),
+                'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $workload]),
                 'destination' => [
                     'server' => [
                         'name' => $node?->cluster?->name ?? $node?->name ?? 'Unknown',
@@ -298,7 +300,7 @@ class Index extends Component
         })->concat($this->stacksToSearchableArray())->values()->all();
     }
 
-    /** Stacks of Compose services on a cluster (decision 0023). Each service is listed as well. */
+    /** Stacks of Compose services on a cluster (decision 0023), one row for each stack. */
     private function stacksToSearchableArray(): array
     {
         return NodeStack::query()
@@ -326,6 +328,7 @@ class Index extends Component
                     'environment_uuid' => $this->environment->uuid,
                     'stack_uuid' => $stack->uuid,
                 ]),
+                'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $stack]),
                 'destination' => ['server' => ['name' => $stack->cluster?->name ?? 'Unknown']],
                 'tags' => $this->tagsToSearchableArray($stack->tags),
             ])

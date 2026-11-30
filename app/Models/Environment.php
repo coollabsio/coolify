@@ -111,6 +111,12 @@ class Environment extends BaseModel
         return $this->hasMany(NodeWorkload::class)->whereNull('preview_of_id');
     }
 
+    /** The cluster stacks of the environment. */
+    public function nodeStacks(): HasMany
+    {
+        return $this->hasMany(NodeStack::class);
+    }
+
     public function postgresqls()
     {
         return $this->hasMany(StandalonePostgresql::class);

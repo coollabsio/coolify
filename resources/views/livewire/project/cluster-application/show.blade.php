@@ -13,6 +13,7 @@
             'deployment' => 'Deployment',
             'build' => 'Deployment',
             'logs' => 'Runtime Logs',
+            'metrics' => 'Metrics',
             'git-source' => 'Git Source',
             'servers' => 'Servers',
             'previews' => 'Previews',

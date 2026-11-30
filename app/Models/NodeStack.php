@@ -197,13 +197,14 @@ class NodeStack extends BaseModel
 
     /**
      * The status of the stack in the v4 service format, for `x-status-summary`: `running:<health>`
-     * when every service runs (a one-time service that exited with 0 counts as done), `degraded:unhealthy`
+     * when every service runs (a one-time service that exited with 0 counts as done while the stack
+     * should run, not after a stop), `degraded:unhealthy`
      * when only some do, `exited` when none does, and `not deployed` until a first deployment
      * succeeds or leaves a container.
      */
     public function statusSummary(): string
     {
-        $workloads = $this->workloads()->get(['id']);
+        $workloads = $this->workloads()->get(['id', 'desired_state']);
         if ($workloads->isEmpty()) {
             return 'not deployed';
         }
@@ -220,7 +221,7 @@ class NodeStack extends BaseModel
             if ($runningContainer !== null) {
                 $running++;
                 $health->push($runningContainer->health_status);
-            } elseif ($serviceContainers->contains(fn (NodeContainer $container): bool => $container->exit_code === 0)) {
+            } elseif ($workload->isRunning() && $serviceContainers->contains(fn (NodeContainer $container): bool => $container->exit_code === 0)) {
                 $running++;
             }
         }

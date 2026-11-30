@@ -81,6 +81,9 @@ class Dashboard extends Component
                 'mysqls',
                 'mariadbs',
                 'sqlites',
+                // A service of a stack counts through its stack, like the environment resource list.
+                'nodeWorkloads' => fn ($query) => $query->whereNull('node_workloads.node_stack_id'),
+                'nodeStacks',
             ])
             ->get();
     }
@@ -184,7 +187,8 @@ class Dashboard extends Component
         return $project->applications_count + $project->services_count + $project->postgresqls_count
             + $project->redis_count + $project->keydbs_count + $project->dragonflies_count
             + $project->clickhouses_count + $project->mongodbs_count + $project->mysqls_count
-            + $project->mariadbs_count + $project->sqlites_count;
+            + $project->mariadbs_count + $project->sqlites_count
+            + $project->node_workloads_count + $project->node_stacks_count;
     }
 
     /**

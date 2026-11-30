@@ -31,6 +31,7 @@ use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\LocalFileVolume;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -104,11 +105,13 @@ function resource_logo(Model $resource): ?array
         return [...$logo, 'favicon' => $favicon];
     }
 
-    if (! method_exists($resource, 'type')) {
-        return null;
-    }
+    $type = match (true) {
+        $resource instanceof NodeWorkload => $resource->database_type?->value,
+        method_exists($resource, 'type') => str($resource->type())->after('standalone-')->value(),
+        default => null,
+    };
 
-    return match (str($resource->type())->after('standalone-')->value()) {
+    return match ($type) {
         'postgresql' => $resourceLogo('postgres'),
         'mysql' => $resourceLogo('mysql'),
         'mariadb' => $resourceLogo('mariadb'),

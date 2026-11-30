@@ -336,7 +336,14 @@
                 <x-slot:content>
                     <span class="hidden"></span>
                 </x-slot:content>
-                <form @submit.prevent="run('Saving file...', () => $wire.saveEditor())" class="flex flex-col gap-4">
+                @php $maxEditorBytes = $type === 'cluster' ? \App\Services\ContainerFilesystemService::MAX_NODE_WRITE_SIZE : null; @endphp
+                {{-- A cluster container takes at most MAX_NODE_WRITE_SIZE per save: refuse it here, so the text stays in the editor. --}}
+                <form x-data="{ tooLarge: false, maxBytes: @js($maxEditorBytes) }"
+                    @submit.prevent="tooLarge = maxBytes !== null && new Blob([$wire.editorContent ?? '']).size > maxBytes; if (! tooLarge) { run('Saving file...', () => $wire.saveEditor()) }"
+                    class="flex flex-col gap-4">
+                    <p x-cloak x-show="tooLarge" class="text-sm text-error">
+                        Files larger than {{ $maxEditorBytes === null ? '' : formatBytes($maxEditorBytes) }} cannot be saved in a cluster container. Copy your changes before you close the editor.
+                    </p>
                     <div class="flex items-center justify-between gap-2">
                         <p class="truncate font-mono text-xs text-coollabs-subtle">{{ $editingPath }}</p>
                         @if ($editorLanguage)

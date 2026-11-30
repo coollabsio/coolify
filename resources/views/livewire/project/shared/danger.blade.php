@@ -5,7 +5,7 @@
             'service' => 'service',
             'service-application' => 'service application',
             'service-database' => 'service database',
-            'cluster-application' => 'application',
+            'cluster-application' => $resource->isDatabase() ? 'database' : 'application',
             default => 'resource',
         };
         $isClusterApplication = $resource instanceof \App\Models\NodeWorkload;
@@ -20,7 +20,7 @@
     @if ($isClusterApplication && $unreachableServers !== [])
         <x-callout type="warning" title="Server is not reachable" class="mb-4">
             Coolify cannot remove the container on {{ implode(', ', $unreachableServers) }}. Deleting this
-            application fails until {{ count($unreachableServers) > 1 ? 'these servers are' : 'the server is' }}
+            {{ $resourceLabel }} fails until {{ count($unreachableServers) > 1 ? 'these servers are' : 'the server is' }}
             reachable again. Remove it from Coolify only to delete it anyway; its container may remain on the server.
         </x-callout>
     @endif
@@ -51,7 +51,7 @@
                             remove its container from every server it runs on, and delete its configuration.
                         </p>
                         <ul class="space-y-1 text-xs">
-                            <li>• Its domains stop routing and its environment variables and firewall rules are deleted.</li>
+                            <li>• {{ $resource->isDatabase() ? 'Its' : 'Its domains stop routing and its' }} environment variables and firewall rules are deleted.</li>
                             <li>• Non-persistent data in its containers will be permanently removed.</li>
                             <li>• This {{ $resourceLabel }} cannot be restored from Coolify after deletion.</li>
                         </ul>
@@ -73,7 +73,7 @@
                             buttonTitle="Delete {{ $resourceLabel }}"
                             isErrorButton submitAction="delete" :checkboxes="$checkboxes"
                             :actions="[$isClusterApplication
-                                ? 'Permanently delete this application and remove its container from every server.'
+                                ? 'Permanently delete this '.$resourceLabel.' and remove its container from every server.'
                                 : 'Permanently delete this resource and its selected Docker resources.']"
                             confirmationText="{{ $resourceName }}"
                             confirmationLabel="Enter the resource name to confirm permanent deletion"
@@ -83,7 +83,7 @@
                                 buttonTitle="Remove from Coolify only"
                                 isErrorButton submitAction="deleteFromCoolifyOnly"
                                 :actions="[
-                                    'Permanently remove this application from Coolify.',
+                                    'Permanently remove this '.$resourceLabel.' from Coolify.',
                                     'Leave its containers on the servers.',
                                 ]"
                                 warningMessage="Coolify will no longer track or manage the Docker resources for this {{ $resourceLabel }}. Use this only when normal cleanup cannot complete."

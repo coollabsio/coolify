@@ -54,6 +54,7 @@ class GitSource extends Component
 
     public function submit(): void
     {
+        $this->resetErrorBag();
         try {
             $this->authorize('update', $this->workload);
             if (! in_array($this->sourceKind, self::SOURCE_KINDS, true)) {
