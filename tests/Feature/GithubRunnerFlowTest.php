@@ -381,7 +381,7 @@ describe('workflow_job webhook', function () {
         'idle' => [GithubRunnerStatus::Idle],
     ]);
 
-    it('moves the queued execution of the job that took the runner to the job the runner was started for', function (int $attempts) {
+    it('keeps the demand of the job the runner was started for when a job with an execution took the runner', function (int $attempts, GithubRunnerStatus $status) {
         $first = runnerTestExecution($this->githubApp, [
             'trigger_workflow_job_id' => 5001,
             'workflow_job_id' => 5001,
@@ -391,7 +391,7 @@ describe('workflow_job webhook', function () {
             'runner_name' => 'coolify-runner-a',
             'provision_attempts' => $attempts,
         ]);
-        $second = runnerTestExecution($this->githubApp, ['trigger_workflow_job_id' => 6001, 'job_name' => 'test']);
+        $second = runnerTestExecution($this->githubApp, ['trigger_workflow_job_id' => 6001, 'job_name' => 'test', 'status' => $status]);
 
         sendWorkflowJobWebhook($this, $this->githubApp, 'runner-secret', 'in_progress', [
             'id' => 6001,
@@ -410,6 +410,10 @@ describe('workflow_job webhook', function () {
     })->with([
         'first attempt' => [1],
         'runner limit of the job reached' => [ProvisionGithubRunnerJob::MAX_ATTEMPTS],
+    ])->with([
+        'queued' => [GithubRunnerStatus::Queued],
+        'timed out' => [GithubRunnerStatus::TimedOut],
+        'failed' => [GithubRunnerStatus::Failed],
     ]);
 
     it('leaves no queued execution behind when both jobs end after a runner took the other job', function () {
