@@ -371,6 +371,19 @@ class Show extends Component
         $this->dispatch('success', 'Sentinel upgrade queued. Servers are upgraded one at a time.');
     }
 
+    public function rotateIngressTlsKey(): void
+    {
+        $this->authorize('update', $this->cluster);
+        try {
+            $this->cluster->rotateIngressTlsKey(auth()->user());
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
+
+            return;
+        }
+        $this->dispatch('success', 'HTTPS key rotation started. The issuer seals the certificates again and orders new ones.');
+    }
+
     public function render(): View
     {
         return view('livewire.node-cluster.show', [

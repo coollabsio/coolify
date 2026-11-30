@@ -137,8 +137,8 @@ return [
         // pin it to the Sentinel commit of FLUX_IMAGE (Dockerfiles) and `nodes.builder_image`, and set `host_version` to the
         // version that its binary reports. Without a digest, the `coolify.sentinel-host` release of versions.json is installed
         // and this image is only the fallback.
-        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:main-3f7be66@sha256:b85a81d56f1a63e52b0951e8b546a37fca5dc9c9ff5cbdb486445ec321796446'),
-        'host_version' => env('SENTINEL_HOST_VERSION', '1.1.8'),
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:main-19ae457@sha256:db042b30d0ba174fbf573e32989498fbd2fc322cff8ab36d541997141a0b2b00'),
+        'host_version' => env('SENTINEL_HOST_VERSION', '1.1.9'),
         // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
         'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),
         // How long an upgraded Node has to reconnect to Flux with its capabilities before the previous Sentinel is restored (10 to 300).
@@ -180,7 +180,7 @@ return [
         // Must be longer than the longest Node operation worker timeout (15 minutes).
         'operation_stale_after_minutes' => (int) env('NODE_OPERATION_STALE_AFTER_MINUTES', 20),
         // The one-shot build container that Sentinel starts for a Git build (decision 0006).
-        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:main-3f7be66@sha256:968b2b1389cc26d2bd547d989af9cb44296249da819b3644dbeb550718dbbd29'),
+        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:main-19ae457@sha256:c35ed88d3d8dd9da78cf70c09a22d4375f4ac7deeca3f07161977389b2480938'),
         'build_timeout_minutes' => (int) env('NODE_BUILD_TIMEOUT_MINUTES', 30),
     ],
 

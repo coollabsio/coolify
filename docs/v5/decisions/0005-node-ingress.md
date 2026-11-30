@@ -162,6 +162,28 @@ The other behaviour is:
   the report in the Node metadata and shows it next to each domain of the
   application.
 
+Key rotation (`ingress.tls_rotation.v1`) replaces the cluster key, for example
+after an ingress Node was compromised or lost its ingress role:
+
+- `HTTPS key` in the `Advanced` section of the cluster starts it
+  (`NodeCluster::rotateIngressTlsKey()`). Coolify moves the key to
+  `node_clusters.ingress_tls_previous_key`, creates a new key, and queues a
+  network revision. The button shows only when every ingress Node reports the
+  capability.
+- During the rotation, ingress Nodes get both keys (`tls_key` and
+  `tls_previous_key`) and open a row with either key. Flux refuses
+  `tls_previous_key` for a Node without the capability.
+- The issuer seals every certificate key and the ACME account again with the
+  new key. It sets the status of each resealed certificate to `pending`, so it
+  orders a new certificate with a new private key. Then it writes the SHA-256
+  of the new key to a marker file and reports it as `ingress_tls_key_id` in
+  `system.info.v1`.
+- When the issuer reports the ID of the current key,
+  `NodeCluster::finishIngressTlsKeyRotation()` deletes the earlier key and
+  queues a revision, so ingress Nodes get only the new key.
+- The ACME account stays the same. A Node with the earlier key could still use
+  it to revoke certificates of the cluster.
+
 The domain settings of v4 are also implemented with `ingress.routes.v2`: a
 port and a path prefix for each domain, a www redirect, the HTTP to HTTPS
 redirect, the redirect type, and search indexing. Sentinel stores the routes in

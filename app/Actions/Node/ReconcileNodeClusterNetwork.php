@@ -400,6 +400,9 @@ class ReconcileNodeClusterNetwork
         if ($tls !== null && $node->is_ingress) {
             $request['tls_enabled'] = true;
             $secrets['tls_key'] = $tls['key'];
+            if ($tls['previous_key'] !== null) {
+                $secrets['tls_previous_key'] = $tls['previous_key'];
+            }
             if ($tls['issuer_id'] === $node->id) {
                 $request['tls_issuer'] = true;
                 $request['acme_directory_url'] = (string) config('constants.coolify.acme_directory_url');
@@ -462,7 +465,7 @@ class ReconcileNodeClusterNetwork
      * is the one SyncNodeReachability recorded: it is the only writer, and it queues a revision for
      * every Node when the role moves, so the previous issuer always learns that it stopped.
      *
-     * @return array{key: string, issuer_id: ?int, public_ips: list<string>, acme_ca_pem: ?string}|null
+     * @return array{key: string, previous_key: ?string, issuer_id: ?int, public_ips: list<string>, acme_ca_pem: ?string}|null
      */
     private function ingressTls(NodeCluster $cluster): ?array
     {
@@ -483,6 +486,7 @@ class ReconcileNodeClusterNetwork
 
         return [
             'key' => $cluster->ingressTlsKey(),
+            'previous_key' => $cluster->isRotatingIngressTlsKey() ? $cluster->ingress_tls_previous_key : null,
             'issuer_id' => $cluster->ingress_tls_issuer_node_id,
             'public_ips' => $publicIps->unique()->values()->all(),
             'acme_ca_pem' => $this->acmeCaPem(),

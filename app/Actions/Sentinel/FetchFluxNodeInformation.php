@@ -61,6 +61,7 @@ class FetchFluxNodeInformation
             'gpu_cdi_devices.*' => ['string', 'max:200'],
             'gpu_cdi_check' => ['nullable', 'string'],
             'runtime_events' => ['nullable', 'string'],
+            'ingress_tls_key_id' => ['nullable', 'string', 'max:64'],
         ]);
         if ($validator->fails()) {
             throw new RuntimeException('Flux returned an invalid server information response.');
@@ -126,6 +127,7 @@ class FetchFluxNodeInformation
                 'ingress_certificates_at' => $observedAt->timestamp,
             ]),
         ], ['sentinel_version' => mb_substr($information['sentinel_version'], 0, 100)]);
+        $node->cluster?->finishIngressTlsKeyRotation($node, (string) ($information['ingress_tls_key_id'] ?? ''));
 
         return $information;
     }

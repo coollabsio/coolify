@@ -73,6 +73,41 @@
     </form>
 </x-application.settings-section>
 
+@if ($cluster->supportsIngressTls())
+    <x-application.settings-section id="node-cluster-https-key-section" title="HTTPS key"
+        helper="The cluster key encrypts the private keys of the certificates and the ACME account. Only ingress servers get it. Rotate it after an ingress server was compromised, or after you removed the ingress role from a server that you do not trust.">
+        @if ($cluster->isRotatingIngressTlsKey())
+            <x-slot:badges>
+                <x-status-badge status="Rotating" type="warning" />
+            </x-slot:badges>
+        @endif
+        @if ($canUpdateCluster && $cluster->canRotateIngressTlsKey())
+            <x-slot:actions>
+                <x-modal-confirmation title="Rotate the HTTPS key?" buttonTitle="Rotate key"
+                    submitAction="rotateIngressTlsKey" :actions="[
+                        'Coolify creates a new cluster key and sends the new key and the old key to every ingress server.',
+                        'The certificate issuer encrypts every certificate key and the ACME account again with the new key.',
+                        'The issuer then orders a new certificate for each domain, at most 5 each minute.',
+                        'When the issuer is done, ingress servers get only the new key.',
+                    ]" :confirmWithText="false" :confirmWithPassword="false"
+                    warningMessage="An ingress server that is offline during the rotation cannot serve HTTPS until it is online again and gets the new key."
+                    step2ButtonText="Rotate key" />
+            </x-slot:actions>
+        @endif
+        <p class="text-sm text-neutral-600 dark:text-fg-dim">
+            @if ($cluster->isRotatingIngressTlsKey())
+                A rotation is in progress. The certificate issuer is encrypting the certificate keys again with the new key.
+            @elseif (blank($cluster->ingress_tls_key))
+                Coolify creates the key at the next network sync.
+            @elseif (! $cluster->canRotateIngressTlsKey())
+                Rotation needs a Sentinel version with key rotation on every ingress server. Upgrade Sentinel on the cluster first.
+            @else
+                The key is in use. Rotation takes effect without downtime.
+            @endif
+        </p>
+    </x-application.settings-section>
+@endif
+
 <x-application.settings-section id="node-cluster-troubleshooting-section" title="Troubleshooting"
     helper="Recent network operations of this cluster. A repair over SSH shows here only when the network is degraded or failed, or a server cannot reach Coolify." flush>
     @if ($cluster->hasNetworkStatus())

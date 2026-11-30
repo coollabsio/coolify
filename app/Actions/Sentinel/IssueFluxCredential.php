@@ -42,6 +42,7 @@ class IssueFluxCredential
             'discovery.corrosion.reconcile.v1',
             'ingress.reconcile.v1',
             'ingress.tls.v1',
+            'ingress.tls_rotation.v1',
             'ingress.routes.v2',
             'ingress.route_options.v1',
             'logs.read.v1',

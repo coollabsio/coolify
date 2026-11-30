@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Actions\Node\BuildNodeClusterIngressRoutes;
 use App\Actions\Node\DispatchWorkloadDeployment;
+use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\ReconcileNodeClusterNetwork;
 use App\Actions\Node\SyncNodeWorkloadSet;
 use App\Enums\NodeImageStorage;
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class NodeCluster extends BaseModel
@@ -32,10 +34,13 @@ class NodeCluster extends BaseModel
 
     protected $guarded = [];
 
-    protected $hidden = ['ingress_tls_key'];
+    protected $hidden = ['ingress_tls_key', 'ingress_tls_previous_key'];
 
     /** Sentinel serves HTTPS and can be the certificate issuer. */
     public const INGRESS_TLS_CAPABILITY = 'ingress.tls.v1';
+
+    /** Sentinel opens certificate keys with the earlier key and seals them again with the new one. */
+    public const INGRESS_TLS_ROTATION_CAPABILITY = 'ingress.tls_rotation.v1';
 
     public const INGRESS_ROUTES_CAPABILITY = 'ingress.routes.v2';
 
@@ -46,6 +51,7 @@ class NodeCluster extends BaseModel
     {
         return [
             'ingress_tls_key' => 'encrypted',
+            'ingress_tls_previous_key' => 'encrypted',
             'ingress_tls_issuer_node_id' => 'integer',
             'desired_revision' => 'integer',
             'wireguard_port' => 'integer',
@@ -491,6 +497,74 @@ class NodeCluster extends BaseModel
         }
 
         return $this->ingress_tls_key;
+    }
+
+    /** The lowercase hex SHA-256 of a base64 cluster key: the key ID that the issuer reports. */
+    public static function ingressTlsKeyId(string $key): string
+    {
+        return hash('sha256', (string) base64_decode($key, true));
+    }
+
+    public function isRotatingIngressTlsKey(): bool
+    {
+        return filled($this->ingress_tls_previous_key);
+    }
+
+    /** A rotation needs a key to replace, no rotation in progress, and Sentinel that can open both keys on every ingress Node. */
+    public function canRotateIngressTlsKey(): bool
+    {
+        return filled($this->ingress_tls_key)
+            && ! $this->isRotatingIngressTlsKey()
+            && $this->supportsIngressTls()
+            && $this->nodes()->where('is_ingress', true)->get()
+                ->every(fn (Node $node): bool => $node->supportsCapability(self::INGRESS_TLS_ROTATION_CAPABILITY) === true);
+    }
+
+    /**
+     * Replaces the cluster key. Ingress Nodes get both keys until the issuer reports that it sealed
+     * every certificate key and the ACME account again with the new key. The issuer also orders a
+     * new certificate for each host, because a Node with the earlier key could read the old private keys.
+     */
+    public function rotateIngressTlsKey(?User $user = null): void
+    {
+        $rotated = DB::transaction(function (): bool {
+            $cluster = self::query()->lockForUpdate()->findOrFail($this->id);
+            if (! $cluster->canRotateIngressTlsKey()) {
+                return false;
+            }
+            $cluster->forceFill([
+                'ingress_tls_previous_key' => $cluster->ingress_tls_key,
+                'ingress_tls_key' => base64_encode(random_bytes(32)),
+            ])->save();
+
+            return true;
+        });
+        if (! $rotated) {
+            throw new RuntimeException('The HTTPS key cannot be rotated now. A rotation may be in progress, or a server of the cluster needs a Sentinel upgrade.');
+        }
+        $this->refresh();
+        QueueNodeClusterNetworkRevision::run($this, $user);
+    }
+
+    /** Ends a rotation when the issuer reports the ID of the current key. Ingress Nodes then get only the new key. */
+    public function finishIngressTlsKeyRotation(Node $issuer, string $sealedKeyId): void
+    {
+        if ($sealedKeyId === '' || $issuer->id !== $this->ingress_tls_issuer_node_id || ! $this->isRotatingIngressTlsKey()) {
+            return;
+        }
+        $finished = DB::transaction(function () use ($sealedKeyId): bool {
+            $cluster = self::query()->lockForUpdate()->findOrFail($this->id);
+            if (! $cluster->isRotatingIngressTlsKey() || ! hash_equals(self::ingressTlsKeyId($cluster->ingress_tls_key), $sealedKeyId)) {
+                return false;
+            }
+            $cluster->forceFill(['ingress_tls_previous_key' => null])->save();
+
+            return true;
+        });
+        if ($finished) {
+            $this->refresh();
+            QueueNodeClusterNetworkRevision::run($this);
+        }
     }
 
     /**
