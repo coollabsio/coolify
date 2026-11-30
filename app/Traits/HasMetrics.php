@@ -54,16 +54,7 @@ trait HasMetrics
         ));
 
         if ($server instanceof Node) {
-            try {
-                $output = instant_remote_process(
-                    [InstallSentinel::hostCommand($server, "sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n{$script}\nCOOLIFY_SENTINEL_SCRIPT")],
-                    $server,
-                    timeout: 60,
-                    maxAttempts: 1
-                );
-            } catch (\Throwable) {
-                return;
-            }
+            $output = $this->runNodeSentinelScript($server, $script);
         } else {
             $output = SentinelMetricsClient::fetchOverSsh(
                 $server,
@@ -82,6 +73,84 @@ trait HasMetrics
 
         foreach ($types as $index => $type) {
             $this->prefetchedMetricResponses["{$type}:{$mins}"] = trim($responses[$index]);
+        }
+    }
+
+    /**
+     * CPU (percent) and memory (MB) history of containers on this Node, in one SSH round-trip.
+     * The rows of all containers are merged by time into one series per type: a cluster workload
+     * runs in one of two slot containers and switches slot on each deploy (decision 0022).
+     * Returns null when metrics are disabled on this Node.
+     *
+     * @param  list<string>  $containers
+     * @return array{cpu: array<int, array{0: int, 1: float}>, memory: array<int, array{0: int, 1: float}>}|null
+     */
+    public function getContainerMetrics(array $containers, int $mins): ?array
+    {
+        if (! $this instanceof Node) {
+            throw new \LogicException('Container metrics by name are only read from a Node.');
+        }
+        if ($mins < 1 || $mins > 43200) {
+            throw new \InvalidArgumentException('Invalid metrics time range.');
+        }
+        if (! $this->isMetricsEnabled()) {
+            return null;
+        }
+
+        $from = now()->subMinutes($mins)->toIso8601ZuluString();
+        $token = $this->metricsToken($this);
+        $requests = [];
+        foreach (['cpu', 'memory'] as $type) {
+            foreach ($containers as $container) {
+                if (! preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9_.-]*\z/', $container)) {
+                    throw new \InvalidArgumentException('Invalid container name.');
+                }
+                $requests[] = [$type, $this->getMetricsEndpoint($type, $from, $mins, $container)];
+            }
+        }
+        $script = implode("\nprintf '\\036'\n", array_map(
+            fn (array $request) => 'curl --fail --silent --show-error --max-time 10 -H @- "'.$request[1]."\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer {$token}\nCOOLIFY_SENTINEL_AUTH",
+            $requests
+        ));
+
+        $output = $this->runNodeSentinelScript($this, $script);
+        $responses = $output === null ? [] : explode("\x1e", $output);
+        if (count($responses) !== count($requests)) {
+            throw new \RuntimeException('Could not read Sentinel metrics from this node.');
+        }
+
+        $rows = ['cpu' => [], 'memory' => []];
+        foreach ($requests as $index => [$type]) {
+            $decoded = json_decode(trim($responses[$index]), true);
+            if (! is_array($decoded) || ! array_is_list($decoded)) {
+                throw new \RuntimeException('Sentinel returned invalid metrics history.');
+            }
+            array_push($rows[$type], ...$decoded);
+        }
+        $byTime = fn (array $a, array $b): int => (int) $a['time'] <=> (int) $b['time'];
+        usort($rows['cpu'], $byTime);
+        usort($rows['memory'], $byTime);
+
+        return [
+            'cpu' => $this->mapRows($rows['cpu'], 'percent', $mins),
+            'memory' => convertContainerMemoryBytesToMegabytes($this->mapRows($rows['memory'], 'used', $mins)),
+        ];
+    }
+
+    /**
+     * Run a Sentinel query script on a Node host. Null when the SSH command fails.
+     */
+    private function runNodeSentinelScript(Node $node, string $script): ?string
+    {
+        try {
+            return instant_remote_process(
+                [InstallSentinel::hostCommand($node, "sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n{$script}\nCOOLIFY_SENTINEL_SCRIPT")],
+                $node,
+                timeout: 60,
+                maxAttempts: 1
+            );
+        } catch (\Throwable) {
+            return null;
         }
     }
 
@@ -305,7 +374,7 @@ trait HasMetrics
      * 1000 per range, so it sends far fewer rows. Older Sentinels ignore `bucket_ms`;
      * mapRows() still downsamples their raw rows.
      */
-    private function getMetricsEndpoint(string $type, string $from, int $mins): string
+    private function getMetricsEndpoint(string $type, string $from, int $mins, ?string $container = null): string
     {
         $base = 'http://localhost:8888/api';
         $query = "from={$from}";
@@ -313,10 +382,11 @@ trait HasMetrics
             $query .= '&bucket_ms='.((int) ceil($mins / 1000) * 60_000);
         }
 
-        if ($this->isServerMetrics()) {
+        $container ??= $this->isServerMetrics() ? null : $this->uuid;
+        if ($container === null) {
             return "{$base}/{$type}/history?{$query}";
         }
 
-        return "{$base}/container/{$this->uuid}/{$type}/history?{$query}";
+        return "{$base}/container/{$container}/{$type}/history?{$query}";
     }
 }

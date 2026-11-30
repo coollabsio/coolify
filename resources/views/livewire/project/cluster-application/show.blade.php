@@ -9,10 +9,11 @@
             'advanced' => 'Advanced',
             'healthcheck' => 'Healthcheck',
             'resource-limits' => 'Resource Limits',
-            'deployments' => 'Deployments',
+            'deployments' => 'Deployment Logs',
             'deployment' => 'Deployment',
             'build' => 'Deployment',
-            'logs' => 'Logs',
+            'logs' => 'Runtime Logs',
+            'git-source' => 'Git Source',
             'servers' => 'Servers',
             'previews' => 'Previews',
             'webhooks' => 'Webhooks',
@@ -20,6 +21,9 @@
             'import' => 'Import Backup',
             'scheduled-tasks' => 'Scheduled Tasks',
             'terminal' => 'Terminal',
+            'files' => 'Files',
+            'tags' => 'Tags',
+            'resource-operations' => 'Resource Operations',
             'danger' => 'Danger Zone',
         ];
         // The status can carry the health, like "Running (healthy)".
@@ -47,9 +51,12 @@
     <nav wire:key="cluster-application-header-{{ $pollInterval ?? 'static' }}" class="w-full max-w-none pb-4 md:pb-6 lg:pb-0"
         @if ($pollInterval) wire:poll.{{ $pollInterval }}="refresh" @endif>
         <div class="mb-3 flex min-w-0 flex-col items-start gap-2 xl:hidden">
-            <h1 class="min-w-0 max-w-full truncate text-[24px]! leading-7! font-semibold! tracking-tight!">
-                {{ $workload->name }}
-            </h1>
+            <div class="flex min-w-0 max-w-full items-center gap-2">
+                <h1 class="min-w-0 truncate text-[24px]! leading-7! font-semibold! tracking-tight!">
+                    {{ $workload->name }}
+                </h1>
+                <x-beta-badge class="shrink-0" />
+            </div>
             <div class="relative flex w-full min-w-0 items-center gap-2">
                 <x-status-summary :status="strtolower($status)" />
                 <x-cluster-applications.links :workload="$workload" compact />
@@ -61,7 +68,7 @@
         <div class="w-full xl:hidden">
             @can('deploy', $workload)
                 <x-cluster-applications.deployment-actions id="cluster-application-mobile-actions"
-                    :is-running="$isRunning" :container-present="$containerPresent" class="mb-3 flex w-full">
+                    :is-running="$isRunning" :container-present="$containerPresent" :is-database="$workload->isDatabase()" class="mb-3 flex w-full">
                     @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
                         <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>
                         <button type="button" class="listbox-option justify-start! gap-2.5!"
@@ -168,7 +175,7 @@
                         </div>
                         @can('deploy', $workload)
                             <x-cluster-applications.deployment-actions id="cluster-application-desktop-actions"
-                                :is-running="$isRunning" :container-present="$containerPresent">
+                                :is-running="$isRunning" :container-present="$containerPresent" :is-database="$workload->isDatabase()">
                                 @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
                                     <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>
                                     <button type="button" class="listbox-option justify-start! gap-2.5!"

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use RuntimeException;
 
 class NodeWorkloadRevision extends BaseModel
 {
@@ -13,7 +14,7 @@ class NodeWorkloadRevision extends BaseModel
 
     protected $guarded = [];
 
-    protected $hidden = ['environment', 'secrets'];
+    protected $hidden = ['environment', 'secrets', 'file_contents'];
 
     protected function casts(): array
     {
@@ -21,7 +22,26 @@ class NodeWorkloadRevision extends BaseModel
             'configuration' => 'array',
             'environment' => 'encrypted:array',
             'secrets' => 'encrypted:array',
+            'file_contents' => 'encrypted:array',
         ];
+    }
+
+    /**
+     * The file mounts of the workload (NodeWorkload::workloadFiles()) as Sentinel takes them, with the
+     * contents that this revision keeps encrypted.
+     *
+     * @return list<array{path: string, content_base64: string, mode: string, directory: bool}>
+     */
+    public function fileMounts(): array
+    {
+        $contents = $this->file_contents ?? [];
+
+        return array_map(fn (array $mount): array => [
+            'path' => $mount['path'],
+            'content_base64' => $contents[$mount['path']] ?? throw new RuntimeException("The revision has no content for the file {$mount['path']}."),
+            'mode' => $mount['mode'],
+            'directory' => $mount['directory'],
+        ], data_get($this->configuration, 'file_mounts', []));
     }
 
     /** Whether a secret file has an owner or a mode, which an older Sentinel ignores (decision 0008 amendment). */

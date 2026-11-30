@@ -120,6 +120,8 @@
         @endif
     </x-application.settings-section>
 
+    <livewire:project.cluster-application.file-mounts :workload="$workload" wire:key="cluster-application-file-mounts-{{ $workload->uuid }}" />
+
     @if ($retainedCopies !== [])
         <x-application.settings-section id="cluster-application-retained-copies" title="Retained copies" flush
             helper="The data that stayed on the previous server after a move. Coolify deletes it automatically after the date shown.">

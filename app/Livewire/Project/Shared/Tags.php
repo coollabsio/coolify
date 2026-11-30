@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared;
 
 use App\Models\Tag;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -56,7 +57,7 @@ class Tags extends Component
                 $found = $this->resourceTags()->where('name', $tag)->first()
                     ?? Tag::create([
                         'name' => $tag,
-                        'team_id' => $this->resource->team()->id,
+                        'team_id' => $this->resourceTeamId(),
                     ]);
                 $this->resource->tags()->attach($found->id);
             }
@@ -99,7 +100,15 @@ class Tags extends Component
 
     private function resourceTags(): Builder
     {
-        return Tag::query()->where('team_id', $this->resource->team()?->id)->orderBy('name');
+        return Tag::query()->where('team_id', $this->resourceTeamId())->orderBy('name');
+    }
+
+    /** A cluster stack has a team relation; the other resources return the Team. */
+    private function resourceTeamId(): ?int
+    {
+        $team = $this->resource->team();
+
+        return $team instanceof BelongsTo ? $team->getParentKey() : $team?->id;
     }
 
     public function refresh()

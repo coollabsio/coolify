@@ -1,5 +1,5 @@
 /**
- * Starred pages of the resource menus (application, service, database, server).
+ * Starred pages of the resource menus (application, service, database, server, and the cluster menus).
  * A star is a route name. Stars are saved per user and per menu, in the order
  * the user gives them, so one star applies to every resource of that menu type.
  */

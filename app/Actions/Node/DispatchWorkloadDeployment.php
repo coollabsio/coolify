@@ -113,8 +113,11 @@ class DispatchWorkloadDeployment
             throw new RuntimeException('The workload is no longer assigned to this server.');
         }
 
+        $revisionConfiguration = $operation->revision->configuration ?? [];
         $configuration = $this->validatedConfiguration([
-            ...($operation->revision->configuration ?? []),
+            ...$revisionConfiguration,
+            // The Compose files of a stack service and the file mounts of the workload.
+            'files' => [...($revisionConfiguration['files'] ?? []), ...$operation->revision->fileMounts()],
             'environment' => $operation->revision->environment ?? [],
         ]);
         $environment = $configuration['environment'] ?? [];
@@ -200,12 +203,19 @@ class DispatchWorkloadDeployment
             }
         }
         $name = $plan['slot']->containerName($operation->workload);
+        $command = $configuration['command'] ?? [];
+        if ($operation->workload->isDatabase()) {
+            if (isset($configuration['database_config'])) {
+                $command = $operation->workload->database_type->withConfigFile($command);
+            }
+            if (isset($configuration['ssl'])) {
+                $command = $operation->workload->database_type->withSslOptions($command, $configuration['ssl']['mode'] ?? null);
+            }
+        }
         $payload = [
             'name' => $name,
             'image' => $operation->revision->image,
-            'command' => isset($configuration['ssl']) && $operation->workload->isDatabase()
-                ? $operation->workload->database_type->withSslOptions($configuration['command'] ?? [], $configuration['ssl']['mode'] ?? null)
-                : ($configuration['command'] ?? []),
+            'command' => $command,
             'environment' => $environment === [] ? (object) [] : $environment,
             'ports' => [],
             'labels' => BuildContainerLabels::run($operation->workload, $operation->revision, 'main'),
@@ -395,6 +405,8 @@ class DispatchWorkloadDeployment
             'ssl' => ['sometimes', 'array:enabled,mode'],
             'ssl.enabled' => ['required_with:ssl', 'boolean'],
             'ssl.mode' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'database_config' => ['sometimes', 'array:enabled'],
+            'database_config.enabled' => ['required_with:database_config', 'accepted'],
             'cluster_ca' => ['sometimes', 'array:certificate'],
             'cluster_ca.certificate' => ['required_with:cluster_ca', 'string', 'max:16384'],
             'environment' => ['sometimes', 'array'],

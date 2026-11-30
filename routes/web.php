@@ -453,7 +453,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/terminal', ClusterStackShow::class)->name('project.cluster-stack.terminal')->middleware('can.access.terminal');
             Route::get('/scheduled-tasks', ClusterStackShow::class)->name('project.cluster-stack.scheduled-tasks');
             Route::get('/webhooks', ClusterStackShow::class)->name('project.cluster-stack.webhooks');
+            Route::get('/tags', ClusterStackShow::class)->name('project.cluster-stack.tags');
             Route::get('/deployments', ClusterStackShow::class)->name('project.cluster-stack.deployments');
+            Route::get('/resource-operations', ClusterStackShow::class)->name('project.cluster-stack.resource-operations');
             Route::get('/danger', ClusterStackShow::class)->name('project.cluster-stack.danger');
         });
         Route::prefix('cluster-application/{workload_uuid}')->group(function () {
@@ -465,10 +467,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/advanced', ClusterApplicationShow::class)->name('project.cluster-application.advanced');
             Route::get('/healthcheck', ClusterApplicationShow::class)->name('project.cluster-application.healthcheck');
             Route::get('/resource-limits', ClusterApplicationShow::class)->name('project.cluster-application.resource-limits');
+            Route::get('/tags', ClusterApplicationShow::class)->name('project.cluster-application.tags');
             Route::get('/deployments', ClusterApplicationShow::class)->name('project.cluster-application.deployments');
             Route::get('/deployments/{deployment_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.deployment.show');
             Route::get('/builds/{build_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.build.show');
             Route::get('/logs', ClusterApplicationShow::class)->name('project.cluster-application.logs');
+            Route::get('/metrics', ClusterApplicationShow::class)->name('project.cluster-application.metrics');
+            Route::get('/git-source', ClusterApplicationShow::class)->name('project.cluster-application.git-source');
             Route::get('/servers', ClusterApplicationShow::class)->name('project.cluster-application.servers');
             Route::get('/previews', ClusterApplicationShow::class)->name('project.cluster-application.previews');
             Route::get('/webhooks', ClusterApplicationShow::class)->name('project.cluster-application.webhooks');
@@ -477,6 +482,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/import', ClusterApplicationShow::class)->name('project.cluster-application.import');
             Route::get('/scheduled-tasks', ClusterApplicationShow::class)->name('project.cluster-application.scheduled-tasks');
             Route::get('/terminal', ClusterApplicationShow::class)->name('project.cluster-application.terminal')->middleware('can.access.terminal');
+            Route::get('/files', ClusterApplicationShow::class)->name('project.cluster-application.files')->middleware('can.access.terminal');
+            Route::get('/resource-operations', ClusterApplicationShow::class)->name('project.cluster-application.resource-operations');
             Route::get('/danger', ClusterApplicationShow::class)->name('project.cluster-application.danger');
         });
         Route::get('/clone', ProjectCloneMe::class)->name('project.clone-me')->middleware('can.create.resources');

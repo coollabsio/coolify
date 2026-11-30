@@ -5,6 +5,7 @@ namespace App\Livewire\Project\Shared;
 use App\Actions\Node\RunNodeWorkloadCommand;
 use App\Models\Application;
 use App\Models\Node;
+use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
@@ -98,6 +99,14 @@ class ExecuteContainerCommand extends Component
                 ->where('team_id', currentTeam()->id)
                 ->firstOrFail();
             $this->authorize('view', $this->resource);
+        } elseif (data_get($this->parameters, 'stack_uuid')) {
+            abort_unless(nodesEnabled(), 404);
+            $this->type = 'stack';
+            $this->resource = NodeStack::query()
+                ->where('uuid', $this->parameters['stack_uuid'])
+                ->where('team_id', currentTeam()->id)
+                ->firstOrFail();
+            $this->authorize('view', $this->resource);
         } elseif (data_get($this->parameters, 'node_uuid')) {
             abort_unless(nodesEnabled(), 404);
             $this->type = 'node';
@@ -120,10 +129,21 @@ class ExecuteContainerCommand extends Component
             return;
         }
 
-        if ($this->type === 'cluster') {
-            foreach (RunNodeWorkloadCommand::runningContainers($this->resource) as $target) {
+        // Like a v4 service, a stack offers the running containers of all its services.
+        $workloads = match ($this->type) {
+            'cluster' => [$this->resource],
+            'stack' => $this->resource->workloads()->get(),
+            default => [],
+        };
+        foreach ($workloads as $workload) {
+            foreach (RunNodeWorkloadCommand::runningContainers($workload) as $target) {
                 if ($target['node']->is_reachable && $target['node']->is_usable) {
-                    $this->containers->push(['server' => $target['node'], 'container' => ['Names' => $target['container']]]);
+                    $this->containers->push([
+                        'server' => $target['node'],
+                        'container' => ['Names' => $target['container']],
+                        'workload_uuid' => $workload->uuid,
+                        'service' => $workload->stack_service,
+                    ]);
                 }
             }
         }
@@ -188,7 +208,7 @@ class ExecuteContainerCommand extends Component
         });
         $this->containerOptions = $this->containers->map(fn (array $container) => [
             'value' => $this->containerTarget($container),
-            'label' => data_get($container, 'container.Names').' · '.data_get($container, 'server.name'),
+            'label' => (data_get($container, 'service') ?? data_get($container, 'container.Names')).' · '.data_get($container, 'server.name'),
         ])->values()->all();
 
         if ($this->containers->count() === 1) {
@@ -266,7 +286,7 @@ class ExecuteContainerCommand extends Component
                 throw new \RuntimeException('Container not found.');
             }
 
-            if ($this->type === 'cluster') {
+            if (in_array($this->type, ['cluster', 'stack'], true)) {
                 $this->connectToClusterContainer($container);
 
                 return;
@@ -316,13 +336,16 @@ class ExecuteContainerCommand extends Component
      * A cluster application container runs on a Node. The terminal opens it through Flux, which only reaches
      * workload containers (decision 0018).
      *
-     * @param  array{server: Node, container: array{Names: string}}  $container
+     * @param  array{server: Node, container: array{Names: string}, workload_uuid: string, service: ?string}  $container
      */
     private function connectToClusterContainer(array $container): void
     {
         $node = $container['server'];
-        $this->authorize('update', $this->resource);
-        if (! $this->resource->nodes()->whereKey($node->id)->exists()) {
+        $workload = $this->type === 'stack'
+            ? $this->resource->workloads()->where('uuid', $container['workload_uuid'])->firstOrFail()
+            : $this->resource;
+        $this->authorize('update', $workload);
+        if (! $workload->nodes()->whereKey($node->id)->exists()) {
             throw new \RuntimeException('Server ownership verification failed.');
         }
 

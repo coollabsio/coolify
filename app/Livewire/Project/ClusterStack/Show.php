@@ -39,7 +39,7 @@ class Show extends Component
     use AuthorizesRequests;
 
     /** The route name suffix of each page. */
-    public const SECTIONS = ['domains', 'environment-variables', 'storages', 'backups', 'logs', 'terminal', 'scheduled-tasks', 'webhooks', 'deployments', 'danger'];
+    public const SECTIONS = ['domains', 'environment-variables', 'storages', 'backups', 'logs', 'terminal', 'scheduled-tasks', 'webhooks', 'deployments', 'tags', 'resource-operations', 'danger'];
 
     #[Locked]
     public Project $project;
@@ -232,7 +232,6 @@ class Show extends Component
         $workloads = NodeWorkload::query()
             ->where('node_stack_id', $this->stack->id)
             ->with(['nodes', 'revisions' => fn ($query) => $query->latest('id')->limit(1)])
-            ->withCount('scheduled_tasks')
             ->orderBy('id')
             ->get();
         $routeParameters = [
@@ -309,9 +308,6 @@ class Show extends Component
                 'domainsHref' => route('project.cluster-application.domains', $serviceParameters),
                 'storageHref' => route('project.cluster-application.storage', $serviceParameters),
                 'backupsHref' => route('project.cluster-application.backups', $serviceParameters),
-                'terminalHref' => route('project.cluster-application.terminal', $serviceParameters),
-                'tasksHref' => route('project.cluster-application.scheduled-tasks', $serviceParameters),
-                'scheduledTasks' => (int) $workload->scheduled_tasks_count,
                 ...($this->section === 'storages' ? ['mounts' => $this->mounts($workload)] : []),
                 ...($this->section === 'backups' ? ['backupSchedules' => $this->backupSchedules($workload)] : []),
             ];

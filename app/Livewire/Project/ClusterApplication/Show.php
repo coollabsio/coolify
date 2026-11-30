@@ -63,7 +63,7 @@ class Show extends Component
     use AuthorizesRequests;
 
     /** @var list<string> */
-    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'servers', 'previews', 'webhooks', 'backups', 'import', 'scheduled-tasks', 'terminal', 'danger'];
+    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'metrics', 'git-source', 'servers', 'previews', 'webhooks', 'backups', 'import', 'scheduled-tasks', 'terminal', 'files', 'tags', 'resource-operations', 'danger'];
 
     /** @var list<string> */
     public const DEPLOYMENT_COMMAND_TYPES = NodeOperation::DEPLOYMENT_COMMAND_TYPES;
@@ -119,8 +119,6 @@ class Show extends Component
     public string $imageTag = '';
 
     public string $startCommand = '';
-
-    public string $gitBranch = '';
 
     public string $baseDirectory = '';
 
@@ -237,6 +235,9 @@ class Show extends Component
         // Only a Git application has previews, and a preview is not a webhook target (decision 0025).
         abort_if($this->section === 'previews' && ! $this->workload->canHavePreviews(), 404);
         abort_if($this->section === 'webhooks' && $this->workload->isPreview(), 404);
+        // A preview or a service of a stack is cloned and moved with its application or stack.
+        abort_if($this->section === 'resource-operations' && ($this->workload->isPreview() || $this->workload->node_stack_id !== null), 404);
+        abort_if($this->section === 'git-source' && ! $this->workload->buildsFromGit(), 404);
         // Like the v4 Advanced page: the webhook deployment and Git settings of a Git application.
         abort_if($this->section === 'advanced' && ! $this->workload->canHavePreviews(), 404);
         // Import from a file (decision 0034): databases with a dump engine only, not ClickHouse.
@@ -1848,10 +1849,10 @@ class Show extends Component
      */
     private function saveSourceConfiguration(): void
     {
-        $this->gitBranch = trim($this->gitBranch);
         try {
             UpdateNodeWorkloadSettings::make()->source($this->workload, [
-                'git_branch' => $this->gitBranch,
+                // The Git Source page edits the branch.
+                'git_branch' => $this->workload->git_branch,
                 'build_pack' => $this->buildPack,
                 'dockerfile' => $this->dockerfile,
                 'base_directory' => $this->baseDirectory,
@@ -1899,7 +1900,6 @@ class Show extends Component
         $this->registryCredentialUuid = (string) $this->workload->registryCredential?->uuid;
         $this->dockerRegistryImageName = (string) $this->workload->docker_registry_image_name;
         $this->dockerRegistryImageTag = (string) $this->workload->docker_registry_image_tag;
-        $this->gitBranch = (string) $this->workload->git_branch;
         $this->baseDirectory = (string) $this->workload->base_directory;
         $this->dockerfileLocation = (string) $this->workload->dockerfile_location;
         $this->publishDirectory = (string) $this->workload->publish_directory;
@@ -1928,7 +1928,7 @@ class Show extends Component
     {
         $fields = [
             'image_name' => 'imageName', 'image_tag' => 'imageTag', 'start_command' => 'startCommand',
-            'registry_credential_uuid' => 'registryCredentialUuid', 'git_branch' => 'gitBranch', 'build_pack' => 'buildPack',
+            'registry_credential_uuid' => 'registryCredentialUuid', 'build_pack' => 'buildPack',
             'base_directory' => 'baseDirectory', 'dockerfile_location' => 'dockerfileLocation', 'publish_directory' => 'publishDirectory',
             'docker_registry_image_name' => 'dockerRegistryImageName', 'docker_registry_image_tag' => 'dockerRegistryImageTag',
             'image' => 'databaseImage', 'watch_paths' => 'watchPaths',

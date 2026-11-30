@@ -68,7 +68,7 @@
                     @can('update', $node)
                         @if ($revision)
                             <x-cluster-applications.deployment-actions id="node-workload-actions-{{ $workload->uuid }}"
-                                :is-running="$row['isRunning']" :container-present="$row['containerPresent']"
+                                :is-running="$row['isRunning']" :container-present="$row['containerPresent']" :is-database="$workload->isDatabase()"
                                 deploy-action="deployRevision('{{ $revision->uuid }}')" :trigger-prefix="$triggerPrefix"
                                 class="shrink-0">
                                 <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>

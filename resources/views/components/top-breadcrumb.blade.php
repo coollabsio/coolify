@@ -308,7 +308,10 @@
     @if ($currentResource)
         <x-breadcrumb-switcher title="Resources" :label="$currentResource->name" :uuid="$currentResource->uuid" :items="$resourceItems">
             <x-slot:meta>
-                {{-- Below xl, the page heading shows the status. --}}
+                {{-- Below xl, the page heading shows the beta badge and the status. --}}
+                @if ($currentStack ?? $currentWorkload)
+                    <div class="hidden shrink-0 xl:flex"><x-beta-badge class="shrink-0" /></div>
+                @endif
                 <div class="hidden xl:flex">
                     @if ($currentApplication)
                         <livewire:project.application.status :application="$currentApplication"

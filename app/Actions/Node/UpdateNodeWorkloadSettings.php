@@ -4,6 +4,8 @@ namespace App\Actions\Node;
 
 use App\Actions\Node\Build\CreateClusterGitWorkload;
 use App\Actions\Node\Build\CreateClusterInlineDockerfileWorkload;
+use App\Actions\Node\Build\IssueNodeGitCredential;
+use App\Actions\Node\Build\ResolveGitCommit;
 use App\Enums\NodeWorkloadSourceType;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
@@ -11,6 +13,7 @@ use App\Models\RegistryCredential;
 use App\Models\User;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidGitBranch;
+use App\Rules\ValidGitRepositoryUrl;
 use App\Services\DockerRegistryLogins;
 use App\Support\ValidationPatterns;
 use App\Support\WatchPaths;
@@ -20,6 +23,7 @@ use Illuminate\Support\MessageBag;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Lorisleiva\Actions\Concerns\AsAction;
+use RuntimeException;
 
 /**
  * Saves the settings of a cluster application or database, for the General page and the API
@@ -133,6 +137,68 @@ class UpdateNodeWorkloadSettings
         } elseif ($revision === null && $command !== []) {
             throw ValidationException::withMessages(['start_command' => 'Deploy the application once before you set a start command.']);
         }
+
+        return $workload;
+    }
+
+    /**
+     * The Git source of a Git application that owns its source (not a preview or a stack service):
+     * the repository, the branch, an optional full commit to build, and the credential (none, a
+     * GitHub App, or a deploy key of the workload's team). A credential that the workload does not
+     * use yet needs `useTeamCredentials`. The branch is read with the credential before the save,
+     * so a missing access fails here and not at the next build.
+     *
+     * @param  array{git_repository?: ?string, git_branch?: ?string, git_commit_sha?: ?string, github_app_id?: ?int, private_key_id?: ?int}  $input
+     */
+    public function gitSource(NodeWorkload $workload, array $input, User $user): NodeWorkload
+    {
+        if (! $workload->canHavePreviews()) {
+            throw ValidationException::withMessages(['git_repository' => 'This application uses the Git source of its parent.']);
+        }
+        $input = [
+            'git_repository' => trim((string) ($input['git_repository'] ?? '')),
+            'git_branch' => trim((string) ($input['git_branch'] ?? '')),
+            'git_commit_sha' => strtolower(trim((string) ($input['git_commit_sha'] ?? ''))),
+            'github_app_id' => $input['github_app_id'] ?? null,
+            'private_key_id' => $input['private_key_id'] ?? null,
+        ];
+        Validator::make($input, [
+            'git_repository' => ['required', 'string', 'max:2048', new ValidGitRepositoryUrl],
+            'git_branch' => ['required', 'string', 'max:255', new ValidGitBranch],
+            'git_commit_sha' => ['nullable', 'regex:/^([0-9a-f]{40}|[0-9a-f]{64})$/'],
+            'github_app_id' => ['nullable', 'integer', 'prohibits:private_key_id'],
+            'private_key_id' => ['nullable', 'integer'],
+        ], [
+            'git_commit_sha.regex' => 'Enter the full commit SHA (40 or 64 hexadecimal characters), or leave it empty to build the latest commit of the branch.',
+            'github_app_id.prohibits' => 'Choose a GitHub App or a deploy key, not both.',
+        ])->validate();
+        $teamId = (int) $workload->team_id;
+        $githubApp = $input['github_app_id'] === null ? null
+            : (IssueNodeGitCredential::githubApps($teamId)->find($input['github_app_id'])
+                ?? throw ValidationException::withMessages(['github_app_id' => 'The GitHub App is not available to the team of this application.']));
+        $privateKey = $input['private_key_id'] === null ? null
+            : (IssueNodeGitCredential::privateKeys($teamId)->find($input['private_key_id'])
+                ?? throw ValidationException::withMessages(['private_key_id' => 'The deploy key is not available to the team of this application.']));
+        // A GitHub App token covers every repository of the installation, so a new repository is a new use of the credential.
+        $credentialUseChanged = $githubApp?->id !== $workload->github_app_id || $privateKey?->id !== $workload->private_key_id
+            || $input['git_repository'] !== $workload->git_repository;
+        if ($credentialUseChanged && ($githubApp !== null || $privateKey !== null)) {
+            Gate::forUser($user)->authorize('useTeamCredentials', $workload);
+        }
+        try {
+            CreateClusterGitWorkload::ensureSource($workload->project, $input['git_repository'], $githubApp, $privateKey);
+            $unsaved = new NodeWorkload(['team_id' => $teamId, 'github_app_id' => $githubApp?->id, 'private_key_id' => $privateKey?->id]);
+            ResolveGitCommit::run($input['git_repository'], $input['git_branch'], IssueNodeGitCredential::run($unsaved));
+        } catch (RuntimeException $exception) {
+            throw ValidationException::withMessages(['git_repository' => $exception->getMessage()]);
+        }
+        $workload->update([
+            'git_repository' => $input['git_repository'],
+            'git_branch' => $input['git_branch'],
+            'git_commit_sha' => $input['git_commit_sha'] === '' ? null : $input['git_commit_sha'],
+            'github_app_id' => $githubApp?->id,
+            'private_key_id' => $privateKey?->id,
+        ]);
 
         return $workload;
     }

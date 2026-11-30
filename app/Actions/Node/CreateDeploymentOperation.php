@@ -106,7 +106,7 @@ class CreateDeploymentOperation
                 }
             }
 
-            if (filled(data_get($revision->configuration, 'files')) || filled(data_get($revision->configuration, 'cluster_ca'))) {
+            if (filled(data_get($revision->configuration, 'files')) || filled(data_get($revision->configuration, 'file_mounts')) || filled(data_get($revision->configuration, 'cluster_ca'))) {
                 $node->ensureReportedCapability(DispatchWorkloadDeployment::FILES_CAPABILITY);
             }
 

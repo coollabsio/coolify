@@ -308,6 +308,69 @@ enum NodeDatabaseType: string
     }
 
     /**
+     * The path of the v4 custom configuration file in the container, or null when v4 has none for the engine.
+     * MySQL and MariaDB read every file in conf.d, so their start command does not change.
+     */
+    public function configPath(): ?string
+    {
+        return match ($this) {
+            self::POSTGRESQL => '/etc/postgresql/postgresql.conf',
+            self::MYSQL, self::MARIADB => '/etc/mysql/conf.d/custom-config.cnf',
+            self::MONGODB => '/etc/mongo/mongod.conf',
+            self::REDIS => '/usr/local/etc/redis/redis.conf',
+            self::KEYDB => '/etc/keydb/keydb.conf',
+            default => null,
+        };
+    }
+
+    /** Whether the engine runs the v4 init scripts of /docker-entrypoint-initdb.d. Only PostgreSQL has them in v4. */
+    public function supportsInitScripts(): bool
+    {
+        return $this === self::POSTGRESQL;
+    }
+
+    /**
+     * The start command that reads the custom configuration file, like the v4 start actions. Redis and
+     * KeyDB need the file as the first argument of the server and, like v4, no longer force
+     * `--appendonly yes`; Coolify keeps `--requirepass`, which overrides the file.
+     *
+     * @param  list<string>  $command
+     * @return list<string>
+     */
+    public function withConfigFile(array $command): array
+    {
+        $path = $this->configPath();
+        [$program, $options] = match ($this) {
+            self::POSTGRESQL => ['postgres', ['-c', 'config_file='.$path]],
+            self::MONGODB => ['mongod', ['--config', $path]],
+            self::REDIS => ['redis-server', [$path]],
+            self::KEYDB => ['keydb-server', [$path]],
+            default => [null, []],
+        };
+        if ($program === null) {
+            return $command;
+        }
+        if ($command === []) {
+            return [$program, ...$options];
+        }
+        if (count($command) === 3 && in_array($command[0], ['sh', 'bash', '/bin/sh', '/bin/bash'], true) && $command[1] === '-c') {
+            $quoted = implode(' ', array_map(escapeshellarg(...), $options));
+            $script = preg_replace('/(?<![\w\/.-])'.preg_quote($program, '/').'(?=\s|$)/', $program.' '.$quoted, $command[2], 1, $count);
+            $script = $count === 1 ? $script : $command[2].' '.$quoted;
+            if ($this === self::REDIS || $this === self::KEYDB) {
+                $script = str_replace(' --appendonly yes', '', $script);
+            }
+
+            return [$command[0], '-c', $script];
+        }
+        if ($command[0] === $program) {
+            return [$program, ...$options, ...array_slice($command, 1)];
+        }
+
+        return [...$command, ...$options];
+    }
+
+    /**
      * The start command with the v4 SSL options of the engine. An empty command (the image default)
      * becomes the server program of the image. A `sh -c` command gets the options at the end of its script.
      *

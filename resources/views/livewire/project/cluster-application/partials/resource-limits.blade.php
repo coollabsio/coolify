@@ -14,6 +14,9 @@
                 label="CPU reservation (cores)" canGate="update" :canResource="$workload"
                 helper="Capacity reserved for placement. Podman uses it as relative CPU weight." />
         </div>
+        <p class="text-xs text-neutral-500 dark:text-fg-dim">
+            There is no separate CPU weight setting. The CPU weight (CPU shares) is the CPU reservation × 1024, so 1 reserved core gives the default weight of 1024. Without a reservation, the container gets the default weight.
+        </p>
     </x-application.settings-section>
 
     <x-application.settings-section id="cluster-application-memory-limits" title="Memory"

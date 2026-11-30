@@ -139,6 +139,7 @@ class Index extends Component
                 'containers:id,node_workload_id,node_id,state,is_managed',
                 'operations' => fn ($query) => $query->latest('id')->limit(1),
                 'revisions' => fn ($query) => $query->latest('id')->limit(1),
+                'tags',
             ])
             ->get()
             ->sortBy('name');
@@ -292,7 +293,7 @@ class Index extends Component
                         'name' => $node?->cluster?->name ?? $node?->name ?? 'Unknown',
                     ],
                 ],
-                'tags' => [],
+                'tags' => $this->tagsToSearchableArray($workload->tags),
             ];
         })->concat($this->stacksToSearchableArray())->values()->all();
     }
@@ -302,7 +303,7 @@ class Index extends Component
     {
         return NodeStack::query()
             ->where('environment_id', $this->environment->id)
-            ->with('cluster:id,name')
+            ->with(['cluster:id,name', 'tags'])
             ->orderBy('name')
             ->get()
             ->map(fn (NodeStack $stack): array => [
@@ -326,8 +327,14 @@ class Index extends Component
                     'stack_uuid' => $stack->uuid,
                 ]),
                 'destination' => ['server' => ['name' => $stack->cluster?->name ?? 'Unknown']],
-                'tags' => [],
+                'tags' => $this->tagsToSearchableArray($stack->tags),
             ])
             ->all();
+    }
+
+    /** @return list<array{id: int, name: string}> */
+    private function tagsToSearchableArray(Collection $tags): array
+    {
+        return $tags->map(fn ($tag): array => ['id' => $tag->id, 'name' => $tag->name])->values()->all();
     }
 }

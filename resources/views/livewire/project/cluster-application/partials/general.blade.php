@@ -73,7 +73,7 @@
 
 <form wire:submit="saveConfiguration" class="flex flex-col gap-6">
     @can('update', $workload)
-        <x-unsaved-bar action="saveConfiguration" targets="imageName,imageTag,startCommand,gitBranch,buildPack,baseDirectory,publishDirectory,dockerfileLocation,dockerfile,watchPaths,registryCredentialUuid,dockerRegistryImageName,dockerRegistryImageTag" />
+        <x-unsaved-bar action="saveConfiguration" targets="imageName,imageTag,startCommand,buildPack,baseDirectory,publishDirectory,dockerfileLocation,dockerfile,watchPaths,registryCredentialUuid,dockerRegistryImageName,dockerRegistryImageTag" />
     @endcan
 
     <x-application.settings-section id="cluster-application-build" title="Build & deploy"
@@ -113,24 +113,6 @@
                         helper="Order-based pattern matching to filter Git webhook deployments, also of previews. Enter one pattern per line. Commas do not separate patterns. Supports wildcards (*, **, ?) and negation (!). Last matching pattern wins. When the provider does not send every changed file, the push deploys. Manual and API deployments ignore watch paths." />
                 </div>
             @endif
-            <x-application.settings-subsection title="Source"
-                helper="Deploy builds the latest commit of the branch with {{ $workload->source_type->label() }} on a builder server of the cluster.">
-                <div class="grid gap-4">
-                    @if ($workload->github_app_id !== null || $workload->private_key_id !== null)
-                        <div
-                            class="flex items-center justify-between gap-3 rounded-lg bg-neutral-50 px-3 py-2.5 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:ring-white/[0.07]">
-                            <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{{ $workload->github_app_id !== null ? 'Connected source' : 'Attached private key' }}</span>
-                            <span class="text-[12px] font-medium text-neutral-900 dark:text-fg">
-                                {{ $workload->github_app_id !== null ? data_get($workload->githubApp, 'name', 'GitHub App not found') : data_get($workload->privateKey, 'name', 'Deploy key not found') }}
-                            </span>
-                        </div>
-                    @endif
-                    <x-forms.copy-input label="Repository" :text="$workload->git_repository" />
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <x-forms.input id="gitBranch" label="Branch" required canGate="update" :canResource="$workload" />
-                    </div>
-                </div>
-            </x-application.settings-subsection>
         @endif
         @if ($workload->buildsFromSource())
             <x-application.settings-subsection title="Image registry"

@@ -1,20 +1,21 @@
 <div>
     @php
         $sectionTitles = [
-            'general' => 'Configuration',
+            'general' => 'General',
             'domains' => 'Domains',
             'environment-variables' => 'Environment Variables',
             'storages' => 'Persistent Storage',
             'backups' => 'Backups',
-            'logs' => 'Logs',
+            'logs' => 'Runtime Logs',
             'terminal' => 'Terminal',
             'scheduled-tasks' => 'Scheduled Tasks',
             'webhooks' => 'Webhooks',
-            'deployments' => 'Deployments',
+            'deployments' => 'Deployment Logs',
+            'tags' => 'Tags',
+            'resource-operations' => 'Resource Operations',
             'danger' => 'Danger Zone',
         ];
         $isDeploying = in_array($stack->deploy_status, ['queued', 'deploying'], true);
-        $links = collect($services)->flatMap(fn (array $service): array => array_map(fn (string $domain): array => ['service' => $service['service'], 'url' => $domain], $service['domains']));
     @endphp
 
     <x-slot:title>
@@ -24,9 +25,13 @@
     {{-- The heading of a v4 service: status, links, and Deploy / Restart / Stop. --}}
     <nav class="w-full max-w-none pb-4 md:pb-6 lg:pb-0" wire:poll.10000ms>
         <div class="mb-3 flex min-w-0 flex-col items-start gap-2 xl:hidden">
-            <h1 class="min-w-0 max-w-full truncate text-[24px]! leading-7! font-semibold! tracking-tight!">{{ $stack->name }}</h1>
+            <div class="flex min-w-0 max-w-full items-center gap-2">
+                <h1 class="min-w-0 truncate text-[24px]! leading-7! font-semibold! tracking-tight!">{{ $stack->name }}</h1>
+                <x-beta-badge class="shrink-0" />
+            </div>
             <div class="relative flex w-full min-w-0 items-center gap-2">
                 <x-status-summary :status="$status" title="Stack status" />
+                <x-cluster-applications.links :stack="$stack" :workloads="$workloads" compact />
                 @if ($isDeploying)
                     <x-deploying-indicator :href="route('project.cluster-stack.deployments', $routeParameters)" />
                 @endif
@@ -64,26 +69,9 @@
                         @if ($isDeploying)
                             <x-deploying-indicator :href="route('project.cluster-stack.deployments', $routeParameters)" class="mr-1" />
                         @endif
-                        @if ($links->isNotEmpty())
-                            <div class="resource-heading-menus relative shrink-0" x-data="{ open: false }" @keydown.escape.window="open = false">
-                                <button type="button" class="app-tab shrink-0 gap-1" @click="open = !open" @click.outside="open = false" title="Open stack links">
-                                    <span class="inline-flex items-center gap-2">
-                                        <x-reicon name="external-link" class="size-3.5 shrink-0 opacity-70" />
-                                        Links
-                                    </span>
-                                    <x-reicon name="chevron-down" class="size-3 opacity-55" />
-                                </button>
-                                <div x-show="open" x-cloak x-transition.origin.top.right role="menu" class="listbox-panel top-full! mt-1! right-0! left-auto! min-w-72! max-w-96!">
-                                    @foreach ($links as $link)
-                                        <a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer" class="listbox-option justify-start! gap-2.5!" role="menuitem">
-                                            <x-reicon name="external-link" class="size-3.5 shrink-0 opacity-70" />
-                                            <span class="min-w-0 truncate">{{ $link['url'] }}</span>
-                                            <span class="ml-auto shrink-0 text-xs text-neutral-400 dark:text-fg-faint">{{ $link['service'] }}</span>
-                                        </a>
-                                    @endforeach
-                                </div>
-                            </div>
-                        @endif
+                        <div class="resource-heading-menus shrink-0">
+                            <x-cluster-applications.links :stack="$stack" :workloads="$workloads" />
+                        </div>
                         @can('deploy', $stack)
                             <x-cluster-applications.deployment-actions id="cluster-stack-desktop-actions" trigger-prefix="cluster-stack"
                                 :is-running="$isRunning" />

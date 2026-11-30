@@ -51,6 +51,12 @@ class PrepareNodeWorkloadRevision
                 throw new RuntimeException('A cluster application can have at most 128 secret files.');
             }
 
+            // A volume or a Compose file added after a file mount can take its path.
+            $filesProblem = UpdateNodeWorkloadFiles::problem($workload);
+            if ($filesProblem !== null) {
+                throw new RuntimeException($filesProblem);
+            }
+
             $configuration = $workload->withWorkloadSettings($current->configuration ?? []);
             $image ??= $current->image;
             if ($image === $current->image && $environment === ($current->environment ?? []) && $secrets === ($current->secrets ?? []) && $configuration === ($current->configuration ?? [])) {

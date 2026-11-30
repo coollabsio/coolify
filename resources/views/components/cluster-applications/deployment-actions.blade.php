@@ -2,6 +2,8 @@
     'id',
     'isRunning' => false,
     'containerPresent' => false,
+    // A stopped database reads "Start", like the v4 database heading.
+    'isDatabase' => false,
     // Livewire call of the main Deploy button, for example "deployRevision('…')" on the server page.
     'deployAction' => 'deploy',
     // Id prefix of the hidden confirmation triggers: {prefix}-restart-trigger and {prefix}-stop-trigger.
@@ -31,7 +33,7 @@
     @else
         <x-slot:main wire:click="{{ $deployAction }}" wire:target="{{ $deployAction }}" wire:loading.attr="disabled">
             <x-reicon name="play-circle" class="size-3.5" />
-            Deploy
+            {{ $isDatabase ? 'Start' : 'Deploy' }}
         </x-slot:main>
         @if ($containerPresent)
             <button type="button" class="listbox-option justify-start! gap-2.5!"

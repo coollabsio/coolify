@@ -74,3 +74,7 @@
 </x-application.settings-section>
 
 <livewire:project.cluster-application.database-ssl :workload="$workload" wire:key="cluster-application-database-ssl-{{ $workload->uuid }}" />
+
+@if ($workload->database_type->configPath() !== null || $workload->database_type->supportsInitScripts())
+    <livewire:project.cluster-application.database-configuration :workload="$workload" wire:key="cluster-application-database-configuration-{{ $workload->uuid }}" />
+@endif

@@ -10,6 +10,7 @@ use App\Traits\ScopedByAccessGrants;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use RuntimeException;
 
 /**
@@ -149,9 +150,19 @@ class NodeStack extends BaseModel
         return $order;
     }
 
+    protected static function booted(): void
+    {
+        static::deleted(fn (NodeStack $stack) => $stack->tags()->detach());
+    }
+
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    public function tags(): MorphToMany
+    {
+        return $this->morphToMany(Tag::class, 'taggable');
     }
 
     public function project(): BelongsTo

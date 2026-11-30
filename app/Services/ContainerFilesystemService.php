@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Actions\Node\RunNodeWorkloadCommand;
 use App\Data\FileEntry;
 use App\Exceptions\ContainerShellUnavailableException;
 use App\Helpers\SshMultiplexingHelper;
 use App\Models\LocalFileVolume;
+use App\Models\Node;
 use App\Models\Server;
 use Illuminate\Support\Str;
 
@@ -20,6 +22,17 @@ class ContainerFilesystemService
 
     /** Largest file, or uncompressed folder, the file browser may download. */
     public const MAX_DOWNLOAD_SIZE = 1024 * 1024 * 1024;
+
+    /**
+     * On a Node, every command is one `workload.exec.v1` call (decision 0018): Sentinel accepts 64 KiB of
+     * arguments and returns 1 MiB of output. Content travels as base64 in the script or in the output, so
+     * saves and uploads stay below the argument limit, and downloads below the output limit.
+     */
+    public const MAX_NODE_WRITE_SIZE = 40 * 1024;
+
+    public const MAX_NODE_DOWNLOAD_SIZE = 512 * 1024;
+
+    private const NODE_COMMAND_TIMEOUT_SECONDS = 120;
 
     /**
      * Linux capability names by bit number, as Docker expects them in --cap-add.
@@ -40,9 +53,10 @@ class ContainerFilesystemService
      * With $useHelper, commands run in a short-lived helper container that
      * shares the PID namespace of the target and reaches its files through
      * /proc/1/root. This supports images without a shell (scratch, distroless).
+     * A Node has no helper: Sentinel only runs commands in the workload container.
      */
     public function __construct(
-        private Server $server,
+        private Server|Node $server,
         private string $container,
         private bool $useHelper = false,
     ) {}
@@ -68,7 +82,7 @@ class ContainerFilesystemService
             .'cd '.$escapedPath.' 2>/dev/null || exit 0; '
             .'find . ! -name . -prune -exec stat -c "'.$format.'" -- {} + 2>/dev/null; exit 0';
 
-        return $this->dockerExecShell($inner);
+        return $this->containerShell($inner);
     }
 
     /**
@@ -83,7 +97,7 @@ class ContainerFilesystemService
     public function list(string $path): array
     {
         try {
-            $raw = instant_remote_process([$this->buildListCommand($path)], $this->server);
+            $raw = $this->run($this->buildListCommand($path));
         } catch (\RuntimeException $e) {
             if ($this->useHelper || in_array($e->getCode(), [126, 127], true)) {
                 throw new ContainerShellUnavailableException($e->getMessage(), (int) $e->getCode(), $e);
@@ -109,7 +123,7 @@ class ContainerFilesystemService
     public function read(string $path): string
     {
         $escaped = $this->escapePath($path, 'read path');
-        $max = LocalFileVolume::MAX_CONTENT_SIZE;
+        $max = $this->editableSize();
 
         $cmd = '[ -f '.$escaped.' ] && [ -r '.$escaped.' ] || exit 1; '
             .'sz=$(stat -Lc %s -- '.$escaped.') || exit 1; '
@@ -117,10 +131,7 @@ class ContainerFilesystemService
             .'if [ -s '.$escaped.' ] && ! grep -qI \'\' -- '.$escaped.'; then echo BINARY; exit 0; fi; '
             .'echo OK; base64 -- '.$escaped.' || exit 1';
 
-        $raw = (string) instant_remote_process(
-            [$this->dockerExecShell($cmd)],
-            $this->server,
-        );
+        $raw = $this->run($this->containerShell($cmd));
 
         $newline = strpos($raw, "\n");
         $status = $newline === false ? trim($raw) : substr($raw, 0, $newline);
@@ -147,14 +158,14 @@ class ContainerFilesystemService
         $escaped = $this->escapePath($path, 'write path');
         $b64 = base64_encode($content);
 
-        return $this->dockerExecShell("echo {$b64} | base64 -d > {$escaped}");
+        return $this->containerShell("echo {$b64} | base64 -d > {$escaped}");
     }
 
     public function buildMkdirCommand(string $path): string
     {
         $escaped = $this->escapePath($path, 'mkdir path');
 
-        return $this->dockerExecShell("mkdir -p -- {$escaped}");
+        return $this->containerShell("mkdir -p -- {$escaped}");
     }
 
     public function buildCreateFileCommand(string $path): string
@@ -162,7 +173,7 @@ class ContainerFilesystemService
         $escaped = $this->escapePath($path, 'create file path');
 
         // Create only if absent so an existing file is never truncated.
-        return $this->dockerExecShell("[ -e {$escaped} ] || : > {$escaped}");
+        return $this->containerShell("[ -e {$escaped} ] || : > {$escaped}");
     }
 
     public function buildChmodCommand(string $path, string $mode): string
@@ -170,7 +181,7 @@ class ContainerFilesystemService
         $mode = $this->normalizeMode($mode);
         $escaped = $this->escapePath($path, 'chmod path');
 
-        return $this->dockerExecShell("chmod {$mode} -- {$escaped}");
+        return $this->containerShell("chmod {$mode} -- {$escaped}");
     }
 
     public function buildRenameCommand(string $from, string $to): string
@@ -178,24 +189,33 @@ class ContainerFilesystemService
         $escapedFrom = $this->escapePath($from, 'rename source');
         $escapedTo = $this->escapePath($to, 'rename target');
 
-        return $this->dockerExecShell("mv -- {$escapedFrom} {$escapedTo}");
+        return $this->containerShell("mv -- {$escapedFrom} {$escapedTo}");
     }
 
     public function buildDeleteCommand(string $path): string
     {
         $escaped = $this->escapePath($path, 'delete path');
 
-        return $this->dockerExecShell("rm -rf -- {$escaped}");
+        return $this->containerShell("rm -rf -- {$escaped}");
+    }
+
+    /** The largest file the editor opens, so that it can also save it. */
+    public function editableSize(): int
+    {
+        return $this->server instanceof Node ? self::MAX_NODE_WRITE_SIZE : LocalFileVolume::MAX_CONTENT_SIZE;
     }
 
     public function write(string $path, string $content): void
     {
+        if ($this->server instanceof Node && strlen($content) > self::MAX_NODE_WRITE_SIZE) {
+            throw new \RuntimeException('Files larger than '.formatBytes(self::MAX_NODE_WRITE_SIZE).' cannot be saved in a cluster container.');
+        }
         if (strlen($content) > self::MAX_INLINE_WRITE_SIZE) {
             $this->writeViaUpload($path, $content);
 
             return;
         }
-        instant_remote_process([$this->buildWriteCommand($path, $content)], $this->server);
+        $this->run($this->buildWriteCommand($path, $content));
     }
 
     /**
@@ -217,17 +237,17 @@ class ContainerFilesystemService
 
     public function makeDirectory(string $path): void
     {
-        instant_remote_process([$this->buildMkdirCommand($path)], $this->server);
+        $this->run($this->buildMkdirCommand($path));
     }
 
     public function createFile(string $path): void
     {
-        instant_remote_process([$this->buildCreateFileCommand($path)], $this->server);
+        $this->run($this->buildCreateFileCommand($path));
     }
 
     public function chmod(string $path, string $mode): void
     {
-        instant_remote_process([$this->buildChmodCommand($path, $mode)], $this->server);
+        $this->run($this->buildChmodCommand($path, $mode));
     }
 
     protected function normalizeMode(string $mode): string
@@ -242,16 +262,22 @@ class ContainerFilesystemService
 
     public function rename(string $from, string $to): void
     {
-        instant_remote_process([$this->buildRenameCommand($from, $to)], $this->server);
+        $this->run($this->buildRenameCommand($from, $to));
     }
 
     public function delete(string $path): void
     {
-        instant_remote_process([$this->buildDeleteCommand($path)], $this->server);
+        $this->run($this->buildDeleteCommand($path));
     }
 
     public function defaultRoot(): string
     {
+        if ($this->server instanceof Node) {
+            // Podman starts the command in the working directory of the image.
+            $workingDir = trim($this->run($this->containerShell('pwd')));
+
+            return str_starts_with($workingDir, '/') ? $workingDir : '/';
+        }
         $escapedContainer = escapeshellarg($this->container);
         $workingDir = instant_remote_process(
             ["docker inspect --format '{{.Config.WorkingDir}}' {$escapedContainer}"],
@@ -334,6 +360,14 @@ class ContainerFilesystemService
     public function upload(string $localTmpPath, string $destPath): void
     {
         validateShellSafePath($destPath, 'upload path');
+        if ($this->server instanceof Node) {
+            if ((int) filesize($localTmpPath) > self::MAX_NODE_WRITE_SIZE) {
+                throw new \RuntimeException('Files larger than '.formatBytes(self::MAX_NODE_WRITE_SIZE).' cannot be uploaded to a cluster container.');
+            }
+            $this->run($this->buildWriteCommand($destPath, (string) file_get_contents($localTmpPath)));
+
+            return;
+        }
         $serverTmp = '/tmp/coolify-upload-'.Str::random(16);
         $escapedServerTmp = escapeshellarg($serverTmp);
         $escapedContainer = escapeshellarg($this->container);
@@ -364,7 +398,7 @@ class ContainerFilesystemService
         $cmd = 'if [ -d '.$escaped.' ]; then echo "dir $(du -sk '.$escaped.' | cut -f1)"; '
             .'elif [ -e '.$escaped.' ]; then echo "file $(stat -L -c %s '.$escaped.')"; fi';
 
-        $raw = trim((string) instant_remote_process([$this->dockerExecShell($cmd)], $this->server));
+        $raw = trim($this->run($this->containerShell($cmd)));
         [$kind, $size] = array_pad(explode(' ', $raw, 2), 2, '');
         if (! in_array($kind, ['dir', 'file'], true) || ! ctype_digit($size)) {
             throw new \RuntimeException('File not found.');
@@ -376,11 +410,30 @@ class ContainerFilesystemService
         ];
     }
 
+    /**
+     * The content of a file, or of a folder as .tar.gz, from a container on a Node. It travels as base64
+     * in the output of one command, so it is limited to MAX_NODE_DOWNLOAD_SIZE.
+     */
+    public function downloadFromNode(string $path, bool $isDir): string
+    {
+        $escaped = $this->escapePath($path, 'download path');
+        // Containers have sh without pipefail, so the exit status of tar comes back through fd 4.
+        $raw = $this->run($this->containerShell($isDir
+            ? "exec 3>&1; status=\$({ { tar czf - -C {$escaped} .; echo \$? >&4; } | base64 >&3; } 4>&1); exit \"\$status\""
+            : "base64 -- {$escaped}"));
+        $content = base64_decode(preg_replace('/\s+/', '', $raw), true);
+        if ($content === false || strlen($content) > self::MAX_NODE_DOWNLOAD_SIZE) {
+            throw new \RuntimeException('Could not download '.($isDir ? 'this folder' : 'this file').'. Cluster containers allow downloads up to '.formatBytes(self::MAX_NODE_DOWNLOAD_SIZE).'.');
+        }
+
+        return $content;
+    }
+
     public function buildDownloadCommand(string $path, bool $isDir): string
     {
         $escaped = $this->escapePath($path, 'download path');
         if ($this->useHelper) {
-            return $this->dockerExecShell($isDir ? "tar czf - -C {$escaped} ." : "cat -- {$escaped}");
+            return $this->containerShell($isDir ? "tar czf - -C {$escaped} ." : "cat -- {$escaped}");
         }
         $escapedContainer = escapeshellarg($this->container);
 
@@ -465,8 +518,40 @@ class ContainerFilesystemService
         return escapeshellarg(($this->useHelper ? '/proc/1/root' : '').$path);
     }
 
-    protected function dockerExecShell(string $innerShell): string
+    /**
+     * Run a command from containerShell(): over SSH on a server, or with `workload.exec.v1` on a Node.
+     * A failed command throws with its exit code, like instant_remote_process.
+     */
+    protected function run(string $command): string
     {
+        if ($this->server instanceof Server) {
+            return (string) instant_remote_process([$command], $this->server);
+        }
+
+        $result = RunNodeWorkloadCommand::run($this->server, $this->container, ['sh', '-c', $command], self::NODE_COMMAND_TIMEOUT_SECONDS);
+        if ($result['timed_out']) {
+            throw new \RuntimeException('The command in the container timed out.');
+        }
+        if ($result['truncated']) {
+            throw new \RuntimeException('The output is larger than the '.formatBytes(RunNodeWorkloadCommand::OUTPUT_LIMIT_BYTES).' that a cluster container returns.');
+        }
+        if ($result['exit_code'] !== 0) {
+            $message = trim($result['error'] !== '' ? $result['error'] : $result['output']);
+
+            throw new \RuntimeException($message !== '' ? Str::limit($message, 500) : 'The command in the container failed.', $result['exit_code'] ?? 0);
+        }
+
+        return $result['output'];
+    }
+
+    /**
+     * Wrap a shell script for run(). On a Node, Sentinel runs it in the workload container itself.
+     */
+    protected function containerShell(string $innerShell): string
+    {
+        if ($this->server instanceof Node) {
+            return $innerShell;
+        }
         $escapedContainer = escapeshellarg($this->container);
         if (! $this->useHelper) {
             return "docker exec {$escapedContainer} sh -c ".escapeshellarg($innerShell);

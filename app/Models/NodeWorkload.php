@@ -26,6 +26,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\MorphToMany;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -35,6 +37,9 @@ class NodeWorkload extends BaseModel
     use ClearsGlobalSearchCache, HasFactory, HasStars, ReleasesManagedDnsRecords, ScopedByAccessGrants;
 
     protected $guarded = [];
+
+    /** The directory of the v4 init scripts of a database. */
+    public const INIT_SCRIPTS_PATH = '/docker-entrypoint-initdb.d';
 
     /** The v4 manual webhook secrets (decision 0011). */
     public const MANUAL_WEBHOOK_SECRETS = [
@@ -97,6 +102,9 @@ class NodeWorkload extends BaseModel
             'domains' => 'array',
             'domain_routes' => 'array',
             'stack_health_check' => 'array',
+            'file_mounts' => 'encrypted:array',
+            'database_config' => 'encrypted',
+            'database_init_scripts' => 'encrypted:array',
             'force_https' => 'boolean',
             'permanent_redirect' => 'boolean',
             'is_auto_deploy_enabled' => 'boolean',
@@ -211,6 +219,7 @@ class NodeWorkload extends BaseModel
         });
         static::deleted(function (NodeWorkload $workload): void {
             SslCertificate::query()->where('resource_type', self::class)->where('resource_id', $workload->id)->delete();
+            $workload->tags()->detach();
             // The routes, internal name, and published ports of a deleted workload must disappear from every Node.
             NodeCluster::query()
                 ->whereKey($workload->networkClusterIdsBeforeDelete)
@@ -365,6 +374,11 @@ class NodeWorkload extends BaseModel
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    public function tags(): MorphToMany
+    {
+        return $this->morphToMany(Tag::class, 'taggable');
     }
 
     public function environment(): BelongsTo
@@ -646,8 +660,44 @@ class NodeWorkload extends BaseModel
             'configuration' => $configuration,
             'environment' => $environment,
             'secrets' => $secrets === [] ? null : $secrets,
+            'file_contents' => $this->revisionFileContents($configuration),
             'configuration_hash' => self::configurationHash($image, $configuration, $environment, $secrets),
         ]);
+    }
+
+    /** The digest of a file in the plain revision configuration. Keyed, so it does not reveal short contents. */
+    public static function fileDigest(string $contentBase64): string
+    {
+        return hash_hmac('sha256', $contentBase64, (string) config('app.key'));
+    }
+
+    /**
+     * The contents of the file mounts in the configuration, keyed by path: from the workload, or from
+     * the latest revision when the workload changed after it (a resource change copies its configuration).
+     *
+     * @param  array<string, mixed>  $configuration
+     * @return array<string, string>|null
+     */
+    private function revisionFileContents(array $configuration): ?array
+    {
+        $mounts = $configuration['file_mounts'] ?? [];
+        if ($mounts === []) {
+            return null;
+        }
+        $current = array_column($this->workloadFiles(), 'content_base64', 'path');
+        $previous = $this->revisions()->latest('id')->first()?->file_contents ?? [];
+        $contents = [];
+        foreach ($mounts as $mount) {
+            $path = $mount['path'];
+            $content = collect([$current[$path] ?? null, $previous[$path] ?? null])
+                ->first(fn (?string $candidate): bool => $candidate !== null && hash_equals($mount['digest'], self::fileDigest($candidate)));
+            if ($content === null) {
+                throw new RuntimeException("The content of the file {$path} changed. Deploy the resource again.");
+            }
+            $contents[$path] = $content;
+        }
+
+        return $contents;
     }
 
     /**
@@ -1098,6 +1148,36 @@ class NodeWorkload extends BaseModel
     }
 
     /**
+     * The files that Sentinel writes and mounts (workload.files.v1): the file mounts of the Persistent
+     * Storage page and, for a database, the v4 init scripts and custom configuration.
+     *
+     * @return list<array{path: string, content_base64: string, mode: string, directory: bool}>
+     */
+    public function workloadFiles(): array
+    {
+        $file = fn (string $path, string $content, string $mode = ''): array => ['path' => $path, 'content_base64' => base64_encode($content), 'mode' => $mode, 'directory' => false];
+        $files = collect($this->file_mounts ?? [])->map(fn (array $mount): array => $file($mount['path'], $mount['content'], $mount['mode'] ?? ''));
+        if ($this->isDatabase()) {
+            if ($this->database_type->supportsInitScripts()) {
+                foreach ($this->database_init_scripts ?? [] as $script) {
+                    $files->push($file(self::INIT_SCRIPTS_PATH.'/'.$script['filename'], $script['content']));
+                }
+            }
+            $configPath = $this->database_type->configPath();
+            if ($configPath !== null && filled($this->database_config)) {
+                $config = $this->database_config;
+                // Like v4: the file replaces the whole configuration, and PostgreSQL must still accept connections from other containers.
+                if ($this->database_type === NodeDatabaseType::POSTGRESQL && ! str_contains($config, 'listen_addresses')) {
+                    $config .= "\nlisten_addresses = '*'";
+                }
+                $files->push($file($configPath, $config));
+            }
+        }
+
+        return $files->sortBy('path')->values()->all();
+    }
+
+    /**
      * The configuration with the current mounts and health check, which are edited on the
      * workload. A key is absent when it has no value, so the hash of an application without
      * volumes or a health check stays the same as before these settings existed.
@@ -1112,6 +1192,8 @@ class NodeWorkload extends BaseModel
         if ($this->isDatabase()) {
             // DispatchWorkloadDeployment adds the v4 SSL options of the engine to the start command (decision 0034).
             $settings['ssl'] = $this->usesDatabaseSsl() ? array_filter(['mode' => $this->databaseSslMode()]) + ['enabled' => true] : [];
+            // DispatchWorkloadDeployment adds the v4 configuration file option to the start command.
+            $settings['database_config'] = filled($this->database_config) && $this->database_type->configPath() !== null ? ['enabled' => true] : [];
         } else {
             // DispatchWorkloadDeployment mounts it at NodeDatabaseType::CLUSTER_CA_PATH (decision 0034).
             $ca = $this->clusterCaCertificate();
@@ -1121,6 +1203,12 @@ class NodeWorkload extends BaseModel
             $runtime = $this->runtimeSettings();
             $settings += ['runtime_options' => $runtime['runtime_options'] ?? [], 'user_labels' => $runtime['user_labels'] ?? [], 'gpu' => $runtime['gpu'] ?? []];
         }
+        // Not `files`: a stack service keeps the files of its Compose file there. Only a digest of each
+        // file, so a change makes a new revision; createRevision() keeps the contents encrypted.
+        $settings['file_mounts'] = array_map(fn (array $file): array => [
+            ...Arr::except($file, 'content_base64'),
+            'digest' => self::fileDigest($file['content_base64']),
+        ], $this->workloadFiles());
         foreach ($settings as $key => $value) {
             if ($value === []) {
                 unset($configuration[$key]);

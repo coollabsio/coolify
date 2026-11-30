@@ -20,7 +20,7 @@ use RuntimeException;
 /**
  * Queues a build of the workload's Git source or inline Dockerfile. A workload has at most one
  * active build; asking again returns it. A webhook passes the pushed commit;
- * without one, the build resolves the head of the branch. A rollback passes an earlier build,
+ * without one, the build uses the pinned commit of the workload or resolves the head of the branch. A rollback passes an earlier build,
  * whose source and commit the new build copies. A stack deploy builds without deploying
  * (`$skipDeploy`), then deploys its services in `depends_on` order.
  *
@@ -104,7 +104,8 @@ class StartNodeBuild
                 'git_repository' => $workload->git_repository,
                 // A preview builds the ref of its pull request; its git_branch is the base branch.
                 'git_branch' => $workload->isPreview() && filled($workload->pull_request_ref) ? $workload->pull_request_ref : $workload->git_branch,
-                'commit_sha' => $commitSha,
+                // A pinned commit (Git Source page) builds unless a webhook names its pushed commit; a preview builds its pull request.
+                'commit_sha' => $commitSha ?? ($workload->isPreview() ? null : $workload->git_commit_sha),
                 'base_directory' => $workload->base_directory,
                 'dockerfile_location' => $workload->dockerfile_location,
                 'dockerfile' => $workload->dockerfile,

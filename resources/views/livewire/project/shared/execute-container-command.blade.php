@@ -1,5 +1,5 @@
 <div @unless(in_array($type, ['server', 'node'], true)) wire:init="loadContainers" @endunless>
-    @unless ($type === 'cluster')
+    @unless (in_array($type, ['cluster', 'stack'], true))
         <x-slot:title>
             {{ data_get_str($resource, 'name')->limit(10) }} > Terminal | Coolify
         </x-slot>

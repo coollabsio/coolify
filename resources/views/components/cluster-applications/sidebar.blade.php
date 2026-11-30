@@ -5,6 +5,8 @@
     $canAccessTerminal = auth()->user()?->can('canAccessTerminal') ?? false;
     // Volume backups (decision 0009) need a volume to back up.
     $hasVolumes = $workload->volumes()->whereNull('detached_at')->exists();
+    // A preview or a service of a stack is cloned and moved with its application or stack.
+    $ownsResourceOperations = ! $workload->isPreview() && $workload->node_stack_id === null;
 
     // The v4 menu of the same resource type. An item without a `key` is a v4 page that clusters
     // do not have yet: it stays in the menu, disabled, so both menus keep the same shape.
@@ -22,8 +24,8 @@
                 // Not in the v4 database menu: on a cluster, a database deploys like an application.
                 ['key' => 'deployments', 'label' => 'Deployment Logs', 'icon' => 'time-back'],
                 ['key' => 'terminal', 'label' => 'Terminal', 'icon' => 'browser-terminal', 'visible' => $canAccessTerminal],
-                ['label' => 'Files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
-                ['label' => 'Metrics', 'icon' => 'graph'],
+                ['key' => 'files', 'label' => 'Files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
+                ['key' => 'metrics', 'label' => 'Metrics', 'icon' => 'graph'],
                 ['label' => 'Security', 'icon' => 'shield-alert'],
             ],
             'Deploy' => [
@@ -37,9 +39,9 @@
                 ['key' => 'import', 'label' => 'Import Backup', 'icon' => 'upload', 'visible' => \App\Actions\Node\ImportNodeDatabase::supports($workload)],
             ],
             'Operations' => [
-                ['label' => 'Resource Operations', 'icon' => 'server-update'],
+                ['key' => $ownsResourceOperations ? 'resource-operations' : null, 'label' => 'Resource Operations', 'icon' => 'server-update'],
                 ['key' => 'resource-limits', 'label' => 'Resource Limits', 'icon' => 'cpu'],
-                ['label' => 'Tags', 'icon' => 'tags'],
+                ['key' => 'tags', 'label' => 'Tags', 'icon' => 'tags'],
             ],
             'Danger Zone' => [
                 ['key' => 'danger', 'label' => 'Danger Zone', 'icon' => 'danger'],
@@ -60,13 +62,13 @@
                 ['key' => 'logs', 'label' => 'Runtime Logs', 'icon' => 'unordered-list'],
                 ['key' => 'deployments', 'label' => 'Deployment Logs', 'icon' => 'time-back'],
                 ['key' => 'terminal', 'label' => 'Terminal', 'icon' => 'browser-terminal', 'visible' => $canAccessTerminal],
-                ['label' => 'Files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
-                ['label' => 'Metrics', 'icon' => 'graph'],
+                ['key' => 'files', 'label' => 'Files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
+                ['key' => 'metrics', 'label' => 'Metrics', 'icon' => 'graph'],
                 ['label' => 'Analytics', 'icon' => 'analytics'],
                 ['label' => 'Security', 'icon' => 'shield-alert'],
             ],
             'Deploy' => [
-                ['label' => 'Git Source', 'icon' => 'sources', 'visible' => $workload->buildsFromGit()],
+                ['key' => 'git-source', 'label' => 'Git Source', 'icon' => 'sources', 'visible' => $workload->buildsFromGit()],
                 ['key' => 'servers', 'label' => 'Servers', 'icon' => 'servers'],
                 ['key' => 'previews', 'label' => 'Previews', 'icon' => 'eye', 'visible' => $workload->canHavePreviews()],
             ],
@@ -77,11 +79,11 @@
                 ['key' => $hasVolumes ? 'backups' : null, 'label' => 'Backups', 'icon' => 'database'],
             ],
             'Operations' => [
-                ['label' => 'Resource Operations', 'icon' => 'server-update'],
+                ['key' => $ownsResourceOperations ? 'resource-operations' : null, 'label' => 'Resource Operations', 'icon' => 'server-update'],
                 ['label' => 'Maintenance Mode', 'icon' => 'bandage'],
                 ['key' => 'resource-limits', 'label' => 'Resource Limits', 'icon' => 'cpu'],
-                ['label' => 'Rollback', 'icon' => 'time-back'],
-                ['label' => 'Tags', 'icon' => 'tags'],
+                // No Rollback page: a rollback is on a deployment in Deployment Logs (decision 0017).
+                ['key' => 'tags', 'label' => 'Tags', 'icon' => 'tags'],
             ],
             'Danger Zone' => [
                 ['key' => 'danger', 'label' => 'Danger Zone', 'icon' => 'danger'],
@@ -97,7 +99,9 @@
         'advanced' => 'project.cluster-application.advanced',
         'healthcheck' => 'project.cluster-application.healthcheck',
         'logs' => 'project.cluster-application.logs',
+        'metrics' => 'project.cluster-application.metrics',
         'deployments' => 'project.cluster-application.deployments',
+        'git-source' => 'project.cluster-application.git-source',
         'servers' => 'project.cluster-application.servers',
         'previews' => 'project.cluster-application.previews',
         'resource-limits' => 'project.cluster-application.resource-limits',
@@ -106,12 +110,27 @@
         'import' => 'project.cluster-application.import',
         'scheduled-tasks' => 'project.cluster-application.scheduled-tasks',
         'terminal' => 'project.cluster-application.terminal',
+        'files' => 'project.cluster-application.files',
+        'tags' => 'project.cluster-application.tags',
+        'resource-operations' => 'project.cluster-application.resource-operations',
         'danger' => 'project.cluster-application.danger',
     ];
 
     $groupedMenuItems = collect($menuGroups)
         ->map(fn (array $items) => collect($items)->filter(fn (array $item): bool => $item['visible'] ?? true)->values())
         ->filter(fn ($items) => $items->isNotEmpty());
+
+    // Pages that the user can star (components/starred-menu). A disabled page cannot be opened, so it is not starrable.
+    $starredMenu = $workload->isDatabase() ? 'cluster-database' : 'cluster-application';
+    $starrableMenuItems = $groupedMenuItems->flatten(1)
+        ->filter(fn (array $item): bool => isset($item['key']))
+        ->map(fn (array $item): array => [
+            'key' => $sectionRoutes[$item['key']],
+            'label' => $item['label'],
+            'icon' => $item['icon'],
+            'href' => route($sectionRoutes[$item['key']], $routeParameters),
+            'active' => $item['key'] === $activeKey,
+        ])->values()->all();
 
     // In-page sections (cards) shown as sub-items under the active page, like the v4 sidebar.
     $pageSections = [
@@ -162,6 +181,7 @@
             <div class="my-2 border-t border-neutral-200 dark:border-white/[0.06]" aria-hidden="true"></div>
         @endif
         <div hidden data-settings-search-items="{{ json_encode($settingsSearchItems) }}"></div>
+        <x-starred-menu.group :menu="$starredMenu" :items="$starrableMenuItems" />
         @foreach ($groupedMenuItems as $groupLabel => $groupItems)
             @unless ($loop->first)
                 <div class="my-2 border-t border-neutral-200 dark:border-white/[0.06]" aria-hidden="true"></div>
@@ -173,11 +193,9 @@
                         title="Not available on clusters yet">
                         <x-reicon :name="$menuItem['icon']" class="menu-item-icon" />
                         <span class="menu-item-label">{{ $menuItem['label'] }}</span>
-                        @if ($menuItem['label'] === 'Files')
-                            <x-beta-badge class="ml-auto shrink-0" />
-                        @endif
                     </span>
                 @else
+                    <div class="starred-menu-row">
                     <a @class([
                             'menu-item',
                             'menu-item-active' => $key === $activeKey,
@@ -187,7 +205,12 @@
                         href="{{ route($sectionRoutes[$key], $routeParameters) }}">
                         <x-reicon :name="$menuItem['icon']" class="menu-item-icon" />
                         <span class="menu-item-label">{{ $menuItem['label'] }}</span>
+                        @if ($key === 'files')
+                            <x-beta-badge class="ml-auto shrink-0" />
+                        @endif
                     </a>
+                    <x-starred-menu.toggle :menu="$starredMenu" :page="$sectionRoutes[$key]" :label="$menuItem['label']" />
+                    </div>
                     @if ($key === $section && filled($pageSections[$section] ?? null))
                         <div class="nav-children flex flex-col gap-0.5 py-1" x-data="{ activeSection: '' }">
                             @foreach ($pageSections[$section] as $pageSection)
