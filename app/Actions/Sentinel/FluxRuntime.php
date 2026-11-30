@@ -47,7 +47,7 @@ class FluxRuntime
         $certificate = FluxCertificate::query()->where('state', 'active')->first();
         if ($certificate === null) {
             $certificate = InitializeFluxTls::run($identities);
-        } elseif (! $this->servesKnownCertificate($directory.'/server.pem')) {
+        } elseif (! self::servesKnownCertificate()) {
             // A new container has no files yet. During a renewal, the files hold the pending certificate: keep them.
             MaterializeFluxCertificate::run($certificate);
         }
@@ -91,8 +91,25 @@ class FluxRuntime
         return array_map(strval(...), array_filter($environment, filled(...)));
     }
 
-    private function servesKnownCertificate(string $path): bool
+    /**
+     * Restarts a running Flux whose certificate files are not a certificate of the database, for example after a
+     * restore of the database. Flux writes its certificate only when it starts, so the Nodes would get a CA that
+     * does not sign the certificate that Flux serves.
+     */
+    public static function restartWhenCertificateIsUnknown(): void
     {
+        if (! self::shouldRun() || self::servesKnownCertificate()) {
+            return;
+        }
+        RestartFlux::run();
+        for ($attempt = 0; $attempt < 30 && ! self::servesKnownCertificate(); $attempt++) {
+            usleep(500_000);
+        }
+    }
+
+    private static function servesKnownCertificate(): bool
+    {
+        $path = rtrim(config('constants.coolify.base_config_path'), '/').'/flux/pki/server.pem';
         $pem = is_file($path) ? file_get_contents($path) : false;
         $fingerprint = $pem === false ? false : openssl_x509_fingerprint($pem, 'sha256');
 
