@@ -63,7 +63,7 @@
                 <x-cluster-applications.deployment-actions id="cluster-application-mobile-actions"
                     :is-running="$isRunning" :container-present="$containerPresent" class="mb-3 flex w-full">
                     @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
-                        <div class="my-1 border-t border-neutral-200 dark:border-white/[0.08]" role="separator"></div>
+                        <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>
                         <button type="button" class="listbox-option justify-start! gap-2.5!"
                             @click="open = false; document.getElementById('cluster-application-move-trigger')?.click()"
                             role="menuitem">
@@ -182,7 +182,7 @@
                             <x-cluster-applications.deployment-actions id="cluster-application-desktop-actions"
                                 :is-running="$isRunning" :container-present="$containerPresent">
                                 @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
-                                    <div class="my-1 border-t border-neutral-200 dark:border-white/[0.08]" role="separator"></div>
+                                    <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>
                                     <button type="button" class="listbox-option justify-start! gap-2.5!"
                                         @click="open = false; document.getElementById('cluster-application-move-trigger')?.click()"
                                         role="menuitem">
