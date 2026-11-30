@@ -8591,6 +8591,10 @@
                                         "description": "Fetch only the commit (--depth=1), not the history. Only for a Git application. Default: true.",
                                         "type": "boolean"
                                     },
+                                    "is_failover_enabled": {
+                                        "description": "Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.",
+                                        "type": "boolean"
+                                    },
                                     "custom_docker_run_options": {
                                         "description": "The v4 Docker run options. Coolify refuses a flag that Nodes do not support, with the name of the flag. --cap-add and --sysctl values of the admin tier need a team admin.",
                                         "type": [
@@ -9399,6 +9403,246 @@
                 ]
             }
         },
+        "\/cluster-databases\/{uuid}\/imports\/uploads": {
+            "post": {
+                "tags": [
+                    "Cluster Databases"
+                ],
+                "summary": "Upload Import File",
+                "description": "Upload a backup file for an import, as one request or in chunks of the v4 chunk upload (send `dzuuid` equal to `upload_id`, `dzchunkindex`, `dztotalfilesize`, `dzchunkbyteoffset`). At most 10 GiB. A new upload replaces the earlier upload of the database.",
+                "operationId": "upload-cluster-database-import",
+                "parameters": [
+                    {
+                        "name": "uuid",
+                        "in": "path",
+                        "description": "UUID of the cluster database.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart\/form-data": {
+                            "schema": {
+                                "required": [
+                                    "upload_id",
+                                    "file"
+                                ],
+                                "properties": {
+                                    "upload_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "file": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "A chunk was received."
+                    },
+                    "201": {
+                        "description": "The file was uploaded and checked."
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "403": {
+                        "$ref": "#\/components\/responses\/403"
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    },
+                    "422": {
+                        "$ref": "#\/components\/responses\/422"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "\/cluster-databases\/{uuid}\/imports": {
+            "post": {
+                "tags": [
+                    "Cluster Databases"
+                ],
+                "summary": "Import Backup",
+                "description": "Restore an uploaded file or a file in an S3 storage of the team into the database. Needs a token with the deploy permission.",
+                "operationId": "create-cluster-database-import",
+                "parameters": [
+                    {
+                        "name": "uuid",
+                        "in": "path",
+                        "description": "UUID of the cluster database.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "required": [
+                                    "source"
+                                ],
+                                "properties": {
+                                    "source": {
+                                        "type": "string",
+                                        "enum": [
+                                            "upload",
+                                            "s3"
+                                        ]
+                                    },
+                                    "upload_id": {
+                                        "type": "string",
+                                        "format": "uuid"
+                                    },
+                                    "s3_storage_uuid": {
+                                        "type": "string"
+                                    },
+                                    "path": {
+                                        "description": "The key of the file in the S3 storage.",
+                                        "type": "string"
+                                    },
+                                    "dump_all": {
+                                        "description": "The file holds every database.",
+                                        "type": "boolean"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "The import was queued."
+                    },
+                    "400": {
+                        "$ref": "#\/components\/responses\/400"
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "403": {
+                        "$ref": "#\/components\/responses\/403"
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    },
+                    "422": {
+                        "$ref": "#\/components\/responses\/422"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "\/cluster-databases\/{uuid}\/imports\/{import_id}": {
+            "get": {
+                "tags": [
+                    "Cluster Databases"
+                ],
+                "summary": "Get Import",
+                "description": "The state of an import: queued, running, succeeded, or failed. The state stays for 24 hours.",
+                "operationId": "get-cluster-database-import",
+                "parameters": [
+                    {
+                        "name": "uuid",
+                        "in": "path",
+                        "description": "UUID of the cluster database.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "import_id",
+                        "in": "path",
+                        "description": "ID of the import.",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The import.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "queued",
+                                                "running",
+                                                "succeeded",
+                                                "failed"
+                                            ]
+                                        },
+                                        "source": {
+                                            "type": "string"
+                                        },
+                                        "bytes_done": {
+                                            "type": "integer"
+                                        },
+                                        "bytes_total": {
+                                            "type": "integer"
+                                        },
+                                        "error": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "updated_at": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "\/cluster-databases": {
             "get": {
                 "tags": [
@@ -9570,6 +9814,21 @@
                                         "additionalProperties": {
                                             "type": "string"
                                         }
+                                    },
+                                    "enable_ssl": {
+                                        "description": "SSL with a certificate of the CA of the cluster. Applies at the next deploy.",
+                                        "type": "boolean"
+                                    },
+                                    "ssl_mode": {
+                                        "description": "PostgreSQL: allow, prefer, require, verify-ca, verify-full. MySQL: PREFERRED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY. MongoDB: allow, prefer, require, verify-full. MariaDB, Redis, KeyDB, Dragonfly, and ClickHouse have no mode.",
+                                        "type": "string"
+                                    },
+                                    "ssl_host_names": {
+                                        "description": "More DNS names or IP addresses of the certificate, separated by commas.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     }
                                 },
                                 "type": "object"
@@ -11676,6 +11935,10 @@
                                     },
                                     "is_git_shallow_clone_enabled": {
                                         "description": "Fetch only the commit (--depth=1). Only for a Git stack. Default: true.",
+                                        "type": "boolean"
+                                    },
+                                    "is_failover_enabled": {
+                                        "description": "Move the services without volume data to another server when their server stays offline (decision 0039). Default: true.",
                                         "type": "boolean"
                                     }
                                 },
@@ -14638,6 +14901,14 @@
                                         "description": "1 to 60.",
                                         "type": "integer"
                                     },
+                                    "failover_delay_seconds": {
+                                        "description": "Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 60 to 86400.",
+                                        "type": "integer"
+                                    },
+                                    "is_failover_paused": {
+                                        "description": "Pause automatic failover, for example for planned work.",
+                                        "type": "boolean"
+                                    },
                                     "image_storage": {
                                         "description": "`local`: builds stay on the servers, and each server copies an image from a server that has it. `external`: a registry of the team.",
                                         "type": "string",
@@ -15577,7 +15848,7 @@
                         }
                     },
                     "400": {
-                        "description": "A reconciliation runs, or a server could not be repaired."
+                        "description": "A reconciliation runs, the network is healthy and needs no repair, or a server could not be repaired."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -37500,6 +37771,10 @@
                     "is_git_shallow_clone_enabled": {
                         "type": "boolean"
                     },
+                    "is_failover_enabled": {
+                        "description": "Automatic failover (decision 0039). A service of a stack uses the value of its stack.",
+                        "type": "boolean"
+                    },
                     "preview_deployments_enabled": {
                         "type": "boolean"
                     },
@@ -37755,6 +38030,10 @@
                     "is_git_shallow_clone_enabled": {
                         "type": "boolean"
                     },
+                    "is_failover_enabled": {
+                        "description": "Automatic failover (decision 0039). A service of a stack uses the value of its stack.",
+                        "type": "boolean"
+                    },
                     "preview_deployments_enabled": {
                         "type": "boolean"
                     },
@@ -37816,6 +38095,35 @@
                     },
                     "internal_db_url": {
                         "description": "Only for a token that may read sensitive data.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "enable_ssl": {
+                        "type": "boolean"
+                    },
+                    "ssl_mode": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "ssl_host_names": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "ssl_certificate_valid_until": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "ca_certificate": {
+                        "description": "The public PEM CA certificate of the cluster.",
                         "type": [
                             "string",
                             "null"
@@ -37887,6 +38195,9 @@
                         "type": "boolean"
                     },
                     "is_git_shallow_clone_enabled": {
+                        "type": "boolean"
+                    },
+                    "is_failover_enabled": {
                         "type": "boolean"
                     },
                     "github_app_uuid": {
@@ -38016,6 +38327,12 @@
                     },
                     "resource_stale_after_minutes": {
                         "type": "integer"
+                    },
+                    "failover_delay_seconds": {
+                        "type": "integer"
+                    },
+                    "is_failover_paused": {
+                        "type": "boolean"
                     },
                     "image_storage": {
                         "type": [
@@ -38687,7 +39004,7 @@
             "ClusterVolume": {
                 "properties": {
                     "uuid": {
-                        "description": "The volumes and the volume backups of cluster applications, databases, and the services of\nstacks (decision 0029). The calls use the actions of the storage pages, so the rules of\ndecisions 0007, 0009, and 0024 apply: a volume is a Podman volume (no host bind mount), and a\nrestore stops the workload. A stack call names the `service`. Without `service`, the volume\nlist and the volume delete work on the volumes of the stack.",
+                        "description": "The volumes and the volume backups of cluster applications, databases, and the services of\nstacks (decision 0029). The calls use the actions of the storage pages, so the rules of\ndecisions 0007, 0009, and 0024 apply: a volume is a Podman volume (no host bind mount). A\nstack call names the `service`. Without `service`, the volume\nlist and the volume delete work on the volumes of the stack.",
                         "type": "string"
                     },
                     "name": {
