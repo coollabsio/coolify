@@ -1357,6 +1357,49 @@ class Show extends Component
      * @param  bool  $nested  The lines of the target deploy inside a move log: without the lines that the move
      *                        shows itself (queue, revision, end status, error).
      */
+    /**
+     * A status event of Sentinel as a log line for the user. The reason texts come from the
+     * Sentinel binary; known ones get plain wording, others lose their "Sentinel" subject. Null
+     * for an event that repeats what the line before it said.
+     */
+    public static function sentinelEventLine(string $status, string $reason, bool $hasHealthCheck): ?string
+    {
+        $healthy = $hasHealthCheck ? 'healthy' : 'running';
+        $known = [
+            'Sentinel deploys the revision.' => 'Deploying the new version.',
+            'Sentinel started the new container and waits until it is healthy.' => $hasHealthCheck
+                ? 'Started the new container. Waiting until it is healthy.'
+                : 'Started the new container. Waiting until it keeps running, because no health check is set.',
+            'Sentinel waits until the new container is healthy.' => null,
+            'Sentinel started the container.' => 'Started the container.',
+            'Sentinel started the container again, and it runs.' => 'Started the container again. It is running.',
+            'Sentinel waits for Coolify before it deploys the revision.' => 'Waiting for Coolify before the deployment starts.',
+            'Sentinel waits for Coolify to send the revision again.' => 'Waiting for Coolify to send the deployment again.',
+            'The container stopped again. Sentinel starts it again after a backoff.' => 'The container stopped again. It starts again after a short wait.',
+            'The container stopped. Sentinel started it again.' => 'The container stopped and was started again.',
+        ];
+        if (array_key_exists($reason, $known)) {
+            $text = $known[$reason];
+        } elseif (preg_match('/^Sentinel waits for network revision \d+\.$/', $reason)) {
+            $text = 'Waiting for the cluster network to update.';
+        } else {
+            $text = preg_replace_callback('/^Sentinel (\w)/', fn (array $match): string => strtoupper($match[1]), $reason);
+            $text = $text === '' ? null : $text;
+        }
+        $outcome = match ($status) {
+            'healthy' => "The container is {$healthy}.",
+            'failed' => 'The deployment failed.',
+            'stopped' => 'The container is stopped.',
+            'removed' => 'The containers are removed.',
+            default => null,
+        };
+        if ($outcome === null) {
+            return $text ?? ($reason === '' ? 'Deployment in progress.' : null);
+        }
+
+        return $text === null || $outcome === $text ? $outcome : "{$outcome} {$text}";
+    }
+
     private function deploymentLogLines(NodeOperation $operation, bool $nested = false): array
     {
         $lines = [];
@@ -1394,7 +1437,7 @@ class Show extends Component
         }
         $pullPolicy = data_get($operation->request, 'pull_policy');
         if ($pullPolicy && ! $nested) {
-            $add($operation->created_at, $pullPolicy === 'newer' ? 'Sentinel pulls the image when a newer version is available.' : 'Sentinel pulls the image only when it is missing.');
+            $add($operation->created_at, $pullPolicy === 'newer' ? 'The image is pulled when a newer version exists.' : 'The image is pulled only when it is missing on the server.');
         }
         if (filled(data_get($operation->result, 'fetched_image')) && $inner === null) {
             // The copy from a peer runs before the command goes to Sentinel (decision 0030).
@@ -1420,10 +1463,10 @@ class Show extends Component
         } else {
             if ($operation->dispatched_at) {
                 $attempt = $operation->attempt_count > 1 ? " (attempt {$operation->attempt_count})" : '';
-                $add($operation->dispatched_at, "Command sent to Sentinel on {$nodeName}{$attempt}.");
+                $add($operation->dispatched_at, "Sent the deployment to {$nodeName}{$attempt}.");
             }
             if ($operation->started_at) {
-                $add($operation->started_at, 'Sentinel started the deployment.');
+                $add($operation->started_at, 'Deployment started.');
             }
         }
         if ($operation->command_type === 'workload.move.v1' && data_get($operation->result, 'stateful')) {
@@ -1462,29 +1505,16 @@ class Show extends Component
                     : 'The volumes were switched to the target server.');
             }
         }
-        // The status events of Sentinel when it converges the workload (decision 0026). Without a
-        // health check, Sentinel only waits until the container keeps running for the settle time.
+        // The status events of Sentinel when it converges the workload (decision 0026).
         $hasHealthCheck = filled(data_get($operation->revision?->configuration, 'health_check'));
+        $previous = null;
         foreach ((array) data_get($operation->result, 'sentinel_events', []) as $event) {
-            $text = trim((string) data_get($event, 'reason'));
-            if (! $hasHealthCheck) {
-                $text = str_replace(
-                    ['waits until it is healthy.', 'waits until the new container is healthy.'],
-                    ['waits until it keeps running. No health check is set.', 'waits until the new container keeps running. No health check is set.'],
-                    $text,
-                );
+            $line = self::sentinelEventLine((string) data_get($event, 'status'), trim((string) data_get($event, 'reason')), $hasHealthCheck);
+            if ($line === null || $line === $previous) {
+                continue;
             }
-            $add(
-                data_get($event, 'at') ?? $operation->updated_at,
-                'Sentinel: '.match ((string) data_get($event, 'status')) {
-                    'healthy' => $hasHealthCheck ? 'the container is healthy.' : 'the container is running.',
-                    'failed' => 'the revision failed.',
-                    'stopped' => 'the container is stopped.',
-                    'removed' => 'the containers are removed.',
-                    default => 'in progress.',
-                }.($text === '' ? '' : " {$text}"),
-                data_get($event, 'status') === 'failed',
-            );
+            $previous = $line;
+            $add(data_get($event, 'at') ?? $operation->updated_at, $line, data_get($event, 'status') === 'failed');
         }
         $verification = data_get($operation->result, 'verification');
         if (is_array($verification)) {
@@ -1523,7 +1553,7 @@ class Show extends Component
         match ($operation->status) {
             NodeOperationStatus::SUCCEEDED => $add($finishedAt, "{$action} finished successfully."),
             NodeOperationStatus::FAILED => $add($finishedAt, "{$action} failed.", true),
-            NodeOperationStatus::TIMED_OUT => $add($finishedAt, 'Sentinel did not report a result in time.', true),
+            NodeOperationStatus::TIMED_OUT => $add($finishedAt, 'The server did not report a result in time.', true),
             NodeOperationStatus::UNCERTAIN => $add($finishedAt, 'The result is uncertain. Recover the operation from the Activity page of the server.', true),
             NodeOperationStatus::CANCELLED => $add($finishedAt, "{$action} cancelled."),
             default => null,
