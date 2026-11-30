@@ -3786,6 +3786,12 @@ function serviceParser(Service $resource): Collection
             'restart' => $restart->value(),
             'labels' => $serviceLabels,
         ]);
+        // Compose recreates a running container with no timeout, so Docker uses the stop timeout of the
+        // container: its stop_grace_period, else 10 seconds. Give at least what a plain Restart gives.
+        // A service that extends another can inherit a value, so it keeps its own.
+        if (! $payload->has('stop_grace_period') && ! $payload->has('extends')) {
+            $payload['stop_grace_period'] = DEFAULT_STOP_GRACE_PERIOD_SECONDS.'s';
+        }
         if (! $use_network_mode) {
             $payload['networks'] = $networks_temp;
         }

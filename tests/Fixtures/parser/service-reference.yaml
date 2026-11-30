@@ -172,6 +172,14 @@ services:
     image: nginx:alpine
     ports: []
     volumes: []
+  # Declared stop_grace_period: kept. The other services get the 30s default.
+  slow-stop:
+    image: nginx:alpine
+    stop_grace_period: 2m
+  # extends: no default, so the service keeps the stop_grace_period it inherits.
+  extended:
+    extends:
+      service: slow-stop
 
 volumes:
   web-data:
