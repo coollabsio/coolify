@@ -64,6 +64,14 @@ class DetermineWorkloadState
 
         $containers = $managedContainers();
         $currentContainers = $containers->where('node_workload_revision_id', $revision->id);
+        if ($currentContainers->isEmpty() && $containers->isNotEmpty()) {
+            // A revision with the same configuration as the running one, for example after a value was added and removed again, needs no deployment.
+            $sameConfiguration = NodeWorkloadRevision::query()
+                ->whereIn('id', $containers->pluck('node_workload_revision_id')->filter()->unique())
+                ->where('configuration_hash', $revision->configuration_hash)
+                ->pluck('id');
+            $currentContainers = $containers->whereIn('node_workload_revision_id', $sameConfiguration);
+        }
 
         if ($currentContainers->contains('state', 'running')) {
             return NodeWorkloadState::RUNNING;
