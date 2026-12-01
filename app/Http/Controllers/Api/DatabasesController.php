@@ -672,8 +672,8 @@ class DatabasesController extends Controller
             'limits_memory_swap' => 'string',
             'limits_memory_swappiness' => 'numeric',
             'limits_memory_reservation' => 'string',
-            'limits_cpus' => 'string',
-            'limits_cpuset' => 'string|nullable',
+            'limits_cpus' => ValidationPatterns::cpuLimitRules(),
+            'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
             'limits_cpu_shares' => 'numeric',
             'instant_deploy' => 'boolean',
             'redact_all_env_values_in_logs' => 'boolean',
@@ -2265,8 +2265,8 @@ class DatabasesController extends Controller
             'limits_memory_swap' => 'string',
             'limits_memory_swappiness' => 'numeric',
             'limits_memory_reservation' => 'string',
-            'limits_cpus' => 'string',
-            'limits_cpuset' => 'string|nullable',
+            'limits_cpus' => ValidationPatterns::cpuLimitRules(),
+            'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
             'limits_cpu_shares' => 'numeric',
             'instant_deploy' => 'boolean',
             'tags' => 'array|nullable',
@@ -4560,12 +4560,12 @@ class DatabasesController extends Controller
         $validator = customApiValidator($request->all(), [
             'type' => 'required|string|in:persistent,file',
             'name' => ['string', 'regex:'.ValidationPatterns::VOLUME_NAME_PATTERN],
-            'mount_path' => 'required|string',
+            'mount_path' => $request->type === 'persistent' ? ['required', ...ValidationPatterns::volumeMountPathRules()] : 'required|string',
             'content' => 'string|nullable',
             'is_directory' => 'boolean',
             'is_host_file' => 'boolean',
             'fs_path' => 'string',
-        ]);
+        ], ValidationPatterns::volumeMountPathMessages());
 
         $allAllowedFields = ['type', 'name', 'mount_path', 'content', 'is_directory', 'is_host_file', 'fs_path'];
         $extraFields = array_diff(array_keys($request->all()), $allAllowedFields);
@@ -4864,9 +4864,9 @@ class DatabasesController extends Controller
             'type' => 'required|string|in:persistent,file',
             'is_preview_suffix_enabled' => 'boolean',
             'name' => ['string', 'regex:'.ValidationPatterns::VOLUME_NAME_PATTERN],
-            'mount_path' => 'string',
+            'mount_path' => $request->type === 'persistent' ? ValidationPatterns::volumeMountPathRules() : 'string',
             'content' => 'string|nullable',
-        ]);
+        ], ValidationPatterns::volumeMountPathMessages());
 
         $allAllowedFields = ['uuid', 'id', 'type', 'is_preview_suffix_enabled', 'name', 'mount_path', 'content'];
         $extraFields = array_diff(array_keys($request->all()), $allAllowedFields);

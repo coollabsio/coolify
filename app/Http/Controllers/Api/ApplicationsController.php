@@ -1795,7 +1795,7 @@ class ApplicationsController extends Controller
                 'git_repository' => ['string', 'required', new ValidGitRepositoryUrl],
                 'git_branch' => ['string', 'required', new ValidGitBranch],
                 'build_pack' => ['required', Rule::enum(BuildPackTypes::class)],
-                'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/|nullable',
+                'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
                 'docker_compose_domains' => 'array|nullable',
                 'docker_compose_domains.*' => 'array:name,domain,redirect',
                 'docker_compose_domains.*.name' => 'string|required',
@@ -2046,7 +2046,7 @@ class ApplicationsController extends Controller
                 'git_repository' => 'string|required',
                 'git_branch' => ['string', 'required', new ValidGitBranch],
                 'build_pack' => ['required', Rule::enum(BuildPackTypes::class)],
-                'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/|nullable',
+                'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
                 $sourceUuidField => 'string|required',
                 'watch_paths' => 'string|nullable',
                 'docker_compose_domains' => 'array|nullable',
@@ -2286,7 +2286,7 @@ class ApplicationsController extends Controller
                 'git_repository' => ['string', 'required', new ValidGitRepositoryUrl],
                 'git_branch' => ['string', 'required', new ValidGitBranch],
                 'build_pack' => ['required', Rule::enum(BuildPackTypes::class)],
-                'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/|nullable',
+                'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
                 'private_key_uuid' => 'string|required',
                 'watch_paths' => 'string|nullable',
                 'docker_compose_domains' => 'array|nullable',
@@ -2650,7 +2650,7 @@ class ApplicationsController extends Controller
             $validationRules = [
                 'docker_registry_image_name' => ['required', 'string', 'max:255', new DockerImageFormat(allowVariableTag: true)],
                 'docker_registry_image_tag' => ValidationPatterns::dockerImageTagRules(),
-                'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/|nullable',
+                'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
             ];
             $validationRules = array_merge(sharedDataApplications(), $validationRules);
             $validator = customApiValidator($request->all(), $validationRules);
@@ -3683,7 +3683,7 @@ class ApplicationsController extends Controller
             // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
             'http_basic_auth_password' => 'string|max:72',
             'include_source_commit_in_build' => 'boolean',
-            'ports_exposes' => 'nullable|string|regex:/^(\d+)(,\d+)*$/',
+            'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
         ];
         $validationRules = array_merge(sharedDataApplications($application), $validationRules);
         // A change of Gitea source checks the repository against the Gitea instance below.
@@ -3696,20 +3696,6 @@ class ApplicationsController extends Controller
         ];
         $validator = Validator::make($request->all(), $validationRules, $validationMessages);
 
-        // Validate ports_exposes
-        if ($request->filled('ports_exposes')) {
-            $ports = explode(',', $request->ports_exposes);
-            foreach ($ports as $port) {
-                if (! is_numeric($port) || (int) $port < 1 || (int) $port > 65535) {
-                    return response()->json([
-                        'message' => 'Validation failed.',
-                        'errors' => [
-                            'ports_exposes' => 'The ports_exposes should be a comma separated list of numbers.',
-                        ],
-                    ], 422);
-                }
-            }
-        }
         if ($request->has('custom_nginx_configuration') && ! is_null($request->custom_nginx_configuration)) {
             if (! isBase64Encoded($request->custom_nginx_configuration)) {
                 return response()->json([
@@ -5712,9 +5698,9 @@ class ApplicationsController extends Controller
             'type' => 'required|string|in:persistent,file',
             'is_preview_suffix_enabled' => 'boolean',
             'name' => ['string', 'regex:'.ValidationPatterns::VOLUME_NAME_PATTERN],
-            'mount_path' => 'string',
+            'mount_path' => $request->type === 'persistent' ? ValidationPatterns::volumeMountPathRules() : 'string',
             'content' => 'string|nullable',
-        ]);
+        ], ValidationPatterns::volumeMountPathMessages());
 
         $allAllowedFields = ['uuid', 'id', 'type', 'is_preview_suffix_enabled', 'name', 'mount_path', 'content'];
         $extraFields = array_diff(array_keys($request->all()), $allAllowedFields);
@@ -5830,7 +5816,7 @@ class ApplicationsController extends Controller
             'storage_id' => $storage->id,
             'storage_type' => $request->type,
             'mount_path' => $storage->mount_path ?? null,
-        ]);
+        ], ValidationPatterns::volumeMountPathMessages());
 
         return response()->json($this->exposeFileStorageContentIfAllowed($storage));
     }
@@ -5909,7 +5895,7 @@ class ApplicationsController extends Controller
         $validator = customApiValidator($request->all(), [
             'type' => 'required|string|in:persistent,file',
             'name' => ['string', 'regex:'.ValidationPatterns::VOLUME_NAME_PATTERN],
-            'mount_path' => 'required|string',
+            'mount_path' => $request->type === 'persistent' ? ['required', ...ValidationPatterns::volumeMountPathRules()] : 'required|string',
             'content' => 'string|nullable',
             'is_directory' => 'boolean',
             'is_host_file' => 'boolean',
