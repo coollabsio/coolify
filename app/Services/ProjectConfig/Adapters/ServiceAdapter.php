@@ -13,13 +13,16 @@ use App\Services\ProjectConfig\Children\ChildRecords;
 use App\Services\ProjectConfig\Children\EnvironmentVariables;
 use App\Services\ProjectConfig\Children\ScheduledTasks;
 use App\Services\ProjectConfig\Children\SecretManager;
+use App\Services\ProjectConfig\Children\StorageBackups;
 use App\Services\ProjectConfig\Children\Tags;
 use App\Services\ProjectConfig\ConfigError;
 use App\Services\ProjectConfig\Field;
 use App\Services\ProjectConfig\FieldMap;
 use App\Services\ProjectConfig\FieldValues;
+use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use LogicException;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
@@ -50,6 +53,7 @@ class ServiceAdapter implements ResourceAdapter
         'traefik_certificate_resolver' => ['traefik_certificate_resolver', null, 'string'],
         'is_permanent_redirect_enabled' => ['is_permanent_redirect_enabled', false, 'boolean'],
         'domain_port_overrides' => ['domain_port_overrides', null, 'object'],
+        'domain_endpoints' => ['domain_endpoints', null, 'object'],
         'noindex_domains' => ['noindex_domains', null, 'array'],
     ];
 
@@ -118,7 +122,7 @@ class ServiceAdapter implements ResourceAdapter
      */
     public function children(): array
     {
-        return $this->children ??= [new EnvironmentVariables, new ScheduledTasks, new Tags, new SecretManager];
+        return $this->children ??= [new EnvironmentVariables, new ScheduledTasks, new Tags, new SecretManager, new StorageBackups];
     }
 
     public function childTables(): array
@@ -212,7 +216,7 @@ class ServiceAdapter implements ResourceAdapter
         return Service::query()->where('environment_id', $environment->id)->whereNull('config_key')->where('id', '!=', 0)->orderBy('id')->get();
     }
 
-    public function canonical(string $key, array $desired): array
+    public function canonical(string $key, array $desired, ?Model $current = null): array
     {
         $desired['name'] ??= $key;
         if (isset($desired['template']) && in_array($desired['template'], NEEDS_TO_CONNECT_TO_PREDEFINED_NETWORK) && ($desired['connect_to_docker_network'] ?? true) === true) {
@@ -331,7 +335,8 @@ class ServiceAdapter implements ResourceAdapter
     public function validate(string $key, array $desired, ApplyContext $ctx, ?Model $current = null): array
     {
         $base = "resources.{$key}";
-        $errors = [];
+        $errors = SecretManager::errors($base, $desired['secret_manager'] ?? null, $ctx->teamId);
+        $errors = [...$errors, ...SecretManager::referenceErrors($base, $desired['secret_manager'] ?? null, $desired['env'] ?? null)];
 
         $hasTemplate = isset($desired['template']);
         $hasCompose = isset($desired['compose']);
@@ -350,6 +355,8 @@ class ServiceAdapter implements ResourceAdapter
         }
 
         $names = $this->composeServiceNames($compose);
+        $errors = [...$errors, ...StorageBackups::errors($base, $desired['storage_backups'] ?? null, $ctx->teamId, $this->knownVolumeKeys($compose, $current))];
+        $errors = [...$errors, ...EnvironmentVariables::containerErrors($base, $desired['env'] ?? null, $names)];
         foreach (array_keys((array) ($desired['services'] ?? [])) as $name) {
             if (! in_array($name, $names, true)) {
                 $errors[] = new ConfigError("{$base}.services.{$name}", 'The Compose file has no service with this name.');
@@ -359,12 +366,6 @@ class ServiceAdapter implements ResourceAdapter
         $server = $this->server($desired, $ctx);
         if ($server !== null && ($message = $this->destinationError($server, $desired['destination'] ?? null)) !== null) {
             $errors[] = new ConfigError("{$base}.destination", $message);
-        }
-
-        foreach (($desired['env'] ?? []) as $name => $entry) {
-            if (str_starts_with((string) ($entry['ref'] ?? ''), 'vault.')) {
-                $errors[] = new ConfigError("{$base}.env.{$name}", 'vault references work on applications only.');
-            }
         }
 
         foreach ((array) ($desired['services'] ?? []) as $name => $entry) {
@@ -380,6 +381,53 @@ class ServiceAdapter implements ResourceAdapter
         }
 
         return $errors;
+    }
+
+    /**
+     * The volume keys that a storage backup can use: the keys of the Compose file and of the existing storage entries.
+     *
+     * @return list<string>
+     */
+    private function knownVolumeKeys(?string $compose, ?Model $current): array
+    {
+        $existing = $current instanceof Service ? array_map('strval', (new StorageBackups)->volumes($current)->keys()->all()) : [];
+
+        return array_values(array_unique([...$this->composeVolumeKeys($compose), ...$existing]));
+    }
+
+    /**
+     * The file keys of the named volumes of a Compose file, as the parser names them without the service UUID.
+     * An external volume has the key of its Docker volume name. A name with variables is known only after the
+     * parser resolved it, so only the existing storage entries give it. Network (CIFS, NFS) volumes are left
+     * out, because the parser makes no storage for them.
+     *
+     * @return list<string>
+     */
+    private function composeVolumeKeys(?string $compose): array
+    {
+        try {
+            $parsed = Yaml::parse((string) $compose);
+        } catch (Throwable) {
+            return [];
+        }
+
+        $keys = [];
+        foreach ((array) ($parsed['volumes'] ?? []) as $name => $declaration) {
+            if (isComposeExternalVolume($declaration)) {
+                $dockerName = composeExternalVolumeDockerName((string) $name, $declaration);
+                if (preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $dockerName) === 1) {
+                    $keys[] = $dockerName;
+                }
+
+                continue;
+            }
+            if (in_array(data_get($declaration, 'driver_opts.type'), ['cifs', 'nfs'], true)) {
+                continue;
+            }
+            $keys[] = Str::slug((string) $name, '-');
+        }
+
+        return $keys;
     }
 
     /**
@@ -416,6 +464,7 @@ class ServiceAdapter implements ResourceAdapter
         $this->writeServices($service, $desired);
         $this->writeChildren($service, $desired, $ctx);
         $service->parse();
+        $this->writeStorageBackups($service, $desired, $ctx);
 
         return $service;
     }
@@ -442,10 +491,24 @@ class ServiceAdapter implements ResourceAdapter
             $values['connect_to_docker_network'] = true;
         }
         $resource->forceFill($values)->save();
+        if (StorageBackups::managedBy($desired)) {
+            (new StorageBackups)->prune($resource, $desired['storage_backups']);
+        }
         $resource->parse();
         $this->writeServices($resource->fresh(), $desired);
         $this->writeChildren($resource, $desired, $ctx);
         $resource->parse();
+        $this->writeStorageBackups($resource, $desired, $ctx);
+    }
+
+    /**
+     * Storage backups need the volume rows that parse() creates from the Compose file.
+     */
+    private function writeStorageBackups(Service $service, array $desired, ApplyContext $ctx): void
+    {
+        if (StorageBackups::managedBy($desired)) {
+            (new StorageBackups)->write($service, $desired['storage_backups'], $ctx);
+        }
     }
 
     /**
@@ -476,6 +539,11 @@ class ServiceAdapter implements ResourceAdapter
                 $values['fqdn'] = implode(',', $domains);
                 $managedDomains[] = $application->name;
             }
+            // Without a mapping in the file, the stored one stays. A null mapping lets the parser import the endpoint
+            // URLs from their variables, which would replace the domains of the file.
+            if (! array_key_exists('domain_endpoints', $entry)) {
+                $values['domain_endpoints'] = $application->domain_endpoints ?? ($domains === [] ? null : []);
+            }
             $application->forceFill($values)->save();
         }
         $service->forceFill(['config_meta' => $managedDomains === [] ? null : ['managed_domains' => $managedDomains]])->saveQuietly();
@@ -497,6 +565,9 @@ class ServiceAdapter implements ResourceAdapter
     private function writeChildren(Service $service, array $desired, ApplyContext $ctx): void
     {
         foreach ($this->children() as $child) {
+            if ($child instanceof StorageBackups) {
+                continue;
+            }
             $child->write($service, $desired[$child->key()] ?? null, $ctx);
         }
     }

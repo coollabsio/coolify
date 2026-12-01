@@ -48,7 +48,7 @@ services:
       POSTGRES_DB: "${DB_DATABASE:-coolify}"
       POSTGRES_HOST_AUTH_METHOD: "trust"
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
+      test: [ "CMD", "pg_isready", "-U", "${DB_USERNAME:-coolify}", "-d", "${DB_DATABASE:-coolify}" ]
       interval: 5s
       retries: 10
       timeout: 2s
@@ -61,14 +61,14 @@ services:
     env_file:
       - .env
     healthcheck:
-      test: redis-cli ping
+      test: [ "CMD", "redis-cli", "-e", "ping" ]
       interval: 5s
       retries: 10
       timeout: 2s
     volumes:
       - dev_redis_data:/data
   vite:
-    image: node:24-alpine
+    image: peakimages/aube:2.11.0-node26-v0.1.0
     pull_policy: always
     container_name: coolify-vite
     working_dir: /var/www/html
@@ -81,7 +81,7 @@ services:
       - "${DEV_BIND_ADDRESS:-0.0.0.0}:${VITE_PORT:-5173}:${VITE_PORT:-5173}"
     volumes:
       - .:/var/www/html/:cached
-    command: sh -c "npm install && npm run dev"
+    command: sh -c "aube install --dev && aube run --no-install dev"
     networks:
       - coolify
   coolify-helper:
@@ -137,7 +137,7 @@ services:
     networks:
       - coolify
   minio-init:
-    image: ghcr.io/coollabsio/mx:0.1.0
+    image: ghcr.io/coollabsio/mx:0.2.1
     pull_policy: always
     container_name: coolify-minio-init
     restart: no

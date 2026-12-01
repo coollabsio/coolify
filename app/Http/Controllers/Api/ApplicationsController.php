@@ -9,6 +9,7 @@ use App\Actions\Application\LookupGitAppRepository;
 use App\Actions\Application\StopApplication;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
+use App\Enums\LoadBalancerStrategy;
 use App\Http\Controllers\Api\Concerns\HandlesTerminalApi;
 use App\Http\Controllers\Controller;
 use App\Jobs\DeleteResourceJob;
@@ -127,7 +128,7 @@ class ApplicationsController extends Controller
 
     private function exposeFileStorageContentIfAllowed(LocalFileVolume|LocalPersistentVolume $storage): LocalFileVolume|LocalPersistentVolume
     {
-        if (request()->attributes->get('can_read_sensitive', false) === true) {
+        if (canReadResourceSecretsFromApi($storage->resource)) {
             $storage->makeVisible(['content']);
         }
 
@@ -142,7 +143,7 @@ class ApplicationsController extends Controller
             'resourceable_id',
             'resourceable_type',
         ]);
-        if (request()->attributes->get('can_read_sensitive', false) === true) {
+        if (canReadResourceSecretsFromApi($application)) {
             $application->makeVisible([
                 ...Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES,
                 'custom_labels',
@@ -267,6 +268,31 @@ class ApplicationsController extends Controller
         }
 
         return response()->json(['message' => 'Archive sites do not use environment variables.'], 422);
+    }
+
+    private function replicasValidationResponse(Request $request, Application $application): ?JsonResponse
+    {
+        if ((int) $request->input('replicas') <= 1 || ! ($reason = $application->replicasUnavailableReason())) {
+            return null;
+        }
+
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => ['replicas' => [$reason]],
+        ], 422);
+    }
+
+    private function loadBalancerValidationResponse(Request $request, Application $application): ?JsonResponse
+    {
+        $strategy = LoadBalancerStrategy::tryFrom((string) $request->input('load_balancer_strategy'));
+        if ($strategy === null || $strategy === $application->load_balancer_strategy || ! ($reason = $application->loadBalancer()->strategyUnavailableReason($strategy))) {
+            return null;
+        }
+
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => ['load_balancer_strategy' => [$reason]],
+        ], 422);
     }
 
     private function sharedImageNameValidationResponse(Application $application): ?JsonResponse
@@ -604,6 +630,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -822,6 +853,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -936,6 +972,10 @@ class ApplicationsController extends Controller
                 ref: '#/components/responses/400',
             ),
             new OA\Response(
+                response: 429,
+                description: 'GitHub API rate limit exceeded. The message tells when to try again.',
+            ),
+            new OA\Response(
                 response: 409,
                 description: 'Domain conflicts detected.',
                 content: [
@@ -1039,6 +1079,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -1255,6 +1300,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -1459,6 +1509,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -1642,6 +1697,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -1791,7 +1851,7 @@ class ApplicationsController extends Controller
         if ($return instanceof JsonResponse) {
             return $return;
         }
-        $allowedFields = ['project_uuid', 'environment_name', 'environment_uuid', 'server_uuid', 'destination_uuid', 'type', 'name', 'description', 'is_static', 'is_spa', 'is_auto_deploy_enabled', 'is_force_https_enabled', 'is_preview_deployments_enabled', 'domains', 'noindex_domains', 'git_repository', 'git_branch', 'git_commit_sha', 'git_https_username', 'git_https_password', 'private_key_uuid', 'docker_registry_image_name', 'docker_registry_image_tag', 'build_pack', 'install_command', 'build_command', 'start_command', 'ports_exposes', 'ports_mappings', 'custom_network_aliases', 'base_directory', 'publish_directory', 'health_check_enabled', 'health_check_type', 'health_check_command', 'health_check_path', 'health_check_port', 'health_check_host', 'health_check_method', 'health_check_return_code', 'health_check_scheme', 'health_check_response_text', 'health_check_interval', 'health_check_timeout', 'health_check_retries', 'health_check_start_period', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'custom_labels', 'custom_docker_run_options', 'post_deployment_command', 'post_deployment_command_container', 'pre_deployment_command', 'pre_deployment_command_container',  'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea', 'redirect', 'github_app_uuid', 'gitea_app_uuid', 'instant_deploy', 'dockerfile', 'dockerfile_location', 'dockerfile_target_build', 'docker_compose_location', 'docker_compose_raw', 'docker_compose_custom_start_command', 'docker_compose_custom_build_command', 'docker_compose_domains', 'watch_paths', 'use_build_server', 'use_build_secrets', 'static_image', 'custom_nginx_configuration', 'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost', 'ip_allowlist', 'connect_to_docker_network', 'force_domain_override', 'autogenerate_domain', 'is_container_label_escape_enabled', 'tags', 'is_preserve_repository_enabled', 'preview_url_template', 'max_restart_count', ...self::APPLICATION_SETTING_FIELDS];
+        $allowedFields = ['project_uuid', 'environment_name', 'environment_uuid', 'server_uuid', 'destination_uuid', 'type', 'name', 'description', 'is_static', 'is_spa', 'is_auto_deploy_enabled', 'is_force_https_enabled', 'is_preview_deployments_enabled', 'domains', 'noindex_domains', 'git_repository', 'git_branch', 'git_commit_sha', 'git_https_username', 'git_https_password', 'private_key_uuid', 'docker_registry_image_name', 'docker_registry_image_tag', 'build_pack', 'install_command', 'build_command', 'start_command', 'ports_exposes', 'ports_mappings', 'custom_network_aliases', 'replicas', 'base_directory', 'publish_directory', 'health_check_enabled', 'health_check_type', 'health_check_command', 'health_check_path', 'health_check_port', 'health_check_host', 'health_check_method', 'health_check_return_code', 'health_check_scheme', 'health_check_response_text', 'health_check_interval', 'health_check_timeout', 'health_check_retries', 'health_check_start_period', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'custom_labels', 'custom_docker_run_options', 'post_deployment_command', 'post_deployment_command_container', 'pre_deployment_command', 'pre_deployment_command_container',  'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea', 'redirect', 'github_app_uuid', 'gitea_app_uuid', 'instant_deploy', 'dockerfile', 'dockerfile_location', 'dockerfile_target_build', 'docker_compose_location', 'docker_compose_raw', 'docker_compose_custom_start_command', 'docker_compose_custom_build_command', 'docker_compose_domains', 'watch_paths', 'use_build_server', 'use_build_secrets', 'static_image', 'custom_nginx_configuration', 'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost', 'ip_allowlist', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age', 'connect_to_docker_network', 'force_domain_override', 'autogenerate_domain', 'is_container_label_escape_enabled', 'tags', 'is_preserve_repository_enabled', 'preview_url_template', 'max_restart_count', ...self::APPLICATION_SETTING_FIELDS];
 
         $validator = customApiValidator($request->all(), [
             'name' => ValidationPatterns::nameRules(required: false, nullable: false),
@@ -1966,6 +2026,15 @@ class ApplicationsController extends Controller
         }
         if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings)) {
             return $internalNameValidation;
+        }
+        $requestedApplication = (new Application)->forceFill(['build_pack' => $requestedBuildPack, ...$request->only(['ports_mappings', 'custom_docker_run_options'])])
+            ->setRelation('destination', $destination)
+            ->setRelation('settings', (new ApplicationSetting)->forceFill($applicationSettings));
+        if ($replicasValidation = $this->replicasValidationResponse($request, $requestedApplication)) {
+            return $replicasValidation;
+        }
+        if ($loadBalancerValidation = $this->loadBalancerValidationResponse($request, $requestedApplication)) {
+            return $loadBalancerValidation;
         }
         if ($type === 'public') {
             $validationRules = [
@@ -3655,6 +3724,7 @@ class ApplicationsController extends Controller
             new OA\Parameter(name: 'delete_volumes', in: 'query', required: false, description: 'Delete volumes.', schema: new OA\Schema(type: 'boolean', default: true)),
             new OA\Parameter(name: 'docker_cleanup', in: 'query', required: false, description: 'Run docker cleanup when the server disk usage is at or above its cleanup threshold. Skipped when a cleanup ran on the server in the last hour.', schema: new OA\Schema(type: 'boolean', default: true)),
             new OA\Parameter(name: 'delete_connected_networks', in: 'query', required: false, description: 'Delete connected networks.', schema: new OA\Schema(type: 'boolean', default: true)),
+            new OA\Parameter(name: 'delete_backups', in: 'query', required: false, description: 'Delete the storage backups, on the server and on S3.', schema: new OA\Schema(type: 'boolean', default: false)),
         ],
         responses: [
             new OA\Response(
@@ -3713,7 +3783,8 @@ class ApplicationsController extends Controller
             deleteVolumes: $request->boolean('delete_volumes', true),
             deleteConnectedNetworks: $request->boolean('delete_connected_networks', true),
             deleteConfigurations: $request->boolean('delete_configurations', true),
-            dockerCleanup: $request->boolean('docker_cleanup', true)
+            dockerCleanup: $request->boolean('docker_cleanup', true),
+            deleteBackups: $request->boolean('delete_backups', false),
         );
 
         auditLog('api.application.deleted', [
@@ -3802,6 +3873,11 @@ class ApplicationsController extends Controller
                             'limits_cpuset' => ['type' => 'string', 'nullable' => true, 'description' => 'CPU set.'],
                             'limits_cpu_shares' => ['type' => 'integer', 'description' => 'CPU shares.'],
                             'custom_labels' => ['type' => 'string', 'description' => 'Custom labels.'],
+                            'replicas' => ['type' => 'integer', 'minimum' => 1, 'maximum' => Application::MAX_REPLICAS, 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+                            'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'],
+                            'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+                            'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+                            'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'minimum' => Application::MIN_STICKY_SESSION_MAX_AGE, 'maximum' => Application::MAX_STICKY_SESSION_MAX_AGE, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
                             'custom_docker_run_options' => ['type' => 'string', 'description' => 'Custom docker run options.'],
                             'post_deployment_command' => ['type' => 'string', 'description' => 'Post deployment command.'],
                             'post_deployment_command_container' => ['type' => 'string', 'description' => 'Post deployment command container.'],
@@ -3983,7 +4059,7 @@ class ApplicationsController extends Controller
         $dnsCleanup = app(ManagedDnsRecordCleanup::class);
         $previousDnsHostnames = $dnsCleanup->hostnamesOf($application);
         $server = $application->destination->server;
-        $allowedFields = ['name', 'description', 'is_static', 'is_spa', 'is_auto_deploy_enabled', 'is_force_https_enabled', 'is_preview_deployments_enabled', 'domains', 'noindex_domains', 'git_repository', 'git_branch', 'git_commit_sha', 'git_https_username', 'git_https_password', 'docker_registry_image_name', 'docker_registry_image_tag', 'build_pack', 'static_image', 'install_command', 'build_command', 'start_command', 'ports_exposes', 'ports_mappings', 'custom_network_aliases', 'base_directory', 'publish_directory', 'health_check_enabled', 'health_check_type', 'health_check_command', 'health_check_path', 'health_check_port', 'health_check_host', 'health_check_method', 'health_check_return_code', 'health_check_scheme', 'health_check_response_text', 'health_check_interval', 'health_check_timeout', 'health_check_retries', 'health_check_start_period', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'custom_labels', 'custom_docker_run_options', 'post_deployment_command', 'post_deployment_command_container', 'pre_deployment_command', 'pre_deployment_command_container', 'watch_paths', 'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea', 'dockerfile_location', 'dockerfile_target_build', 'docker_compose_location', 'docker_compose_custom_start_command', 'docker_compose_custom_build_command', 'docker_compose_domains', 'redirect', 'instant_deploy', 'use_build_server', 'use_build_secrets', 'custom_nginx_configuration', 'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost', 'ip_allowlist', 'connect_to_docker_network', 'force_domain_override', 'is_container_label_escape_enabled', 'is_preserve_repository_enabled', 'preview_url_template', 'max_restart_count', 'github_app_uuid', 'gitea_app_uuid', 'dockerfile', ...self::APPLICATION_SETTING_FIELDS];
+        $allowedFields = ['name', 'description', 'is_static', 'is_spa', 'is_auto_deploy_enabled', 'is_force_https_enabled', 'is_preview_deployments_enabled', 'domains', 'noindex_domains', 'git_repository', 'git_branch', 'git_commit_sha', 'git_https_username', 'git_https_password', 'docker_registry_image_name', 'docker_registry_image_tag', 'build_pack', 'static_image', 'install_command', 'build_command', 'start_command', 'ports_exposes', 'ports_mappings', 'custom_network_aliases', 'base_directory', 'publish_directory', 'health_check_enabled', 'health_check_type', 'health_check_command', 'health_check_path', 'health_check_port', 'health_check_host', 'health_check_method', 'health_check_return_code', 'health_check_scheme', 'health_check_response_text', 'health_check_interval', 'health_check_timeout', 'health_check_retries', 'health_check_start_period', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'custom_labels', 'custom_docker_run_options', 'post_deployment_command', 'post_deployment_command_container', 'pre_deployment_command', 'pre_deployment_command_container', 'watch_paths', 'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea', 'dockerfile_location', 'dockerfile_target_build', 'docker_compose_location', 'docker_compose_custom_start_command', 'docker_compose_custom_build_command', 'docker_compose_domains', 'redirect', 'instant_deploy', 'use_build_server', 'use_build_secrets', 'custom_nginx_configuration', 'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost', 'ip_allowlist', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age', 'connect_to_docker_network', 'force_domain_override', 'is_container_label_escape_enabled', 'is_preserve_repository_enabled', 'preview_url_template', 'max_restart_count', 'replicas', 'github_app_uuid', 'gitea_app_uuid', 'dockerfile', ...self::APPLICATION_SETTING_FIELDS];
 
         $validationRules = [
             'name' => ValidationPatterns::nameRules(required: false, nullable: false),
@@ -4079,6 +4155,12 @@ class ApplicationsController extends Controller
         $return = $this->validateDataApplications($request, $server);
         if ($return instanceof JsonResponse) {
             return $return;
+        }
+        if ($replicasValidation = $this->replicasValidationResponse($request, $application)) {
+            return $replicasValidation;
+        }
+        if ($loadBalancerValidation = $this->loadBalancerValidationResponse($request, $application)) {
+            return $loadBalancerValidation;
         }
         $extraFields = array_diff(array_keys($request->all()), $allowedFields);
         if ($validator->fails() || ! empty($extraFields)) {
@@ -4428,7 +4510,7 @@ class ApplicationsController extends Controller
             // Must run after fqdn is filled: flags are kept only for domains the app still has.
             $application->setNoindexDomains($request->input('noindex_domains') ?? []);
         }
-        if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty('ports_exposes')) && $server->isProxyShouldRun()) {
+        if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty(['ports_exposes', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
             $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
         }
         $application->withoutAuditLogging(fn () => $application->save());
@@ -5298,6 +5380,7 @@ class ApplicationsController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 429, description: 'Deployment queue is full.'),
         ]
     )]
     public function action_deploy(Request $request)
@@ -5328,13 +5411,14 @@ class ApplicationsController extends Controller
             is_api: true,
             no_questions_asked: $instant_deploy
         );
+        if ($result['status'] === 'queue_full') {
+            return response()->json(['message' => $result['message']], 429);
+        }
         if ($result['status'] === 'skipped') {
-            return response()->json(
-                [
-                    'message' => $result['message'],
-                ],
-                200
-            );
+            return response()->json([
+                'message' => $result['message'],
+                'deployment_uuid' => $result['deployment_uuid'],
+            ], 200);
         }
 
         auditLog('api.application.deployed', [
@@ -5498,6 +5582,7 @@ class ApplicationsController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 429, description: 'Deployment queue is full.'),
         ]
     )]
     public function action_restart(Request $request)
@@ -5525,9 +5610,13 @@ class ApplicationsController extends Controller
             restart_only: true,
             is_api: true,
         );
+        if ($result['status'] === 'queue_full') {
+            return response()->json(['message' => $result['message']], 429);
+        }
         if ($result['status'] === 'skipped') {
             return response()->json([
                 'message' => $result['message'],
+                'deployment_uuid' => $result['deployment_uuid'],
             ], 200);
         }
 
@@ -6042,6 +6131,12 @@ class ApplicationsController extends Controller
             ], 404);
         }
 
+        if ($storage instanceof LocalFileVolume && $storage->is_detached_from_compose) {
+            return response()->json([
+                'message' => 'This file storage is not in the Docker Compose file anymore and cannot be updated. You can delete it: its files on the server stay.',
+            ], 422);
+        }
+
         $isReadOnly = $storage->shouldBeReadOnlyInUI();
         $editableOnlyFields = ['name', 'mount_path', 'content'];
         $requestedEditableFields = array_intersect($editableOnlyFields, array_keys($request->all()));
@@ -6460,7 +6555,8 @@ class ApplicationsController extends Controller
 
         $storage->abortIfScheduledBackupsExist();
 
-        if ($storage instanceof LocalFileVolume) {
+        // A file storage that is not in the Compose file anymore loses only its row. Its files on the server stay.
+        if ($storage instanceof LocalFileVolume && ! $storage->is_detached_from_compose) {
             $storage->deleteStorageOnServer();
         }
 
@@ -6963,7 +7059,7 @@ class ApplicationsController extends Controller
             ], 422);
         }
 
-        if (! GetRollbackImages::allows($application, $commit)) {
+        if (! GetRollbackImages::allowsRollbackTo($application, $commit)) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => ['commit' => ['The commit is not a rollback image or a successful deployment of this application.']],

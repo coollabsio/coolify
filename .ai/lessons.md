@@ -18,6 +18,7 @@
 - `sshd` keeps the login shell of an open multiplexed SSH connection. Call `SshMultiplexingHelper::removeMuxFile()` before a live test of SSH or login-shell behavior.
 - Remote command batches run in `bash -se` (`sh -se` only when the host has no bash). A command that can fail without being an error (such as `cat` of an optional file) stops the batch unless it ends with `|| true`. `Process::fake()` cannot show this, so run such a command once in a real `bash -se` on the target host.
 - SSH retries replay the full command batch. Only exit code 255 is an SSH transport failure; other exit codes come from the remote command, so do not retry them. Keep batches safe to run twice (for example `docker rm -f <name> || true` before `docker run --name <name>`).
+- With `-o LogLevel=ERROR`, ssh can exit 255 with empty stderr when sshd closes the connection before the banner (MaxStartups, PerSourcePenalties). A remote command that exits 255 without output (a PHP fatal error in `docker exec ... php artisan`) looks the same, so do not retry a silent exit 255: the retry can run the command a second time.
 - When one job timeout covers several remote steps, give each step only the time that is left of the job budget, and keep a margin below the worker timeout. If each step gets the full timeout, the worker kills the job mid-step and no `catch`/`finally` cleanup runs (leftover containers, files, and `running` rows).
 - Do not put `pkill -f "playwright run-server"` in the same shell command as other work; the pattern matches that shell and kills it. Run it as its own command.
 - Redirect browser test output to a file (`> /tmp/x.log 2>&1`); piping it (`| tail`) hangs because the Playwright server keeps the pipe open.
@@ -49,8 +50,8 @@
 
 - To prove BuildKit cache behavior, use a new Dockerfile with a unique step for each experiment and repeat each build. Old cache records can make a changed input look cached. BuildKit keys `RUN` steps on the `--add-host` names and their order, but not on the IPs.
 
-## Add dependencies through the trust gate
-- `composer require` stops until `vendor/bin/vet` records the new packages in `vet.json`. Read the package source first, then record it with `vendor/bin/vet` in a terminal (it needs a TTY). Prefer the existing dependencies (Guzzle, curl, Flysystem) over a package with a large dependency tree.
+## Add dependencies through the Composer cooldown
+- Composer holds back releases that are younger than 3 days (`config.policy.cooldown` in `composer.json`). For an urgent security fix, name only the packages that need it: `composer update vendor/package --no-cooldown`. Read the source of a new package before you add it. Prefer the existing dependencies (Guzzle, curl, Flysystem) over a package with a large dependency tree.
 
 ## Verify the complete user flow
 - Do not use a passing unit test, a successful build, or a healthy process as proof for a reported UI failure.

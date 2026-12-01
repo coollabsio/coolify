@@ -127,6 +127,53 @@ test('an admin switches a Nixpacks application to Railpack and keeps the read-on
         ->and(base64_decode($application->custom_labels))->toBe(implode("\n", generateLabelsApplication($application)));
 });
 
+function applicationWithLabelsWithoutRetry(Application $application, string $proxyType = 'TRAEFIK'): Application
+{
+    $application->destination->server->forceFill(['proxy' => ['type' => $proxyType]])->save();
+    $application->update(['fqdn' => 'https://app.example.com']);
+    $application->settings->update(['is_container_label_readonly_enabled' => true]);
+    $application = $application->fresh();
+    $labels = collect(generateLabelsApplication($application))
+        ->reject(fn (string $label): bool => str_contains($label, '.retry.attempts=') || str_contains($label, 'lb_try_duration='))
+        ->map(fn (string $label): string => str_replace(",retry-{$application->uuid}", '', $label));
+    $application->update(['custom_labels' => base64_encode($labels->implode("\n"))]);
+
+    return $application->fresh();
+}
+
+test('stored labels without retry labels are recommended for an update', function (string $proxyType) {
+    $application = applicationWithLabelsWithoutRetry(($this->makeApplication)(withBuildVariable: false), $proxyType);
+
+    expect(openRecommendationValues($application))->toBe(['use-proxy-retry']);
+})->with(['TRAEFIK', 'CADDY']);
+
+test('the retry recommendation needs read-only labels, a proxy, a domain, and no Docker Compose', function (string $case) {
+    $application = applicationWithLabelsWithoutRetry(($this->makeApplication)(withBuildVariable: false));
+    match ($case) {
+        'labels edited by hand' => $application->settings->update(['is_container_label_readonly_enabled' => false]),
+        'no proxy' => $application->destination->server->forceFill(['proxy' => ['type' => 'NONE']])->save(),
+        'docker compose' => $application->update(['build_pack' => 'dockercompose']),
+        'no domain' => $application->update(['fqdn' => null]),
+    };
+
+    expect(openRecommendationValues($application))->toBe([]);
+})->with(['labels edited by hand', 'no proxy', 'docker compose', 'no domain']);
+
+test('an admin updates the labels to add the retry labels', function () {
+    $application = applicationWithLabelsWithoutRetry(($this->makeApplication)(withBuildVariable: false));
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(Recommendations::class, ['application' => $application])
+        ->call('applyFix', 'use-proxy-retry')
+        ->assertDispatched('success');
+
+    $application = $application->fresh();
+    expect(base64_decode($application->custom_labels))->toBe(implode("\n", generateLabelsApplication($application)))
+        ->toContain("traefik.http.middlewares.retry-{$application->uuid}.retry.attempts=5")
+        ->and(openRecommendationValues($application))->toBe([]);
+});
+
 test('a dismissed recommendation leaves the open list and can be restored', function () {
     $application = ($this->makeApplication)();
     $this->actingAs($this->admin);

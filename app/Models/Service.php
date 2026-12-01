@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Exceptions\ComposeRejectedException;
 use App\Services\ContainerStatusAggregator;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ResourceStartActivity;
+use App\Support\ServiceEndpoint;
+use App\Support\ServiceEndpoints;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -87,15 +90,20 @@ class Service extends BaseModel
     ];
 
     /**
+     * Compose files that can embed credentials. Only `read:sensitive` or `root` tokens may read them.
+     */
+    public const COMPOSE_ATTRIBUTES = [
+        'docker_compose_raw',
+        'docker_compose',
+    ];
+
+    /**
      * Sensitive fields hidden by default in serialized output (toArray/toJson).
      * API controllers should call makeVisible([...]) for callers with the
      * `read:sensitive` or `root` token ability. Internal compose generators
      * must makeVisible explicitly before toArray().
      */
-    protected $hidden = [
-        'docker_compose',
-        'docker_compose_raw',
-    ];
+    protected $hidden = self::COMPOSE_ATTRIBUTES;
 
     protected function casts(): array
     {
@@ -176,7 +184,7 @@ class Service extends BaseModel
     {
         return Attribute::make(
             get: function () {
-                return $this->server->isFunctional();
+                return $this->server?->isFunctional() ?? false;
             }
         );
     }
@@ -750,30 +758,6 @@ class Service extends BaseModel
                     }
                     $fields->put('Tolgee', $data->toArray());
                     break;
-                case $image->contains('logto'):
-                    $data = collect([]);
-                    $logto_endpoint = $this->environment_variables()->where('key', 'LOGTO_ENDPOINT')->first();
-                    $logto_admin_endpoint = $this->environment_variables()->where('key', 'LOGTO_ADMIN_ENDPOINT')->first();
-                    if ($logto_endpoint) {
-                        $data = $data->merge([
-                            'Endpoint' => [
-                                'key' => data_get($logto_endpoint, 'key'),
-                                'value' => data_get($logto_endpoint, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($logto_admin_endpoint) {
-                        $data = $data->merge([
-                            'Admin Endpoint' => [
-                                'key' => data_get($logto_admin_endpoint, 'key'),
-                                'value' => data_get($logto_admin_endpoint, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    $fields->put('Logto', $data->toArray());
-                    break;
                 case $image->contains('unleash-server'):
                     $data = collect([]);
                     $admin_password = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_UNLEASH')->first();
@@ -835,6 +819,21 @@ class Service extends BaseModel
                     }
                     $fields->put('Elasticsearch', $data->toArray());
                     break;
+                case $image->contains('opensearch'):
+                    $data = collect([]);
+                    $opensearch_password = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_OPENSEARCH')->first();
+                    if ($opensearch_password) {
+                        $data = $data->merge([
+                            'Password (default user: admin)' => [
+                                'key' => data_get($opensearch_password, 'key'),
+                                'value' => data_get($opensearch_password, 'value'),
+                                'rules' => 'required',
+                                'isPassword' => true,
+                            ],
+                        ]);
+                    }
+                    $fields->put('OpenSearch', $data->toArray());
+                    break;
                 case $image->contains('directus'):
                     $data = collect([]);
                     $admin_email = $this->environment_variables()->where('key', 'ADMIN_EMAIL')->first();
@@ -887,8 +886,6 @@ class Service extends BaseModel
                     $fields->put('Supabase', $data->toArray());
                 case $image->contains(['minio', 'pgsty/silo']):
                     $data = collect([]);
-                    $console_url = $this->environment_variables()->where('key', 'MINIO_BROWSER_REDIRECT_URL')->first();
-                    $s3_api_url = $this->environment_variables()->where('key', 'MINIO_SERVER_URL')->first();
                     $admin_user = $this->environment_variables()->where('key', 'SERVICE_USER_MINIO')->first();
                     if (is_null($admin_user)) {
                         $admin_user = $this->environment_variables()->where('key', 'MINIO_ROOT_USER')->first();
@@ -898,24 +895,6 @@ class Service extends BaseModel
                         $admin_password = $this->environment_variables()->where('key', 'MINIO_ROOT_PASSWORD')->first();
                     }
 
-                    if ($console_url) {
-                        $data = $data->merge([
-                            'Console URL' => [
-                                'key' => data_get($console_url, 'key'),
-                                'value' => data_get($console_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($s3_api_url) {
-                        $data = $data->merge([
-                            'S3 API URL' => [
-                                'key' => data_get($s3_api_url, 'key'),
-                                'value' => data_get($s3_api_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
                     if ($admin_user) {
                         $data = $data->merge([
                             'Admin User' => [
@@ -940,9 +919,6 @@ class Service extends BaseModel
                     break;
                 case $image->contains('garage'):
                     $data = collect([]);
-                    $s3_api_url = $this->environment_variables()->where('key', 'GARAGE_S3_API_URL')->first();
-                    $web_url = $this->environment_variables()->where('key', 'GARAGE_WEB_URL')->first();
-                    $admin_url = $this->environment_variables()->where('key', 'GARAGE_ADMIN_URL')->first();
                     $admin_token = $this->environment_variables()->where('key', 'GARAGE_ADMIN_TOKEN')->first();
                     if (is_null($admin_token)) {
                         $admin_token = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_GARAGE')->first();
@@ -957,33 +933,6 @@ class Service extends BaseModel
                         $metrics_token = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_GARAGEMETRICS')->first();
                     }
 
-                    if ($s3_api_url) {
-                        $data = $data->merge([
-                            'S3 API URL' => [
-                                'key' => data_get($s3_api_url, 'key'),
-                                'value' => data_get($s3_api_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($web_url) {
-                        $data = $data->merge([
-                            'Web URL' => [
-                                'key' => data_get($web_url, 'key'),
-                                'value' => data_get($web_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($admin_url) {
-                        $data = $data->merge([
-                            'Admin URL' => [
-                                'key' => data_get($admin_url, 'key'),
-                                'value' => data_get($admin_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
                     if ($admin_token) {
                         $data = $data->merge([
                             'Admin Token' => [
@@ -1668,6 +1617,24 @@ class Service extends BaseModel
         return $this->getRequiredPort() !== null;
     }
 
+    /**
+     * Environment variables that the Domains page writes for the endpoints of Garage, MinIO and Logto.
+     *
+     * @return list<string>
+     */
+    public function endpointVariableKeys(): array
+    {
+        return $this->applications
+            ->reject(fn (ServiceApplication $application): bool => ServiceEndpoints::for($application) === [])
+            ->flatMap(fn (ServiceApplication $application): array => array_map(
+                fn (ServiceEndpoint $endpoint): string => $endpoint->envKey,
+                $application->serviceEndpoints(),
+            ))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function applications()
     {
         return $this->hasMany(ServiceApplication::class);
@@ -1773,6 +1740,32 @@ class Service extends BaseModel
         return service_configuration_dir()."/{$this->uuid}";
     }
 
+    /**
+     * Docker Compose must accept the generated file, or the next deployment fails with the old containers still running.
+     * Call it after parse(), in the transaction that saves the Compose file. The check is best effort: it is skipped
+     * when the server is not reachable or the SSH connection fails, so the file can still be edited.
+     *
+     * @throws ComposeRejectedException If `docker compose config` on the server rejects the generated file
+     */
+    public function ensureDockerComposeAccepted(): void
+    {
+        $server = $this->server;
+        if (! $server?->isFunctional()) {
+            return;
+        }
+        try {
+            checkComposeFileOnServer((string) $this->docker_compose, $server, $this->workdir());
+        } catch (\Throwable $e) {
+            // Only an exit code of the remote command is a rejection: 255 is an SSH failure, 124 a timeout.
+            $exitCode = $e->getCode();
+            if (! $e instanceof \RuntimeException || ! is_int($exitCode) || in_array($exitCode, [0, 124, 255], true)) {
+                return;
+            }
+
+            throw new ComposeRejectedException("Docker Compose rejected the file, so Coolify did not save it.\n{$e->getMessage()}", previous: $e);
+        }
+    }
+
     public function saveComposeConfigs()
     {
         // Guard against null or empty docker_compose
@@ -1803,6 +1796,10 @@ class Service extends BaseModel
         }
 
         $envs_from_coolify = $this->environment_variables()->get();
+        // So that Docker Compose can resolve ${COOLIFY_RESOURCE_UUID} in the compose file
+        if ($envs_from_coolify->where('key', 'COOLIFY_RESOURCE_UUID')->isEmpty()) {
+            $envs->push("COOLIFY_RESOURCE_UUID={$this->uuid}");
+        }
         $sorted = $envs_from_coolify->sortBy(function ($env) {
             if (str($env->key)->startsWith('SERVICE_')) {
                 return 1;
@@ -1854,6 +1851,31 @@ class Service extends BaseModel
     public function networks()
     {
         return getTopLevelNetworks($this);
+    }
+
+    /**
+     * The networks of this service that the proxy needs: the stack network and the external networks.
+     * Docker Compose creates the internal networks itself, with the project name as prefix.
+     *
+     * @return Collection<int, string>
+     */
+    public function proxyNetworks(): Collection
+    {
+        if ($this->networks()->isEmpty()) {
+            return collect();
+        }
+        try {
+            $topLevelNetworks = data_get(parseDockerComposeYaml($this->docker_compose_raw), 'networks', []);
+        } catch (\Exception) {
+            $topLevelNetworks = [];
+        }
+
+        return collect(is_array($topLevelNetworks) ? $topLevelNetworks : [])
+            ->filter(fn ($network) => is_array($network) && filter_var(data_get($network, 'external'), FILTER_VALIDATE_BOOLEAN))
+            ->map(fn ($network, $key) => (string) data_get($network, 'name', $key))
+            ->prepend($this->uuid)
+            ->unique()
+            ->values();
     }
 
     protected function isDeployable(): Attribute

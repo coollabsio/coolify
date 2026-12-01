@@ -109,6 +109,17 @@ it('reads compound and fractional HEALTHCHECK durations like Docker', function (
         ->and($application->health_check_retries)->toBe(4);
 });
 
+it('does not write the options that the HEALTHCHECK leaves out, so a new application keeps the column defaults', function () {
+    $application = Mockery::mock(Application::class)->makePartial();
+    $application->shouldReceive('save')->andReturnTrue();
+    $application->forceFill(['health_check_enabled' => false, 'dockerfile_target_build' => null]);
+
+    $application->parseHealthcheckFromDockerfile("FROM nginx:alpine\nHEALTHCHECK --interval=5s --timeout=2s --retries=3 CMD true", isInit: true);
+
+    expect($application->getAttributes())->not->toHaveKey('health_check_start_period')
+        ->and($application->health_check_interval)->toBe(5);
+});
+
 it('keeps the current value when a HEALTHCHECK duration is not valid', function () {
     $application = healthcheckApplication();
 

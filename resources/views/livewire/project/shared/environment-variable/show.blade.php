@@ -203,9 +203,9 @@
                                             :placeholder="$composeInfo['default'] ?? null"
                                             :availableVars="$isSharedVariable ? [] : $this->availableSharedVariables"
                                             :hasVaultSource="$this->hasSecretManagerSource()"
-                                            :projectUuid="data_get($parameters, 'project_uuid')"
-                                            :environmentUuid="data_get($parameters, 'environment_uuid')"
-                                            :serverUuid="data_get($parameters, 'server_uuid')" />
+                                            :projectUuid="$this->sharedVariableScopes['project']?->uuid"
+                                            :environmentUuid="$this->sharedVariableScopes['environment']?->uuid"
+                                            :serverUuid="$this->sharedVariableScopes['server']?->uuid" />
                                     @endif
                                 </div>
                             </div>
@@ -302,10 +302,10 @@
                             @endif
                             @if ($showBuildtime)
                                 <x-forms.listbox id="is_buildtime" label="Build time" :options="[
-                                    ['value' => true, 'label' => 'Available during build'],
+                                    ['value' => true, 'label' => 'Available during build (a change needs a rebuild)'],
                                     ['value' => false, 'label' => 'Not available during build'],
                                 ]"
-                                    helper="Make this variable available during the Docker build process. Useful for build secrets and dependencies."
+                                    helper="Make this variable available during the Docker build process. Useful for build secrets and dependencies.<br><br>A change to a build-time variable needs a new build, because the variable can change the image. A restart cannot apply it. Select <b>Not available during build</b> when only the running application reads the variable. Then a restart applies a change."
                                     :disabled="! $canUpdate" />
                             @endif
                             @if ($showRuntime)

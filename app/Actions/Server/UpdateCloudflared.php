@@ -12,7 +12,7 @@ class UpdateCloudflared
     use AsAction;
 
     /**
-     * Pulls the latest cloudflared image and recreates the container from its existing Compose file.
+     * Sets the cloudflared image of this Coolify version in the existing Compose file, pulls it, and recreates the container.
      *
      * Coolify usually reaches the server through this tunnel, so the recreate runs detached on the
      * server: the SSH session ends before the old connector stops, and the tunnel reconnects after it.
@@ -20,10 +20,12 @@ class UpdateCloudflared
     public function handle(Server $server): Activity
     {
         $directory = $this->findConfigurationDirectory($server);
+        $image = ConfigureCloudflared::IMAGE;
 
         return remote_process([
             "cd {$directory}",
-            'echo Pulling latest Cloudflare Tunnel image.',
+            "sed -i \"s#^    image: .*#    image: '{$image}'#\" docker-compose.yml",
+            'echo Pulling Cloudflare Tunnel image.',
             'docker compose pull',
             'echo Recreating the Cloudflare Tunnel container in the background. SSH through the tunnel reconnects in a few seconds.',
             "nohup setsid sh -c 'sleep 2; docker compose up -d --force-recreate --remove-orphans' > /dev/null 2>&1 < /dev/null &",

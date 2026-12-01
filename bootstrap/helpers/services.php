@@ -303,7 +303,8 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
             $workdir = $oneService->service->workdir();
             $server = $oneService->service->server;
         }
-        $fileVolumes = $oneService->fileStorages()->get();
+        // Coolify does not create or check the files of a storage that the Compose file does not mount anymore.
+        $fileVolumes = $oneService->fileStorages()->get()->reject->is_detached_from_compose;
         if ($isInit) {
             instant_remote_process(['mkdir -p -- '.escapeshellarg($workdir).' > /dev/null 2>&1 || true'], $server);
         }
@@ -362,6 +363,8 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 instant_remote_process([
                     'mkdir -p -- "$(dirname -- '.$escapedFileLocation.')"',
                     "echo '$content' | base64 -d | tee -- {$escapedFileLocation}",
+                    // Same mode as LocalFileVolume::saveStorageOnServer(): readable for a non-root container user with any umask.
+                    "chmod a+rx -- {$escapedFileLocation}",
                 ], $server);
             } elseif ($state === 'missing' && $fileVolume->is_directory && $isInit) {
                 // Does not exists (no dir or file), flagged as directory, is init
@@ -398,7 +401,7 @@ function updateCompose(ServiceApplication|ServiceDatabase $resource)
         // Switch Image
         $updatedImage = data_get_str($resource, 'image');
         $currentImage = data_get_str($dockerCompose, ['services', $name, 'image']);
-        if ($currentImage !== $updatedImage) {
+        if ($updatedImage->isNotEmpty() && $currentImage->value() !== $updatedImage->value()) {
             data_set($dockerCompose, ['services', $name, 'image'], $updatedImage->value());
             $dockerComposeRaw = Yaml::dump($dockerCompose, 10, 2);
             $resource->service->docker_compose_raw = $dockerComposeRaw;
@@ -510,18 +513,20 @@ function updateCompose(ServiceApplication|ServiceDatabase $resource)
         }
 
         if ($resource->fqdn) {
-            $firstFqdn = firstDomainFromList($resource->fqdn);
-            $url = Url::fromString($firstFqdn);
-            $port = $url->getPort();
-
-            // Same helpers as application/service parsers (COOLIFY_URL / COOLIFY_FQDN).
-            $urlValue = getFqdnWithoutPort($firstFqdn);
-            $fqdnValue = getHostWithoutPort($firstFqdn);
-
             // For each service name found in template, create BOTH SERVICE_URL and SERVICE_FQDN pairs
             foreach ($serviceNamesToProcess as $serviceInfo) {
                 $serviceName = $serviceInfo['base'];
                 $ports = array_unique($serviceInfo['ports']);
+
+                // A name with its own endpoint takes its domain, the others the first domain.
+                $firstFqdn = ($resource instanceof ServiceApplication ? $resource->endpointUrl($serviceName) : null)
+                    ?? firstDomainFromList($resource->fqdn);
+                $url = Url::fromString($firstFqdn);
+                $port = $url->getPort();
+
+                // Same helpers as application/service parsers (COOLIFY_URL / COOLIFY_FQDN).
+                $urlValue = getFqdnWithoutPort($firstFqdn);
+                $fqdnValue = getHostWithoutPort($firstFqdn);
 
                 // ALWAYS create base pair (without port)
                 $resource->service->environment_variables()->updateOrCreate([
@@ -756,7 +761,20 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
             $newResource->fill(['status' => 'exited'])->save();
 
             $sourceResource = $sourcesByName->get($newResource->name);
-            if (! $sourceResource || ! $cloneVolumeData) {
+            if (! $sourceResource) {
+                continue;
+            }
+
+            // The saved Compose file has no `content:` anymore, so parse() makes each bind a directory.
+            $sourceFilesByMount = $sourceResource->fileStorages()->get()->keyBy('mount_path');
+            foreach ($newResource->fileStorages()->get() as $fileStorage) {
+                $sourceFile = $sourceFilesByMount->get($fileStorage->mount_path);
+                if ($sourceFile) {
+                    $fileStorage->forceFill($sourceFile->only(['content', 'is_directory', 'chown', 'chmod']))->save();
+                }
+            }
+
+            if (! $cloneVolumeData) {
                 continue;
             }
 

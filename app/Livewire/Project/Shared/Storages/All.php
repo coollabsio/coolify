@@ -24,7 +24,7 @@ class All extends Component
     /**
      * Editable form state keyed by storage id.
      *
-     * @var array<int|string, array{name: string, mountPath: string, savedName: string, savedMountPath: string, isPreviewSuffixEnabled: bool, isReadOnly: bool, isShared: bool, isExternal: bool, canDeleteStale: bool, replacedExternalVolume: ?string, ignoresDriverOptions: bool, canDeleteToApplyDriverOptions: bool, usedByContainers: list<string>}>
+     * @var array<int|string, array{name: string, mountPath: string, savedName: string, savedMountPath: string, isPreviewSuffixEnabled: bool, isReadOnly: bool, isShared: bool, isExternal: bool, canDeleteStale: bool, replacedExternalVolume: ?string, replacedHostPath: ?string, ignoresDriverOptions: bool, canDeleteToApplyDriverOptions: bool, usedByContainers: list<string>}>
      */
     public array $forms = [];
 
@@ -61,7 +61,8 @@ class All extends Component
         $this->canUpdate = (bool) auth()->user()?->can('update', $this->resource);
         $this->supportsPreviewSuffix = $this->resource instanceof Application
             && $this->resource->git_based()
-            && filled($this->resource->git_repository);
+            && filled($this->resource->git_repository)
+            && ! ($this->resource->build_pack === 'dockercompose' && (int) $this->resource->compose_parsing_version < 3);
         $this->showActionsColumn = $this->canUpdate;
         $this->showBackupAction = $this->resource instanceof Application
             || $this->resource instanceof ServiceApplication
@@ -186,13 +187,8 @@ class All extends Component
             "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
         ]);
 
+        // The PR suffix is a Coolify setting, so it can change also on a volume that is read-only here.
         $storage = $this->findStorageOrFail($storageId);
-        if ($storage->shouldBeReadOnlyInUI()) {
-            $this->dispatch('error', 'This volume is read-only.');
-
-            return;
-        }
-
         $storage->is_preview_suffix_enabled = (bool) $this->forms[$storageId]['isPreviewSuffixEnabled'];
         $changedFields = auditChangedFields($storage);
         $storage->save();
@@ -214,7 +210,7 @@ class All extends Component
         }
 
         $storageId = (int) explode('.', $key)[0];
-        if ($storageId > 0 && isset($this->forms[$storageId]) && ! $this->forms[$storageId]['isReadOnly']) {
+        if ($storageId > 0 && isset($this->forms[$storageId]) && $this->canUpdate) {
             $this->instantSave($storageId);
         }
     }
@@ -311,6 +307,7 @@ class All extends Component
                     && ! $storage->isDeclaredInCompose(),
                 'canDeleteToApplyDriverOptions' => $this->canUpdate && $ignoresDriverOptions,
                 'replacedExternalVolume' => $this->isComposeOrService ? $storage->replacedExternalComposeVolume() : null,
+                'replacedHostPath' => $this->isComposeOrService ? $storage->replacedComposeHostPath() : null,
                 'ignoresDriverOptions' => $ignoresDriverOptions,
                 'usedByContainers' => [],
             ];
@@ -333,7 +330,7 @@ class All extends Component
             ? $this->resource->destination->server
             : $this->resource->service->server;
         try {
-            $output = (string) instant_remote_process(["docker ps -a --no-trunc --format '{{.Names}} {{.Mounts}}'"], $server, false, maxAttempts: 1);
+            $output = (string) instant_remote_process([remoteCommandWithTimeout("docker ps -a --no-trunc --format '{{.Names}} {{.Mounts}}'", 30)], $server, false, timeout: 45, maxAttempts: 1);
         } catch (\Throwable) {
             return;
         }

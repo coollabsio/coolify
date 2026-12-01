@@ -61,6 +61,13 @@ class Storage extends Component
 
     public string $activeTab = 'volumes';
 
+    /**
+     * The tabs whose panes are rendered. The view shows the active pane, so a loaded tab opens without a request.
+     *
+     * @var list<string>
+     */
+    public array $loadedTabs = [];
+
     public int $cachedVolumeCount = 0;
 
     public int $cachedFileCount = 0;
@@ -68,7 +75,7 @@ class Storage extends Component
     public int $cachedDirectoryCount = 0;
 
     /**
-     * External Compose volumes that this resource mounts as written. They have no storage entry,
+     * External Compose volumes that this resource mounts as written and that have no storage entry yet,
      * so the page shows them read-only (see loadExternalVolumes()).
      *
      * @var list<array{key: string, dockerName: string, service: string, mountPaths: list<string>}>
@@ -107,8 +114,9 @@ class Storage extends Component
         $this->loadFileStorageMetaCounts();
         $this->loadExternalVolumes();
         $this->activeTab = $this->resolveDefaultTab();
+        $this->loadedTabs = [$this->activeTab];
         $this->fileStorage = collect();
-        $this->loadFileStorageForActiveTab();
+        $this->loadFileStorageForLoadedTabs();
         $this->name = $this->generateDefaultVolumeName();
     }
 
@@ -127,21 +135,54 @@ class Storage extends Component
         $this->loadVolumeCount();
         $this->loadFileStorageMetaCounts();
         $this->loadExternalVolumes();
-        $this->loadFileStorageForActiveTab();
+        $this->loadFileStorageForLoadedTabs();
 
-        if ($this->activeTab === 'volumes' && $hadVolumes && $this->cachedVolumeCount > 0) {
+        if (in_array('volumes', $this->loadedTabs, true) && $hadVolumes && $this->cachedVolumeCount > 0) {
             $this->dispatch('refreshVolumeList')->to(StorageList::class);
         }
     }
 
     public function setActiveTab(string $tab): void
     {
-        if (! in_array($tab, ['volumes', 'files', 'directories'], true)) {
+        if (! $this->openTab($tab)) {
             return;
         }
 
+        $this->loadFileStorageForLoadedTabs();
+    }
+
+    /**
+     * Renders the pane of a tab without showing it, so the tab opens at once later. The tabs call it on hover.
+     */
+    public function preloadTab(string $tab): void
+    {
+        if (! $this->isTab($tab) || in_array($tab, $this->loadedTabs, true)) {
+            $this->skipRender();
+
+            return;
+        }
+
+        $this->loadedTabs[] = $tab;
+        $this->loadFileStorageForLoadedTabs();
+    }
+
+    private function openTab(string $tab): bool
+    {
+        if (! $this->isTab($tab)) {
+            return false;
+        }
+
         $this->activeTab = $tab;
-        $this->loadFileStorageForActiveTab();
+        if (! in_array($tab, $this->loadedTabs, true)) {
+            $this->loadedTabs[] = $tab;
+        }
+
+        return true;
+    }
+
+    private function isTab(string $tab): bool
+    {
+        return in_array($tab, ['volumes', 'files', 'directories'], true);
     }
 
     private function resolveDefaultTab(): string
@@ -168,7 +209,8 @@ class Storage extends Component
 
     /**
      * Loads the external volumes that the current Compose file of the resource declares and that the
-     * resource mounts as written. Coolify does not manage these volumes, so they have no storage entry.
+     * resource mounts as written and that have no storage entry yet. A deployment gives them an external
+     * storage entry (see saveComposeExternalVolumeStorage()), and the volume list shows it.
      *
      * Not included:
      * - an external volume for which the resource still has the old storage entry with the generated
@@ -198,10 +240,14 @@ class Storage extends Component
             return;
         }
 
-        $storageNames = $this->resource->persistentStorages()->pluck('name')->all();
+        $storages = $this->resource->persistentStorages()->get(['name', 'mount_path', 'is_external']);
+        $storageNames = $storages->pluck('name')->all();
+        $externalMountPaths = $storages->where('is_external', true)->pluck('mount_path')->all();
         $this->externalVolumes = collect(composeExternalVolumeMounts($compose))
             ->when($serviceName !== null, fn ($mounts) => $mounts->where('service', $serviceName))
             ->reject(fn (array $mount): bool => in_array("{$uuid}_".Str::slug($mount['key'], '-'), $storageNames, true))
+            // A deployment gives the volume an external storage entry, which the volume list shows with its backup.
+            ->reject(fn (array $mount): bool => array_diff(array_map(fn (string $path): string => str($path)->start('/')->value(), $mount['mountPaths']), $externalMountPaths) === [])
             ->values()
             ->all();
     }
@@ -216,27 +262,26 @@ class Storage extends Component
     }
 
     /**
-     * Load full file/directory mounts only for the active tab (content only on files).
+     * Loads the file and directory mounts of the loaded tabs. Only the files tab loads file content.
      */
-    private function loadFileStorageForActiveTab(): void
+    private function loadFileStorageForLoadedTabs(): void
     {
-        if ($this->activeTab === 'volumes') {
-            // Keep snapshot small while the volumes tab is shown.
+        $loadsFiles = in_array('files', $this->loadedTabs, true);
+        $loadsDirectories = in_array('directories', $this->loadedTabs, true);
+        if (! $loadsFiles && ! $loadsDirectories) {
+            // Keep the snapshot small while only the volumes tab is loaded.
             $this->fileStorage = collect();
 
             return;
         }
 
         $query = $this->resource->fileStorages();
-
-        if ($this->activeTab === 'files') {
-            $query->where('is_directory', false);
-        } else {
-            $query->where('is_directory', true);
+        if (! $loadsFiles || ! $loadsDirectories) {
+            $query->where('is_directory', $loadsDirectories);
         }
 
         $this->fileStorage = $query->get()->each(function (LocalFileVolume $fs): void {
-            if ($this->activeTab !== 'files') {
+            if ($fs->is_directory) {
                 $fs->content = null;
 
                 return;
@@ -325,7 +370,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $volume);
             $this->existingVolumes = array_values(array_diff($this->existingVolumes, [$name]));
             $this->clearForm();
-            $this->activeTab = 'volumes';
+            $this->openTab('volumes');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'Volume added successfully');
@@ -379,7 +424,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $fileVolume);
 
             $this->clearForm();
-            $this->activeTab = 'files';
+            $this->openTab('files');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'File mount added successfully');
@@ -414,7 +459,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $hostFileVolume);
 
             $this->clearForm();
-            $this->activeTab = 'files';
+            $this->openTab('files');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'Host file mount added successfully');
@@ -455,7 +500,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $directoryVolume);
 
             $this->clearForm();
-            $this->activeTab = 'directories';
+            $this->openTab('directories');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'Directory mount added successfully');

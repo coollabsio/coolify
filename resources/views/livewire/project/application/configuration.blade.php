@@ -17,7 +17,7 @@
                 <livewire:project.application.domains :application="$application" />
             @elseif ($currentRoute === 'project.application.maintenance')
                 <livewire:project.shared.maintenance :resource="$application" />
-            @elseif ($currentRoute === 'project.application.swarm' && $application->destination->server->isSwarm())
+            @elseif ($currentRoute === 'project.application.swarm' && $application->destination?->server?->isSwarm())
                 <livewire:project.application.swarm :application="$application" />
             @elseif ($currentRoute === 'project.application.advanced')
                 <livewire:project.application.advanced :application="$application" />
@@ -28,7 +28,8 @@
                 <livewire:project.service.storage :resource="$application" />
             @elseif ($currentRoute === 'project.application.source' && $application->git_based())
                 <livewire:project.application.source :application="$application" />
-            @elseif ($currentRoute === 'project.application.servers')
+            @elseif ($currentRoute === 'project.application.scaling')
+                <livewire:project.application.scaling :application="$application" />
                 <livewire:project.shared.destination :resource="$application" />
             @elseif ($currentRoute === 'project.application.scheduled-tasks.show')
                 <livewire:project.shared.scheduled-task.all :resource="$application" />

@@ -1,4 +1,7 @@
 <nav wire:poll.10000ms="checkStatus" class="w-full max-w-none">
+    @php
+        $stopProgress = \App\Support\StopProgress::of($database);
+    @endphp
     @teleport('#resource-star-slot-mobile')
         <livewire:star-toggle :resource="$database" :wire:key="'star-mobile-'.$database->getMorphClass().'-'.$database->uuid" />
     @endteleport
@@ -75,7 +78,7 @@
                         {{ $database->name }}
                     </h1>
                     <div class="relative flex w-full min-w-0 items-center gap-2">
-                        <x-status-summary :status="$database->status" title="Database status"
+                        <x-status-summary :stop-progress="$stopProgress" :status="$database->status" title="Database status"
                             :healthcheck-url="route('project.database.healthcheck', $parameters)" />
                         @if ($isDeploymentProgress)
                             <x-deploying-indicator label="Working" />
@@ -88,7 +91,7 @@
             </div>
 
             <div class="shrink-0">
-                @if ($database->destination->server->isFunctional())
+                @if ($database->server_status)
                     @can('manage', $database)
                         <x-split-action id="database-mobile-actions">
                             @if (! $databaseStatus->startsWith('exited'))
@@ -125,7 +128,7 @@
                     @if ($isDeploymentProgress)
                         <x-deploying-indicator label="Working" size="md" />
                     @endif
-                    @if ($database->destination->server->isFunctional())
+                    @if ($database->server_status)
                         @can('manage', $database)
                             <x-split-action id="database-desktop-actions">
                                 @if (! $databaseStatus->startsWith('exited'))
@@ -159,7 +162,7 @@
 
     </div>
 
-    @if ($database->destination->server->isFunctional())
+    @if ($database->server_status)
         <div class="hidden" aria-hidden="true">
             <x-modal-confirmation title="Confirm Database Restart?" buttonTitle="Restart"
                 submitAction="restartEvent" :actions="[
