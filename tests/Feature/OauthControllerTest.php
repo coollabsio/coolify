@@ -4,6 +4,7 @@ use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
 use App\Models\User;
+use App\Services\Auth\OauthIdentityIssuer;
 use App\Services\Auth\OauthLoginService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -879,13 +880,67 @@ it('allows OAuth user creation through global registration or the OIDC user crea
     'oidc, registration on, oidc user creation off' => ['oidc', true, false, true],
 ]);
 
-it('registers a new user from an unverified provider email when registration is enabled', function (string $provider, array $rawClaims) {
+it('does not register a new user from an unverified provider email by default', function (string $provider, array $rawClaims) {
     InstanceSettings::findOrFail(0)->update(['is_registration_enabled' => true]);
     $setting = OauthSetting::updateOrCreate(['provider' => $provider], [
         'client_id' => 'client-id',
         'client_secret' => 'client-secret',
         'base_url' => 'https://auth.example.com',
         'enabled' => true,
+    ]);
+
+    expect(fn () => app(OauthLoginService::class)->login($provider, (object) [
+        'email' => 'new-user@example.com',
+        'name' => 'New User',
+        'id' => 'new-provider-id',
+        'user' => $rawClaims,
+    ], $setting))->toThrow(HttpException::class, 'OAuth provider did not verify the email address');
+
+    expect(User::whereEmail('new-user@example.com')->exists())->toBeFalse()
+        ->and(OauthIdentity::count())->toBe(0);
+    $this->assertGuest();
+})->with([
+    'authentik default email scope' => ['authentik', ['email_verified' => false]],
+    'discord unverified' => ['discord', ['verified' => false]],
+    'gitlab unconfirmed' => ['gitlab', ['confirmed_at' => null]],
+    'zitadel without claim' => ['zitadel', []],
+]);
+
+it('keeps signing in an existing identity that has an unverified provider email', function () {
+    $setting = OauthSetting::updateOrCreate(['provider' => 'discord'], [
+        'client_id' => 'client-id',
+        'client_secret' => 'client-secret',
+        'enabled' => true,
+    ]);
+    $user = User::factory()->create(['email' => 'existing@example.com']);
+    OauthIdentity::create([
+        'user_id' => $user->id,
+        'provider' => 'discord',
+        'issuer' => OauthIdentityIssuer::forSetting($setting),
+        'provider_user_id' => 'existing-provider-id',
+        'email' => 'existing@example.com',
+        'raw_claims' => ['verified' => false],
+    ]);
+
+    $loggedIn = app(OauthLoginService::class)->login('discord', (object) [
+        'email' => 'existing@example.com',
+        'name' => 'Existing User',
+        'id' => 'existing-provider-id',
+        'user' => ['verified' => false],
+    ], $setting);
+
+    expect($loggedIn->is($user))->toBeTrue();
+    $this->assertAuthenticatedAs($user);
+});
+
+it('registers a new user from an unverified provider email when the provider allows it', function (string $provider, array $rawClaims) {
+    InstanceSettings::findOrFail(0)->update(['is_registration_enabled' => true]);
+    $setting = OauthSetting::updateOrCreate(['provider' => $provider], [
+        'client_id' => 'client-id',
+        'client_secret' => 'client-secret',
+        'base_url' => 'https://auth.example.com',
+        'enabled' => true,
+        'require_email_verified' => false,
     ]);
 
     $user = app(OauthLoginService::class)->login($provider, (object) [
@@ -910,6 +965,7 @@ it('tells a new user with an unverified provider email that registration is disa
         'client_secret' => 'client-secret',
         'base_url' => 'https://auth.example.com',
         'enabled' => true,
+        'require_email_verified' => false,
     ]);
 
     expect(fn () => app(OauthLoginService::class)->login('authentik', (object) [
