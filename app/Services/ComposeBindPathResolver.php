@@ -10,6 +10,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
+use Throwable;
 
 class ComposeBindPathResolver
 {
@@ -20,7 +21,7 @@ class ComposeBindPathResolver
             $workdir = $resource->workdir();
             $server ??= $resource->destination->server;
             $composeFile ??= $workdir.'/docker-compose.yaml';
-            $serviceName = null;
+            $serviceName = self::applicationServiceName($resource, $volume, $server);
             $projectName = $resource->settings->is_raw_compose_deployment_enabled ? null : $resource->uuid;
             if (! $resource->settings->is_raw_compose_deployment_enabled && ! $resource->settings->is_preserve_repository_enabled) {
                 /** The helper container uses a deployment-specific project directory for `up`. Before the first deployment, use the workdir. */
@@ -89,6 +90,39 @@ class ComposeBindPathResolver
         }
 
         return self::pathFromConfig($config, $serviceName, $volume->mount_path);
+    }
+
+    /**
+     * Application storages do not record their Compose service. Find the one service that mounts the stored source
+     * at the target in the deployed Compose file, so other services with the same target do not make it ambiguous.
+     */
+    private static function applicationServiceName(Application $application, LocalFileVolume $volume, Server $server): ?string
+    {
+        try {
+            $services = data_get(Yaml::parse((string) $application->docker_compose), 'services');
+        } catch (Throwable) {
+            return null;
+        }
+        if (! is_array($services)) {
+            return null;
+        }
+
+        $sources = array_unique([(string) $volume->fs_path, devHostDockerPath($server, (string) $volume->fs_path)]);
+        $names = [];
+        foreach ($services as $name => $service) {
+            foreach (is_array($service) ? ($service['volumes'] ?? []) : [] as $mount) {
+                if (is_string($mount)) {
+                    $parsed = parseDockerVolumeString($mount);
+                    $mount = ['source' => $parsed['source']->value(), 'target' => $parsed['target']->value()];
+                }
+                if (is_array($mount) && ($mount['target'] ?? null) === $volume->mount_path && in_array($mount['source'] ?? null, $sources, true)) {
+                    $names[] = (string) $name;
+                }
+            }
+        }
+        $names = array_values(array_unique($names));
+
+        return count($names) === 1 ? $names[0] : null;
     }
 
     public static function pathFromConfig(mixed $config, ?string $serviceName, string $target): string

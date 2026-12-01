@@ -205,6 +205,29 @@ test('one bind source mounted by several services resolves once', function () {
     expect(fn () => ComposeBindPathResolver::pathFromConfig($config, null, '/etc/localtime'))->toThrow(RuntimeException::class);
 });
 
+test('an application storage resolves through the service that mounts its source when services share the target', function () {
+    $application = regressionComposeApplication("services:\n  web:\n    image: alpine\n", [
+        'docker_compose' => "services:\n  web:\n    image: alpine\n    volumes:\n      - '\${A:-/srv/a}:/data'\n  worker:\n    image: alpine\n    volumes:\n      - { type: bind, source: '\${B:-/srv/b}', target: /data }\n",
+        'docker_compose_custom_start_command' => 'docker compose up -d',
+    ]);
+    $volume = LocalFileVolume::create([
+        'fs_path' => '${B:-/srv/b}',
+        'mount_path' => '/data',
+        'is_directory' => true,
+        'resource_id' => $application->id,
+        'resource_type' => $application->getMorphClass(),
+    ]);
+    fakeComposeConfig([
+        'web' => ['volumes' => [['type' => 'bind', 'source' => '/srv/a', 'target' => '/data']]],
+        'worker' => ['volumes' => [['type' => 'bind', 'source' => '/srv/b', 'target' => '/data']]],
+    ]);
+
+    expect(ComposeBindPathResolver::resolve($volume))->toBe('/srv/b');
+
+    $volume->update(['fs_path' => '/srv/unknown']);
+    expect(fn () => ComposeBindPathResolver::resolve($volume->fresh()))->toThrow(RuntimeException::class);
+});
+
 test('the resolver supports custom start commands and applications without a finished deployment', function () {
     $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n", [
         'docker_compose_custom_start_command' => 'docker compose up -d',
