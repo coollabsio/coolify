@@ -762,9 +762,7 @@ class ServicesController extends Controller
                     ],
                 ], 422);
             }
-            parseDockerComposeYaml($dockerComposeRaw);
-
-            // Validate for command injection BEFORE saving to database
+            // Also rejects invalid YAML. Validate BEFORE saving to database.
             try {
                 validateDockerComposeForInjection($dockerComposeRaw);
             } catch (\Exception $e) {
@@ -1312,9 +1310,7 @@ class ServicesController extends Controller
                     ],
                 ], 422);
             }
-            parseDockerComposeYaml($dockerComposeRaw);
-
-            // Validate for command injection BEFORE saving to database
+            // Also rejects invalid YAML. Validate BEFORE saving to database.
             try {
                 validateDockerComposeForInjection($dockerComposeRaw);
             } catch (\Exception $e) {
