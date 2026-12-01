@@ -3370,10 +3370,12 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         $target = null;
                         $content = null;
                         $isDirectory = false;
+                        $mode = null;
                         if (is_string($volume)) {
                             $parsed = parseDockerVolumeString($volume);
                             $source = $parsed['source'];
                             $target = $parsed['target'];
+                            $mode = $parsed['mode'];
                             if (composeShortSyntaxIsBind($source, $savedService, $savedService->service->uuid)) {
                                 $type = str('bind');
                                 // By default, we cannot determine if the bind is a directory or not, so we set it to directory
@@ -3445,7 +3447,7 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                             $name = "{$savedService->service->uuid}_{$slugWithoutUuid}";
                             if (is_string($volume)) {
                                 $source = $name;
-                                $volume = "$source:$target";
+                                $volume = "$source:$target".($mode ? ":$mode" : '');
                             } elseif (is_array($volume)) {
                                 data_set($volume, 'source', $name);
                             }
