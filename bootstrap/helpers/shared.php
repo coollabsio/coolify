@@ -4971,6 +4971,8 @@ function defaultNginxConfiguration(string $type = 'static'): string
     if ($type === 'spa') {
         return <<<'NGINX'
 server {
+    absolute_redirect off;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
@@ -4995,10 +4997,12 @@ NGINX;
     } else {
         return <<<'NGINX'
 server {
+    absolute_redirect off;
+
     location / {
         root /usr/share/nginx/html;
         index index.html index.htm;
-        try_files $uri $uri.html $uri/index.html $uri/index.htm $uri/ =404;
+        try_files $uri $uri.html $uri/ =404;
     }
 
     # Handle 404 errors
