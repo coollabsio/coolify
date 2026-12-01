@@ -539,6 +539,11 @@ class ServiceAdapter implements ResourceAdapter
                 $values['fqdn'] = implode(',', $domains);
                 $managedDomains[] = $application->name;
             }
+            // Without a mapping in the file, the stored one stays. A null mapping lets the parser import the endpoint
+            // URLs from their variables, which would replace the domains of the file.
+            if (! array_key_exists('domain_endpoints', $entry)) {
+                $values['domain_endpoints'] = $application->domain_endpoints ?? ($domains === [] ? null : []);
+            }
             $application->forceFill($values)->save();
         }
         $service->forceFill(['config_meta' => $managedDomains === [] ? null : ['managed_domains' => $managedDomains]])->saveQuietly();
