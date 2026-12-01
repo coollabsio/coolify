@@ -56,7 +56,7 @@ function imageScanningPage(): Testable
 function fakeScannerPreparation(array $overrides = []): void
 {
     $outputs = array_merge([
-        'prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 0",
+        'prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 0",
         'db-update' => 'coolify-scan-exit db-update 0',
         'disk' => "coolify-scan-exit disk-db 0 1000\ncoolify-scan-exit disk-sboms 0 234",
         'db-status' => "coolify-scan-exit db-status 0 90\ncoolify-scan-payload\n".json_encode(['built' => '2026-10-25T08:15:00Z', 'valid' => true]),
@@ -436,7 +436,7 @@ describe('prepare image scanner job', function () {
             }
 
             return Process::result(output: str_contains(remoteProcessScript($process), 'docker pull')
-                ? "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 0"
+                ? "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 0"
                 : '');
         });
 
@@ -456,7 +456,7 @@ describe('prepare image scanner job', function () {
     });
 
     it('marks a failed storage setup and stops before the database update', function () {
-        fakeScannerPreparation(['prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 1"]);
+        fakeScannerPreparation(['prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 1"]);
 
         (new PrepareImageScannerJob($this->server))->handle();
 

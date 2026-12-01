@@ -9,7 +9,7 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 const SCANNER_TEST_RUN_ID = 'run1234abcd';
-const SCANNER_TEST_INIT_IMAGE = 'alpine@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f';
+const SCANNER_TEST_INIT_IMAGE = 'regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5';
 const SCANNER_TEST_HEX = 'aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999';
 
 beforeEach(function () {
@@ -81,7 +81,7 @@ function scannerUnwrapped(array $commands): array
  */
 function scannerDockerRuns(array $commands): array
 {
-    return array_values(array_filter(scannerUnwrapped($commands), fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, SCANNER_TEST_INIT_IMAGE)));
+    return array_values(array_filter(scannerUnwrapped($commands), fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, 'db-volume')));
 }
 
 it('runs syft with one worker and without file metadata, so a large image fits in the memory limit', function () {
@@ -175,7 +175,7 @@ it('gives the work directory to the scanner user before a container uses it', fu
     $chown = "chown -R 65534:65534 '/data/coolify/image-scans/tmp-".SCANNER_TEST_RUN_ID."'";
 
     foreach (scannerCommandLists($this->commands) as $name => $commands) {
-        $run = collect($commands)->search(fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, SCANNER_TEST_INIT_IMAGE));
+        $run = collect($commands)->search(fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, 'db-volume'));
         if ($run === false) {
             continue;
         }
@@ -195,7 +195,7 @@ it('pins scanner images by digest', function () {
 
     expect($all)->toContain("'anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'")
         ->toContain("'anchore/grype@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea'")
-        ->toContain("'regclient/regctl@sha256:45b57933c2b67bb1e280b4baaa220ef1ab212c81268ab19589fa1e83719c7c82'")
+        ->toContain("'regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5'")
         ->not->toMatch('/(syft|grype|regctl):latest/');
 });
 

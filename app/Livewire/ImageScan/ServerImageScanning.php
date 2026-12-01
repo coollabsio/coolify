@@ -248,8 +248,8 @@ class ServerImageScanning extends Component
             ),
             'prepareState' => is_string($state) ? $state : null,
             'failedStep' => is_string($failedStep) ? $failedStep : null,
-            'registries' => collect(config('constants.image_scan.images'))
-                ->map(fn (array $image) => ImageRef::parse($image['repo'])->registry)
+            'registries' => collect(array_keys(config('constants.image_scan.images')))
+                ->map(fn (string $tool) => ImageRef::parse(ScannerCommands::image($tool))->registry)
                 ->unique()
                 ->implode(', '),
             'diskUsed' => $diskUsed !== null ? formatBytes($diskUsed, 1) : null,
