@@ -100,6 +100,31 @@ it('rejects uploads when the temporary uploads use the whole directory budget', 
     expect(uploadedTemporaryFiles())->toBe(['livewire-tmp/existing.bin']);
 });
 
+it('counts uploads in progress against the directory budget', function () {
+    Cache::put('livewire-uploads:reserved', LimitLivewireUploads::MAX_DIRECTORY_BYTES, now()->addMinutes(5));
+
+    $this->actingAs($this->user)
+        ->postJson(defaultUploadUrl(), ['files' => [UploadedFile::fake()->create('small.bin', 100)]])
+        ->assertStatus(507);
+
+    expect(uploadedTemporaryFiles())->toBe([]);
+});
+
+it('releases the reservation after an upload and refunds the budget of a failed upload', function () {
+    $key = 'livewire-uploads:user:'.$this->user->id;
+
+    $this->actingAs($this->user)
+        ->postJson(defaultUploadUrl(), ['files' => [UploadedFile::fake()->create('big.bin', 13000)]])
+        ->assertUnprocessable();
+    expect((int) Cache::get($key))->toBe(0)
+        ->and((int) Cache::get('livewire-uploads:reserved'))->toBe(0);
+
+    $this->postJson(defaultUploadUrl(), ['files' => [UploadedFile::fake()->create('small.bin', 100)]])
+        ->assertOk();
+    expect((int) Cache::get($key))->toBe(100 * 1024)
+        ->and((int) Cache::get('livewire-uploads:reserved'))->toBe(0);
+});
+
 it('deletes temporary uploads older than an hour', function () {
     $disk = FileUploadConfiguration::storage();
     $disk->put('livewire-tmp/old.bin', 'old');

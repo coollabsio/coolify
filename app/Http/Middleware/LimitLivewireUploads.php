@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -18,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class LimitLivewireUploads
 {
-    /** Bytes that one user may upload in one hour. */
+    /** Bytes that one user may upload in one hour after the last upload. */
     public const USER_BYTES_PER_HOUR = 1024 * 1024 * 1024;
 
     /** Bytes that all temporary uploads together may use. */
@@ -26,6 +27,9 @@ class LimitLivewireUploads
 
     /** Bytes that must stay free on the disk for the database, Redis, and Docker. */
     public const MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024;
+
+    /** Cache key with the bytes of uploads that passed the checks and are not stored yet. */
+    private const RESERVED_KEY = 'livewire-uploads:reserved';
 
     public static function signedUploadUrl(int $maxKilobytes): string
     {
@@ -54,22 +58,46 @@ class LimitLivewireUploads
             ->sum(fn (UploadedFile $file) => (int) $file->getSize());
 
         $budgetKey = 'livewire-uploads:user:'.$request->user()->id;
-        if ((int) Cache::get($budgetKey, 0) + $incomingBytes > self::USER_BYTES_PER_HOUR) {
-            abort(429, 'Upload limit reached. Try again later.');
+        self::reserve($budgetKey, $incomingBytes);
+
+        $successful = false;
+        try {
+            $response = $next($request);
+            $successful = $response->isSuccessful();
+
+            return $response;
+        } finally {
+            Cache::decrement(self::RESERVED_KEY, $incomingBytes);
+            if (! $successful) {
+                Cache::decrement($budgetKey, $incomingBytes);
+            }
         }
+    }
 
-        if (! self::hasRoomFor($incomingBytes)) {
-            abort(507, 'Not enough free disk space for uploads.');
+    /**
+     * Checks the limits and reserves the incoming bytes in one locked step, so that concurrent uploads see each other.
+     */
+    private static function reserve(string $budgetKey, int $incomingBytes): void
+    {
+        try {
+            Cache::lock(self::RESERVED_KEY.':lock', 30)->block(10, function () use ($budgetKey, $incomingBytes) {
+                $userBytes = max(0, (int) Cache::get($budgetKey, 0));
+                if ($userBytes + $incomingBytes > self::USER_BYTES_PER_HOUR) {
+                    abort(429, 'Upload limit reached. Try again later.');
+                }
+
+                $reservedBytes = max(0, (int) Cache::get(self::RESERVED_KEY, 0));
+                if (! self::hasRoomFor($reservedBytes + $incomingBytes)) {
+                    abort(507, 'Not enough free disk space for uploads.');
+                }
+
+                // put() also sets the expiry again and clears a negative value that a late release left behind.
+                Cache::put($budgetKey, $userBytes + $incomingBytes, now()->addHour());
+                Cache::put(self::RESERVED_KEY, $reservedBytes + $incomingBytes, now()->addMinutes(FileUploadConfiguration::maxUploadTime()));
+            });
+        } catch (LockTimeoutException) {
+            abort(429, 'Too many uploads at the same time. Try again later.');
         }
-
-        $response = $next($request);
-
-        if ($response->isSuccessful()) {
-            Cache::add($budgetKey, 0, now()->addHour());
-            Cache::increment($budgetKey, $incomingBytes);
-        }
-
-        return $response;
     }
 
     private static function hasRoomFor(int $incomingBytes): bool
