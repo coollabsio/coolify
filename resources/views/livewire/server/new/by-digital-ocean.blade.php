@@ -137,10 +137,9 @@
                                 :placeholder="count($digitalOceanSshKeys) ? 'Select SSH keys' : 'No account keys found'"
                                 :options="collect($digitalOceanSshKeys)->map(fn ($sshKey) => ['value' => $sshKey['id'], 'label' => $sshKey['name'] ?? $sshKey['fingerprint']])->values()->all()" />
 
-                            <div class="grid gap-3 lg:grid-cols-2">
-                                <x-forms.checkbox id="enable_ipv6" label="Enable IPv6" fullWidth />
-                                <x-forms.checkbox id="monitoring" label="Enable DigitalOcean monitoring"
-                                    fullWidth />
+                            <div class="grid justify-items-start gap-3 lg:grid-cols-2">
+                                <x-forms.checkbox id="enable_ipv6" label="Enable IPv6" />
+                                <x-forms.checkbox id="monitoring" label="Enable DigitalOcean monitoring" />
                             </div>
 
                             <div class="border-t border-neutral-200 pt-4 dark:border-white/[0.08]">

@@ -21,9 +21,9 @@ it('renders password input with Alpine-managed visibility state', function () {
         ->toContain('input-with-password-toggle')
         ->toContain('password-toggle')
         ->toContain('z-10')
-        // Visible state uses reicon eye-off2 (distinct path start).
+        // Visible state uses reicon eye-off2.
         ->toContain("x-show=\"type === 'text'\"")
-        ->toContain('M2.53033 1.46967')
+        ->toContain('#eye-off2"')
         ->not->toContain('changePasswordFieldType');
 });
 
@@ -66,7 +66,7 @@ it('resets password visibility on success event for env-var-input', function () 
         ->toContain('x-bind:type="type"')
         ->toContain('input-with-password-toggle')
         ->toContain('password-toggle')
-        ->toContain('M2.53033 1.46967');
+        ->toContain('#eye-off2"');
 });
 
 it('renders env var password input before visibility toggle in tab order', function () {
