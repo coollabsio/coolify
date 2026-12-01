@@ -199,6 +199,9 @@ class ServerTransferBundle
             $commonName = $certificate['common_name'] ?? null;
             if ($commonName !== null && $commonName !== '' && ! SslHelper::isValidCommonName($commonName)) {
                 $errors[] = "The ssl_certificates.{$i}.common_name is not a valid certificate name.";
+            } elseif (is_string($commonName) && $commonName !== '' && ! ($certificate['is_ca_certificate'] ?? false) && ! SslHelper::isValidSubjectAlternativeName('DNS:'.$commonName)) {
+                // A server certificate also gets its common name as a DNS name.
+                $errors[] = "The ssl_certificates.{$i}.common_name must be a valid DNS name for a server certificate.";
             }
             $alternativeNames = $certificate['subject_alternative_names'] ?? null;
             if ($alternativeNames !== null && ! (is_array($alternativeNames) && array_is_list($alternativeNames))) {
