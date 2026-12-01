@@ -149,6 +149,24 @@ describe('POST /api/v1/security/keys', function () {
             ->postJson('/api/v1/security/keys', ['private_key' => base64_encode($this->keyMaterial)])
             ->assertCreated();
     });
+
+    test('a "0" description is saved instead of the default', function () {
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->bearerToken)
+            ->postJson('/api/v1/security/keys', ['private_key' => $this->keyMaterial, 'description' => '0']);
+
+        $response->assertCreated();
+        $key = PrivateKey::query()->where('uuid', $response->json('uuid'))->first();
+        expect($key->description)->toBe('0');
+    });
+
+    test('an empty description gets the default', function () {
+        $response = $this->withHeader('Authorization', 'Bearer '.$this->bearerToken)
+            ->postJson('/api/v1/security/keys', ['private_key' => $this->keyMaterial, 'description' => '']);
+
+        $response->assertCreated();
+        $key = PrivateKey::query()->where('uuid', $response->json('uuid'))->first();
+        expect($key->description)->toBe('Created by Coolify via API');
+    });
 });
 
 test('unchanged legacy keys can be renamed before normalization', function (bool $whitespace) {
