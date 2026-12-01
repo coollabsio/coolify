@@ -6,6 +6,7 @@ use App\Models\ApplicationPreview;
 use App\Models\EnvironmentVariable;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\ManagedDnsRecordReference;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -2876,6 +2877,43 @@ function markServicePartsRemovedFromCompose(Service $resource, Collection $usedP
     }
 }
 
+/**
+ * Moves the domains of a container that was renamed in the compose file to its new name. A container counts as
+ * renamed when, for its image without the tag, this parse added exactly one application and removed exactly one.
+ * The managed DNS records move with the domains, so deleting the removed part does not release them.
+ *
+ * @param  list<int>  $applicationIdsBefore
+ * @param  list<int>  $activeApplicationIdsBefore
+ */
+function moveDomainsOfRenamedServiceApplications(Service $resource, array $applicationIdsBefore, array $activeApplicationIdsBefore): void
+{
+    $applications = $resource->applications()->get();
+    $imageOf = fn (ServiceApplication $application): string => (string) preg_replace('/:[^\/:]+$/', '', (string) $application->image);
+    $added = $applications->filter(fn (ServiceApplication $application): bool => ! in_array($application->id, $applicationIdsBefore, true))->groupBy($imageOf);
+    $removed = $applications->filter(fn (ServiceApplication $application): bool => $application->is_removed_from_compose
+        && in_array($application->id, $activeApplicationIdsBefore, true))->groupBy($imageOf);
+
+    foreach ($added as $image => $newApplications) {
+        $oldApplications = $removed->get($image);
+        if ($newApplications->count() !== 1 || $oldApplications?->count() !== 1 || blank($oldApplications->first()->fqdn)) {
+            continue;
+        }
+
+        $old = $oldApplications->first();
+        $new = $newApplications->first();
+        $domainColumns = [
+            'fqdn', 'domain_port_overrides', 'domain_endpoints', 'noindex_domains', 'domain_dns_statuses', 'redirect',
+            'is_force_https_enabled', 'is_permanent_redirect_enabled', 'traefik_certificate_resolver',
+        ];
+        $new->forceFill(collect($domainColumns)->mapWithKeys(fn (string $column): array => [$column => $old->{$column}])->all())->save();
+        $old->forceFill(['fqdn' => null, 'domain_port_overrides' => null, 'domain_endpoints' => null, 'noindex_domains' => null, 'domain_dns_statuses' => null])->save();
+        ManagedDnsRecordReference::query()
+            ->where('resource_type', $old->getMorphClass())
+            ->where('resource_id', $old->id)
+            ->update(['resource_id' => $new->id]);
+    }
+}
+
 function serviceParser(Service $resource): Collection
 {
     $resource->resetComposeVolumeWarnings();
@@ -2944,6 +2982,8 @@ function serviceParser(Service $resource): Collection
 
     $allMagicEnvironments = collect([]);
     $usedServiceParts = collect([]);
+    $applicationIdsBefore = $resource->applications()->pluck('id')->all();
+    $activeApplicationIdsBefore = $resource->applications()->where('is_removed_from_compose', false)->pluck('id')->all();
     $mountedFileStorages = collect([]);
     // Presave services
     foreach ($services as $serviceName => $service) {
@@ -2969,6 +3009,7 @@ function serviceParser(Service $resource): Collection
         $usedServiceParts->push($savedService);
     }
     markServicePartsRemovedFromCompose($resource, $usedServiceParts);
+    moveDomainsOfRenamedServiceApplications($resource, $applicationIdsBefore, $activeApplicationIdsBefore);
     foreach ($services as $serviceName => $service) {
         $predefinedPort = null;
         $magicEnvironments = collect([]);
@@ -3002,6 +3043,11 @@ function serviceParser(Service $resource): Collection
 
         // convert environment variables to one format
         $environment = convertToKeyValueCollection($environment);
+
+        // Each magic URL name with its own endpoint takes its domain from it below.
+        if ($savedService instanceof ServiceApplication) {
+            $savedService->importServiceEndpoints();
+        }
 
         // Add Coolify defined environments
         $allEnvironments = $resource->environment_variables()->get(['key', 'value']);
@@ -3067,8 +3113,8 @@ function serviceParser(Service $resource): Collection
                     $fqdn = generateFqdn(server: $server, random: "$fqdnFor-$uuid", parserVersion: $resource->compose_parsing_version);
                     $url = generateUrl($server, "$fqdnFor-$uuid");
                 } elseif ($isServiceApplication) {
-                    // FQDN may be a comma-separated list; use the first entry (same as updateCompose).
-                    $firstFqdn = firstDomainFromList($savedService->fqdn);
+                    // FQDN may be a comma-separated list; use the endpoint of the name, else the first entry (same as updateCompose).
+                    $firstFqdn = $savedService->endpointUrl($serviceName) ?? firstDomainFromList($savedService->fqdn);
                     $fqdn = getFqdnWithoutPort($firstFqdn);
                     $url = $fqdn;
                 } else {
@@ -3783,11 +3829,14 @@ function serviceParser(Service $resource): Collection
             $coolifyEnvironments->put('COOLIFY_CONTAINER_NAME', "{$containerName}");
         }
 
-        if ($savedService->serviceType()) {
-            $fqdns = generateServiceSpecificFqdns($savedService);
-        } else {
-            $fqdns = collect(data_get($savedService, 'fqdns'))->filter();
+        if ($savedService instanceof ServiceApplication) {
+            $savedService->importServiceEndpoints();
+            // The environment above holds the values from before the sync; references stay references.
+            $syncedEndpointValues = collect($savedService->syncServiceEndpointVariables())
+                ->filter(fn (string $value, string $key): bool => $environment->has($key) && ! str((string) $environment->get($key))->startsWith('$'));
+            $environment = $environment->merge($syncedEndpointValues);
         }
+        $fqdns = collect(data_get($savedService, 'fqdns'))->filter();
         // Flags live on the ServiceApplication; a ServiceDatabase has no domains.
         $noindexDomains = $savedService instanceof ServiceApplication
             ? $savedService->noindexDomains()
