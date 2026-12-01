@@ -46,6 +46,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use JsonException;
 use Spatie\Url\Url;
@@ -2173,6 +2174,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 validateDockerComposeForInjection($compose);
             } catch (Exception $e) {
                 $problem = "is not safe to use, so Coolify did not load it. {$e->getMessage()}";
+            }
+        }
+        if ($problem === null) {
+            try {
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this->application, $this->application->docker_compose_raw, $compose, denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $problem = "was not loaded. {$e->getMessage()}";
             }
         }
         if ($problem !== null) {

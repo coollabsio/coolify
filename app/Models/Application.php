@@ -36,6 +36,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -352,7 +353,7 @@ class Application extends BaseModel
         });
         static::saving(function ($application) {
             if ($application->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
             $payload = [];
             if ($application->isDirty('fqdn')) {
@@ -3089,6 +3090,14 @@ class Application extends BaseModel
         if ($composeFileContent) {
             try {
                 validateDockerComposeForInjection($composeFileContent);
+                // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $this->docker_compose_location = $initialDockerComposeLocation;
+                $this->base_directory = $initialBaseDirectory;
+                $this->save();
+
+                throw new DeploymentException(e("Coolify did not load the Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}). {$e->getMessage()}"));
             } catch (\Exception $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;

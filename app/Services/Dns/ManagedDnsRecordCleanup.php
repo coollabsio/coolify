@@ -6,8 +6,10 @@ use App\Enums\ManagedDnsDeletionResult;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Models\ServiceApplication;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
@@ -350,7 +352,35 @@ class ManagedDnsRecordCleanup
     }
 
     /**
-     * Live applications, previews and service applications (any team) that use the hostname, except the given resource keys.
+     * True when Coolify created the provider record (owned, and the provider comment still proves it) and no resource
+     * other than the given ones references the record or uses the hostname, in any team.
+     *
+     * @param  array<int, Model>  $resources
+     */
+    public function isUnusedCoolifyRecord(DnsProviderZone $zone, string $providerRecordId, ?string $currentComment, string $hostname, array $resources): bool
+    {
+        if ($resources === []) {
+            return false;
+        }
+
+        $record = ManagedDnsRecord::query()->with('references.resource')
+            ->where('dns_provider_zone_id', $zone->id)
+            ->where('provider_record_id', $providerRecordId)
+            ->first();
+        if ($record === null || ! $record->owned || $currentComment !== $record->ownershipComment()) {
+            return false;
+        }
+
+        $resourceKeys = array_map(fn (Model $resource): string => $resource->getMorphClass().'|'.$resource->getKey(), $resources);
+        $usedByOtherResource = $record->references->contains(fn (ManagedDnsRecordReference $reference): bool => $reference->resource !== null
+            && ! in_array($reference->resource_type.'|'.$reference->resource_id, $resourceKeys, true));
+
+        return ! $usedByOtherResource && $this->resourcesUsingHostname($hostname, $resourceKeys)->isEmpty();
+    }
+
+    /**
+     * Live applications, previews and service applications (any team, also outside the actor's access grants) that use
+     * the hostname, except the given resource keys.
      *
      * @param  array<int, string>  $exceptKeys  "morph-class|id" keys
      * @return Collection<int, Model>
@@ -364,7 +394,7 @@ class ManagedDnsRecordCleanup
             ->orWhereRaw('LOWER(docker_compose_domains) LIKE ?', [$pattern]));
 
         return collect()
-            ->concat(Application::query()->where($matchesFqdnOrCompose)->get())
+            ->concat(Application::withoutGlobalScope(VisibleThroughAccessGrants::class)->where($matchesFqdnOrCompose)->get())
             ->concat(ApplicationPreview::query()->where($matchesFqdnOrCompose)->get())
             ->concat(ServiceApplication::query()->whereRaw('LOWER(fqdn) LIKE ?', [$pattern])->get())
             ->reject(fn (Model $resource): bool => in_array($resource->getMorphClass().'|'.$resource->getKey(), $exceptKeys, true))
