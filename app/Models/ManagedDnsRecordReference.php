@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -18,8 +19,12 @@ class ManagedDnsRecordReference extends Model
         return $this->belongsTo(ManagedDnsRecord::class, 'managed_dns_record_id');
     }
 
+    /**
+     * The resource in any project of the team, also outside the access grants of the actor: DNS decisions must see
+     * every resource that uses the record.
+     */
     public function resource(): MorphTo
     {
-        return $this->morphTo();
+        return $this->morphTo()->withoutGlobalScope(VisibleThroughAccessGrants::class);
     }
 }
