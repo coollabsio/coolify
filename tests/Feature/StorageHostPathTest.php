@@ -465,3 +465,20 @@ test('a failed conversion keeps the storage type that is on the server', functio
     'to file' => ['convertToFile', true],
     'to directory' => ['convertToDirectory', false],
 ]);
+
+test('a read-only mount cannot be converted', function (string $action, bool $isDirectory) {
+    $volume = storageHostPathFileVolume('/srv/zz/app.conf', $isDirectory ? null : 'listen 80;', $isDirectory);
+    $this->application->update([
+        'docker_compose_raw' => "services:\n  web:\n    image: nginx\n    volumes:\n      - /srv/zz/app.conf:{$volume->mount_path}:ro\n",
+    ]);
+
+    Livewire::test(FileStorage::class, ['fileStorage' => $volume->fresh()])
+        ->call($action)
+        ->assertDispatched('error');
+
+    expect($volume->fresh()->is_directory)->toBe($isDirectory);
+    storageHostPathAssertNoDelete();
+})->with([
+    'to file' => ['convertToFile', true],
+    'to directory' => ['convertToDirectory', false],
+]);

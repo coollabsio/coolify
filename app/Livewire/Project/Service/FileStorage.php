@@ -186,6 +186,7 @@ class FileStorage extends Component
         try {
             $this->authorize('update', $this->resource);
             $this->abortIfDetachedFromCompose();
+            $this->abortIfReadOnly();
 
             if ($this->fileStorage->is_host_file) {
                 throw new \Exception('Host file mounts are bind-only and cannot be converted.');
@@ -232,6 +233,7 @@ class FileStorage extends Component
         try {
             $this->authorize('update', $this->resource);
             $this->abortIfDetachedFromCompose();
+            $this->abortIfReadOnly();
 
             if ($this->fileStorage->scheduledBackups()->exists()) {
                 throw new \RuntimeException('Delete this directory backup schedule and its archives before converting it to a file.');
@@ -397,6 +399,13 @@ class FileStorage extends Component
     {
         if ($this->isDetachedFromCompose) {
             throw new \RuntimeException('This storage is not in the Docker Compose file anymore. Coolify does not change its files on the server.');
+        }
+    }
+
+    private function abortIfReadOnly(): void
+    {
+        if ($this->fileStorage->shouldBeReadOnlyInUI()) {
+            throw new \RuntimeException('Read-only storage cannot be converted. Its files stay on the server.');
         }
     }
 

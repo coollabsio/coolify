@@ -110,7 +110,7 @@
                                     </x-slot:trigger>
                                 </x-modal-confirmation>
                             @endif
-                            @if (!$isDetachedFromCompose && !$fileStorage->is_host_file)
+                            @if (!$isReadOnly && !$fileStorage->is_host_file)
                                 @if ($fileStorage->is_directory)
                                     <x-modal-confirmation buttonFullWidth :ignoreWire="false" title="Confirm Directory Conversion to File?"
                                         submitAction="convertToFile" :actions="[
