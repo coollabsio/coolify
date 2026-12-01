@@ -54,6 +54,16 @@ it('does not load a new shared variable reference from the repository without a 
     expect($this->application->fresh()->docker_compose_raw)->toBe(STORED_COMPOSE_WITHOUT_REFERENCE);
 });
 
+it('does not load a shared variable reference hidden with YAML escapes without a logged-in user', function () {
+    $escaped = "services:\n  web:\n    image: nginx:alpine\n    environment:\n      API_TOKEN: \"\\u007b\\u007bteam.TEAM_KEY\\u007d\\u007d\"\n";
+    Process::fake(fn ($process) => Process::result(output: str_contains(implode(' ', (array) remoteProcessScript($process)), 'git ls-tree') ? $escaped : ''));
+
+    expect(fn () => $this->application->loadComposeFile())
+        ->toThrow(DeploymentException::class, 'adds a reference to the shared variable team.TEAM_KEY, and no user is logged in');
+
+    expect($this->application->fresh()->docker_compose_raw)->toBe(STORED_COMPOSE_WITHOUT_REFERENCE);
+});
+
 it('loads a shared variable reference from the repository that the stored Compose file already has', function () {
     $this->application->forceFill(['docker_compose_raw' => REPOSITORY_COMPOSE_WITH_REFERENCE])->saveQuietly();
 

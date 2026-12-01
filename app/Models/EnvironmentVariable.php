@@ -797,6 +797,49 @@ class EnvironmentVariable extends BaseModel
     }
 
     /**
+     * Rejects new shared variable references in a Docker Compose file, like authorizeAddedSharedVariableReferencesIn().
+     * The parser resolves references in the decoded YAML values, so escapes such as "\u007b" are decoded first.
+     *
+     * @throws ValidationException
+     */
+    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false): void
+    {
+        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser);
+    }
+
+    /**
+     * The raw Compose text, followed by every string key and value of the decoded YAML. Shared variable
+     * references in this text are the references that the parser can resolve.
+     */
+    public static function composeReferenceText(?string $compose): ?string
+    {
+        if (blank($compose)) {
+            return $compose;
+        }
+
+        try {
+            $decoded = parseDockerComposeYaml($compose);
+        } catch (\Throwable) {
+            return $compose;
+        }
+
+        $strings = [];
+        $collect = function (mixed $node) use (&$collect, &$strings): void {
+            if (is_string($node)) {
+                $strings[] = $node;
+            } elseif (is_array($node)) {
+                foreach ($node as $key => $value) {
+                    $collect($key);
+                    $collect($value);
+                }
+            }
+        };
+        $collect($decoded);
+
+        return implode("\n", [$compose, ...$strings]);
+    }
+
+    /**
      * True when the user is an admin who can read team and server variables, but the API token of the request
      * is limited to selected projects, environments, or resources.
      */

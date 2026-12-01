@@ -353,7 +353,7 @@ class Application extends BaseModel
         });
         static::saving(function ($application) {
             if ($application->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
             $payload = [];
             if ($application->isDirty('fqdn')) {
@@ -3091,7 +3091,7 @@ class Application extends BaseModel
             try {
                 validateDockerComposeForInjection($composeFileContent);
                 // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($this, $this->docker_compose_raw, $composeFileContent, 'docker_compose_raw', denyWithoutUser: true);
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true);
             } catch (ValidationException $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;

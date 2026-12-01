@@ -2178,7 +2178,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
         if ($problem === null) {
             try {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($this->application, $this->application->docker_compose_raw, $compose, 'docker_compose_raw', denyWithoutUser: true);
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this->application, $this->application->docker_compose_raw, $compose, denyWithoutUser: true);
             } catch (ValidationException $e) {
                 $problem = "was not loaded. {$e->getMessage()}";
             }
