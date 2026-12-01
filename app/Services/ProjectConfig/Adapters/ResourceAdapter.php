@@ -35,8 +35,8 @@ interface ResourceAdapter
     /** @return Collection<int, Model> resources without a config_key, never `id = 0` */
     public function unkeyed(Environment $environment): Collection;
 
-    /** The desired entry in the same normalized form as read(): name filled, defaults dropped. */
-    public function canonical(string $key, array $desired): array;
+    /** The desired entry in the same normalized form as read(): name filled, defaults dropped. $current is the stored resource that the key matches. */
+    public function canonical(string $key, array $desired, ?Model $current = null): array;
 
     /** The resource in file form, normalized, with `type`. */
     public function read(Model $resource, ApplyContext $ctx): array;

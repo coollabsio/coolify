@@ -150,7 +150,7 @@
                                 <article role="button" tabindex="0" :aria-label="'Configure ' + application.name"
                                     @click="setType(application.id)" @keydown.enter.self.prevent="setType(application.id)"
                                     @keydown.space.self.prevent="setType(application.id)"
-                                    class="group flex cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                                    class="group flex cursor-pointer transition-colors"
                                     :class="viewClasses.item">
                                     <div class="flex min-w-0 items-start gap-3" :class="viewClasses.header">
                                         <div
@@ -198,7 +198,7 @@
                                 <article role="button" tabindex="0" :aria-label="'Configure ' + application.name"
                                     @click="setType(application.id)" @keydown.enter.self.prevent="setType(application.id)"
                                     @keydown.space.self.prevent="setType(application.id)"
-                                    class="group flex cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                                    class="group flex cursor-pointer transition-colors"
                                     :class="viewClasses.item">
                                     <div class="flex min-w-0 items-start gap-3" :class="viewClasses.header">
                                         <div
@@ -250,7 +250,7 @@
                                 <article role="button" tabindex="0" :aria-label="'Configure ' + database.name"
                                     @click="setType(database.id)" @keydown.enter.self.prevent="setType(database.id)"
                                     @keydown.space.self.prevent="setType(database.id)"
-                                    class="group flex cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                                    class="group flex cursor-pointer transition-colors"
                                     :class="viewClasses.item">
                                     <div class="flex min-w-0 items-center gap-3" :class="viewClasses.header">
                                         <div
@@ -335,7 +335,7 @@
                                     @click="setType('one-click-service-' + service.id)"
                                     @keydown.enter.self.prevent="setType('one-click-service-' + service.id)"
                                     @keydown.space.self.prevent="setType('one-click-service-' + service.id)"
-                                    class="group flex cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                                    class="group flex cursor-pointer transition-colors"
                                 :class="viewClasses.item">
                                     <div class="flex min-w-0 items-start gap-3" :class="viewClasses.header">
                                         <div
@@ -808,22 +808,24 @@
         <div x-data="{ selecting: false }">
             <div class="mb-4">
                 <h2 class="text-[15px]! font-semibold!">Select a PostgreSQL image</h2>
-                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Use PostgreSQL 18 unless the workload
+                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Use PostgreSQL 19 unless the workload
                     needs bundled extensions.</p>
             </div>
             <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:18-alpine'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 18 <span
-                                class="ml-1 rounded-full bg-coollabs/10 px-2 py-0.5 text-[10px] font-medium text-coollabs dark:bg-brand/15 dark:text-brand-light">Default</span>
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:19-alpine'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 19 <span
+                                    class="ml-1 rounded-full bg-coollabs/10 px-2 py-0.5 text-[10px] font-medium text-coollabs dark:bg-brand/15 dark:text-brand-light">Default</span>
+                            </div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PostgreSQL is a powerful, open-source object-relational database system (no extensions).
+                            </div>
                         </div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            PostgreSQL is a powerful, open-source object-relational database system (no extensions).
-                        </div>
-                    </div>
+                    </button>
                     <a href="https://hub.docker.com/_/postgres/" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -835,16 +837,18 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:17-alpine'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 17</div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            PostgreSQL is a powerful, open-source object-relational database system (no extensions).
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:18-alpine'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 18</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PostgreSQL is a powerful, open-source object-relational database system (no extensions).
+                            </div>
                         </div>
-                    </div>
+                    </button>
                     <a href="https://hub.docker.com/_/postgres/" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -856,16 +860,18 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:16-alpine'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 16</div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            PostgreSQL is a powerful, open-source object-relational database system (no extensions).
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:17-alpine'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 17</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PostgreSQL is a powerful, open-source object-relational database system (no extensions).
+                            </div>
                         </div>
-                    </div>
+                    </button>
                     <a href="https://hub.docker.com/_/postgres/" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -877,16 +883,41 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('supabase/postgres:17.11.0.018'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">Supabase PostgreSQL</div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            Supabase is a modern, open-source alternative to PostgreSQL with lots of extensions.
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgres:16-alpine'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PostgreSQL 16</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PostgreSQL is a powerful, open-source object-relational database system (no extensions).
+                            </div>
                         </div>
-                    </div>
+                    </button>
+                    <a href="https://hub.docker.com/_/postgres/" target="_blank"
+                        @click.stop
+                        class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
+                        title="View documentation">
+                        <svg class="w-4 h-4 text-neutral-600 dark:text-neutral-400" fill="none"
+                            stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </a>
+                </div>
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('supabase/postgres:17.11.0.018'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">Supabase PostgreSQL</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                Supabase is a modern, open-source alternative to PostgreSQL with lots of extensions.
+                            </div>
+                        </div>
+                    </button>
                     <a href="https://github.com/supabase/postgres" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -898,18 +929,20 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgis/postgis:18-3.7-alpine'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">PostGIS <span
-                                class="ml-1 text-[10px] font-medium text-amber-600 dark:text-amber-300">AMD only</span>
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('postgis/postgis:18-3.7-alpine'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PostGIS <span
+                                    class="ml-1 text-[10px] font-medium text-amber-600 dark:text-amber-300">AMD only</span>
+                            </div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PostGIS is a PostgreSQL extension for geographic objects.
+                            </div>
                         </div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            PostGIS is a PostgreSQL extension for geographic objects.
-                        </div>
-                    </div>
+                    </button>
                     <a href="https://github.com/postgis/docker-postgis" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -921,16 +954,18 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('pgvector/pgvector:pg18'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">PGVector 18</div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            PGVector is a PostgreSQL extension for vector data types.
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('pgvector/pgvector:pg18'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PGVector 18</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PGVector is a PostgreSQL extension for vector data types.
+                            </div>
                         </div>
-                    </div>
+                    </button>
                     <a href="https://github.com/pgvector/pgvector" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -942,16 +977,18 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('pgvector/pgvector:pg17'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">PGVector 17</div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            PGVector is a PostgreSQL extension for vector data types.
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('pgvector/pgvector:pg17'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">PGVector 17</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                PGVector is a PostgreSQL extension for vector data types.
+                            </div>
                         </div>
-                    </div>
+                    </button>
                     <a href="https://github.com/pgvector/pgvector" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -974,17 +1011,19 @@
                     and configuration.</p>
             </div>
             <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('valkey/valkey:9-alpine'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">Valkey 9 <span
-                                class="ml-1 rounded-full bg-coollabs/10 px-2 py-0.5 text-[10px] font-medium text-coollabs dark:bg-brand/15 dark:text-brand-light">Default</span></div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            An open-source (BSD) fork of Redis from the Linux Foundation. It works with all Redis clients.
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('valkey/valkey:9-alpine'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">Valkey 9 <span
+                                    class="ml-1 rounded-full bg-coollabs/10 px-2 py-0.5 text-[10px] font-medium text-coollabs dark:bg-brand/15 dark:text-brand-light">Default</span></div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                An open-source (BSD) fork of Redis from the Linux Foundation. It works with all Redis clients.
+                            </div>
                         </div>
-                    </div>
+                    </button>
                     <a href="https://hub.docker.com/r/valkey/valkey/" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
@@ -996,16 +1035,18 @@
                         </svg>
                     </a>
                 </div>
-                <div class="group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
-                    :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
-                    x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('redis:8'))"
-                    :disabled="selecting">
-                    <div class="flex flex-col">
-                        <div class="text-[13px] font-semibold text-black dark:text-fg">Redis 8</div>
-                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                            The original in-memory key-value store.
+                <div class="relative">
+                    <button type="button" class="group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
+                        :class="{ 'cursor-pointer': !selecting, 'cursor-not-allowed opacity-50': selecting }"
+                        x-on:click="!selecting && (selecting = true, $wire.setDatabaseImage('redis:8'))"
+                        :disabled="selecting">
+                        <div class="flex flex-col">
+                            <div class="text-[13px] font-semibold text-black dark:text-fg">Redis 8</div>
+                            <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                                The original in-memory key-value store.
+                            </div>
                         </div>
-                    </div>
+                    </button>
                     <a href="https://hub.docker.com/_/redis/" target="_blank"
                         @click.stop
                         class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"

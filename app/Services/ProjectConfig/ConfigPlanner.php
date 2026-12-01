@@ -130,7 +130,7 @@ class ConfigPlanner
             if (! StorageBackups::managedBy($desired)) {
                 unset($currentValues['storage_backups']);
             }
-            $differences = ConfigDiff::between($currentValues, $adapter->canonical($key, $desired));
+            $differences = ConfigDiff::between($currentValues, $adapter->canonical($key, $desired, $model));
             foreach ($differences as $difference) {
                 $changes[] = $this->fieldChange($adapter, $key, $difference);
             }
