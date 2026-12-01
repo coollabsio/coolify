@@ -61,7 +61,8 @@ class All extends Component
         $this->canUpdate = (bool) auth()->user()?->can('update', $this->resource);
         $this->supportsPreviewSuffix = $this->resource instanceof Application
             && $this->resource->git_based()
-            && filled($this->resource->git_repository);
+            && filled($this->resource->git_repository)
+            && ! ($this->resource->build_pack === 'dockercompose' && (int) $this->resource->compose_parsing_version < 3);
         $this->showActionsColumn = $this->canUpdate;
         $this->showBackupAction = $this->resource instanceof Application
             || $this->resource instanceof ServiceApplication
