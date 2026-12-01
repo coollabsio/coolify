@@ -5770,7 +5770,7 @@ class ApplicationsController extends Controller
             'storage_id' => $storage->id,
             'storage_type' => $request->type,
             'mount_path' => $storage->mount_path ?? null,
-        ], ValidationPatterns::volumeMountPathMessages());
+        ]);
 
         return response()->json($this->exposeFileStorageContentIfAllowed($storage));
     }
@@ -5854,7 +5854,7 @@ class ApplicationsController extends Controller
             'is_directory' => 'boolean',
             'is_host_file' => 'boolean',
             'fs_path' => 'string',
-        ]);
+        ], ValidationPatterns::volumeMountPathMessages());
 
         $allAllowedFields = ['type', 'name', 'mount_path', 'content', 'is_directory', 'is_host_file', 'fs_path'];
         $extraFields = array_diff(array_keys($request->all()), $allAllowedFields);
