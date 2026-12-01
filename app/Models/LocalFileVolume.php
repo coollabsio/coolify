@@ -754,21 +754,7 @@ class LocalFileVolume extends BaseModel
                         $target = data_get($volume, 'target');
                     }
 
-                    if ((string) $target !== $this->mount_path || ! sourceIsLocal(str((string) $source))) {
-                        continue;
-                    }
-
-                    $sourceDirectory = str($this->composeSourceDirectory());
-                    $fsPath = normalizeUnixPath($this->fs_path);
-                    if (normalizeUnixPath(legacyReplaceLocalSource(str((string) $source), $sourceDirectory)->value()) === $fsPath) {
-                        return true;
-                    }
-                    try {
-                        $resolvedSource = replaceLocalSource(str((string) $source), $sourceDirectory)->value();
-                    } catch (\Throwable) {
-                        continue;
-                    }
-                    if (normalizeUnixPath($resolvedSource) === $fsPath) {
+                    if ((string) $target === $this->mount_path && $this->isComposeSourceOfThisFile((string) $source)) {
                         return true;
                     }
                 }
@@ -778,6 +764,27 @@ class LocalFileVolume extends BaseModel
         }
 
         return false;
+    }
+
+    /**
+     * True when the Compose bind source resolves to the host path of this storage.
+     */
+    protected function isComposeSourceOfThisFile(string $source): bool
+    {
+        if (! sourceIsLocal(str($source))) {
+            return false;
+        }
+
+        $sourceDirectory = str($this->composeSourceDirectory());
+        $fsPath = normalizeUnixPath($this->fs_path);
+        if (normalizeUnixPath(legacyReplaceLocalSource(str($source), $sourceDirectory)->value()) === $fsPath) {
+            return true;
+        }
+        try {
+            return normalizeUnixPath(replaceLocalSource(str($source), $sourceDirectory)->value()) === $fsPath;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     // Accessor for convenient access
@@ -819,10 +826,21 @@ class LocalFileVolume extends BaseModel
             // An application mounts files from all its Compose services; a service part only from its own.
             $resource = $this->resource;
             if ($resource instanceof Application) {
+                // Two Compose services can mount different host files at the same target, so prefer the
+                // mounts of this source. A source that Coolify cannot resolve (a variable) matches by target only.
                 $compose = $resource->docker_compose_raw ? parseDockerComposeYaml($resource->docker_compose_raw) : [];
-                $volumes = collect(data_get($compose, 'services', []))
-                    ->flatMap(fn ($service) => (array) data_get($service, 'volumes', []))
-                    ->all();
+                $allVolumes = collect(data_get($compose, 'services', []))
+                    ->flatMap(fn ($service) => (array) data_get($service, 'volumes', []));
+                $sourceVolumes = $allVolumes->filter(function ($volume) {
+                    try {
+                        $source = is_string($volume) ? data_get(parseDockerVolumeString($volume), 'source') : data_get($volume, 'source');
+                    } catch (\Throwable) {
+                        return false;
+                    }
+
+                    return $this->isComposeSourceOfThisFile((string) $source);
+                });
+                $volumes = ($sourceVolumes->isNotEmpty() ? $sourceVolumes : $allVolumes)->all();
             } else {
                 $service = $this->service;
                 if (! $service || ! method_exists($service, 'service')) {
