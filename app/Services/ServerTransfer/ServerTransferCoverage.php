@@ -17,6 +17,8 @@ use App\Models\DnsProviderZone;
 use App\Models\DockerCleanupExecution;
 use App\Models\EmailNotificationSettings;
 use App\Models\Environment;
+use App\Models\EnvironmentConfigLink;
+use App\Models\EnvironmentConfigRevision;
 use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -35,12 +37,14 @@ use App\Models\LocalPersistentVolume;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
 use App\Models\NotificationThrottle;
+use App\Models\NtfyNotificationSettings;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
 use App\Models\PersonalAccessToken;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ProjectSetting;
+use App\Models\ProxyConfigurationVersion;
 use App\Models\PushoverNotificationSettings;
 use App\Models\ResourceLink;
 use App\Models\S3Storage;
@@ -59,6 +63,7 @@ use App\Models\ServerSetting;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use App\Models\ServiceTemplateRevision;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\SlackNotificationSettings;
 use App\Models\SslCertificate;
@@ -112,9 +117,9 @@ final class ServerTransferCoverage
         ManagedDnsRecord::class => ['managed_dns_records.*'],
         ManagedDnsRecordReference::class => ['managed_dns_records.*.references.*'],
         SecretManagerLink::class => [
-            'projects.*.environments.*.applications.*.secret_manager_link',
-            'projects.*.environments.*.databases.*.secret_manager_link',
-            'projects.*.environments.*.services.*.secret_manager_link',
+            'projects.*.environments.*.applications.*.secret_manager_links.*',
+            'projects.*.environments.*.databases.*.secret_manager_links.*',
+            'projects.*.environments.*.services.*.secret_manager_links.*',
         ],
         SslCertificate::class => ['ssl_certificates.*'],
         ImageScanPolicy::class => ['image_scan_policies.*'],
@@ -271,7 +276,7 @@ final class ServerTransferCoverage
             'environment_id' => self::LINKED, 'destination_type' => self::LINKED, 'destination_id' => self::LINKED,
             'source_type' => self::LINKED, 'source_id' => self::LINKED, 'private_key_id' => self::LINKED,
         ],
-        ApplicationSetting::class => ['application_id' => self::LINKED],
+        ApplicationSetting::class => ['application_id' => self::LINKED, 'has_unlinked_config_file' => self::RUNTIME],
         ApplicationPreview::class => [
             'application_id' => self::LINKED, 'last_online_at' => self::RUNTIME, 'domain_dns_statuses' => self::RUNTIME,
             'restart_count' => self::RUNTIME, 'restart_limit_reached' => self::RUNTIME, 'last_restart_at' => self::RUNTIME,
@@ -282,7 +287,7 @@ final class ServerTransferCoverage
             'resource_type' => self::LINKED, 'resource_id' => self::LINKED, 'standalone_sqlite_id' => self::LINKED,
             'container_id' => 'Not used: only listed in $fillable.',
         ],
-        LocalFileVolume::class => ['resource_type' => self::LINKED, 'resource_id' => self::LINKED],
+        LocalFileVolume::class => ['resource_type' => self::LINKED, 'resource_id' => self::LINKED, 'variable_fs_path' => self::RUNTIME],
         ScheduledTask::class => [
             'team_id' => self::TEAM, 'application_id' => self::LINKED, 'service_id' => self::LINKED,
             'consecutive_failures' => self::RUNTIME, 'failing_since' => self::RUNTIME,
@@ -359,6 +364,8 @@ final class ServerTransferCoverage
         Team::class => 'Instance-wide: the target imports into one of its own teams.',
         AiConversation::class => 'Team data, not server data: AI assistant conversations stay on the source instance.',
         AiProviderCredential::class => 'Team data, not server data: AI provider keys stay on the source instance.',
+        EnvironmentConfigLink::class => 'The coolify.json link belongs to the environment on the source instance; link the environment again on the target.',
+        EnvironmentConfigRevision::class => 'History of the coolify.json link of the source instance.',
         User::class => 'Instance-wide: users are not moved with a server.',
         TeamInvitation::class => 'Team data, not server data.',
         Subscription::class => 'Billing of the source instance.',
@@ -367,6 +374,7 @@ final class ServerTransferCoverage
         OauthIdentity::class => 'User login data of the source instance.',
         PersonalAccessToken::class => 'API tokens of the source instance.',
         UserChangelogRead::class => 'User data of the source instance.',
+        ServiceTemplateRevision::class => 'Undo history of template changes on the source instance; the current compose moves with the service.',
         Star::class => 'User data of the source instance: users are not moved with a server.',
         AuditEvent::class => 'Audit log of the source instance.',
         NotificationThrottle::class => 'Runtime state of the source instance.',
@@ -378,6 +386,7 @@ final class ServerTransferCoverage
         TelegramNotificationSettings::class => 'Team notification settings, not server data.',
         PushoverNotificationSettings::class => 'Team notification settings, not server data.',
         WebhookNotificationSettings::class => 'Team notification settings, not server data.',
+        NtfyNotificationSettings::class => 'Team notification settings, not server data.',
         CloudInitScript::class => 'Team server-creation templates, not server data.',
         ProjectSetting::class => 'Created with the project on the target; it has no settings of its own yet.',
         ApplicationDeploymentQueue::class => 'Deployment history.',
@@ -391,6 +400,7 @@ final class ServerTransferCoverage
         DatabaseBackupS3Replica::class => 'Backup history.',
         VolumeBackupS3Replica::class => 'Backup history.',
         DockerCleanupExecution::class => 'Execution history.',
+        ProxyConfigurationVersion::class => 'Configuration history. The current proxy configuration moves with the server.',
         GithubRunnerExecution::class => 'Execution history. The source stops tracking the runners of the server when it is transferred.',
     ];
 }

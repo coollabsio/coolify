@@ -4,8 +4,10 @@ namespace App\Models;
 
 use App\Exceptions\RemoteSecretException;
 use App\Models\EnvironmentVariable as ModelsEnvironmentVariable;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\RemoteSecretReferences;
 use App\Support\RemoteSecretValueFormatter;
+use App\Support\ServiceEndpoints;
 use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use Closure;
@@ -39,6 +41,7 @@ use PDOException;
         'value' => ['type' => 'string'],
         'real_value' => ['type' => 'string'],
         'comment' => ['type' => 'string', 'nullable' => true],
+        'compose_services' => ['type' => 'array', 'items' => ['type' => 'string'], 'nullable' => true, 'description' => 'Docker Compose services that get this variable. Null means all services.'],
         'version' => ['type' => 'string'],
         'created_at' => ['type' => 'string'],
         'updated_at' => ['type' => 'string'],
@@ -107,9 +110,13 @@ class EnvironmentVariable extends BaseModel
         'is_shared',
         'is_required',
 
+        // Docker Compose services that get the variable; null means all
+        'compose_services',
+
         // Metadata
         'version',
         'order',
+        'config_meta',
     ];
 
     protected $casts = [
@@ -123,7 +130,9 @@ class EnvironmentVariable extends BaseModel
         'is_runtime' => 'boolean',
         'is_buildtime' => 'boolean',
         'uses_legacy_escaping' => 'boolean',
+        'compose_services' => 'array',
         'version' => 'string',
+        'config_meta' => 'array',
         'resourceable_type' => 'string',
         'resourceable_id' => 'integer',
     ];
@@ -150,6 +159,7 @@ class EnvironmentVariable extends BaseModel
 
     protected static function booted()
     {
+        static::deleting(fn (ModelsEnvironmentVariable $environmentVariable) => ManagedResources::guardVariable($environmentVariable, deleting: true));
         static::creating(function (ModelsEnvironmentVariable $environment_variable) {
             $environment_variable->version = config('constants.coolify.version');
         });
@@ -181,6 +191,7 @@ class EnvironmentVariable extends BaseModel
                             'is_required' => $environment_variable->is_required ?? false,
                             'is_shown_once' => $environment_variable->is_shown_once ?? false,
                             'comment' => $environment_variable->comment,
+                            'compose_services' => $environment_variable->compose_services,
                             'resourceable_type' => Application::class,
                             'resourceable_id' => $environment_variable->resourceable_id,
                             'is_preview' => true,
@@ -191,7 +202,21 @@ class EnvironmentVariable extends BaseModel
             }
         });
 
+        static::updated(function (ModelsEnvironmentVariable $environmentVariable) {
+            // The Domains page owns the endpoint URLs, so a changed endpoint variable changes its domain.
+            if (
+                $environmentVariable->resourceable_type === Service::class
+                && ! $environmentVariable->is_preview
+                && $environmentVariable->wasChanged('value')
+                && ServiceEndpoints::isEndpointVariable($environmentVariable->key)
+            ) {
+                Service::find($environmentVariable->resourceable_id)?->applications
+                    ->each->applyServiceEndpointVariable($environmentVariable->key, $environmentVariable->value);
+            }
+        });
+
         static::saving(function (ModelsEnvironmentVariable $environmentVariable) {
+            ManagedResources::guardVariable($environmentVariable);
             // A lock is permanent: no UI, API, or MCP path can unlock a variable and show its value again.
             if ($environmentVariable->exists && $environmentVariable->getOriginal('is_shown_once')) {
                 $environmentVariable->is_shown_once = true;
@@ -199,11 +224,16 @@ class EnvironmentVariable extends BaseModel
             if ($environmentVariable->preserve_compose_null && $environmentVariable->isDirty('value') && $environmentVariable->value !== null) {
                 $environmentVariable->preserve_compose_null = false;
             }
+            if ($environmentVariable->isDirty('value')) {
+                ValidationPatterns::rejectNulByteInEnvironmentVariableValue($environmentVariable->value);
+            }
             $environmentVariable->authorizeAddedSharedVariableReferences();
             // A changed preview value is the user's own value, not the copy of production.
             if ($environmentVariable->exists && $environmentVariable->is_preview && $environmentVariable->isDirty('value')) {
                 $environmentVariable->is_production_value_copy = false;
             }
+            $composeServices = collect($environmentVariable->compose_services ?? [])->filter(fn (mixed $name): bool => filled($name))->map(fn (mixed $name): string => (string) $name)->unique()->values()->all();
+            $environmentVariable->compose_services = $composeServices === [] ? null : $composeServices;
             $environmentVariable->updateIsShared();
         });
     }
@@ -342,6 +372,20 @@ class EnvironmentVariable extends BaseModel
         return Attribute::make(
             get: fn () => $this->resolveRealValue(),
         );
+    }
+
+    /**
+     * Whether this variable has the same value as the other variable. Resolved values are compared too,
+     * so different references to one shared variable, such as {{team.KEY}} and {{ team.KEY }}, are the same value.
+     */
+    public function hasSameValueAs(?self $other): bool
+    {
+        if (! $other) {
+            return false;
+        }
+
+        return $this->value === $other->value
+            || $this->resolveRealValue(escapeLegacyValue: false) === $other->resolveRealValue(escapeLegacyValue: false);
     }
 
     /**
@@ -735,7 +779,7 @@ class EnvironmentVariable extends BaseModel
      */
     private static function sharedVariableReferences(?string $value): array
     {
-        preg_match_all('/{{\s*(\w+)\.([^}\s]+)\s*}}/', (string) $value, $matches, PREG_SET_ORDER);
+        preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $value, $matches, PREG_SET_ORDER);
 
         return array_map(fn (array $match): array => ['type' => $match[1], 'key' => $match[2]], $matches);
     }
@@ -846,25 +890,20 @@ class EnvironmentVariable extends BaseModel
         if (is_null($environment_variable) || $environment_variable === '' || is_null($resource)) {
             return $environment_variable;
         }
-        $environment_variable = self::withoutEdgeWhitespace($environment_variable);
-        $sharedEnvsFound = str($environment_variable)->matchAll('/{{(.*?)}}/');
-        if ($sharedEnvsFound->isEmpty()) {
-            return $environment_variable;
-        }
-        foreach ($sharedEnvsFound as $sharedEnv) {
-            $type = str($sharedEnv)->trim()->match('/(.*?)\./');
-            if (! collect(SHARED_VARIABLE_TYPES)->contains($type)) {
+        $environment_variable = self::withoutEdgeLineBreaks($environment_variable);
+        preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, $environment_variable, $references, PREG_SET_ORDER);
+        foreach ($references as [$reference, $type, $variable]) {
+            if (! in_array($type, SHARED_VARIABLE_TYPES, true)) {
                 continue;
             }
-            $variable = str($sharedEnv)->trim()->match('/\.(.*)/');
             $id = null;
-            if ($type->value() === 'environment') {
+            if ($type === 'environment') {
                 $id = $resource->environment->id;
-            } elseif ($type->value() === 'project') {
+            } elseif ($type === 'project') {
                 $id = $resource->environment->project->id;
-            } elseif ($type->value() === 'team') {
+            } elseif ($type === 'team') {
                 $id = $resource->team()->id;
-            } elseif ($type->value() === 'server') {
+            } elseif ($type === 'server') {
                 if ($serverOverride) {
                     $id = $serverOverride->id;
                 } elseif (isset($resource->server) && $resource->server) {
@@ -877,8 +916,8 @@ class EnvironmentVariable extends BaseModel
                 continue;
             }
             $found = $sharedVariables !== null
-                ? $sharedVariables->first(fn (SharedEnvironmentVariable $shared): bool => $shared->type === $type->value()
-                    && $shared->key === $variable->value()
+                ? $sharedVariables->first(fn (SharedEnvironmentVariable $shared): bool => $shared->type === $type
+                    && $shared->key === $variable
                     && (int) $shared->{"{$type}_id"} === (int) $id)
                 : SharedEnvironmentVariable::where('type', $type)
                     ->where('key', $variable)
@@ -886,11 +925,11 @@ class EnvironmentVariable extends BaseModel
                     ->where("{$type}_id", $id)
                     ->first();
             if ($found && ($revealLockedSharedVariables || ! $found->is_shown_once) && ($canReveal === null || $canReveal($found))) {
-                $environment_variable = str($environment_variable)->replace("{{{$sharedEnv}}}", $found->value);
+                $environment_variable = str_replace($reference, $found->value, $environment_variable);
             }
         }
 
-        return str($environment_variable)->value();
+        return $environment_variable;
     }
 
     private function get_environment_variables(?string $environment_variable = null): ?string
@@ -899,17 +938,18 @@ class EnvironmentVariable extends BaseModel
             return null;
         }
 
-        return self::withoutEdgeWhitespace(decrypt($environment_variable));
+        return self::withoutEdgeLineBreaks(decrypt($environment_variable));
     }
 
     /**
-     * Single-line values lose their edge whitespace. Multiline content (a private key, a
-     * certificate, a config file) is kept as it is, because tools such as OpenSSH reject a key
-     * without its trailing newline.
+     * Single-line values lose the line breaks at their edges, which a paste often adds. Spaces
+     * and tabs stay, because they can be part of a value such as a password (#4734). Multiline
+     * content (a private key, a certificate, a config file) is kept as it is, because tools such
+     * as OpenSSH reject a key without its trailing newline.
      */
-    private static function withoutEdgeWhitespace(string $value): string
+    private static function withoutEdgeLineBreaks(string $value): string
     {
-        $trimmed = trim($value);
+        $trimmed = trim($value, "\r\n");
 
         return str_contains($trimmed, "\n") ? $value : $trimmed;
     }
@@ -920,7 +960,7 @@ class EnvironmentVariable extends BaseModel
             return null;
         }
 
-        return encrypt(self::withoutEdgeWhitespace($environment_variable));
+        return encrypt(self::withoutEdgeLineBreaks($environment_variable));
     }
 
     protected function key(): Attribute

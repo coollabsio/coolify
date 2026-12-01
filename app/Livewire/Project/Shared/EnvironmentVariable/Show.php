@@ -4,10 +4,7 @@ namespace App\Livewire\Project\Shared\EnvironmentVariable;
 
 use App\Events\ApplicationConfigurationChanged;
 use App\Models\Application;
-use App\Models\Environment;
 use App\Models\EnvironmentVariable as ModelsEnvironmentVariable;
-use App\Models\Project;
-use App\Models\Server;
 use App\Models\Service;
 use App\Models\SharedEnvironmentVariable;
 use App\Services\SharedVariableCanvas;
@@ -15,9 +12,10 @@ use App\Support\ValidationPatterns;
 use App\Traits\EnvironmentVariableAnalyzer;
 use App\Traits\EnvironmentVariableProtection;
 use App\Traits\HasSecretManagerAutocomplete;
-use Illuminate\Auth\Access\AuthorizationException;
+use App\Traits\HasSharedVariableAutocomplete;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -27,6 +25,8 @@ use Livewire\Component;
 class Show extends Component
 {
     public bool $showEnvironmentType = true;
+
+    public bool $selectable = false;
 
     /** @var array{services: list<string>, default: ?string, operator: ?string, required: bool}|null */
     public ?array $composeInfo = null;
@@ -38,15 +38,17 @@ class Show extends Component
     #[Reactive]
     public ?bool $sameAsProduction = null;
 
-    use AuthorizesRequests, EnvironmentVariableAnalyzer, EnvironmentVariableProtection, HasSecretManagerAutocomplete;
+    use AuthorizesRequests, EnvironmentVariableAnalyzer, EnvironmentVariableProtection, HasSecretManagerAutocomplete, HasSharedVariableAutocomplete;
 
     protected function secretManagerResource(): ?Model
     {
         return $this->isSharedVariable ? null : $this->env->resourceable;
     }
 
-    #[Locked]
-    public $parameters;
+    protected function sharedVariableResource(): ?Model
+    {
+        return $this->secretManagerResource();
+    }
 
     public ModelsEnvironmentVariable|SharedEnvironmentVariable $env;
 
@@ -88,7 +90,22 @@ class Show extends Component
 
     public bool $is_really_required = false;
 
+    /**
+     * How coolify.json sets this variable: value, required, generate, or ref.
+     */
+    #[Locked]
+    public ?string $configForm = null;
+
+    #[Locked]
+    public bool $configValueMissing = false;
+
     public bool $is_redis_credential = false;
+
+    /** All Compose services get the variable, also ones that the Compose file gets later. */
+    public bool $allContainers = true;
+
+    /** @var list<string> The Compose services that get the variable when is off. */
+    public array $compose_services = [];
 
     public bool $isValueHidden = false;
 
@@ -135,12 +152,53 @@ class Show extends Component
             'real_value' => 'nullable',
             'newLockedValue' => 'nullable|string',
             'is_required' => 'required|boolean',
+            ...($this->composeServiceNames === [] ? [] : [
+                'allContainers' => 'boolean',
+                'compose_services' => ['array', 'required_if:allContainers,false'],
+                'compose_services.*' => ['string', Rule::in($this->composeServiceOptionNames())],
+            ]),
         ];
     }
 
     protected function messages(): array
     {
-        return ValidationPatterns::environmentVariableKeyMessages('key');
+        return [
+            ...ValidationPatterns::environmentVariableKeyMessages('key'),
+            'compose_services.*.in' => 'The container ":input" is not in the Compose file.',
+            'compose_services.required_if' => 'Select at least one container, or select All containers.',
+        ];
+    }
+
+    /**
+     * The Compose services that the variable can be limited to. Empty hides the container picker.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function composeServiceNames(): array
+    {
+        return $this->env instanceof ModelsEnvironmentVariable ? composeServiceNamesForEnvironmentScope($this->resource) : [];
+    }
+
+    /**
+     * Saved services that are no longer in the Compose file. They stay until the user removes them.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function staleComposeServices(): array
+    {
+        if ($this->composeServiceNames === []) {
+            return [];
+        }
+
+        return array_values(array_diff($this->env->compose_services ?? [], $this->composeServiceNames));
+    }
+
+    /** @return list<string> */
+    private function composeServiceOptionNames(): array
+    {
+        return [...$this->composeServiceNames, ...$this->staleComposeServices];
     }
 
     public function mount()
@@ -152,7 +210,6 @@ class Show extends Component
         if ($this->env->getMorphClass() === SharedEnvironmentVariable::class) {
             $this->isSharedVariable = true;
         }
-        $this->parameters = get_route_parameters();
         $this->checkEnvs();
         if ($this->type === 'standalone-redis' && ($this->env->key === 'REDIS_PASSWORD' || $this->env->key === 'REDIS_USERNAME')) {
             $this->is_redis_credential = true;
@@ -253,6 +310,9 @@ class Show extends Component
                 $this->env->is_runtime = $this->is_runtime;
                 $this->env->is_buildtime = $this->is_buildtime;
                 $this->env->is_shared = $this->is_shared;
+                if ($this->composeServiceNames !== []) {
+                    $this->env->compose_services = $this->allContainers ? null : $this->compose_services;
+                }
             }
             $this->env->key = $this->key;
             // The form never holds a locked value, so keep the stored one and keep the lock.
@@ -267,6 +327,7 @@ class Show extends Component
             $this->env->is_literal = $this->is_literal;
             $this->env->save();
             $this->newLockedValue = null;
+            unset($this->staleComposeServices);
             $this->valuesLoaded = true;
         } else {
             // Table metadata only — never decrypt here. Values load via loadValues().
@@ -279,9 +340,12 @@ class Show extends Component
             $this->is_runtime = (bool) ($this->env->is_runtime ?? true);
             $this->is_buildtime = (bool) ($this->env->is_buildtime ?? true);
             $this->is_required = (bool) ($this->env->is_required ?? false);
+            $this->compose_services = $this->env instanceof ModelsEnvironmentVariable ? ($this->env->compose_services ?? []) : [];
+            $this->allContainers = $this->compose_services === [];
             // Use the stored column, not the value-based accessor (that decrypts).
             $this->is_shared = (bool) ($this->env->getAttributes()['is_shared'] ?? false);
             $this->isValueHidden = $this->valuesHiddenForUser();
+            $this->syncConfigForm();
 
             if ($this->valuesLoaded) {
                 $this->hydrateValueFields();
@@ -293,6 +357,14 @@ class Show extends Component
                 $this->is_really_required = $this->is_required;
             }
         }
+    }
+
+    private function syncConfigForm(): void
+    {
+        $this->configForm = $this->env instanceof ModelsEnvironmentVariable ? ($this->env->config_meta['form'] ?? null) : null;
+        // Decrypts only file-required values, and only to know if one is set.
+        $this->configValueMissing = $this->configForm === 'required'
+            && blank($this->valuesLoaded ? $this->env->value : ModelsEnvironmentVariable::query()->whereKey($this->env->getKey())->first(['id', 'value'])?->value);
     }
 
     private function hydrateValueFields(): void
@@ -464,149 +536,6 @@ class Show extends Component
     public function connectLink(): ?string
     {
         return $this->isSharedVariable ? app(SharedVariableCanvas::class)->connectLink($this->env) : null;
-    }
-
-    #[Computed]
-    public function availableSharedVariables(): array
-    {
-        // Shared across all Show row components in the same request (edit modals).
-        static $requestCache = [];
-
-        $team = $this->isSharedVariable ? $this->env->team : $this->env->resourceable?->team();
-        $cacheKey = implode('|', [
-            $team?->id ?? 'none',
-            data_get($this->parameters, 'project_uuid', ''),
-            data_get($this->parameters, 'environment_uuid', ''),
-            data_get($this->parameters, 'server_uuid', ''),
-            data_get($this->parameters, 'application_uuid', ''),
-            data_get($this->parameters, 'service_uuid', ''),
-        ]);
-
-        if (array_key_exists($cacheKey, $requestCache)) {
-            return $requestCache[$cacheKey];
-        }
-
-        $result = [
-            'team' => [],
-            'project' => [],
-            'environment' => [],
-            'server' => [],
-        ];
-
-        // Early return if no team
-        if (! $team) {
-            return $requestCache[$cacheKey] = $result;
-        }
-
-        // Check if user can view team variables
-        try {
-            $this->authorize('viewSharedVariables', $team);
-            $result['team'] = $team->environment_variables()
-                ->pluck('key')
-                ->toArray();
-        } catch (AuthorizationException $e) {
-            // User not authorized to view team variables
-        }
-
-        // Get project variables if we have a project_uuid in route
-        $projectUuid = data_get($this->parameters, 'project_uuid');
-        if ($projectUuid) {
-            $project = Project::where('team_id', $team->id)
-                ->where('uuid', $projectUuid)
-                ->first();
-
-            if ($project) {
-                try {
-                    $this->authorize('viewSharedVariables', $project);
-                    $result['project'] = $project->environment_variables()
-                        ->pluck('key')
-                        ->toArray();
-                } catch (AuthorizationException $e) {
-                    // User not authorized to view project variables
-                }
-
-                // Get environment variables if we have an environment_uuid in route
-                $environmentUuid = data_get($this->parameters, 'environment_uuid');
-                if ($environmentUuid) {
-                    $environment = $project->environments()
-                        ->where('uuid', $environmentUuid)
-                        ->first();
-
-                    if ($environment) {
-                        try {
-                            $this->authorize('viewSharedVariables', $environment);
-                            $result['environment'] = $environment->environment_variables()
-                                ->pluck('key')
-                                ->toArray();
-                        } catch (AuthorizationException $e) {
-                            // User not authorized to view environment variables
-                        }
-                    }
-                }
-            }
-        }
-
-        // Get server variables
-        $serverUuid = data_get($this->parameters, 'server_uuid');
-        if ($serverUuid) {
-            // If we have a specific server_uuid, show variables for that server
-            $server = Server::where('team_id', $team->id)
-                ->where('uuid', $serverUuid)
-                ->first();
-
-            if ($server) {
-                try {
-                    $this->authorize('viewSharedVariables', $server);
-                    $result['server'] = $server->environment_variables()
-                        ->pluck('key')
-                        ->toArray();
-                } catch (AuthorizationException $e) {
-                    // User not authorized to view server variables
-                }
-            }
-        } else {
-            // For application environment variables, try to use the application's destination server
-            $applicationUuid = data_get($this->parameters, 'application_uuid');
-            if ($applicationUuid) {
-                $application = Application::whereRelation('environment.project.team', 'id', $team->id)
-                    ->where('uuid', $applicationUuid)
-                    ->with('destination.server')
-                    ->first();
-
-                if ($application && $application->destination && $application->destination->server) {
-                    try {
-                        $this->authorize('viewSharedVariables', $application->destination->server);
-                        $result['server'] = $application->destination->server->environment_variables()
-                            ->pluck('key')
-                            ->toArray();
-                    } catch (AuthorizationException $e) {
-                        // User not authorized to view server variables
-                    }
-                }
-            } else {
-                // For service environment variables, try to use the service's server
-                $serviceUuid = data_get($this->parameters, 'service_uuid');
-                if ($serviceUuid) {
-                    $service = Service::whereRelation('environment.project.team', 'id', $team->id)
-                        ->where('uuid', $serviceUuid)
-                        ->with('server')
-                        ->first();
-
-                    if ($service && $service->server) {
-                        try {
-                            $this->authorize('viewSharedVariables', $service->server);
-                            $result['server'] = $service->server->environment_variables()
-                                ->pluck('key')
-                                ->toArray();
-                        } catch (AuthorizationException $e) {
-                            // User not authorized to view server variables
-                        }
-                    }
-                }
-            }
-        }
-
-        return $requestCache[$cacheKey] = $result;
     }
 
     public function delete()

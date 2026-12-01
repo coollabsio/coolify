@@ -34,7 +34,7 @@ function makeDeploymentJobForCommitCheck(string $pinnedSha, string $branchHeadSh
 
     $application = new class extends Application
     {
-        public function generateGitImportCommands(string $deployment_uuid, int $pull_request_id = 0, ?string $git_type = null, bool $exec_in_docker = true, bool $only_checkout = false, ?string $custom_base_dir = null, ?string $commit = null)
+        public function generateGitImportCommands(string $deployment_uuid, int $pull_request_id = 0, ?string $git_type = null, bool $exec_in_docker = true, bool $only_checkout = false, ?string $custom_base_dir = null, ?string $commit = null, bool $untrusted_source = false)
         {
             return [
                 'commands' => collect([]),
@@ -65,6 +65,8 @@ function makeDeploymentJobForCommitCheck(string $pinnedSha, string $branchHeadSh
         }
     };
     $deploymentQueue->commit = $pinnedSha;
+    // A stored message skips the database lookup in reuse_commit_message().
+    $deploymentQueue->commit_message = 'Pinned commit';
 
     setDeploymentJobProperty($job, 'application', $application);
     setDeploymentJobProperty($job, 'application_deployment_queue', $deploymentQueue);

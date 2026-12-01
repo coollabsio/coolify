@@ -8,6 +8,7 @@ use App\Events\ServiceStatusChanged;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Models\Server;
 use App\Models\Service;
+use App\Support\StopProgress;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Spatie\Activitylog\Models\Activity;
 
@@ -50,6 +51,7 @@ class StopService
             }
 
             if (! empty($containersToStop)) {
+                StopProgress::start($service, self::stopTimeoutSeconds(count($containersToStop)));
                 $this->stopContainersInParallel($containersToStop, $server);
             }
 
@@ -70,6 +72,7 @@ class StopService
         } catch (\Exception $e) {
             return $e->getMessage();
         } finally {
+            StopProgress::finish($service);
             $teamId = $service->environment?->project?->team?->id;
             if ($teamId !== null) {
                 ServiceStatusChanged::dispatch($teamId);
@@ -87,12 +90,20 @@ class StopService
     }
 
     /**
+     * Docker stops the containers in parallel, so this is also the time that the whole stop can take.
+     */
+    public static function stopTimeoutSeconds(int $containerCount): int
+    {
+        return $containerCount > 5 ? 10 : 30;
+    }
+
+    /**
      * @param  list<string>  $containersToStop
      * @return list<string>
      */
     public static function stopContainersCommands(array $containersToStop, Server $server): array
     {
-        $timeout = count($containersToStop) > 5 ? 10 : 30;
+        $timeout = self::stopTimeoutSeconds(count($containersToStop));
         $containerList = implode(' ', array_map('escapeshellarg', $containersToStop));
 
         return [

@@ -6,6 +6,7 @@ use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
@@ -75,7 +76,8 @@ test('a url failure rolls the service back and never queues a deploy', function 
 
     $response->assertStatus(422);
     Queue::assertNotPushed(JobDecorator::class, fn ($job) => isStartServiceJob($job));
-    // The rollback cleans up the parsed children instead of orphaning them.
-    Queue::assertPushed(DeleteResourceJob::class);
-    expect(Service::count())->toBe(0);
+    // The transaction rolls back the service and its parsed children, so no cleanup job is needed.
+    Queue::assertNotPushed(DeleteResourceJob::class);
+    expect(Service::withTrashed()->count())->toBe(0)
+        ->and(ServiceApplication::count())->toBe(0);
 });

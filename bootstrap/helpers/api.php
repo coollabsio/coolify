@@ -3,6 +3,7 @@
 use App\Actions\Shared\MigrateResourceToDestination;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
+use App\Enums\LoadBalancerStrategy;
 use App\Enums\RedirectTypes;
 use App\Enums\StaticImageTypes;
 use App\Models\Application;
@@ -15,9 +16,13 @@ use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Rules\ManualWebhookSecret;
 use App\Rules\ValidGitBranch;
+use App\Rules\ValidIpAllowlist;
 use App\Support\ValidationPatterns;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection as SupportCollection;
@@ -41,6 +46,46 @@ function getTeamIdFromToken()
 function invalidTokenResponse()
 {
     return response()->json(['message' => 'Invalid token.', 'docs' => 'https://coolify.io/docs/api-reference/authorization'], 400);
+}
+
+/**
+ * Validation rules of the page and per_page query parameters of a paginated list endpoint.
+ *
+ * @return array<string, list<string>>
+ */
+function apiPaginationRules(int $maxPerPage = 100): array
+{
+    return [
+        'page' => ['nullable', 'integer', 'min:1', 'max:'.(intdiv(PHP_INT_MAX, $maxPerPage) + 1)],
+        'per_page' => ['nullable', 'integer', 'min:1', 'max:'.$maxPerPage],
+    ];
+}
+
+/**
+ * Page a list query in the standard API style: the body stays a plain array, and the X-Total-Count header gives the total.
+ * Without page or per_page in the request, the full list is returned without the header, unless $alwaysPaginate is set.
+ *
+ * @return array{0: SupportCollection, 1: array<string, int>} the items and the response headers
+ */
+function apiPaginate(EloquentBuilder|QueryBuilder|Relation $query, Request $request, int $defaultPerPage = 50, bool $alwaysPaginate = false): array
+{
+    if (! $alwaysPaginate && ! $request->filled('page') && ! $request->filled('per_page')) {
+        return [$query->get(), []];
+    }
+
+    $total = (clone $query)->count();
+    $items = $query->forPage((int) ($request->query('page') ?: 1), (int) ($request->query('per_page') ?: $defaultPerPage))->get();
+
+    return [$items, ['X-Total-Count' => $total]];
+}
+
+/**
+ * Filter a list query by a case-insensitive literal substring of a column.
+ * Both operands are lowercased, and the LIKE wildcards in $value (%, _, \) match only themselves.
+ */
+function apiWhereContains(EloquentBuilder $query, string $column, string $value): EloquentBuilder
+{
+    return $query->whereRaw("LOWER({$column}) LIKE ? ESCAPE '\\'", ['%'.addcslashes(mb_strtolower($value), '%_\\').'%']);
 }
 
 function serializeApiResponse($data)
@@ -118,6 +163,35 @@ function apiEnvironmentVariableDisplayValue(mixed $data): mixed
 }
 
 /**
+ * Validation rules for the `compose_services` field of an environment variable of the resource.
+ * Null or an empty list means all Compose services; a list must only name services of the resource.
+ *
+ * @return array<string, mixed>
+ */
+function composeServicesValidationRules(mixed $resource): array
+{
+    return [
+        'compose_services' => ['nullable', 'array', function (string $attribute, mixed $value, Closure $fail) use ($resource): void {
+            $requested = is_array($value) ? array_values(array_filter($value, 'is_string')) : [];
+            if ($requested === []) {
+                return;
+            }
+            $available = composeServiceNamesForEnvironmentScope($resource);
+            if ($available === []) {
+                $fail('Only Docker Compose resources with a loaded Compose file can limit a variable to services. For a new Compose application, deploy it once or reload its Compose file first.');
+
+                return;
+            }
+            $unknown = array_values(array_diff($requested, $available));
+            if ($unknown !== []) {
+                $fail('Unknown Compose services: '.implode(', ', $unknown).'. Available services: '.implode(', ', $available).'.');
+            }
+        }],
+        'compose_services.*' => 'string',
+    ];
+}
+
+/**
  * Remove the saved proxy configuration and validation logs from every
  * serialized server in an API payload, including nested ones such as
  * `destination.server`, unless the token can read sensitive server data.
@@ -135,6 +209,22 @@ function removeServerProxySecretsFromApiPayload(mixed $payload): mixed
     }
 
     return removeServerProxySecrets($payload);
+}
+
+/**
+ * True when the API request can read the secrets of one resource (an application, service, database, or
+ * environment variable): admins with a read:sensitive token, and members whose access grants give
+ * read:sensitive on the resource. Team credentials and server secrets stay admin-only.
+ */
+function canReadResourceSecretsFromApi(?Model $resource): bool
+{
+    if (request()->attributes->get('can_read_sensitive', false) === true) {
+        return true;
+    }
+
+    return $resource !== null
+        && request()->attributes->get('has_read_sensitive_ability', false) === true
+        && (request()->user()?->can('viewSensitive', $resource) ?? false);
 }
 
 /**
@@ -256,10 +346,12 @@ function sharedDataApplications(?Application $application = null): array
         'redact_all_env_values_in_logs' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'is_pr_deployments_public_enabled' => 'boolean',
+        'is_pr_deployments_public_approval_required' => 'boolean',
         'use_production_values_in_previews' => 'boolean',
         'is_gzip_enabled' => 'boolean',
         'is_stripprefix_enabled' => 'boolean',
         'is_permanent_redirect_enabled' => 'boolean',
+        'ip_allowlist' => ['nullable', 'string', new ValidIpAllowlist],
         'traefik_certificate_resolver' => ['nullable', 'string', 'max:255', 'regex:'.ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_PATTERN],
         'is_container_label_readonly_enabled' => 'boolean',
         'is_raw_compose_deployment_enabled' => 'boolean',
@@ -296,6 +388,11 @@ function sharedDataApplications(?Application $application = null): array
         'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/',
         'ports_mappings' => ValidationPatterns::portMappingRules(),
         'custom_network_aliases' => 'string|nullable',
+        'replicas' => 'integer|min:1|max:'.Application::MAX_REPLICAS,
+        'load_balancer_strategy' => Rule::enum(LoadBalancerStrategy::class),
+        'is_sticky_session_enabled' => 'boolean',
+        'sticky_session_cookie_name' => ['string', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN],
+        'sticky_session_max_age' => 'integer|nullable|min:'.Application::MIN_STICKY_SESSION_MAX_AGE.'|max:'.Application::MAX_STICKY_SESSION_MAX_AGE,
         'base_directory' => ValidationPatterns::directoryPathRules(),
         'publish_directory' => ValidationPatterns::directoryPathRules(),
         'health_check_enabled' => 'boolean',
@@ -309,9 +406,9 @@ function sharedDataApplications(?Application $application = null): array
             }
         }],
         'health_check_method' => 'string|in:GET,HEAD,POST,OPTIONS',
-        'health_check_return_code' => 'numeric',
+        'health_check_return_code' => 'integer|between:100,599',
         'health_check_scheme' => 'string|in:http,https',
-        'health_check_response_text' => 'string|nullable',
+        'health_check_response_text' => ['string', 'nullable', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
         'health_check_interval' => 'numeric',
         'health_check_timeout' => 'numeric',
         'health_check_retries' => 'numeric',
@@ -547,6 +644,7 @@ function removeUnnecessaryFieldsFromRequest(Request $request)
     $request->offsetUnset('redact_all_env_values_in_logs');
     $request->offsetUnset('include_coolify_default_variables');
     $request->offsetUnset('is_pr_deployments_public_enabled');
+    $request->offsetUnset('is_pr_deployments_public_approval_required');
     $request->offsetUnset('use_production_values_in_previews');
     $request->offsetUnset('stop_grace_period');
     $request->offsetUnset('rolling_update_drain_seconds');
