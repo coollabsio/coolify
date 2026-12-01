@@ -368,7 +368,19 @@ it('rechecks resource access before file operations', function (string $action, 
     ['saveEditor', []],
     ['deleteEntry', ['config.yml']],
     ['download', ['config.yml']],
+    ['_startUpload', ['upload', [['name' => 'a.bin', 'size' => 1, 'type' => 'application/octet-stream']], false]],
 ]);
+
+it('signs the file browser upload limit into the upload URL', function () {
+    Process::fake(['*' => Process::result(output: '')]);
+    $database = fbRunningDatabase($this->environment, $this->destination);
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(FileBrowser::class, ['resource' => $database])
+        ->call('_startUpload', 'upload', [['name' => 'a.bin', 'size' => 1, 'type' => 'application/octet-stream']], false)
+        ->assertDispatched('upload:generatedSignedUrl', fn (string $event, array $params) => str_contains($params['url'], 'max_kb=256000') && str_contains($params['url'], 'signature='));
+});
 
 it('rejects a client attempt to replace the editor path', function () {
     Process::fake(['*' => Process::result(output: '')]);

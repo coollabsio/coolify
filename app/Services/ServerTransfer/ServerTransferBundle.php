@@ -2,6 +2,7 @@
 
 namespace App\Services\ServerTransfer;
 
+use App\Helpers\SslHelper;
 use App\Support\ValidationPatterns;
 use Closure;
 use Illuminate\Support\Facades\Validator;
@@ -194,6 +195,24 @@ class ServerTransferBundle
         foreach (self::items(data_get($bundle, 'ssl_certificates')) as $i => $certificate) {
             self::checkPath($errors, "ssl_certificates.{$i}.configuration_dir", $certificate['configuration_dir'] ?? null);
             self::checkPath($errors, "ssl_certificates.{$i}.mount_path", $certificate['mount_path'] ?? null);
+            // Coolify makes the certificate again from these names, so they must be plain host names or IPs.
+            $commonName = $certificate['common_name'] ?? null;
+            if ($commonName !== null && $commonName !== '' && ! SslHelper::isValidCommonName($commonName)) {
+                $errors[] = "The ssl_certificates.{$i}.common_name is not a valid certificate name.";
+            } elseif (is_string($commonName) && $commonName !== '' && ! ($certificate['is_ca_certificate'] ?? false) && ! SslHelper::isValidSubjectAlternativeName('DNS:'.$commonName)) {
+                // A server certificate also gets its common name as a DNS name.
+                $errors[] = "The ssl_certificates.{$i}.common_name must be a valid DNS name for a server certificate.";
+            }
+            $alternativeNames = $certificate['subject_alternative_names'] ?? null;
+            if ($alternativeNames !== null && ! (is_array($alternativeNames) && array_is_list($alternativeNames))) {
+                $errors[] = "The ssl_certificates.{$i}.subject_alternative_names must be a list.";
+            } else {
+                foreach ((array) $alternativeNames as $n => $name) {
+                    if (! SslHelper::isValidSubjectAlternativeName($name)) {
+                        $errors[] = "The ssl_certificates.{$i}.subject_alternative_names.{$n} is not a valid subject alternative name.";
+                    }
+                }
+            }
         }
 
         foreach (self::items(data_get($bundle, 'volume_backups')) as $i => $backup) {

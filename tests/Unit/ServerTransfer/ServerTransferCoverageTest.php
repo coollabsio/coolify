@@ -252,6 +252,8 @@ test('every exported value arrives unchanged on the target', function () {
         GithubApp::class => ['html_url' => 'https://github.fuzz.example.test', 'api_url' => 'https://api.github.fuzz.example.test'],
         GitlabApp::class => ['html_url' => 'https://gitlab.fuzz.example.test', 'api_url' => 'https://gitlab.fuzz.example.test/api/v4'],
         GiteaApp::class => ['html_url' => 'https://gitea.fuzz.example.test', 'api_url' => 'https://gitea.fuzz.example.test/api/v1'],
+        // The import accepts only plain host names and IPs as certificate names.
+        SslCertificate::class => ['common_name' => 'fuzz-db', 'subject_alternative_names' => ['DNS:fuzz-db.example.test', 'IP:10.0.0.9']],
         ScheduledTask::class => ['frequency' => '*/7 * * * *'],
         ScheduledDatabaseBackup::class => ['frequency' => '0 3 * * *'],
         ScheduledVolumeBackup::class => ['frequency' => '0 4 * * *'],
