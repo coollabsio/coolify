@@ -1518,12 +1518,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Starts the Compose containers. Content files are written first, because `docker compose up`
-     * creates a missing bind source as an empty directory.
+     * Starts the Compose containers. write_deployment_configurations() writes the content files before
+     * `docker compose up`, because `docker compose up` creates a missing bind source as an empty directory.
      */
     private function start_docker_compose_services(): void
     {
-        $this->write_missing_content_files();
         $this->remove_containers_with_removed_volumes();
 
         $server_workdir = $this->configuration_dir;
@@ -1628,9 +1627,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      * The queued ServerStorageSaveJob writes new content files, but it can run after the containers
      * start. Preserve-repository deployments write all file storages in write_deployment_configurations().
      * Each deployment writes the missing files on its own server before the containers start, so
-     * additional servers also get them.
+     * additional servers also get them. For the Docker Compose build pack, the Compose configuration of
+     * this deployment resolves the paths, so it must be on the server first.
      */
-    private function write_missing_content_files(): void
+    private function write_missing_content_files(?string $composeFile = null, ?string $projectDirectory = null, ?string $envFile = null): void
     {
         if ($this->preserveRepository) {
             return;
@@ -1642,6 +1642,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             function (string $message, string $type): void {
                 $this->application_deployment_queue->addLogEntry($message, $type);
             },
+            $composeFile,
+            $projectDirectory,
+            $envFile,
         );
     }
 
@@ -1990,23 +1993,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 );
                 $this->copyRepositoryFilesToPreviewMounts();
             }
-            /** The copy can replace file storages with repository files. Before `up`, the storage initialization below writes them. */
-            if (! $initializeStorage) {
-                foreach ($this->application->fileStorages as $fileStorage) {
-                    if ($fileStorage->is_host_file || $fileStorage->is_based_on_git || $fileStorage->is_directory) {
-                        continue;
-                    }
-                    try {
-                        $fileStorage->forPullRequest($this->previewFileStoragePullRequestId())->saveStorageOnServer($this->mainServer);
-                    } catch (Throwable $e) {
-                        $this->logStorageWarning($fileStorage, $e->getMessage());
-                    }
-                }
-            }
             if ($this->use_build_server) {
                 $this->server = $this->build_server;
             }
         }
+        $composeFileName = null;
         if (isset($this->generated_docker_compose)) {
             if ($this->use_build_server) {
                 $this->server = $this->mainServer;
@@ -2044,6 +2035,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     : $this->application->workdir();
                 $envFile = $this->application->workdir().'/.env';
                 $this->inspectComposeRepositoryFiles($composeFileName, $projectDirectory, $envFile);
+                $this->write_missing_content_files($composeFileName, $projectDirectory, $envFile);
                 foreach ($this->application->fileStorages()->get() as $fileStorage) {
                     if ($fileStorage->is_host_file || (! $fileStorage->pending_initialization && $this->pull_request_id === 0 && (! $this->preserveRepository || $fileStorage->is_based_on_git || $fileStorage->is_directory))) {
                         continue;
@@ -2070,6 +2062,30 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             }
             if ($this->use_build_server) {
                 $this->server = $this->build_server;
+            }
+        }
+        if ($this->preserveRepository && ! $initializeStorage) {
+            $this->restoreFileStoragesAfterRepositoryCopy($composeFileName);
+        }
+    }
+
+    /**
+     * The repository copy can replace file storages with repository files. Before `up`, the storage
+     * initialization writes them. After it, this writes their content again. It runs after the generated
+     * Compose file is written, because the copy can also replace the Compose file that resolves the paths.
+     */
+    private function restoreFileStoragesAfterRepositoryCopy(?string $composeFileName): void
+    {
+        $workdir = $this->application->workdir();
+        foreach ($this->application->fileStorages()->get() as $fileStorage) {
+            if ($fileStorage->is_host_file || $fileStorage->is_based_on_git || $fileStorage->is_directory) {
+                continue;
+            }
+            try {
+                $fileStorage->forPullRequest($this->previewFileStoragePullRequestId())
+                    ->saveStorageOnServer($this->mainServer, $composeFileName, $workdir, $workdir.'/.env');
+            } catch (Throwable $e) {
+                $this->logStorageWarning($fileStorage, $e->getMessage());
             }
         }
     }

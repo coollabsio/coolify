@@ -287,6 +287,28 @@ it('writes a new service mount before start after final Compose files exist', fu
     expect($storage->fresh()->pending_initialization)->toBeFalse();
 });
 
+it('writes a service mount outside the resource directory only at start', function () {
+    [$service] = makeComposeService("services:\n  app:\n    image: nginx:latest\n    volumes:\n      - /srv/outside-data:/app/data\n");
+    serviceParser($service);
+    $storage = $service->applications()->first()->fileStorages()->first();
+    expect($storage->pending_initialization)->toBeTrue()
+        ->and($storage->isOutsideResourceDirectory())->toBeTrue();
+    $privateKey = PrivateKey::factory()->create(['team_id' => $service->server->team_id]);
+    $service->server->update(['private_key_id' => $privateKey->id]);
+    Process::fake(fn ($process) => Process::result(output: str_contains(remoteProcessScript($process), 'state=missing') ? remoteFileStatesOutput('missing') : 'NOK'));
+    $writesOutsidePath = fn ($process) => str_contains(remoteProcessScript($process), "mkdir -p '/srv/outside-data'");
+
+    $service->saveComposeConfigs();
+
+    Process::assertNotRan($writesOutsidePath);
+    expect($storage->fresh()->pending_initialization)->toBeTrue();
+
+    $service->saveComposeConfigs(forStart: true);
+
+    Process::assertRan($writesOutsidePath);
+    expect($storage->fresh()->pending_initialization)->toBeFalse();
+});
+
 it('keeps a service mount pending when Compose cannot resolve it', function () {
     [$service] = makeComposeService("services:\n  app:\n    image: nginx:latest\n    volumes:\n      - \${DATA_DIR:-./data}:/app/data\n");
     serviceParser($service);

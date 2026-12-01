@@ -1821,7 +1821,11 @@ class Service extends BaseModel
         }
     }
 
-    public function saveComposeConfigs()
+    /**
+     * @param  bool  $forStart  Also write pending mounts outside the resource directory. Only a start or a
+     *                          deployment writes them: a token that can only save the Compose file must not.
+     */
+    public function saveComposeConfigs(bool $forStart = false)
     {
         // Guard against null or empty docker_compose
         if (! $this->docker_compose) {
@@ -1885,6 +1889,9 @@ class Service extends BaseModel
         /** Write new file mounts now, so `docker compose up` does not create directories in their place. */
         foreach ($this->applications()->get()->concat($this->databases()->get()) as $resource) {
             foreach ($resource->fileStorages()->where('pending_initialization', true)->get() as $fileStorage) {
+                if (! $forStart && $fileStorage->isOutsideResourceDirectory()) {
+                    continue;
+                }
                 $error = $fileStorage->initializeOnServer();
                 if ($error !== null) {
                     Log::warning("Could not prepare storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");

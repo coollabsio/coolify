@@ -417,10 +417,10 @@ class LocalFileVolume extends BaseModel
      *
      * @throws \Exception If the path is not allowed
      */
-    public function contentPathOnServer(?Server $server = null): string
+    public function contentPathOnServer(?Server $server = null, ?string $composeFile = null, ?string $projectDirectory = null, ?string $envFile = null): string
     {
         if ($this->usesComposeBindSource()) {
-            return $this->composeBindHostPath($server);
+            return $this->composeBindHostPath($server, $composeFile, $projectDirectory, $envFile);
         }
 
         return $this->hostPathAndResourceDirectory()[0];
@@ -598,15 +598,55 @@ class LocalFileVolume extends BaseModel
     }
 
     /**
-     * Compose resources use the administrator-selected bind source and write their file mounts
-     * before `docker compose up`, not in a queued job.
+     * A bind mount that the Compose file of the resource declares uses the administrator-selected
+     * bind source and is written before `docker compose up`, not in a queued job. The parser owns
+     * this row (it upserts it by mount path), so the Compose file decides its host path. Other rows,
+     * for example mounts added in the UI or the API, keep the confinement checks.
      */
     public function usesComposeBindSource(): bool
     {
         $compose = data_get($this->resource, 'docker_compose_raw')
             ?? data_get($this->resource, 'service.docker_compose_raw');
+        if (! is_string($compose) || $compose === '') {
+            return false;
+        }
 
-        return is_string($compose) && $compose !== '';
+        try {
+            $services = data_get(parseDockerComposeYaml($compose), 'services');
+        } catch (\Throwable) {
+            return false;
+        }
+        if (! is_array($services)) {
+            return false;
+        }
+        $isServiceResource = $this->resource instanceof ServiceApplication || $this->resource instanceof ServiceDatabase;
+        if ($isServiceResource) {
+            $services = [$this->resource->name => $services[$this->resource->name] ?? []];
+        }
+
+        $mountPath = rtrim((string) $this->mount_path, '/');
+        foreach ($services as $service) {
+            $volumes = data_get($service, 'volumes');
+            foreach (is_array($volumes) ? $volumes : [] as $volume) {
+                if (is_string($volume)) {
+                    $parsed = parseDockerVolumeString($volume);
+                    $source = (string) data_get($parsed, 'source');
+                    $target = (string) data_get($parsed, 'target');
+                    $isBind = sourceIsLocal(str($source));
+                } elseif (is_array($volume)) {
+                    $source = (string) data_get($volume, 'source');
+                    $target = (string) data_get($volume, 'target');
+                    $isBind = data_get($volume, 'type') === 'bind' || sourceIsLocal(str($source));
+                } else {
+                    continue;
+                }
+                if ($isBind && $target !== '' && rtrim($target, '/') === $mountPath) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

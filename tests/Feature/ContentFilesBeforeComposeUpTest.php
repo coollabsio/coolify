@@ -233,9 +233,7 @@ function runComposeStart(object $test, array $properties = []): ContentFilesUpDe
         (new ReflectionProperty(ApplicationDeploymentJob::class, $property))->setValue($job, $value);
     }
 
-    if ($properties['preserveRepository'] ?? false) {
-        (new ReflectionProperty(ApplicationDeploymentJob::class, 'generated_docker_compose'))->setValue($job, "services:\n  app:\n    image: nginx:alpine\n");
-    }
+    (new ReflectionProperty(ApplicationDeploymentJob::class, 'generated_docker_compose'))->setValue($job, "services:\n  app:\n    image: nginx:alpine\n");
 
     (new ReflectionMethod(ApplicationDeploymentJob::class, 'start_docker_compose_services'))->invoke($job);
 
@@ -258,10 +256,27 @@ test('a Compose deployment writes a missing content file before docker compose u
     expect($write)->not->toBeNull()
         ->and($up)->not->toBeNull()
         ->and($write)->toBeLessThan($up)
-        ->and(ContentFilesUpRecorder::ssh()[$write])->toContain(base64_encode(CONTENT_FILES_UP_CONTENT))
+        ->and(ContentFilesUpRecorder::$commands[$write][1])->toContain(base64_encode(CONTENT_FILES_UP_CONTENT))
         ->and($this->logEntries)->toContain(['Writing 1 missing configuration file.', 'stdout'])
         ->and(contentFilesLogText($this))->not->toContain(CONTENT_FILES_UP_CONTENT)
         ->and(contentFilesLogText($this))->not->toContain(base64_encode(CONTENT_FILES_UP_CONTENT));
+});
+
+test('a Compose deployment resolves a variable source with the Compose file of this deployment', function () {
+    $this->application->update(['docker_compose_raw' => "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - '\${FILE:-./config/app.conf}:/etc/app.conf'\n"]);
+    contentFilesVolume($this->application, 'config/app.conf', ['fs_path' => '${FILE:-./config/app.conf}']);
+    fakeContentFilesServer([]);
+
+    runComposeStart($this);
+
+    $composeFile = $this->application->workdir().'/docker-compose.yaml';
+    $writeCompose = ContentFilesUpRecorder::indexOf('deployment', "tee {$composeFile}");
+    $resolve = ContentFilesUpRecorder::indexOf('ssh', 'config --format json');
+    expect($writeCompose)->not->toBeNull()
+        ->and($resolve)->toBeGreaterThan($writeCompose)
+        ->and($resolve)->toBeLessThan(ContentFilesUpRecorder::indexOf('deployment', ' up -d'))
+        ->and(ContentFilesUpRecorder::$commands[$resolve][1])->toContain('--project-directory '.escapeshellarg('/artifacts/deployment-uuid'))
+        ->and(ContentFilesUpRecorder::$commands[$resolve][1])->toContain('-f '.escapeshellarg($composeFile));
 });
 
 test('a Compose deployment checks all content files with one server command', function () {
@@ -459,8 +474,8 @@ test('a deployment to an additional server writes missing content files on that 
     expect(contentFilesStateChecks())->toHaveCount(2)
         ->and(contentFilesStateChecks()[0])->toContain("@'{$otherServer->ip}'")
         ->and($write)->not->toBeNull()
-        ->and(ContentFilesUpRecorder::ssh()[$write])->toContain("@'{$otherServer->ip}'")
-        ->and(ContentFilesUpRecorder::ssh()[$write])->not->toContain("@'{$this->server->ip}'");
+        ->and(ContentFilesUpRecorder::$commands[$write][1])->toContain("@'{$otherServer->ip}'")
+        ->and(ContentFilesUpRecorder::$commands[$write][1])->not->toContain("@'{$this->server->ip}'");
 });
 
 test('a Dockerfile deployment to an additional server writes missing content files before the container starts', function (string $state) {
@@ -503,10 +518,10 @@ test('a Dockerfile deployment to an additional server writes missing content fil
     expect($write)->not->toBeNull()
         ->and($up)->not->toBeNull()
         ->and($write)->toBeLessThan($up)
-        ->and(ContentFilesUpRecorder::ssh()[$write])->toContain("@'{$otherServer->ip}'")
+        ->and(ContentFilesUpRecorder::$commands[$write][1])->toContain("@'{$otherServer->ip}'")
         ->and($this->logEntries)->toContain(['Writing 1 missing configuration file.', 'stdout']);
     if ($state === 'empty-directory') {
-        $writeCommand = ContentFilesUpRecorder::ssh()[$write];
+        $writeCommand = ContentFilesUpRecorder::$commands[$write][1];
         $escapedPath = escapeshellarg($volume->fs_path);
         expect(strpos($writeCommand, "rmdir {$escapedPath}"))->toBeLessThan(strpos($writeCommand, "tee {$escapedPath}"));
     }
@@ -753,4 +768,31 @@ test('a preserve-repository deployment keeps a Git file that a new storage mount
     expect($volume->is_directory)->toBeFalse()
         ->and((bool) $volume->is_based_on_git)->toBeTrue()
         ->and($volume->pending_initialization)->toBeFalse();
+});
+
+test('the final configuration write of a preserve-repository deployment restores content files with the generated Compose file', function () {
+    $this->application->settings()->update(['is_preserve_repository_enabled' => true]);
+    $this->application->update(['docker_compose_raw' => "services:\n  app:\n    image: nginx:alpine\n    volumes:\n      - ./config/app.conf:/etc/app.conf\n      - \${WORKER_CONF:-./config/worker.conf}:/etc/worker.conf\n"]);
+    $content = contentFilesVolume($this->application, 'config/app.conf');
+    contentFilesVolume($this->application, 'config/worker.conf', ['fs_path' => '${WORKER_CONF:-./config/worker.conf}']);
+    $previewPath = $content->fs_path.'-pr-7';
+    fakeContentFilesServer([$content->fs_path => 'file', $previewPath => 'file']);
+
+    $job = runComposeStart($this, [
+        'preserveRepository' => true,
+        'pull_request_id' => 7,
+        'use_build_server' => false,
+    ]);
+    ContentFilesUpRecorder::$commands = [];
+    (new ReflectionMethod(ApplicationDeploymentJob::class, 'write_deployment_configurations'))->invoke($job);
+
+    $composeFile = $this->application->workdir().'/docker-compose-pr-7.yaml';
+    $copy = ContentFilesUpRecorder::indexOf('deployment', 'docker cp');
+    $writeCompose = ContentFilesUpRecorder::indexOf('deployment', "tee {$composeFile}");
+    $resolve = ContentFilesUpRecorder::indexOf('ssh', 'config --format json');
+    expect($copy)->not->toBeNull()
+        ->and($writeCompose)->toBeGreaterThan($copy)
+        ->and(ContentFilesUpRecorder::indexOf('ssh', 'base64 -d | tee '.escapeshellarg($previewPath)))->toBeGreaterThan($writeCompose)
+        ->and($resolve)->toBeGreaterThan($writeCompose)
+        ->and(ContentFilesUpRecorder::$commands[$resolve][1])->toContain('-f '.escapeshellarg($composeFile));
 });

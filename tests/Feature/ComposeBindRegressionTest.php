@@ -264,7 +264,7 @@ test('a storage without a variable source keeps its stored host path without doc
 });
 
 test('failed initialization returns the error and keeps the storage pending', function () {
-    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n");
+    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n    volumes:\n      - '\${DATA_DIR:-./data}:/data'\n");
     $volume = LocalFileVolume::create([
         'fs_path' => '${DATA_DIR:-./data}',
         'mount_path' => '/data',
@@ -280,8 +280,8 @@ test('failed initialization returns the error and keeps the storage pending', fu
 });
 
 test('moving Compose resources marks their storages pending instead of queueing a save', function () {
-    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n");
-    [$service, $serviceApplication] = regressionComposeService("services:\n  app:\n    image: alpine\n");
+    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n    volumes:\n      - ./data:/data\n");
+    [$service, $serviceApplication] = regressionComposeService("services:\n  app:\n    image: alpine\n    volumes:\n      - ./data:/data\n");
     $storages = collect([$application, $serviceApplication])->map(function ($resource) {
         $storage = LocalFileVolume::create([
             'fs_path' => './data',
@@ -305,7 +305,7 @@ test('moving Compose resources marks their storages pending instead of queueing 
 });
 
 test('directory backups use the resolved Compose bind source', function () {
-    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n");
+    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n    volumes:\n      - ./data:/data\n");
     $volume = LocalFileVolume::create([
         'fs_path' => '${DATA:-/data/coolify/applications/'.$application->uuid.'/data}',
         'mount_path' => '/data',
@@ -349,7 +349,7 @@ YAML);
 });
 
 test('a new storage adopts an existing host file instead of failing', function () {
-    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n");
+    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n    volumes:\n      - /etc/localtime:/etc/localtime\n");
     $volume = LocalFileVolume::create([
         'fs_path' => '/etc/localtime',
         'mount_path' => '/etc/localtime',
@@ -380,7 +380,7 @@ test('a new storage adopts an existing host file instead of failing', function (
 });
 
 test('placeholder content is never written over a server file', function (string $placeholder) {
-    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n");
+    $application = regressionComposeApplication("services:\n  app:\n    image: alpine\n    volumes:\n      - ./large.bin:/large.bin\n");
     $volume = LocalFileVolume::create([
         'fs_path' => './large.bin',
         'mount_path' => '/large.bin',
