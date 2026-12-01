@@ -418,7 +418,7 @@ class Domains extends Component
             return $this->sortDomainRowsByDnsStatus($rows);
         }
 
-        foreach ($this->splitDomains($this->application->fqdn) as $url) {
+        foreach ($this->application->publicUrls() as $url) {
             $rows[] = $this->domainRowFromStored($url, null, $stored);
         }
 

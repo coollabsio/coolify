@@ -1,8 +1,9 @@
 @props(['application', 'fullWidth' => false, 'compact' => false])
 
 @php
+    $productionUrls = $application->publicUrls();
     $hasLinks =
-        (data_get($application, 'fqdn') ||
+        (count($productionUrls) > 0 ||
             collect(json_decode($application->docker_compose_domains))->contains(
                 fn ($fqdn) => !empty(data_get($fqdn, 'domain')),
             ) ||
@@ -59,14 +60,12 @@
                     @endif
                 @endforeach
             @endif
-            @if (data_get($application, 'fqdn'))
-                @foreach (str(data_get($application, 'fqdn'))->explode(',') as $fqdn)
-                    <a class="{{ $linkItemClasses }}" target="_blank" href="{{ getFqdnWithoutPort($fqdn) }}">
-                        <span class="deployment-badge deployment-badge-production">Production</span>
-                        <span class="min-w-0 truncate">{{ getFqdnWithoutPort($fqdn) }}</span>
-                    </a>
-                @endforeach
-            @endif
+            @foreach ($productionUrls as $fqdn)
+                <a class="{{ $linkItemClasses }}" target="_blank" href="{{ getFqdnWithoutPort($fqdn) }}">
+                    <span class="deployment-badge deployment-badge-production">Production</span>
+                    <span class="min-w-0 truncate">{{ getFqdnWithoutPort($fqdn) }}</span>
+                </a>
+            @endforeach
             @if (data_get($application, 'previews', collect())->count() > 0)
                 @if (data_get($application, 'build_pack') === 'dockercompose')
                     @foreach ($application->previews as $preview)
