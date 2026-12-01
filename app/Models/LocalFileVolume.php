@@ -873,21 +873,24 @@ class LocalFileVolume extends BaseModel
             foreach ($volumes as $volume) {
                 // Volume can be string like "host:container:ro" or "host:container"
                 if (is_string($volume)) {
-                    $parts = explode(':', $volume);
+                    // A variable default such as ${CONFIG:-./config.yml} can contain a colon.
+                    try {
+                        $parsed = parseDockerVolumeString($volume);
+                    } catch (\Throwable) {
+                        continue;
+                    }
+                    $containerPath = (string) $parsed['target'];
+                    if ($containerPath === '' || $containerPath === (string) $parsed['source']) {
+                        continue;
+                    }
 
-                    // Check if this volume matches our mount_path
-                    if (count($parts) >= 2) {
-                        $containerPath = $parts[1];
-                        $options = $parts[2] ?? null;
+                    // Match based on mount_path
+                    // Remove leading slash from mount_path if present for comparison
+                    $mountPath = str($this->mount_path)->ltrim('/')->toString();
+                    $containerPathClean = str($containerPath)->ltrim('/')->toString();
 
-                        // Match based on mount_path
-                        // Remove leading slash from mount_path if present for comparison
-                        $mountPath = str($this->mount_path)->ltrim('/')->toString();
-                        $containerPathClean = str($containerPath)->ltrim('/')->toString();
-
-                        if ($mountPath === $containerPathClean || $this->mount_path === $containerPath) {
-                            return $options === 'ro';
-                        }
+                    if ($mountPath === $containerPathClean || $this->mount_path === $containerPath) {
+                        return (string) $parsed['mode'] === 'ro';
                     }
                 } elseif (is_array($volume)) {
                     // Long-form syntax: { type: bind, source: ..., target: ..., read_only: true }
