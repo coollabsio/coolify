@@ -120,6 +120,11 @@
                         domReadOnly: '{{ $readonly ?? false }}',
                         contextmenu: '!{{ $readonly ?? false }}',
                         renderLineHighlight: 'none',
+                        // Keep the full selection in Monaco's hidden textarea. If the
+                        // browser copies it natively (no copy event for the page),
+                        // the clipboard gets the full text, not 'visible text…}'.
+                        accessibilitySupport: 'on',
+                        accessibilityPageSize: 1073741824,
                         stickyScroll: { enabled: false },
                         padding: { top: 12, bottom: 12 },
                         overviewRulerLanes: 0,
