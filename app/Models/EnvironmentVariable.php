@@ -759,12 +759,15 @@ class EnvironmentVariable extends BaseModel
      * Rejects references to shared variables that are new in $value and that the logged-in user cannot read.
      * Also used for compose files, where the parser resolves the same references.
      *
+     * Without a logged-in user, nobody can be checked. $denyWithoutUser rejects every new reference then: use it
+     * for content that a user did not save, such as a Compose file that a deployment reads from the repository.
+     *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field): void
+    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false): void
     {
         $user = auth()->user();
-        if (! $user instanceof User || ! str_contains((string) $value, '{{')) {
+        if (! str_contains((string) $value, '{{') || (! $user instanceof User && ! $denyWithoutUser)) {
             return;
         }
 
@@ -772,6 +775,12 @@ class EnvironmentVariable extends BaseModel
         foreach (self::sharedVariableReferences($value) as $reference) {
             if (! in_array($reference['type'], SHARED_VARIABLE_TYPES, true) || in_array($reference, $storedReferences, true)) {
                 continue;
+            }
+
+            if (! $user instanceof User) {
+                throw ValidationException::withMessages([
+                    $field => "It adds a reference to the shared variable {$reference['type']}.{$reference['key']}, and no user is logged in to check that the reference is allowed. Load the Docker Compose file in Coolify as a user who can read the variable, then deploy again.",
+                ]);
             }
 
             $scope = self::sharedVariableScope($resource, $reference['type']);

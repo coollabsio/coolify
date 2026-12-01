@@ -36,6 +36,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -3089,6 +3090,14 @@ class Application extends BaseModel
         if ($composeFileContent) {
             try {
                 validateDockerComposeForInjection($composeFileContent);
+                // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($this, $this->docker_compose_raw, $composeFileContent, 'docker_compose_raw', denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $this->docker_compose_location = $initialDockerComposeLocation;
+                $this->base_directory = $initialBaseDirectory;
+                $this->save();
+
+                throw new DeploymentException(e("Coolify did not load the Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}). {$e->getMessage()}"));
             } catch (\Exception $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;
