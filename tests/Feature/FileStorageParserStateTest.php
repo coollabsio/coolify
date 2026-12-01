@@ -336,3 +336,42 @@ it('marks the file mounts of a service part that the Compose file does not have 
         ->and($serviceApplication->fileStorages()->pluck('compose_status')->unique()->all())
         ->toBe([LocalFileVolume::COMPOSE_STATUS_DETACHED]);
 });
+
+it('changes nothing but the status when an application from before the upgrade redeploys', function () {
+    $application = makeComposeApplication(TWO_FILE_COMPOSE);
+    $before = applicationParser($application)->toArray();
+    // Rows saved before the upgrade have no status, and a removed mount can still have a row.
+    $application->fileStorages()->update(['compose_status' => null]);
+    seedFileVolume($application, application_configuration_dir()."/{$application->uuid}", 'old.conf', '/app/old.conf', 'old');
+    $orphan = $application->fileStorages()->where('mount_path', '/app/old.conf')->first();
+    $rows = fn () => $application->fileStorages()->orderBy('id')->get(['id', 'fs_path', 'mount_path', 'content', 'is_directory'])->toArray();
+    $rowsBefore = $rows();
+
+    expect(applicationParser($application->fresh())->toArray())->toBe($before)
+        ->and(applicationParser($application->fresh())->toArray())->toBe($before)
+        ->and($rows())->toBe($rowsBefore)
+        ->and($application->fileStorages()->pluck('compose_status', 'mount_path')->all())->toBe([
+            '/app/ps/wg0.conf' => LocalFileVolume::COMPOSE_STATUS_ACTIVE,
+            '/app/ps/override_tray.json' => LocalFileVolume::COMPOSE_STATUS_ACTIVE,
+            '/app/old.conf' => null,
+        ])
+        ->and($orphan->fresh()->is_detached_from_compose)->toBeFalse();
+});
+
+it('changes nothing but the status when a service from before the upgrade redeploys', function () {
+    [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
+    serviceParser($service);
+    $before = $service->fresh()->docker_compose;
+    $serviceApplication->fileStorages()->update(['compose_status' => null]);
+    seedFileVolume($serviceApplication, base_configuration_dir()."/services/{$service->uuid}", 'old.conf', '/app/old.conf', 'old');
+    $orphan = $serviceApplication->fileStorages()->where('mount_path', '/app/old.conf')->first();
+    $rows = fn () => $serviceApplication->fileStorages()->orderBy('id')->get(['id', 'fs_path', 'mount_path', 'content', 'is_directory'])->toArray();
+    $rowsBefore = $rows();
+
+    serviceParser($service->fresh());
+
+    expect($service->fresh()->docker_compose)->toBe($before)
+        ->and($rows())->toBe($rowsBefore)
+        ->and($serviceApplication->fileStorages()->where('compose_status', LocalFileVolume::COMPOSE_STATUS_ACTIVE)->count())->toBe(2)
+        ->and($orphan->fresh()->compose_status)->toBeNull();
+});
