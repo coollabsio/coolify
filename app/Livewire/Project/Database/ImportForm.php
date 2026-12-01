@@ -145,10 +145,6 @@ class ImportForm extends Component
 
     public ?string $filesize = null;
 
-    public bool $isUploading = false;
-
-    public int $progress = 0;
-
     public bool $error = false;
 
     #[Locked]

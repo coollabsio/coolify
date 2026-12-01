@@ -97,8 +97,8 @@ class DatabaseImportS3Upload
         // Saved before the multipart upload exists, so the cleanup also finds an upload whose id was not saved.
         $upload->save();
 
-        $client = self::client($storage);
         try {
+            $client = self::client($storage);
             $multipart = $client->createMultipartUpload(['Bucket' => $storage->bucket, 'Key' => $upload->marker['key']]);
         } catch (Throwable $exception) {
             $upload->deleteMarker();

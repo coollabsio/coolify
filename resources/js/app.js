@@ -1,3 +1,4 @@
+import { uploadInChunks } from './chunked-upload.js';
 import { copyTextToClipboard } from './clipboard.js';
 import { initializeCopyButtonComponent } from './copy-button.js';
 import { initializeNumberStepperComponent } from './number-stepper.js';
@@ -32,6 +33,9 @@ if (document.readyState === 'loading') {
     loadCanvases();
 }
 document.addEventListener('livewire:navigated', loadCanvases);
+
+// Used by the upload drop zones (database import, static archive) for chunked uploads to Coolify.
+window.uploadInChunks = uploadInChunks;
 
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;

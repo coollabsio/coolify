@@ -1,4 +1,7 @@
 <nav wire:poll.10000ms="checkStatus" class="w-full max-w-none" x-data
+    @php
+        $stopProgress = \App\Support\StopProgress::of($application);
+    @endphp
     x-init="@js($loadComposeOnOpen) && $wire.loadComposeFile(true)">
     @teleport('#resource-star-slot-mobile')
         <livewire:star-toggle :resource="$application" :wire:key="'star-mobile-'.$application->getMorphClass().'-'.$application->uuid" />
@@ -27,8 +30,9 @@
                         {{ $application->name }}
                     </h1>
                     <div class="relative flex w-full min-w-0 items-center gap-2">
-                        <x-status-summary :status="$application->status"
-                            :healthcheck-url="route('project.application.healthcheck', $parameters)" />
+                        <x-status-summary :stop-progress="$stopProgress" :status="$application->status"
+                            :healthcheck-url="route('project.application.healthcheck', $parameters)"
+                            :container-name="$application->statusContainerName()" />
                         <x-applications.links :application="$application" compact />
                         @if ($this->runningDeploymentUrl)
                             <x-deploying-indicator :href="$this->runningDeploymentUrl" />
