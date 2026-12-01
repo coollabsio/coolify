@@ -5797,6 +5797,12 @@ class ApplicationsController extends Controller
             if ($request->type === 'persistent') {
                 if ($request->has('name')) {
                     $storage->name = $request->name;
+                    if ($storage->hasDuplicateName()) {
+                        return response()->json([
+                            'message' => 'Validation failed.',
+                            'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                        ], 422);
+                    }
                 }
                 if ($request->has('mount_path')) {
                     $storage->mount_path = $request->mount_path;
@@ -5947,12 +5953,19 @@ class ApplicationsController extends Controller
                 return response()->json(['message' => $reason], 422);
             }
 
-            $storage = LocalPersistentVolume::create([
+            $storage = new LocalPersistentVolume([
                 'name' => $application->uuid.'-'.$request->name,
                 'mount_path' => $request->mount_path,
                 'resource_id' => $application->id,
                 'resource_type' => $application->getMorphClass(),
             ]);
+            if ($storage->hasDuplicateName()) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                ], 422);
+            }
+            $storage->save();
 
             return response()->json($storage, 201);
         }

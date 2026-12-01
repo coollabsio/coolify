@@ -2622,12 +2622,19 @@ class ServicesController extends Controller
                 ], 422);
             }
 
-            $storage = LocalPersistentVolume::create([
+            $storage = new LocalPersistentVolume([
                 'name' => $subResource->uuid.'-'.$request->name,
                 'mount_path' => $request->mount_path,
                 'resource_id' => $subResource->id,
                 'resource_type' => $subResource->getMorphClass(),
             ]);
+            if ($storage->hasDuplicateName()) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                ], 422);
+            }
+            $storage->save();
 
             return response()->json($storage, 201);
         }

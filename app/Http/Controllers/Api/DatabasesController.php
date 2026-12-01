@@ -4600,12 +4600,19 @@ class DatabasesController extends Controller
                 ], 422);
             }
 
-            $storage = LocalPersistentVolume::create([
+            $storage = new LocalPersistentVolume([
                 'name' => $database->uuid.'-'.$request->name,
                 'mount_path' => $request->mount_path,
                 'resource_id' => $database->id,
                 'resource_type' => $database->getMorphClass(),
             ]);
+            if ($storage->hasDuplicateName()) {
+                return response()->json([
+                    'message' => 'Validation failed.',
+                    'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                ], 422);
+            }
+            $storage->save();
 
             return response()->json($storage, 201);
         }
@@ -4942,6 +4949,12 @@ class DatabasesController extends Controller
             if ($request->type === 'persistent') {
                 if ($request->has('name')) {
                     $storage->name = $request->name;
+                    if ($storage->hasDuplicateName()) {
+                        return response()->json([
+                            'message' => 'Validation failed.',
+                            'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                        ], 422);
+                    }
                 }
                 if ($request->has('mount_path')) {
                     $storage->mount_path = $request->mount_path;
