@@ -2552,18 +2552,14 @@ class ApplicationsController extends Controller
                     ],
                 ], 422);
             }
-            $dockerFile = base64_decode($request->dockerfile);
             removeUnnecessaryFieldsFromRequest($request);
-
-            $port = get_port_from_dockerfile($request->dockerfile);
-            if (! $port) {
-                $port = 80;
-            }
 
             $application = new Application;
             $application->fill($request->only($allowedFields));
             $application->fqdn = $fqdn;
-            $application->ports_exposes = $port;
+            $application->ports_exposes = $request->filled('ports_exposes')
+                ? $request->ports_exposes
+                : (string) (get_port_from_dockerfile($dockerFile) ?? 80);
             $application->build_pack = 'dockerfile';
             $application->dockerfile = $dockerFile;
             $application->destination_id = $destination->id;
