@@ -4747,7 +4747,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $isPreview = $this->pull_request_id !== 0;
         foreach ($this->application->fileStorages()->get() as $fileStorage) {
             $storage = $fileStorage->forPullRequest($this->previewFileStoragePullRequestId());
-            if ($isPreview && ! $storage->isForPullRequest()) {
+            if ($fileStorage->is_detached_from_compose || ($isPreview && ! $storage->isForPullRequest())) {
                 continue;
             }
             $path = $fileStorage->fs_path;

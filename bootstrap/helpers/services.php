@@ -303,7 +303,8 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
             $workdir = $oneService->service->workdir();
             $server = $oneService->service->server;
         }
-        $fileVolumes = $oneService->fileStorages()->get();
+        // Coolify does not create or check the files of a storage that the Compose file does not mount anymore.
+        $fileVolumes = $oneService->fileStorages()->get()->reject->is_detached_from_compose;
         if ($isInit) {
             instant_remote_process(['mkdir -p -- '.escapeshellarg($workdir).' > /dev/null 2>&1 || true'], $server);
         }

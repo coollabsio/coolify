@@ -275,6 +275,56 @@ it('queues a new service mount once without loading its service relation', funct
     });
 });
 
+it('marks an application file mount that the Compose file does not mount anymore as detached', function () {
+    $application = makeComposeApplication(TWO_FILE_COMPOSE);
+    $manual = LocalFileVolume::create([
+        'fs_path' => application_configuration_dir()."/{$application->uuid}/manual.conf",
+        'mount_path' => '/app/manual.conf',
+        'is_directory' => false,
+        'resource_id' => $application->id,
+        'resource_type' => $application->getMorphClass(),
+    ]);
+
+    applicationParser($application);
+    $application->update(['docker_compose_raw' => "services:\n  app:\n    image: nginx:latest\n    volumes:\n      - ./wg_config.conf:/app/ps/wg0.conf\n"]);
+    applicationParser($application->fresh());
+
+    $statuses = $application->fileStorages()->pluck('compose_status', 'mount_path');
+    expect($statuses->all())->toBe([
+        '/app/manual.conf' => null,
+        '/app/ps/wg0.conf' => LocalFileVolume::COMPOSE_STATUS_ACTIVE,
+        '/app/ps/override_tray.json' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
+    ])->and($manual->fresh()->compose_status)->toBeNull();
+
+    $application->update(['docker_compose_raw' => TWO_FILE_COMPOSE]);
+    applicationParser($application->fresh());
+
+    expect($application->fileStorages()->where('mount_path', '/app/ps/override_tray.json')->value('compose_status'))
+        ->toBe(LocalFileVolume::COMPOSE_STATUS_ACTIVE);
+});
+
+it('keeps the file mount statuses when the application Compose file is not valid', function () {
+    $application = makeComposeApplication(TWO_FILE_COMPOSE);
+    applicationParser($application);
+
+    $application->update(['docker_compose_raw' => "services: [\n"]);
+    applicationParser($application->fresh());
+
+    expect($application->fileStorages()->pluck('compose_status')->unique()->all())
+        ->toBe([LocalFileVolume::COMPOSE_STATUS_ACTIVE]);
+});
+
+it('marks a service file mount that the Compose file does not mount anymore as detached', function () {
+    [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
+
+    serviceParser($service);
+    $service->update(['docker_compose_raw' => "services:\n  app:\n    image: nginx:latest\n"]);
+    serviceParser($service->fresh());
+
+    expect($serviceApplication->fileStorages()->pluck('compose_status')->unique()->all())
+        ->toBe([LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+});
+
 it('marks the file mounts of a service part that the Compose file does not have anymore as detached', function () {
     [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
 

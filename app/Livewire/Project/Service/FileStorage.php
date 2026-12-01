@@ -39,6 +39,7 @@ class FileStorage extends Component
 
     public bool $permanently_delete = true;
 
+    #[Locked]
     public bool $isReadOnly = false;
 
     #[Locked]

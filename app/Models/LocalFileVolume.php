@@ -268,7 +268,8 @@ class LocalFileVolume extends BaseModel
      */
     public function deleteStorageOnServer(?Server $server = null)
     {
-        if ($this->is_host_file) {
+        // The Compose file does not mount a detached storage anymore: its files on the server stay as they are.
+        if ($this->is_host_file || $this->is_detached_from_compose) {
             return;
         }
         if (is_null($server)) {
@@ -315,7 +316,8 @@ class LocalFileVolume extends BaseModel
      */
     public function saveStorageOnServer(?Server $server = null)
     {
-        if ($this->is_host_file) {
+        // The Compose file does not mount a detached storage anymore: its files on the server stay as they are.
+        if ($this->is_host_file || $this->is_detached_from_compose) {
             return;
         }
         if (is_null($server)) {
@@ -628,6 +630,7 @@ class LocalFileVolume extends BaseModel
     {
         return ! $this->is_directory
             && ! $this->is_host_file
+            && ! $this->is_detached_from_compose
             && ! $this->is_based_on_git
             && ! $this->is_binary
             && ! $this->is_too_large;
