@@ -6,6 +6,7 @@ use App\Models\ApplicationPreview;
 use App\Models\EnvironmentVariable;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\ManagedDnsRecordReference;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -191,24 +192,31 @@ function composeEnvFileEntryPath(mixed $entry): string
 }
 
 /**
- * Whether a Compose `env_file` entry is Coolify's .env file, which Coolify writes in the project directory.
+ * Whether a Compose `env_file` entry is a file that Coolify writes in the project directory: the .env file
+ * or the env file of a service (see composeServiceEnvironmentFile()).
  */
 function isCoolifyComposeEnvFile(mixed $entry): bool
 {
-    return in_array(composeEnvFileEntryPath($entry), ['.env', './.env'], true);
+    $path = composeEnvFileEntryPath($entry);
+    if (in_array($path, ['.env', './.env'], true)) {
+        return true;
+    }
+
+    return preg_match('#^(\./)?\.coolify\.[A-Za-z0-9._-]+\.env$#', $path) === 1;
 }
 
 /**
- * The `env_file` list of a Compose service with Coolify's .env file at the end. The env files of the
- * user stay in front of it, so Coolify variables override the values in them.
+ * The `env_file` list of a Compose service with the env file of the service at the end. The env files of
+ * the user stay in front of it, so Coolify variables override the values in them. The .env file of
+ * Coolify holds the variables of all services, so it is not in the list.
  *
  * @return list<string|array<string, mixed>>
  */
-function composeEnvFilesWithCoolifyEnv(mixed $envFile): array
+function composeEnvFilesWithServiceEnvironmentFile(mixed $envFile, string $serviceName): array
 {
     return collect(composeEnvFileEntries($envFile))
         ->reject(fn (mixed $entry): bool => isCoolifyComposeEnvFile($entry))
-        ->push('.env')
+        ->push(composeServiceEnvironmentFile($serviceName))
         ->unique()
         ->values()
         ->all();
@@ -242,6 +250,73 @@ function composeEnvFileProjectPath(string $path, string $composeDirectory): ?str
     }
 
     return $segments === [] ? null : implode('/', $segments);
+}
+
+/**
+ * The runtime env file that Coolify adds to env_file: of one Compose service. It holds only the variables
+ * that reach the service. .env keeps all variables, but Compose reads it only for ${VAR} interpolation.
+ */
+function composeServiceEnvironmentFile(string $serviceName): string
+{
+    return '.coolify.'.preg_replace('/[^A-Za-z0-9._-]/', '_', $serviceName).'.env';
+}
+
+/**
+ * The Compose service names that a variable of the resource can be limited to. Empty when the resource
+ * is not a Compose resource or its Compose file does not parse.
+ *
+ * @return list<string>
+ */
+function composeServiceNamesForEnvironmentScope(mixed $resource): array
+{
+    $isCompose = $resource instanceof Service || ($resource instanceof Application && $resource->build_pack === 'dockercompose');
+    if (! $isCompose || blank($resource->docker_compose_raw)) {
+        return [];
+    }
+
+    try {
+        $services = data_get(parseDockerComposeYaml($resource->docker_compose_raw), 'services');
+    } catch (Throwable) {
+        return [];
+    }
+
+    return is_array($services) ? array_map('strval', array_keys($services)) : [];
+}
+
+/**
+ * @param  iterable<EnvironmentVariable>  $environmentVariables
+ * @return array<string, list<string>> The keys that only some Compose services get, with those services.
+ */
+function composeEnvironmentVariableScopes(iterable $environmentVariables): array
+{
+    $scopes = [];
+    foreach ($environmentVariables as $environmentVariable) {
+        if ($environmentVariable->compose_services !== null) {
+            $scopes[$environmentVariable->key] = $environmentVariable->compose_services;
+        }
+    }
+
+    return $scopes;
+}
+
+/**
+ * @param  array<string, list<string>>  $scopes  From composeEnvironmentVariableScopes(). A key without a scope goes to all services.
+ */
+function composeVariableReachesService(string $key, array $scopes, string $serviceName): bool
+{
+    return ! array_key_exists($key, $scopes) || in_array($serviceName, $scopes[$key], true);
+}
+
+/**
+ * @param  Collection<int, string>  $lines  Env file lines in KEY=VALUE format.
+ * @param  array<string, list<string>>  $scopes
+ * @return Collection<int, string>
+ */
+function composeEnvironmentLinesForService(Collection $lines, array $scopes, string $serviceName): Collection
+{
+    return $lines
+        ->filter(fn (string $line): bool => composeVariableReachesService(explode('=', $line, 2)[0], $scopes, $serviceName))
+        ->values();
 }
 
 /**
@@ -300,6 +375,24 @@ function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase
 }
 
 /**
+ * Marks the file storages that the Compose parse mounted as active, and the active file storages that it did
+ * not mount as detached. Rows without a status (added by the user, or saved before Coolify had the status)
+ * stay as they are. A detached row stays until the user deletes it, and its files on the server stay.
+ *
+ * @param  Collection<int, int>  $mountedIds
+ */
+function syncComposeFileStorageStatuses(Application|ServiceApplication|ServiceDatabase $resource, Collection $mountedIds): void
+{
+    $resource->fileStorages()
+        ->whereIn('id', $mountedIds)
+        ->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_ACTIVE]);
+    $resource->fileStorages()
+        ->whereNotIn('id', $mountedIds)
+        ->where('compose_status', LocalFileVolume::COMPOSE_STATUS_ACTIVE)
+        ->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+}
+
+/**
  * Coolify writes the `content:` of a Compose bind volume to the source path on the host. Only
  * administrators can edit a Compose file, and they can mount any host path, so the source can be
  * any path, also outside the resource directory. It must exist and be safe to
@@ -345,6 +438,23 @@ function validateComposeServiceScale(string $serviceName, mixed $service): void
             );
         }
     }
+}
+
+/**
+ * Docker Compose rejects a `container_name` on a service with replicas. A preview runs one container.
+ */
+function applyComposeServiceReplicas(Collection $service, bool $isPreview): void
+{
+    if (max((int) $service->get('scale'), (int) data_get($service, 'deploy.replicas')) <= 1) {
+        return;
+    }
+    if (! $isPreview) {
+        $service->forget('container_name');
+
+        return;
+    }
+    $service->forget('scale');
+    $service->put('deploy', [...(array) $service->get('deploy'), 'replicas' => 1]);
 }
 
 function validateComposeContentVolumeSource(array $volume): void
@@ -751,8 +861,8 @@ function isComposeExternalVolume(mixed $declaration): bool
 /**
  * Returns the top-level declaration of a volume source when the Compose file declares it as
  * external, and null for all other sources. The parsers use an external volume as written: no
- * "{uuid}_" prefix and no LocalPersistentVolume row, so that Coolify never removes a volume that it
- * does not own. A preview deployment never uses an external volume; it gets its own volume
+ * "{uuid}_" prefix, and its LocalPersistentVolume row is external, so that Coolify never removes a
+ * volume that it does not own (see saveComposeExternalVolumeStorage()). A preview deployment never uses an external volume; it gets its own volume
  * "{uuid}_{volume}-pr-{id}" like any other named volume.
  *
  * @param  iterable<array-key, mixed>  $topLevelVolumes
@@ -899,6 +1009,69 @@ function composeExternalVolumeDockerName(string $key, array $declaration): strin
 }
 
 /**
+ * Resolves the Compose variables in the name of an external volume (see isComposeVolumeNameWithVariables())
+ * like Docker Compose does with the deployment `.env`: `${NAME:-default}` uses the default when the variable is
+ * not set or empty, `${NAME-default}` only when it is not set. Returns null when the result is not a Docker
+ * volume name, for example because a variable has no value.
+ *
+ * @param  array<string, string|null>  $values  the values of the resource variables, by key
+ */
+function resolveComposeExternalVolumeName(string $name, array $values): ?string
+{
+    $resolved = preg_replace_callback(
+        '/\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?)-([A-Za-z0-9._-]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/',
+        function (array $matches) use ($values): string {
+            $variable = ($matches[4] ?? '') !== '' ? $matches[4] : $matches[1];
+            $value = $values[$variable] ?? null;
+            // A variable name has no hyphen, so a hyphen in `${...}` starts the default.
+            $hasDefault = ($matches[4] ?? '') === '' && str_contains($matches[0], '-');
+            if ($hasDefault && ($value === null || ($matches[2] === ':' && $value === ''))) {
+                return $matches[3];
+            }
+
+            return (string) $value;
+        },
+        $name
+    );
+
+    return is_string($resolved) && preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $resolved) === 1 ? $resolved : null;
+}
+
+/**
+ * Saves the storage entry of an external volume that a resource mounts as written, so the volume can get a
+ * backup schedule. The entry is external: Coolify never removes the Docker volume, and the Compose file keeps
+ * the volume as written. A name with variables gets the value that Docker Compose resolves from the resource
+ * variables; when it does not resolve to a Docker volume name, the volume gets no entry.
+ *
+ * @param  array<string, mixed>  $declaration
+ */
+function saveComposeExternalVolumeStorage(Application|Service $resource, Application|ServiceApplication|ServiceDatabase $owner, string $key, array $declaration, string $mountPath): void
+{
+    $name = composeExternalVolumeDockerName($key, $declaration);
+    if (isComposeVolumeNameWithVariables($name)) {
+        $values = $resource->environment_variables()->get()
+            ->mapWithKeys(fn (EnvironmentVariable $variable): array => [$variable->key => $variable->real_value])
+            ->all();
+        $name = resolveComposeExternalVolumeName($name, $values);
+        if ($name === null) {
+            return;
+        }
+    }
+
+    LocalPersistentVolume::updateOrCreate(
+        [
+            'name' => $name,
+            'resource_id' => $owner->getKey(),
+            'resource_type' => get_class($owner),
+        ],
+        [
+            'mount_path' => $mountPath,
+            'is_external' => true,
+        ]
+    );
+}
+
+/**
  * The top-level declaration of a volume that a parser renamed (for example `data` to `{uuid}_data`).
  * It keeps the options of the original declaration, such as `driver`, `driver_opts` and `labels`, so a
  * local volume that binds a host folder still binds it. Variables in the options stay as written;
@@ -1036,8 +1209,8 @@ function composeExternalVolumeMounts(?string $compose): array
  * The key of an external volume must be a literal Docker volume name, because Docker Compose does not
  * resolve variables in keys. The name (`name:` or the old `external: {name: x}`) may also contain
  * variables (see isComposeVolumeNameWithVariables()): Docker Compose resolves them from the deployment
- * `.env` when it starts the resource. Coolify never removes an external volume, because it gets no
- * storage entry, so Coolify does not need the resolved name.
+ * `.env` when it starts the resource. Its storage entry gets the resolved name (see
+ * saveComposeExternalVolumeStorage()), and Coolify never removes the volume.
  *
  * @param  array<string, mixed>  $declaration
  *
@@ -1413,6 +1586,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     $isPublicPullRequest = $isPullRequest && (bool) $resource->settings?->hasPublicPrDeployments() && ! $pullRequestPreview?->keeps_production_values;
     // The Compose file of a pull request deploys only that preview: it reads the rows of the application, but does not add or change them.
     $keepsApplicationRows = $isPullRequest && $resource->usesPullRequestComposeFile;
+    $mountedFileStorageIds = [];
     $server = data_get($resource, 'destination.server');
     try {
         $yaml = parseDockerComposeYaml($compose);
@@ -1460,7 +1634,6 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
             );
         }
         validateComposeServiceName((string) $serviceName);
-        validateComposeServiceScale((string) $serviceName, $service);
 
         $magicEnvironments = collect([]);
         $image = data_get_str($service, 'image');
@@ -1879,7 +2052,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // A preview with the Compose file of its pull request writes the file storages of the application and does not change them.
                         $keepsMissingHostPath = composeBindKeepsMissingHostPath($volume);
                         if (! $keepsApplicationRows && ! $keepsMissingHostPath) {
-                            LocalFileVolume::updateOrCreate(
+                            $mountedFileStorageIds[] = LocalFileVolume::updateOrCreate(
                                 [
                                     'mount_path' => $target,
                                     'resource_id' => $originalResource->id,
@@ -1894,7 +2067,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ]
-                            );
+                            )->id;
                         } elseif (! $keepsApplicationRows) {
                             forgetComposeBindStorage($originalResource, $target->value());
                         }
@@ -1919,7 +2092,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $isPreviewOwnVolume = $isPullRequest
                         && ($isNetworkVolume || composeExternalVolumeDeclaration($topLevel->get('volumes'), $source->value()) !== null);
                     if (! $isPullRequest && useComposeExternalVolumeAsWritten($resource, $originalResource, $topLevel->get('volumes'), $source->value(), "{$uuid}_".Str::slug($source, '-'))) {
-                        // The external volume gets no row, so Coolify never removes it.
+                        // The external volume gets an external row, so it can have a backup schedule and Coolify never removes it.
+                        saveComposeExternalVolumeStorage($resource, $originalResource, $source->value(), $declaration, (string) $target);
                         $volumesParsed->put($index, $volume);
 
                         continue;
@@ -1936,7 +2110,11 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $slugWithoutUuid = Str::slug($source, '-');
                     $name = "{$uuid}_{$slugWithoutUuid}";
 
-                    if ($isPullRequest) {
+                    // A volume with the PR suffix turned off is shared with the application. The preview
+                    // cleanup removes only volumes with the suffix, so it never removes a shared volume.
+                    $sharesApplicationVolume = $isPullRequest && ! $isPreviewOwnVolume
+                        && $originalResource->persistentStorages()->where('name', $name)->first()?->is_preview_suffix_enabled === false;
+                    if ($isPullRequest && ! $sharesApplicationVolume) {
                         $name = addPreviewDeploymentSuffix($name, $pull_request_id);
                     }
                     if (is_string($volume)) {
@@ -1966,7 +2144,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     );
                     $topLevel->get('volumes')->put($name, $isPreviewOwnVolume
                         ? ['name' => $name]
-                        : composeRenamedVolumeDeclarationFor($declaration, $name, $persistentVolume, $isPullRequest));
+                        : composeRenamedVolumeDeclarationFor($declaration, $name, $persistentVolume, $isPullRequest && ! $sharesApplicationVolume));
                 }
                 $volumesParsed->put($index, $volume);
             }
@@ -2527,6 +2705,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
             'restart' => $restart->value(),
             'labels' => $serviceLabels,
         ]);
+        applyComposeServiceReplicas($payload, $isPullRequest);
         // A security update of this service, while the compose file still names the image it replaced.
         if (($imageOverride = $resource->composeImageOverride((string) $serviceName, $image->isEmpty() ? null : $image->value())) !== null) {
             $payload['image'] = $imageOverride;
@@ -2560,9 +2739,11 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
         if ($depends_on->count() > 0) {
             $payload['depends_on'] = $depends_on;
         }
-        // Auto-inject .env file so Coolify environment variables are available inside containers
-        // This makes Applications behave consistently with manual .env file usage
-        $payload['env_file'] = composeEnvFilesWithCoolifyEnv(data_get($service, 'env_file'));
+        // The env files of the user, then the env file of this service, which holds the Coolify variables that reach it.
+        $payload['env_file'] = composeEnvFilesWithServiceEnvironmentFile(
+            data_get($service, 'env_file'),
+            $renamesServices ? addPreviewDeploymentSuffix($serviceName, $pullRequestId) : $serviceName,
+        );
 
         // Inject commit-based image tag for services with build directive (for rollback support)
         // Only inject if service has build but no explicit image defined
@@ -2645,6 +2826,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
 
     if (! $keepsApplicationRows) {
         syncDockerComposeEnvironmentVariableRequiredState($resource);
+        syncComposeFileStorageStatuses($resource, collect($mountedFileStorageIds));
     }
 
     return $topLevel;
@@ -2692,6 +2874,43 @@ function markServicePartsRemovedFromCompose(Service $resource, Collection $usedP
             ->update(['is_removed_from_compose' => false]);
         (clone $parts)->whereNotIn('id', $usedIds)->where('is_removed_from_compose', false)
             ->update(['is_removed_from_compose' => true]);
+    }
+}
+
+/**
+ * Moves the domains of a container that was renamed in the compose file to its new name. A container counts as
+ * renamed when, for its image without the tag, this parse added exactly one application and removed exactly one.
+ * The managed DNS records move with the domains, so deleting the removed part does not release them.
+ *
+ * @param  list<int>  $applicationIdsBefore
+ * @param  list<int>  $activeApplicationIdsBefore
+ */
+function moveDomainsOfRenamedServiceApplications(Service $resource, array $applicationIdsBefore, array $activeApplicationIdsBefore): void
+{
+    $applications = $resource->applications()->get();
+    $imageOf = fn (ServiceApplication $application): string => (string) preg_replace('/:[^\/:]+$/', '', (string) $application->image);
+    $added = $applications->filter(fn (ServiceApplication $application): bool => ! in_array($application->id, $applicationIdsBefore, true))->groupBy($imageOf);
+    $removed = $applications->filter(fn (ServiceApplication $application): bool => $application->is_removed_from_compose
+        && in_array($application->id, $activeApplicationIdsBefore, true))->groupBy($imageOf);
+
+    foreach ($added as $image => $newApplications) {
+        $oldApplications = $removed->get($image);
+        if ($newApplications->count() !== 1 || $oldApplications?->count() !== 1 || blank($oldApplications->first()->fqdn)) {
+            continue;
+        }
+
+        $old = $oldApplications->first();
+        $new = $newApplications->first();
+        $domainColumns = [
+            'fqdn', 'domain_port_overrides', 'domain_endpoints', 'noindex_domains', 'domain_dns_statuses', 'redirect',
+            'is_force_https_enabled', 'is_permanent_redirect_enabled', 'traefik_certificate_resolver',
+        ];
+        $new->forceFill(collect($domainColumns)->mapWithKeys(fn (string $column): array => [$column => $old->{$column}])->all())->save();
+        $old->forceFill(['fqdn' => null, 'domain_port_overrides' => null, 'domain_endpoints' => null, 'noindex_domains' => null, 'domain_dns_statuses' => null])->save();
+        ManagedDnsRecordReference::query()
+            ->where('resource_type', $old->getMorphClass())
+            ->where('resource_id', $old->id)
+            ->update(['resource_id' => $new->id]);
     }
 }
 
@@ -2763,6 +2982,9 @@ function serviceParser(Service $resource): Collection
 
     $allMagicEnvironments = collect([]);
     $usedServiceParts = collect([]);
+    $applicationIdsBefore = $resource->applications()->pluck('id')->all();
+    $activeApplicationIdsBefore = $resource->applications()->where('is_removed_from_compose', false)->pluck('id')->all();
+    $mountedFileStorages = collect([]);
     // Presave services
     foreach ($services as $serviceName => $service) {
         // Validate service name for command injection
@@ -2787,6 +3009,7 @@ function serviceParser(Service $resource): Collection
         $usedServiceParts->push($savedService);
     }
     markServicePartsRemovedFromCompose($resource, $usedServiceParts);
+    moveDomainsOfRenamedServiceApplications($resource, $applicationIdsBefore, $activeApplicationIdsBefore);
     foreach ($services as $serviceName => $service) {
         $predefinedPort = null;
         $magicEnvironments = collect([]);
@@ -2820,6 +3043,11 @@ function serviceParser(Service $resource): Collection
 
         // convert environment variables to one format
         $environment = convertToKeyValueCollection($environment);
+
+        // Each magic URL name with its own endpoint takes its domain from it below.
+        if ($savedService instanceof ServiceApplication) {
+            $savedService->importServiceEndpoints();
+        }
 
         // Add Coolify defined environments
         $allEnvironments = $resource->environment_variables()->get(['key', 'value']);
@@ -2885,8 +3113,8 @@ function serviceParser(Service $resource): Collection
                     $fqdn = generateFqdn(server: $server, random: "$fqdnFor-$uuid", parserVersion: $resource->compose_parsing_version);
                     $url = generateUrl($server, "$fqdnFor-$uuid");
                 } elseif ($isServiceApplication) {
-                    // FQDN may be a comma-separated list; use the first entry (same as updateCompose).
-                    $firstFqdn = firstDomainFromList($savedService->fqdn);
+                    // FQDN may be a comma-separated list; use the endpoint of the name, else the first entry (same as updateCompose).
+                    $firstFqdn = $savedService->endpointUrl($serviceName) ?? firstDomainFromList($savedService->fqdn);
                     $fqdn = getFqdnWithoutPort($firstFqdn);
                     $url = $fqdn;
                 } else {
@@ -3239,7 +3467,7 @@ function serviceParser(Service $resource): Collection
                         [$source, $variableSource] = keepSavedComposeBindSource($source, is_string($volume) ? $volume : null, $mainDirectory, $foundConfig, $resource);
                         // With `bind.create_host_path: false`, the host path must exist already: Coolify does not create or manage it.
                         if (! composeBindKeepsMissingHostPath($volume)) {
-                            LocalFileVolume::updateOrCreate(
+                            $mountedFileStorages->push(LocalFileVolume::updateOrCreate(
                                 [
                                     'mount_path' => $target,
                                     'resource_id' => $originalResource->id,
@@ -3254,7 +3482,7 @@ function serviceParser(Service $resource): Collection
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ]
-                            );
+                            ));
                         } else {
                             forgetComposeBindStorage($originalResource, $target->value());
                         }
@@ -3271,7 +3499,8 @@ function serviceParser(Service $resource): Collection
                     }
                 } elseif ($type->value() === 'volume') {
                     if (useComposeExternalVolumeAsWritten($resource, $originalResource, $topLevel->get('volumes'), $source->value(), "{$uuid}_".Str::slug($source, '-'))) {
-                        // The external volume gets no row, so Coolify never removes it.
+                        // The external volume gets an external row, so it can have a backup schedule and Coolify never removes it.
+                        saveComposeExternalVolumeStorage($resource, $originalResource, $source->value(), $topLevel->get('volumes')->get($source->value()), (string) $target);
                         $volumesParsed->put($index, $volume);
 
                         continue;
@@ -3600,11 +3829,14 @@ function serviceParser(Service $resource): Collection
             $coolifyEnvironments->put('COOLIFY_CONTAINER_NAME', "{$containerName}");
         }
 
-        if ($savedService->serviceType()) {
-            $fqdns = generateServiceSpecificFqdns($savedService);
-        } else {
-            $fqdns = collect(data_get($savedService, 'fqdns'))->filter();
+        if ($savedService instanceof ServiceApplication) {
+            $savedService->importServiceEndpoints();
+            // The environment above holds the values from before the sync; references stay references.
+            $syncedEndpointValues = collect($savedService->syncServiceEndpointVariables())
+                ->filter(fn (string $value, string $key): bool => $environment->has($key) && ! str((string) $environment->get($key))->startsWith('$'));
+            $environment = $environment->merge($syncedEndpointValues);
         }
+        $fqdns = collect(data_get($savedService, 'fqdns'))->filter();
         // Flags live on the ServiceApplication; a ServiceDatabase has no domains.
         $noindexDomains = $savedService instanceof ServiceApplication
             ? $savedService->noindexDomains()
@@ -3816,9 +4048,8 @@ function serviceParser(Service $resource): Collection
         if ($depends_on->count() > 0) {
             $payload['depends_on'] = $depends_on;
         }
-        // Auto-inject .env file so Coolify environment variables are available inside containers
-        // This makes Services behave consistently with Applications
-        $payload['env_file'] = composeEnvFilesWithCoolifyEnv(data_get($service, 'env_file'));
+        // The env files of the user, then the env file of this service, which holds the Coolify variables that reach it.
+        $payload['env_file'] = composeEnvFilesWithServiceEnvironmentFile(data_get($service, 'env_file'), $serviceName);
 
         $parsedServices->put($serviceName, $payload);
     }
@@ -3878,6 +4109,16 @@ function serviceParser(Service $resource): Collection
 
     fillDockerComposeDefaultsForBareReferences($resource, $existingEnvironmentVariableKeys);
     syncDockerComposeEnvironmentVariableRequiredState($resource);
+    // Also sync the parts that the Compose file does not have anymore: their mounts become detached.
+    $serviceParts = $usedServiceParts->isEmpty()
+        ? collect()
+        : $resource->applications()->get()->concat($resource->databases()->get());
+    foreach ($serviceParts as $part) {
+        syncComposeFileStorageStatuses($part, $mountedFileStorages
+            ->where('resource_type', $part::class)
+            ->where('resource_id', $part->id)
+            ->pluck('id'));
+    }
 
     return $topLevel;
 }

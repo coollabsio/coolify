@@ -21,6 +21,7 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -45,6 +46,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Horizon\Contracts\Silenced;
 
 class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
@@ -308,6 +310,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
                         }
                         $containerName = $labels->get('com.docker.compose.service');
                         if ($containerName) {
+                            $containerName = composeContainerStatusKey($containerName, $labels->get('com.docker.compose.container-number'));
                             $this->applicationContainerStatuses->get($applicationId)->put($containerName, $containerStatus);
                             $restartCount = data_get($container, 'restart_count');
                             if (is_numeric($restartCount)) {
@@ -556,6 +559,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             StandaloneKeydb::class,
             StandaloneDragonfly::class,
             StandaloneClickhouse::class,
+            StandaloneInfluxdb::class,
             StandaloneSqlite::class,
         ])->flatMap(function (string $databaseClass) use ($databaseColumns, $standaloneDockerIds, $swarmDockerIds) {
             return $databaseClass::query()
@@ -657,7 +661,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
             // Filter out excluded containers
             $relevantStatuses = $containerStatuses->filter(function ($status, $containerName) use ($excludedContainers) {
-                return ! $excludedContainers->contains($containerName);
+                return ! $excludedContainers->contains(Str::before((string) $containerName, '#'));
             });
 
             // If all containers are excluded, calculate status from excluded containers
@@ -841,9 +845,14 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
                     }
                 } catch (\Throwable $e) {
                 }
-            } elseif ($this->server->proxy->get('status') !== 'running') {
-                $this->server->proxy->set('status', 'running');
-                $this->server->save();
+            } else {
+                if ($this->server->proxy->get('status') !== 'running') {
+                    $this->server->proxy->set('status', 'running');
+                    $this->server->save();
+                }
+                if (($claimedHash = $this->server->claimOutdatedDefaultRedirectRefresh()) !== null) {
+                    RefreshDefaultRedirectJob::dispatch($this->server, $claimedHash);
+                }
             }
         }
     }

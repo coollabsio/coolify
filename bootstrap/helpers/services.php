@@ -91,6 +91,7 @@ function resource_logo(Model $resource): ?array
 
     if ($resource instanceof Application) {
         $logo = match (true) {
+            $resource->is_archive_source => $resourceLogo('static-archive'),
             $resource->build_pack === 'dockerimage' => $resourceLogo('docker-image'),
             $resource->build_pack === 'dockerfile' => $resourceLogo('dockerfile'),
             $resource->build_pack === 'dockercompose' => $resourceLogo('docker-compose'),
@@ -117,6 +118,7 @@ function resource_logo(Model $resource): ?array
         'keydb' => $resourceLogo('keydb', true),
         'dragonfly' => $resourceLogo('dragonfly', true),
         'clickhouse' => $resourceLogo('clickhouse'),
+        'influxdb' => $resourceLogo('influxdb'),
         'sqlite' => $resourceLogo('sqlite'),
         default => null,
     };
@@ -301,7 +303,8 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
             $workdir = $oneService->service->workdir();
             $server = $oneService->service->server;
         }
-        $fileVolumes = $oneService->fileStorages()->get();
+        // Coolify does not create or check the files of a storage that the Compose file does not mount anymore.
+        $fileVolumes = $oneService->fileStorages()->get()->reject->is_detached_from_compose;
         if ($isInit) {
             instant_remote_process(['mkdir -p -- '.escapeshellarg($workdir).' > /dev/null 2>&1 || true'], $server);
         }
@@ -510,18 +513,20 @@ function updateCompose(ServiceApplication|ServiceDatabase $resource)
         }
 
         if ($resource->fqdn) {
-            $firstFqdn = firstDomainFromList($resource->fqdn);
-            $url = Url::fromString($firstFqdn);
-            $port = $url->getPort();
-
-            // Same helpers as application/service parsers (COOLIFY_URL / COOLIFY_FQDN).
-            $urlValue = getFqdnWithoutPort($firstFqdn);
-            $fqdnValue = getHostWithoutPort($firstFqdn);
-
             // For each service name found in template, create BOTH SERVICE_URL and SERVICE_FQDN pairs
             foreach ($serviceNamesToProcess as $serviceInfo) {
                 $serviceName = $serviceInfo['base'];
                 $ports = array_unique($serviceInfo['ports']);
+
+                // A name with its own endpoint takes its domain, the others the first domain.
+                $firstFqdn = ($resource instanceof ServiceApplication ? $resource->endpointUrl($serviceName) : null)
+                    ?? firstDomainFromList($resource->fqdn);
+                $url = Url::fromString($firstFqdn);
+                $port = $url->getPort();
+
+                // Same helpers as application/service parsers (COOLIFY_URL / COOLIFY_FQDN).
+                $urlValue = getFqdnWithoutPort($firstFqdn);
+                $fqdnValue = getHostWithoutPort($firstFqdn);
 
                 // ALWAYS create base pair (without port)
                 $resource->service->environment_variables()->updateOrCreate([
@@ -693,10 +698,13 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
     $teamId = $source->team()->id;
     $uuid = $overrides['uuid'] ?? new_public_id();
 
+    // A clone is not managed by coolify.json: config_key is unique per environment.
     $newService = $source->replicate([
         'id',
         'created_at',
         'updated_at',
+        'config_key',
+        'config_meta',
     ])->fill([
         'name' => clone_resource_name($source->name, $uuid),
         ...$overrides,
@@ -728,6 +736,7 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
             'id',
             'created_at',
             'updated_at',
+            'config_meta',
         ])->fill([
             'resourceable_id' => $newService->id,
             'resourceable_type' => $newService->getMorphClass(),
