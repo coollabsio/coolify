@@ -97,7 +97,10 @@ class ResourceDnsRecords
     {
         [$hostname, $users, $zone, $content] = $this->prepare($resource, $hostname, $integrationTokenUuid, $content);
 
-        return $this->provider->createRecord($zone, $hostname, $content, $users[0], array_slice($users, 1));
+        return $this->provider->createRecord(
+            $zone, $hostname, $content, $users[0], array_slice($users, 1),
+            onlyUnusedHostname: ! $this->canUseTeamDns($resource),
+        );
     }
 
     /**
@@ -185,9 +188,10 @@ class ResourceDnsRecords
             return [];
         }
 
+        $onlyUnusedHostname = ! $this->canUseTeamDns($resource);
         foreach ($automaticZones as $hostname => $zone) {
             $user = $addedUsers[$hostname][0];
-            ConfigureDnsRecordJob::dispatch($teamId, $zone->id, $user->getMorphClass(), $user->getKey(), $hostname, $content)->afterCommit();
+            ConfigureDnsRecordJob::dispatch($teamId, $zone->id, $user->getMorphClass(), $user->getKey(), $hostname, $content, $onlyUnusedHostname)->afterCommit();
         }
 
         return $automaticZones->keys()->all();

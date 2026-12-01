@@ -62,7 +62,8 @@ trait InteractsWithDnsProviders
 
             return;
         }
-        if (! app(ResourceDnsRecords::class)->mayClaimHostname($this->dnsResource(), $hostname)) {
+        $dns = app(ResourceDnsRecords::class);
+        if (! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
             $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
 
             return;
@@ -74,6 +75,7 @@ trait InteractsWithDnsProviders
                 $content,
                 $this->dnsResourceForHostname($hostname),
                 $this->otherDnsResourcesForHostname($hostname),
+                onlyUnusedHostname: ! $dns->canUseTeamDns($this->dnsResource()),
             );
             $this->markDnsManaged($hostname, $zone->integrationToken->name);
             $this->dispatch('success', "DNS record created for {$hostname}.");
@@ -140,6 +142,7 @@ trait InteractsWithDnsProviders
             return true;
         }
 
+        $onlyUnusedHostname = ! $dns->canUseTeamDns($this->dnsResource());
         foreach ($this->dnsProviderProposals as $proposal) {
             $zone = $this->findTeamZone((int) $proposal['zone_id']);
             if ($zone === null) {
@@ -154,6 +157,7 @@ trait InteractsWithDnsProviders
                 $resource?->getKey(),
                 $proposal['hostname'],
                 $content,
+                $onlyUnusedHostname,
             );
             $this->dispatch('info', "Adding DNS record for {$proposal['hostname']}.");
         }

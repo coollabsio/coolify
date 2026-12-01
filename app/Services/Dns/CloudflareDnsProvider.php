@@ -190,20 +190,34 @@ class CloudflareDnsProvider
      * Existing records that Coolify did not create are only referenced and never marked as owned.
      * Runs under the hostname lock and always checks the provider again, so a create that waited for a release
      * creates the record again when the release deleted it.
+     * With $onlyUnusedHostname, no resource other than the given ones may use the hostname (checked while the hostname
+     * is locked), for callers without write access on the whole team.
      *
      * @param  array<int, Model>  $additionalResources  Other resources that use the hostname and also reference the record.
      *
      * @throws LockTimeoutException when another change for the hostname does not finish in time
+     * @throws AuthorizationException when $onlyUnusedHostname is set and another resource uses the hostname
      */
-    public function createRecord(DnsProviderZone $zone, string $hostname, string $content, ?Model $resource = null, array $additionalResources = [], ?bool $proxied = null): ManagedDnsRecord
-    {
+    public function createRecord(
+        DnsProviderZone $zone,
+        string $hostname,
+        string $content,
+        ?Model $resource = null,
+        array $additionalResources = [],
+        ?bool $proxied = null,
+        bool $onlyUnusedHostname = false,
+    ): ManagedDnsRecord {
         $this->assertResourcesManagedHere([$resource, ...$additionalResources]);
         $hostname = strtolower(rtrim($hostname, '.'));
 
         return $this->hostnameLock->run(
             (int) $zone->integrationToken->team_id,
             $hostname,
-            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied): ManagedDnsRecord {
+            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied, $onlyUnusedHostname): ManagedDnsRecord {
+                $ownKeys = array_map(fn (Model $user): string => $user->getMorphClass().'|'.$user->getKey(), array_filter([$resource, ...$additionalResources]));
+                if ($onlyUnusedHostname && app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname($hostname, $ownKeys)->isNotEmpty()) {
+                    throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
+                }
                 $record = $this->createRecordLocked($zone, $hostname, $content, $resource, $proxied);
                 foreach ($additionalResources as $additionalResource) {
                     $record->addReference($additionalResource);

@@ -34,6 +34,8 @@ class ConfigureDnsRecordJob implements ShouldQueue
         public int|string|null $resourceId,
         public string $hostname,
         public string $content,
+        /** Set when the actor who queued the job has no write access on the whole team. */
+        public bool $onlyUnusedHostname = true,
     ) {}
 
     /**
@@ -57,7 +59,7 @@ class ConfigureDnsRecordJob implements ShouldQueue
         $resource = $this->resource();
         try {
             try {
-                $provider->createRecord($zone, $this->hostname, $this->content, $resource);
+                $provider->createRecord($zone, $this->hostname, $this->content, $resource, onlyUnusedHostname: $this->onlyUnusedHostname);
                 $message = "DNS record added for {$this->hostname}.";
             } catch (DnsRecordConflictException $conflict) {
                 if ($resource === null || ! app(ManagedDnsRecordCleanup::class)->isUnusedCoolifyRecord(
@@ -71,7 +73,10 @@ class ConfigureDnsRecordJob implements ShouldQueue
                     return;
                 }
 
-                $provider->replaceRecord($zone, $conflict->providerRecordId, $this->hostname, $this->content, $resource, $conflict->currentValue);
+                $provider->replaceRecord(
+                    $zone, $conflict->providerRecordId, $this->hostname, $this->content, $resource, $conflict->currentValue,
+                    onlyUnusedCoolifyRecord: true,
+                );
                 $message = "DNS record replaced for {$this->hostname}. It pointed to {$conflict->currentValue}, which no other resource uses.";
             }
         } catch (LockTimeoutException) {
