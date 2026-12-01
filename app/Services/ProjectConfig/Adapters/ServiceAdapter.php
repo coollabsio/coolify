@@ -215,7 +215,7 @@ class ServiceAdapter implements ResourceAdapter
         return Service::query()->where('environment_id', $environment->id)->whereNull('config_key')->where('id', '!=', 0)->orderBy('id')->get();
     }
 
-    public function canonical(string $key, array $desired): array
+    public function canonical(string $key, array $desired, ?Model $current = null): array
     {
         $desired['name'] ??= $key;
         if (isset($desired['template']) && in_array($desired['template'], NEEDS_TO_CONNECT_TO_PREDEFINED_NETWORK) && ($desired['connect_to_docker_network'] ?? true) === true) {
