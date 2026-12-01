@@ -1083,12 +1083,6 @@ class Domains extends Component
                 $this->newDomain = DomainUrlParts::compose(...$this->newDomainParts);
             }
             $app = $this->findServiceApp($this->newServiceApplicationId);
-            $endpoint = $app ? $this->selectedEndpoint($app, $this->newEndpoint) : null;
-            $parts = DomainUrlParts::split($this->newDomain);
-            if ($endpoint && filled($parts['host'])) {
-                $parts['port'] = (string) $endpoint->port;
-                $this->newDomain = DomainUrlParts::compose(...$parts);
-            }
             $this->validateOnly('newDomain');
 
             if (! $app) {
@@ -1105,6 +1099,18 @@ class Domains extends Component
             }
 
             $newUrls = $this->splitDomains($normalized);
+            $endpoint = $this->selectedEndpoint($app, $this->newEndpoint);
+            if ($endpoint) {
+                $newUrls = array_map(function (string $url) use ($endpoint): string {
+                    $parts = DomainUrlParts::split($url);
+                    if (blank($parts['host'])) {
+                        return $url;
+                    }
+                    $parts['port'] = (string) $endpoint->port;
+
+                    return DomainUrlParts::compose(...$parts);
+                }, $newUrls);
+            }
             $pairedUrls = in_array($this->normalizeRedirect($app->redirect), ['www', 'non-www'], true)
                 ? collect($newUrls)
                     ->map(fn (string $url) => $this->wwwCounterpartUrl($url))
