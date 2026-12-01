@@ -287,18 +287,35 @@ function composeBindKeepsMissingHostPath(mixed $volume): bool
 /**
  * Removes the file storage that an earlier save created for a bind that now keeps its missing host
  * path. Otherwise, the storage jobs still create that path. The files on the server stay. A storage
- * with a backup schedule stays, because it cannot be deleted before its schedule. Without a host path,
- * it removes each bind storage at the mount path.
+ * with a backup schedule stays, because it cannot be deleted before its schedule.
  */
-function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, ?string $fsPath, string $mountPath): void
+function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string $fsPath, string $mountPath): void
 {
     $resource->fileStorages()
-        ->when($fsPath !== null, fn ($query) => $query->where('fs_path', $fsPath))
+        ->where('fs_path', $fsPath)
         ->where('mount_path', $mountPath)
         ->where('is_host_file', false)
         ->whereDoesntHave('scheduledBackups')
         ->get()
         ->each->delete();
+}
+
+/**
+ * Removes the bind storage that an earlier parse made from the host path that the variables give a short-syntax
+ * volume, when keepSavedComposeNamedVolume() keeps the named volume. Only that host path: another Compose service
+ * can still bind a different host path at the same mount path.
+ *
+ * @param  array<string, string>  $variables  The plain values that the resource sets (composeVolumeSourceVariables())
+ */
+function forgetComposeVariableBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string $volume, array $variables, Stringable $mainDirectory, string $mountPath): void
+{
+    $hostPath = composeShortVolumeVariableHostPath($volume, $variables);
+    if ($hostPath === null) {
+        return;
+    }
+    collect([legacyReplaceLocalSource(str($hostPath), $mainDirectory)->value(), replaceLocalSource(str($hostPath), $mainDirectory)->value()])
+        ->unique()
+        ->each(fn (string $fsPath) => forgetComposeBindStorage($resource, $fsPath, $mountPath));
 }
 
 /**
@@ -1799,7 +1816,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $target = $parsed['target'];
                     if ($keepsSavedVolume && ! $isPullRequest) {
                         // An earlier parse of this version mounted the host path. That bind is not mounted anymore.
-                        forgetComposeBindStorage($originalResource, null, $target->value());
+                        forgetComposeVariableBindStorage($originalResource, $volume, $volumeVariables, str(base_configuration_dir().'/applications/'.$uuid), $target->value());
                     }
                     // Mode is available in $parsed['mode'] if needed
                     $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
@@ -1842,7 +1859,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
 
-                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
@@ -3178,7 +3195,8 @@ function serviceParser(Service $resource): Collection
                     $target = $parsed['target'];
                     if ($keepsSavedVolume) {
                         // An earlier parse of this version mounted the host path. That bind is not mounted anymore.
-                        forgetComposeBindStorage($originalResource, null, $target->value());
+                        $variableMainDirectory = (int) $resource->compose_parsing_version >= 4 ? 'services' : 'applications';
+                        forgetComposeVariableBindStorage($originalResource, $volume, $volumeVariables, str(base_configuration_dir()."/{$variableMainDirectory}/{$uuid}"), $target->value());
                     }
                     // Mode is available in $parsed['mode'] if needed
                     $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
@@ -3221,7 +3239,7 @@ function serviceParser(Service $resource): Collection
                         }
                     }
 
-                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
