@@ -862,7 +862,9 @@ class LocalFileVolume extends BaseModel
                 $services = data_get(parseDockerComposeYaml($composeResource->docker_compose_raw), 'services', []);
             }
 
-            $variables = null;
+            // A preview of an application resolves the variables with its preview values, and the storage is used by both.
+            $previewModes = $composeResource instanceof Application ? [false, true] : [false];
+            $variables = [];
             foreach ($services as $service) {
                 foreach (data_get($service, 'volumes', []) as $volume) {
                     if (is_string($volume)) {
@@ -871,15 +873,17 @@ class LocalFileVolume extends BaseModel
                         // Like the parser: the value of the variable, or the saved default path (keepSavedComposeBindSource()).
                         $sources = [$parsedVolume['source']?->value()];
                         if (str_contains($volume, '${')) {
-                            $variables ??= composeVolumeSourceVariables($composeResource);
-                            $sources[] = parseDockerVolumeString($volume, $variables)['source']?->value();
+                            foreach ($previewModes as $isPreview) {
+                                $variables[(int) $isPreview] ??= composeVolumeSourceVariables($composeResource, $isPreview);
+                                $sources[] = parseDockerVolumeString($volume, $variables[(int) $isPreview])['source']?->value();
+                            }
                         }
                     } elseif (is_array($volume)) {
                         $source = data_get($volume, 'source');
                         $target = data_get($volume, 'target');
-                        $sources = [is_string($source) && data_get($volume, 'type') === 'bind'
-                            ? resolveComposeLongBindSource($source, $composeResource)
-                            : $source];
+                        $sources = is_string($source) && data_get($volume, 'type') === 'bind'
+                            ? array_map(fn (bool $isPreview): string => resolveComposeLongBindSource($source, $composeResource, $isPreview), $previewModes)
+                            : [$source];
                     } else {
                         continue;
                     }

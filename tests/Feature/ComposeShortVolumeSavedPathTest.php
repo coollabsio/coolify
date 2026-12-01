@@ -160,3 +160,33 @@ YAML]);
             ->and($storage->isUsedInCompose($resource->fresh()))->toBeTrue();
     }
 })->with(['application', 'service']);
+
+it('matches a saved bind storage by the preview value of its variable', function () {
+    ['resource' => $resource] = savedPathResource('application');
+    $resource->update(['docker_compose_raw' => <<<'YAML'
+services:
+  probe:
+    image: alpine:3.22
+    volumes:
+      - '${CONFIG:-./default.conf}:/config:ro'
+      - type: bind
+        source: ${LONG_CONFIG:-./long.conf}
+        target: /long
+        read_only: true
+YAML]);
+    foreach (['CONFIG' => '/host/preview.conf', 'LONG_CONFIG' => '/host/preview-long.conf'] as $key => $value) {
+        $resource->environment_variables()->create(['key' => $key, 'value' => $value, 'is_preview' => true]);
+    }
+
+    foreach (['/config' => '/host/preview.conf', '/long' => '/host/preview-long.conf'] as $mountPath => $fsPath) {
+        $storage = LocalFileVolume::query()->create([
+            'fs_path' => $fsPath,
+            'mount_path' => $mountPath,
+            'resource_id' => $resource->id,
+            'resource_type' => $resource->getMorphClass(),
+        ])->fresh();
+
+        expect($storage->isReadOnlyVolume())->toBeTrue()
+            ->and($storage->isUsedInCompose($resource->fresh()))->toBeTrue();
+    }
+});
