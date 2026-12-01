@@ -343,8 +343,12 @@ class ServiceApplication extends BaseModel
             return [];
         }
 
+        // Each endpoint family (MinIO, Logto, Garage) has its own owner.
         $ownerId = $this->service->applications()->orderBy('id')->get(['id', 'image'])
-            ->first(fn (ServiceApplication $application): bool => ServiceEndpoints::for($application) !== [])?->id;
+            ->first(fn (ServiceApplication $application): bool => array_map(
+                fn (ServiceEndpoint $endpoint): string => $endpoint->envKey,
+                ServiceEndpoints::for($application),
+            ) === $envKeys)?->id;
 
         return $ownerId === $this->id ? $endpoints : [];
     }
