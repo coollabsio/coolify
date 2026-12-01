@@ -303,6 +303,7 @@ test('every exported value arrives unchanged on the target', function () {
         'last_online_at' => 'The import sets the status, which sets the time.',
         'GithubRunnerConfig.is_enabled' => 'The target disables the runners until the user enables them.',
         'ServerSetting.ssh_host_key_source' => 'The import marks a moved host key as transfer.',
+        'LocalFileVolume.compose_status' => 'The import keeps only a known Compose status, and the fixture has a random one.',
     ];
     expect(ServerTransferSnapshot::diff($before, ServerTransferSnapshot::take($this->server->uuid), $changedOnPurpose)['unexplained'])->toBe([]);
 });
