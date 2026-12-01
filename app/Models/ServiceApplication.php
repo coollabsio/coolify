@@ -343,8 +343,9 @@ class ServiceApplication extends BaseModel
             return [];
         }
 
+        // A container renamed in the Compose file stays as a removed part; the new one owns the endpoints.
         // Each endpoint family (MinIO, Logto, Garage) has its own owner.
-        $ownerId = $this->service->applications()->orderBy('id')->get(['id', 'image'])
+        $ownerId = $this->service->applications()->where('is_removed_from_compose', false)->orderBy('id')->get(['id', 'image'])
             ->first(fn (ServiceApplication $application): bool => array_map(
                 fn (ServiceEndpoint $endpoint): string => $endpoint->envKey,
                 ServiceEndpoints::for($application),

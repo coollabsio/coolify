@@ -3,6 +3,7 @@
 use App\Livewire\Project\Service\Domains;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\ManagedDnsRecord;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
@@ -428,4 +429,90 @@ it('keeps one route for a container with a name without a port or a domain with 
 
     expect($backend->refresh()->domain_endpoints)->toBeNull()
         ->and($backend->fqdn)->toBe('https://api.example.org');
+});
+
+it('keeps the domain of an endpoint when its URL name is renamed in the Compose file', function () {
+    $backend = convexLikeService($this->service, ['SERVICE_URL_BACKEND_3210', 'SERVICE_URL_SITE_3211']);
+    $service = $backend->service;
+    $service->parse();
+
+    $service->update(['docker_compose_raw' => Yaml::dump(['services' => ['backend' => [
+        'image' => $backend->image,
+        'environment' => ['SERVICE_URL_BACKEND_3210', 'SERVICE_URL_ACTIONS_3211'],
+    ]]])]);
+    $service->refresh()->parse();
+
+    expect($backend->refresh()->domain_endpoints)->toBe([
+        "http://backend-{$service->uuid}.example.com" => 'backend',
+        "http://site-{$service->uuid}.example.com" => 'actions',
+    ])
+        ->and(routedPorts($service, 'backend'))->toBe([
+            "backend-{$service->uuid}.example.com" => 3210,
+            "site-{$service->uuid}.example.com" => 3211,
+        ])
+        ->and(endpointVariable($service, 'SERVICE_URL_ACTIONS'))->toBe("http://site-{$service->uuid}.example.com");
+});
+
+it('gives the endpoints to a Garage container that was renamed in the Compose file', function () {
+    setEndpointVariables($this->service, [
+        'GARAGE_S3_API_URL' => 'https://s3.example.org',
+        'GARAGE_WEB_URL' => 'https://web.example.org',
+        'GARAGE_ADMIN_URL' => 'https://admin.example.org',
+    ]);
+    $this->service->parse();
+
+    $compose = Yaml::parse($this->service->docker_compose_raw);
+    $compose['services'] = ['storage' => $compose['services']['garage']];
+    $this->service->update(['docker_compose_raw' => Yaml::dump($compose)]);
+    $this->service->refresh()->parse();
+
+    expect($this->garage->refresh()->is_removed_from_compose)->toBeTrue()
+        ->and(routedPorts($this->service, 'storage'))->toBe([
+            's3.example.org' => 3900,
+            'web.example.org' => 3902,
+            'admin.example.org' => 3903,
+        ]);
+});
+
+it('moves the domains and DNS records of a container renamed in the Compose file', function () {
+    $backend = convexLikeService($this->service, ['SERVICE_URL_BACKEND_3210', 'SERVICE_URL_SITE_3211']);
+    $service = $backend->service;
+    $service->parse();
+    $backend->refresh()->setEditableUrls("https://api.example.org:3210,http://site-{$service->uuid}.example.com:3211");
+    $backend->save();
+    $record = ManagedDnsRecord::factory()->create(['name' => 'api.example.org']);
+    $record->addReference($backend);
+
+    $service->update(['docker_compose_raw' => Yaml::dump(['services' => ['convex' => [
+        'image' => 'ghcr.io/get-convex/convex-backend:v2',
+        'environment' => ['SERVICE_URL_BACKEND_3210', 'SERVICE_URL_SITE_3211'],
+    ]]])]);
+    $service->refresh()->parse();
+    $convex = $service->applications()->where('name', 'convex')->first();
+
+    expect($convex->domain_endpoints)->toBe([
+        'https://api.example.org' => 'backend',
+        "http://site-{$service->uuid}.example.com" => 'site',
+    ])
+        ->and(routedPorts($service, 'convex'))->toBe([
+            'api.example.org' => 3210,
+            "site-{$service->uuid}.example.com" => 3211,
+        ])
+        ->and($backend->refresh()->fqdn)->toBeNull()
+        ->and($record->references()->sole()->resource_id)->toBe($convex->id);
+});
+
+it('does not move domains when the rename is not clear', function () {
+    $backend = convexLikeService($this->service, ['SERVICE_URL_BACKEND_3210']);
+    $service = $backend->service;
+    $backend->update(['fqdn' => 'https://api.example.org']);
+
+    $service->update(['docker_compose_raw' => Yaml::dump(['services' => [
+        'one' => ['image' => $backend->image, 'environment' => ['SERVICE_URL_ONE_3210']],
+        'two' => ['image' => $backend->image, 'environment' => ['SERVICE_URL_TWO_3210']],
+    ]])]);
+    $service->refresh()->parse();
+
+    expect($backend->refresh()->fqdn)->toBe('https://api.example.org')
+        ->and($service->applications()->whereIn('name', ['one', 'two'])->pluck('fqdn')->contains('https://api.example.org'))->toBeFalse();
 });
