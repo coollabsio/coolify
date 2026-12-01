@@ -893,7 +893,11 @@ class LocalFileVolume extends BaseModel
             return false;
         }
 
-        return resolveComposeBindSource(str($source), $mainDirectory, $this->fs_path)->value()
-            === replaceLocalSource(str($this->fs_path), $mainDirectory)->value();
+        // A legacy row keeps `..` in its stored path, so compare with the stored spelling too.
+        $fsPath = (string) $this->fs_path;
+        $resolvedSource = resolveComposeBindSource(str($source), $mainDirectory, $fsPath)->value();
+
+        return $resolvedSource === $fsPath
+            || $resolvedSource === replaceLocalSource(str($fsPath), $mainDirectory)->value();
     }
 }

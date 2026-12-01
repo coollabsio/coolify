@@ -261,6 +261,22 @@ YAML;
     expect($vol->isReadOnlyVolume())->toBeTrue();
 });
 
+it('matches a legacy stored fs_path that keeps a middle .. segment', function () {
+    $compose = <<<'YAML'
+services:
+  web1:
+    image: 'nginx:alpine'
+    volumes:
+      - './nested/../config.conf:/config:ro'
+YAML;
+
+    $legacyFs = base_configuration_dir().'/applications/test-app-uuid/nested/../config.conf';
+    $vol = makeReadOnlyVolumeFixture($compose, $legacyFs, '/config');
+
+    expect($vol->isReadOnlyVolume())->toBeTrue()
+        ->and($vol->isUsedInCompose($vol->service))->toBeTrue();
+});
+
 it('isReadOnlyVolume returns false when fs_path does not match any compose source', function () {
     $compose = <<<'YAML'
 services:
