@@ -1,6 +1,5 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
 A link to the release notes of the new version in the `Upgrade available` dialog
-
-- The link does not show on the nightly channel and for a custom image tag

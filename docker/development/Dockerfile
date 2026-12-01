@@ -1,21 +1,41 @@
 # Versions
 # https://hub.docker.com/r/serversideup/php/tags?name=8.4-fpm-nginx-alpine
-ARG BASE_IMAGE=docker.io/serversideup/php:8.4-fpm-nginx-alpine-v5.1.5@sha256:d5fb2815a81adad2d5ca3be575c3fd8da13443e794588532f97ff9bcb2b2cda7
+ARG BASE_IMAGE=docker.io/serversideup/php:8.4-fpm-nginx-alpine-v5.2.2@sha256:04c4f61d2d5d8d9f01f34cfbf137606bbdf8f082dcafc4d4162e62401ecad976
 ARG DISTRO=alpine-3.24
-# https://github.com/cloudflare/cloudflared/releases
-ARG CLOUDFLARED_VERSION=2026.11.1
+# https://hub.docker.com/r/peakimages/cloudflared/tags
+ARG CLOUDFLARED_IMAGE=docker.io/peakimages/cloudflared:2026.11.2-v0.1.4@sha256:66a2432a4d4f848d5bb9d88bb214202ed268236ced98bfa757e7d52d1df8b7a2
 # https://www.postgresql.org/support/versioning/
 # Note: We are using version 18 of the postgres client (while still using postgres 15 for the postgres server) as version 15 has been removed from Alpine 3.23+ https://pkgs.alpinelinux.org/packages?name=postgresql*-client&branch=v3.23&repo=&arch=x86_64&origin=&flagged=&maintainer=
 ARG POSTGRES_VERSION=18
 # https://nginx.org/en/linux_packages.html
-ARG NGINX_VERSION=1.31.9-r1
+ARG NGINX_VERSION=1.31.10-r1
+# https://hub.docker.com/r/peakimages/aube/tags?name=node26
+ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.0-node26-v0.1.0@sha256:77780eeb44d92b07585af01d089b678e2410b513014d0d136749d91dc7aa4e31
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
+
+# =================================================================
+# Terminal dependencies (match the development Node.js ABI and libc)
+# =================================================================
+FROM ${AUBE_IMAGE} AS terminal-dependencies
+
+RUN apk add --no-cache make g++ python3
+WORKDIR /terminal
+COPY package.json aube-lock.yaml aube-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/aube \
+    aube install --prod --frozen-lockfile
+COPY docker/coolify-terminal/terminal-server.js /terminal/terminal-server.js
+COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js
 
 # =================================================================
 # Get MinIO client
 # =================================================================
 FROM ghcr.io/coollabsio/mx:0.2.1 AS minio-client
+
+# =================================================================
+# Get cloudflared
+# =================================================================
+FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # =================================================================
 # Final Stage: Production image
@@ -24,10 +44,8 @@ FROM ${BASE_IMAGE}
 
 ARG USER_ID
 ARG GROUP_ID
-ARG TARGETPLATFORM
 ARG TARGETARCH
 ARG POSTGRES_VERSION
-ARG CLOUDFLARED_VERSION
 ARG NGINX_VERSION
 ARG PHP_UV_VERSION
 
@@ -61,11 +79,8 @@ RUN apk upgrade --no-cache && \
 # Install system dependencies
 RUN apk add --no-cache \
     postgresql${POSTGRES_VERSION}-client \
-    nodejs \
-    npm \
-    make \
-    g++ \
-    python3 \
+    libstdc++ \
+    libatomic \
     openssh-client \
     openssl \
     git \
@@ -84,14 +99,8 @@ RUN echo "alias ll='ls -al'" >> /etc/profile && \
     echo "alias a='php artisan'" >> /etc/profile && \
     echo "alias logs='tail -F storage/logs/laravel-\$(date -u +%F).log'" >> /etc/profile
 
-# Install Cloudflared based on architecture
-RUN mkdir -p /usr/local/bin && \
-    if [ "${TARGETPLATFORM}" = "linux/amd64" ]; then \
-        curl -sSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64" -o /usr/local/bin/cloudflared; \
-    elif [ "${TARGETPLATFORM}" = "linux/arm64" ]; then \
-        curl -sSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-arm64" -o /usr/local/bin/cloudflared; \
-    fi && \
-    chmod +x /usr/local/bin/cloudflared
+# Install cloudflared, used by SSH connections through Cloudflare Tunnel
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 
 # Configure PHP
 COPY docker/development/etc/php/conf.d/zzz-custom-php.ini /usr/local/etc/php/conf.d/zzz-custom-php.ini
@@ -99,12 +108,8 @@ COPY docker/production/etc/php-fpm.d/zzzz-coolify-listen.conf /usr/local/etc/php
 ENV PHP_OPCACHE_ENABLE=0
 
 # Install terminal WebSocket server dependencies
-COPY docker/coolify-terminal/package*.json /terminal/
-RUN npm ci --prefix /terminal && \
-    npm rebuild node-pty --prefix /terminal --update-binary
-COPY docker/coolify-terminal/terminal-server.js /terminal/terminal-server.js
-COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js
-RUN chown -R www-data:www-data /terminal
+COPY --from=terminal-dependencies /usr/local/bin/node /usr/local/bin/node
+COPY --from=terminal-dependencies --chown=www-data:www-data /terminal /terminal
 
 # Configure the Nginx site of the base image
 ENV NGINX_CLIENT_MAX_BODY_SIZE=2048M

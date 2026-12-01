@@ -4,6 +4,7 @@
     'containerName' => 'Container',
     'align' => 'left',
     'healthcheckUrl' => null,
+    'stopProgress' => null, // StopProgress::of(): a stop that runs replaces the label with a countdown
 ])
 
 @php
@@ -56,13 +57,34 @@
     @keydown.escape.window="open = false">
     <x-status-badge as="button" dynamic @click="open = !open" x-bind:aria-expanded="open" aria-haspopup="menu"
         class="cursor-pointer">
-        <span @class([
-            'size-1.5 shrink-0 rounded-full',
-            'bg-success' => $summaryType === 'success',
-            'bg-warning' => $summaryType === 'warning',
-            'bg-error' => $summaryType === 'error',
-        ])></span>
-        <span>{{ $summaryLabel }}</span>
+        @if ($stopProgress)
+            @php
+                // Seconds left at render time, so the countdown does not depend on the clock of the browser.
+                $stopSecondsLeft = max(0, $stopProgress['timeout'] - (now()->getTimestamp() - $stopProgress['started_at']));
+            @endphp
+            <span class="relative flex size-1.5 shrink-0">
+                <span class="absolute inline-flex size-full rounded-full bg-warning opacity-75 motion-safe:animate-ping"></span>
+                <span class="relative inline-flex size-1.5 rounded-full bg-warning"></span>
+            </span>
+            <span wire:ignore wire:key="stop-progress-{{ $stopProgress['started_at'] }}"
+                title="Docker waits up to {{ $stopProgress['timeout'] }} seconds for the containers to shut down, then kills them."
+                x-data="{
+                    endsAt: Date.now() + {{ $stopSecondsLeft }} * 1000,
+                    left: {{ $stopSecondsLeft }},
+                    timer: null,
+                    init() { this.timer = setInterval(() => this.left = Math.max(0, Math.ceil((this.endsAt - Date.now()) / 1000)), 1000) },
+                    destroy() { clearInterval(this.timer) },
+                }"
+                x-text="left > 0 ? `Stopping ${ {{ $stopProgress['timeout'] }} - left }/{{ $stopProgress['timeout'] }}s` : 'Stopping'">Stopping</span>
+        @else
+            <span @class([
+                'size-1.5 shrink-0 rounded-full',
+                'bg-success' => $summaryType === 'success',
+                'bg-warning' => $summaryType === 'warning',
+                'bg-error' => $summaryType === 'error',
+            ])></span>
+            <span>{{ $summaryLabel }}</span>
+        @endif
         <span class="inline-flex transition-transform" :class="open && 'rotate-180'">
             <x-reicon name="chevron-down" class="size-3 opacity-55" />
         </span>

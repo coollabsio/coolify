@@ -2,10 +2,10 @@
     $kind = $fileStorage->is_directory ? 'directory' : 'file';
     $hasContent = !$fileStorage->is_directory && !$fileStorage->is_host_file;
     $hasPreviewSuffix = $resource instanceof \App\Models\Application && $resource->git_based() && filled($resource->git_repository);
-    $canEditSettings = $hasContent;
-    $canConfigureBackup = $fileStorage->is_directory && $resource instanceof \App\Models\Application;
-    $canDelete = !$isReadOnly;
-    $keepsHostPath = filled($fileStorage->variable_fs_path);
+    $canEditSettings = !$isDetachedFromCompose && $hasContent;
+    $canConfigureBackup = $fileStorage->is_directory && !$isDetachedFromCompose && $resource instanceof \App\Models\Application;
+    $canDelete = $isDetachedFromCompose || !$isReadOnly;
+    $keepsHostPath = !$isDetachedFromCompose && filled($fileStorage->variable_fs_path);
     $newHostPath = $keepsHostPath ? $fileStorage->variableHostPath() : null;
     $confirmationLabel = 'Please confirm the execution of the actions by entering the Filepath below';
     $displaySourcePath = $fileStorage->fs_path;
@@ -15,7 +15,7 @@
             break;
         }
     }
-    $hasStatus = $fileStorage->is_host_file || $fileStorage->is_too_large || $isReadOnly
+    $hasStatus = $isDetachedFromCompose || $fileStorage->is_host_file || $fileStorage->is_too_large || $isReadOnly
         || $fileStorage->is_based_on_git || $hasEnabledBackup || $keepsHostPath;
 @endphp
 
@@ -41,7 +41,7 @@
                 @if ($hasPreviewSuffix)
                     <div class="volumes-col-pr min-w-0" @click.stop>
                         <span class="volumes-mobile-label volumes-field-label">PR suffix</span>
-                        @if (!auth()->user()?->can('update', $resource))
+                        @if ($isDetachedFromCompose || !auth()->user()?->can('update', $resource))
                             <span>{{ $isPreviewSuffixEnabled ? 'Add suffix' : 'Share path' }}</span>
                         @else
                             <x-forms.listbox id="isPreviewSuffixEnabled" portal onChange="instantSave" :options="[
@@ -55,6 +55,11 @@
                     @unless ($hasStatus)
                         <span class="data-table-cell-dash">-</span>
                     @endunless
+                    @if ($isDetachedFromCompose)
+                        <span class="table-badge table-badge-warning"
+                            data-tooltip="The Docker Compose file does not mount this {{ $kind }} anymore. You can delete its Coolify record. The {{ $kind }} stays on the server."
+                            data-tooltip-wrap>Not in Compose</span>
+                    @endif
                     @if ($fileStorage->is_host_file)
                         <span class="table-badge"
                             data-tooltip="Coolify does not create, edit, load, chmod, or delete the source file."
@@ -63,7 +68,7 @@
                         <span class="table-badge table-badge-warning"
                             data-tooltip="The file on the server is larger than 5 MB. Edit it on the server."
                             data-tooltip-wrap>Too large</span>
-                    @elseif ($isReadOnly)
+                    @elseif ($isReadOnly && !$isDetachedFromCompose)
                         <span class="table-badge" data-tooltip="The Compose file mounts this {{ $kind }} as read-only."
                             data-tooltip-wrap>Read-only</span>
                     @endif
@@ -107,7 +112,7 @@
                                     </x-slot:trigger>
                                 </x-modal-confirmation>
                             @endif
-                            @if (!$fileStorage->is_host_file)
+                            @if (!$isReadOnly && !$fileStorage->is_host_file)
                                 @if ($fileStorage->is_directory)
                                     <x-modal-confirmation buttonFullWidth :ignoreWire="false" title="Confirm Directory Conversion to File?"
                                         submitAction="convertToFile" :actions="[
@@ -145,12 +150,12 @@
                             @if ($canDelete)
                                 <x-slot:danger>
                                     <x-modal-confirmation buttonFullWidth :ignoreWire="false"
-                                        :title="'Confirm ' . ucfirst($kind) . ' Deletion?'"
+                                        :title="$isDetachedFromCompose ? 'Delete the Storage Record?' : 'Confirm ' . ucfirst($kind) . ' Deletion?'"
                                         submitAction="delete" :checkboxes="$deletionCheckboxes" :actions="$deletionActions"
                                         confirmationText="{{ $fs_path }}" :confirmationLabel="$confirmationLabel"
                                         shortConfirmationLabel="Filepath">
                                         <x-slot:trigger>
-                                            <x-table.row-action>Delete</x-table.row-action>
+                                            <x-table.row-action>{{ $isDetachedFromCompose ? 'Delete record' : 'Delete' }}</x-table.row-action>
                                         </x-slot:trigger>
                                     </x-modal-confirmation>
                                 </x-slot:danger>

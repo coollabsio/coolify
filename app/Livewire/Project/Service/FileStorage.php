@@ -19,6 +19,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -38,7 +39,11 @@ class FileStorage extends Component
 
     public bool $permanently_delete = true;
 
+    #[Locked]
     public bool $isReadOnly = false;
+
+    #[Locked]
+    public bool $isDetachedFromCompose = false;
 
     public bool $hasEnabledBackup = false;
 
@@ -52,6 +57,12 @@ class FileStorage extends Component
 
     #[Validate(['required', 'boolean'])]
     public bool $isPreviewSuffixEnabled = true;
+
+    /**
+     * Version of the saved fields that the form shows (see savedVersion()). A save stops when the record changed after the load.
+     */
+    #[Locked]
+    public ?string $loadedVersion = null;
 
     protected $rules = [
         'fileStorage.is_directory' => 'required',
@@ -73,7 +84,9 @@ class FileStorage extends Component
             $this->fs_path = $this->fileStorage->fs_path;
         }
 
-        $this->isReadOnly = $this->fileStorage->shouldBeReadOnlyInUI() || $this->fileStorage->is_too_large;
+        // Display only. Actions read the saved status of the record, because a parse can detach it after mount.
+        $this->isDetachedFromCompose = $this->fileStorage->is_detached_from_compose;
+        $this->isReadOnly = $this->fileStorage->shouldBeReadOnlyInUI() || $this->fileStorage->is_too_large || $this->isDetachedFromCompose;
         $this->syncData();
         $this->refreshBackupStatus();
     }
@@ -142,6 +155,7 @@ class FileStorage extends Component
 
             $changedFields = auditChangedFields($this->fileStorage);
             $this->fileStorage->save();
+            $this->loadedVersion = $this->savedVersion();
 
             return $changedFields;
         } else {
@@ -149,39 +163,76 @@ class FileStorage extends Component
             $this->content = auth()->user()?->can('update', $this->resource) ? $this->fileStorage->content : null;
             $this->isBasedOnGit = $this->fileStorage->is_based_on_git;
             $this->isPreviewSuffixEnabled = $this->fileStorage->is_preview_suffix_enabled ?? true;
+            $this->loadedVersion = $this->savedVersion();
         }
 
         return [];
+    }
+
+    private function savedVersion(): string
+    {
+        return hash('xxh128', json_encode([
+            $this->fileStorage->content,
+            (bool) $this->fileStorage->is_based_on_git,
+            (bool) $this->fileStorage->is_preview_suffix_enabled,
+        ]));
+    }
+
+    /**
+     * Loads the saved fields again when the record changed after this component loaded them, for example through the API.
+     */
+    private function reloadIfChangedElsewhere(): bool
+    {
+        if ($this->loadedVersion === $this->savedVersion()) {
+            return false;
+        }
+
+        $this->syncData();
+        $this->dispatch('error', 'This file mount changed somewhere else. Coolify loaded the saved version. Make your change again.');
+
+        return true;
     }
 
     /**
      * Switches a storage that kept its host path to its new Compose source. The next deployment mounts the path that
      * Docker Compose resolves and writes the storage there; the data at the old path stays where it is.
      */
-    public function useVariablePath(): void
+    public function useVariablePath(): mixed
     {
         $this->authorize('update', $this->resource);
 
-        $variablePath = $this->fileStorage->variable_fs_path;
-        if (blank($variablePath)) {
-            $this->dispatch('error', 'This storage already uses its Compose source.');
+        try {
+            $this->abortIfDetachedFromCompose();
 
-            return;
+            $variablePath = $this->fileStorage->variable_fs_path;
+            if (blank($variablePath)) {
+                $this->dispatch('error', 'This storage already uses its Compose source.');
+
+                return null;
+            }
+            $this->fileStorage->fs_path = $variablePath;
+            $this->fileStorage->variable_fs_path = null;
+            $this->fileStorage->pending_initialization = true;
+            $changedFields = auditChangedFields($this->fileStorage);
+            $this->fileStorage->save();
+            $this->auditFileStorageUpdate($changedFields, 'switched_to_variable_path');
+            $this->fs_path = $variablePath;
+            $this->dispatch('success', 'The storage uses the new path from the next deployment.');
+        } catch (\Throwable $e) {
+            $this->fileStorage->refresh();
+
+            return handleError($e, $this);
         }
-        $this->fileStorage->fs_path = $variablePath;
-        $this->fileStorage->variable_fs_path = null;
-        $this->fileStorage->pending_initialization = true;
-        $changedFields = auditChangedFields($this->fileStorage);
-        $this->fileStorage->save();
-        $this->auditFileStorageUpdate($changedFields, 'switched_to_variable_path');
-        $this->fs_path = $variablePath;
-        $this->dispatch('success', 'The storage uses the new path from the next deployment.');
+
+        return null;
     }
 
     public function convertToDirectory()
     {
         try {
             $this->authorize('update', $this->resource);
+            $this->abortIfDetachedFromCompose();
+            $this->abortIfReadOnly();
 
             if ($this->fileStorage->is_host_file) {
                 throw new \Exception('Host file mounts are bind-only and cannot be converted.');
@@ -227,6 +278,8 @@ class FileStorage extends Component
     {
         try {
             $this->authorize('update', $this->resource);
+            $this->abortIfDetachedFromCompose();
+            $this->abortIfReadOnly();
 
             if ($this->fileStorage->scheduledBackups()->exists()) {
                 throw new \RuntimeException('Delete this directory backup schedule and its archives before converting it to a file.');
@@ -276,6 +329,9 @@ class FileStorage extends Component
             } elseif ($this->fileStorage->is_host_file) {
                 $message = 'Host file mount removed.';
             }
+            if ($this->fileStorage->is_detached_from_compose) {
+                $message = 'Storage record deleted. The files on the server stay.';
+            }
             $deletedFromServer = $this->canDeleteFromServer() && in_array('permanently_delete', $selectedActions, true);
             if ($deletedFromServer) {
                 $message = $this->fileStorage->is_directory ? 'Directory deleted from the server.' : 'File deleted from the server.';
@@ -300,6 +356,12 @@ class FileStorage extends Component
     {
         $this->authorize('update', $this->resource);
 
+        if ($this->fileStorage->is_detached_from_compose) {
+            $this->dispatch('error', 'This storage is not in the Docker Compose file anymore and cannot be edited.');
+
+            return;
+        }
+
         if ($this->fileStorage->is_host_file) {
             $this->dispatch('error', 'Host file mounts are bind-only and cannot be edited from the UI.');
 
@@ -309,6 +371,10 @@ class FileStorage extends Component
         if ($this->fileStorage->is_too_large) {
             $this->dispatch('error', 'File on server is too large to edit from the UI.');
 
+            return;
+        }
+
+        if ($this->reloadIfChangedElsewhere()) {
             return;
         }
 
@@ -324,6 +390,7 @@ class FileStorage extends Component
             $this->fileStorage->is_preview_suffix_enabled = $this->isPreviewSuffixEnabled;
             $changedFields = auditChangedFields($this->fileStorage);
             $this->fileStorage->save();
+            $this->loadedVersion = $this->savedVersion();
             $this->fileStorage->saveStorageOnServer();
             $this->auditFileStorageUpdate($changedFields);
             $this->dispatch('success', 'File updated.');
@@ -350,6 +417,10 @@ class FileStorage extends Component
 
             return;
         }
+
+        if ($this->reloadIfChangedElsewhere()) {
+            return;
+        }
         $this->auditFileStorageUpdate($this->syncData(true));
         $this->dispatch('success', 'File updated.');
     }
@@ -374,17 +445,33 @@ class FileStorage extends Component
      */
     private function canDeleteFromServer(): bool
     {
-        return ! $this->fileStorage->is_host_file && ! $this->fileStorage->isOutsideResourceDirectory();
+        return ! $this->fileStorage->is_detached_from_compose
+            && ! $this->fileStorage->is_host_file
+            && ! $this->fileStorage->isOutsideResourceDirectory();
+    }
+
+    private function abortIfDetachedFromCompose(): void
+    {
+        if ($this->fileStorage->is_detached_from_compose) {
+            throw new \RuntimeException('This storage is not in the Docker Compose file anymore. Coolify does not change its files on the server.');
+        }
+    }
+
+    private function abortIfReadOnly(): void
+    {
+        if ($this->fileStorage->shouldBeReadOnlyInUI()) {
+            throw new \RuntimeException('Read-only storage cannot be converted. Its files stay on the server.');
+        }
     }
 
     public function render()
     {
         $kind = $this->fileStorage->is_directory ? 'directory' : 'file';
-        $deletionActions = [
-            $this->fileStorage->is_host_file
-                ? 'The mount will be removed from the container.'
-                : "The selected {$kind} will be permanently deleted from the container.",
-        ];
+        $deletionActions = match (true) {
+            $this->fileStorage->is_detached_from_compose => [],
+            $this->fileStorage->is_host_file => ['The mount will be removed from the container.'],
+            default => ["The selected {$kind} will be permanently deleted from the container."],
+        };
         $deletionCheckboxes = [];
 
         if ($this->canDeleteFromServer()) {

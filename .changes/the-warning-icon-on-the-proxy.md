@@ -1,6 +1,7 @@
 ---
 type: changed
+version: 4.8.0-rc.1
 ---
-The warning icon on the `Proxy`, `Sentinel`, and `Security` items of the server menu to a yellow `!`, the same mark that shows open recommendations on the `General` item of an application
+The warning icon on the `Proxy`, `Sentinel`, and `Security` items of the server menu to a yellow `!`
 
-- Hover the `!` to see what needs attention
+- Hover it to see what needs attention

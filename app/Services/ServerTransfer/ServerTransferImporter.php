@@ -1704,6 +1704,9 @@ class ServerTransferImporter
                     'is_based_on_git' => (bool) data_get($storage, 'is_based_on_git', false),
                     'is_preview_suffix_enabled' => (bool) data_get($storage, 'is_preview_suffix_enabled', false),
                     'pending_initialization' => (bool) data_get($storage, 'pending_initialization', false),
+                    'compose_status' => in_array(data_get($storage, 'compose_status'), [LocalFileVolume::COMPOSE_STATUS_ACTIVE, LocalFileVolume::COMPOSE_STATUS_DETACHED], true)
+                        ? data_get($storage, 'compose_status')
+                        : null,
                     'resource_type' => $resource->getMorphClass(),
                     'resource_id' => $resource->id,
                 ]);

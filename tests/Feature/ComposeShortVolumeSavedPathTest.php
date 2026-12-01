@@ -147,3 +147,23 @@ it('does not let a member switch the path of a storage', function () {
 
     expect($storage()->fs_path)->toBe($resource->workdir().'/data');
 });
+
+it('does not switch the path of a storage that is not in the Compose file anymore', function () {
+    ['resource' => $resource, 'parse' => $parse, 'storage' => $storage] = savedPathResource('application');
+    $savedPath = saveOldDefaultPath($resource, $parse, $storage);
+    $resource->environment_variables()->create(['key' => 'DATA_DIR', 'value' => '/mnt/custom']);
+    $parse();
+    $storage()->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+    $owner = User::factory()->create();
+    $this->team->members()->attach($owner, ['role' => 'owner']);
+    $this->actingAs($owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(FileStorage::class, ['fileStorage' => $storage()])
+        ->assertDontSee('Use the new path')
+        ->call('useVariablePath')
+        ->assertDispatched('error');
+
+    expect($storage()->fs_path)->toBe($savedPath)
+        ->and($storage()->variable_fs_path)->toBe("\${DATA_DIR:-{$savedPath}}");
+});

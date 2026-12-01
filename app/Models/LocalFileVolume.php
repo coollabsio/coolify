@@ -21,6 +21,12 @@ class LocalFileVolume extends BaseModel
 
     public const TOO_LARGE_PLACEHOLDER = '[file too large to display]';
 
+    /** The last successful Compose parse mounted this file. */
+    public const COMPOSE_STATUS_ACTIVE = 'active';
+
+    /** A Compose parse mounted this file before, but the current Compose file does not. */
+    public const COMPOSE_STATUS_DETACHED = 'detached';
+
     /**
      * Resolves $1 and $2 like `realpath -m`, but only with POSIX sh and `readlink -f`, which
      * BusyBox also has. It walks up to the deepest existing path, resolves it, and appends the
@@ -105,9 +111,10 @@ class LocalFileVolume extends BaseModel
         'is_based_on_git',
         'is_preview_suffix_enabled',
         'variable_fs_path',
+        'compose_status',
     ];
 
-    public $appends = ['is_binary', 'is_too_large'];
+    public $appends = ['is_binary', 'is_too_large', 'is_detached_from_compose'];
 
     protected static function booted()
     {
@@ -148,6 +155,13 @@ class LocalFileVolume extends BaseModel
     {
         return Attribute::make(
             get: fn () => $this->content === self::TOO_LARGE_PLACEHOLDER
+        );
+    }
+
+    protected function isDetachedFromCompose(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => $this->compose_status === self::COMPOSE_STATUS_DETACHED
         );
     }
 
@@ -246,7 +260,8 @@ class LocalFileVolume extends BaseModel
      */
     public function deleteStorageOnServer(?Server $server = null, ?string $composeFile = null, ?string $projectDirectory = null, ?string $envFile = null)
     {
-        if ($this->is_host_file) {
+        // The Compose file does not mount a detached storage anymore: its files on the server stay as they are.
+        if ($this->is_host_file || $this->is_detached_from_compose) {
             return;
         }
         if (is_null($server)) {
@@ -285,7 +300,8 @@ class LocalFileVolume extends BaseModel
      */
     public function saveStorageOnServer(?Server $server = null, ?string $composeFile = null, ?string $projectDirectory = null, ?string $envFile = null)
     {
-        if ($this->is_host_file) {
+        // The Compose file does not mount a detached storage anymore: its files on the server stay as they are.
+        if ($this->is_host_file || $this->is_detached_from_compose) {
             return;
         }
         if (is_null($server)) {
@@ -580,6 +596,7 @@ class LocalFileVolume extends BaseModel
     {
         return ! $this->is_directory
             && ! $this->is_host_file
+            && ! $this->is_detached_from_compose
             && ! $this->is_based_on_git
             && ! $this->is_binary
             && ! $this->is_too_large;
@@ -848,6 +865,41 @@ class LocalFileVolume extends BaseModel
             : $resource;
     }
 
+    /**
+     * True when the Compose bind source resolves to the host path of this storage. A source with a variable matches
+     * the saved source, or the host path that the plain values of the resource give.
+     */
+    protected function isComposeSourceOfThisFile(string $source): bool
+    {
+        if (! sourceIsLocal(str($source))) {
+            return false;
+        }
+
+        try {
+            $sourceDirectory = str($this->composeSourceDirectory());
+            $owner = $this->ownerResource();
+            $fsPath = normalizeUnixPath($this->fs_path, allowLiteralBindCharacters: true);
+            foreach ([legacyReplaceLocalSource(str($source), $sourceDirectory), replaceLocalSource(str($source), $sourceDirectory)] as $resolved) {
+                $hostPath = $resolved->value();
+                if ($hostPath === $this->fs_path || $hostPath === $this->variable_fs_path) {
+                    return true;
+                }
+                if (str_contains($hostPath, '$')) {
+                    $hostPath = $owner instanceof Application || $owner instanceof Service
+                        ? composeShortVolumeVariableHostPath($resolved, composeVolumeSourceVariables($owner))
+                        : null;
+                }
+                if ($hostPath !== null && normalizeUnixPath($hostPath, allowLiteralBindCharacters: true) === $fsPath) {
+                    return true;
+                }
+            }
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return false;
+    }
+
     // Accessor for convenient access
     protected function plainMountPath(): Attribute
     {
@@ -884,30 +936,49 @@ class LocalFileVolume extends BaseModel
     public function isReadOnlyVolume(): bool
     {
         try {
-            // Only check for services
-            $service = $this->service;
-            if (! $service || ! method_exists($service, 'service')) {
-                return false;
-            }
+            // An application mounts files from all its Compose services; a service part only from its own.
+            $resource = $this->resource;
+            if ($resource instanceof Application) {
+                // Two Compose services can mount different host files at the same target, so prefer the
+                // mounts of this source. A source that Coolify cannot resolve (a variable) matches by target only.
+                $compose = $resource->docker_compose_raw ? parseDockerComposeYaml($resource->docker_compose_raw) : [];
+                $allVolumes = collect(data_get($compose, 'services', []))
+                    ->flatMap(fn ($service) => (array) data_get($service, 'volumes', []));
+                $sourceVolumes = $allVolumes->filter(function ($volume) {
+                    try {
+                        $source = is_string($volume) ? data_get(parseDockerVolumeString($volume), 'source') : data_get($volume, 'source');
+                    } catch (\Throwable) {
+                        return false;
+                    }
 
-            $actualService = $service->service;
-            if (! $actualService || ! $actualService->docker_compose_raw) {
-                return false;
-            }
+                    return $this->isComposeSourceOfThisFile((string) $source);
+                });
+                $volumes = ($sourceVolumes->isNotEmpty() ? $sourceVolumes : $allVolumes)->all();
+            } else {
+                $service = $this->service;
+                if (! $service || ! method_exists($service, 'service')) {
+                    return false;
+                }
 
-            // Parse the docker-compose content
-            $compose = parseDockerComposeYaml($actualService->docker_compose_raw);
-            if (! isset($compose['services'])) {
-                return false;
-            }
+                $actualService = $service->service;
+                if (! $actualService || ! $actualService->docker_compose_raw) {
+                    return false;
+                }
 
-            // Find the service that this volume belongs to
-            $serviceName = $service->name;
-            if (! isset($compose['services'][$serviceName]['volumes'])) {
-                return false;
-            }
+                // Parse the docker-compose content
+                $compose = parseDockerComposeYaml($actualService->docker_compose_raw);
+                if (! isset($compose['services'])) {
+                    return false;
+                }
 
-            $volumes = $compose['services'][$serviceName]['volumes'];
+                // Find the service that this volume belongs to
+                $serviceName = $service->name;
+                if (! isset($compose['services'][$serviceName]['volumes'])) {
+                    return false;
+                }
+
+                $volumes = $compose['services'][$serviceName]['volumes'];
+            }
 
             // Check each volume to find a match
             // Note: We match on mount_path (container path) only, since fs_path gets transformed
@@ -915,21 +986,24 @@ class LocalFileVolume extends BaseModel
             foreach ($volumes as $volume) {
                 // Volume can be string like "host:container:ro" or "host:container"
                 if (is_string($volume)) {
-                    $parts = explode(':', $volume);
+                    // A variable default such as ${CONFIG:-./config.yml} can contain a colon.
+                    try {
+                        $parsed = parseDockerVolumeString($volume);
+                    } catch (\Throwable) {
+                        continue;
+                    }
+                    $containerPath = (string) $parsed['target'];
+                    if ($containerPath === '' || $containerPath === (string) $parsed['source']) {
+                        continue;
+                    }
 
-                    // Check if this volume matches our mount_path
-                    if (count($parts) >= 2) {
-                        $containerPath = $parts[1];
-                        $options = $parts[2] ?? null;
+                    // Match based on mount_path
+                    // Remove leading slash from mount_path if present for comparison
+                    $mountPath = str($this->mount_path)->ltrim('/')->toString();
+                    $containerPathClean = str($containerPath)->ltrim('/')->toString();
 
-                        // Match based on mount_path
-                        // Remove leading slash from mount_path if present for comparison
-                        $mountPath = str($this->mount_path)->ltrim('/')->toString();
-                        $containerPathClean = str($containerPath)->ltrim('/')->toString();
-
-                        if ($mountPath === $containerPathClean || $this->mount_path === $containerPath) {
-                            return $options === 'ro';
-                        }
+                    if ($mountPath === $containerPathClean || $this->mount_path === $containerPath) {
+                        return (string) $parsed['mode'] === 'ro';
                     }
                 } elseif (is_array($volume)) {
                     // Long-form syntax: { type: bind, source: ..., target: ..., read_only: true }

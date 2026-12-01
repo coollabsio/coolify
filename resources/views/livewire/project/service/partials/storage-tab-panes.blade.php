@@ -55,9 +55,10 @@
                         <span>Status</span>
                         <span class="text-right">Actions</span>
                     </div>
+                    {{-- The key has the save time, so a row that changed elsewhere mounts again with the saved data and status. --}}
                     @foreach ($pane['storages'] as $fs)
                         <livewire:project.service.file-storage :fileStorage="$fs"
-                            wire:key="{{ $tab }}-{{ $fs->id }}" />
+                            wire:key="{{ $tab }}-{{ $fs->id }}-{{ $fs->updated_at?->getTimestamp() }}" />
                     @endforeach
                 </div>
             @else
