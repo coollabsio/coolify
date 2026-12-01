@@ -365,6 +365,16 @@ The summary reads as one sentence with the heading of its section, never in the 
 - `upstream.json` pins the helper, Sentinel, and Traefik versions. A change of `upstream.json` releases nothing. `RELEASE.md` tells how to ship it.
 - The helper image is in [coollabsio/coolify-helper](https://github.com/coollabsio/coolify-helper). Change it there, not in this repository. The releases of the helper and Sentinel set their versions on the CDN.
 
+### Image scanning pins
+
+`image_scan.images` in `config/constants.php` pins the Syft, Grype, and regctl images that image scanning runs on managed servers. Each pin has the vendor `repo`, the `version` shown in the UI, the vendor `tag`, and the `digest`. With `'ghcr' => true`, the image also comes from `ghcr.io/<repo>` when `Settings` > `Updates` > `Docker registry` is `ghcr.io`, so the digest must be the same on both registries. regctl uses the `-alpine` tag, because its shell also sets up the scanner storage.
+
+To change a pin:
+
+1. Set the new `version` and `tag`, and copy the digest that the tag gives (`regctl image digest <repo>:<tag>`, or `docker buildx imagetools inspect <repo>:<tag>`).
+2. Run `scripts/verify-scanner-images.sh`. It checks that the tag gives the pinned digest on Docker Hub and, for `ghcr` images, on GHCR. For images with a signer in its `SIGNERS` list (today regctl, signed by `github.com/regclient/regclient`), it also checks the cosign keyless signature at the digest. It exits 1 when a check fails. It needs `curl`, `python3`, and `cosign` or Docker.
+3. Do not ship a pin that fails. A pin whose image is not on GHCR must not have `'ghcr' => true`.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
