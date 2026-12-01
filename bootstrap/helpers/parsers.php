@@ -1859,7 +1859,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
 
-                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
@@ -3239,7 +3239,7 @@ function serviceParser(Service $resource): Collection
                         }
                     }
 
-                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, is_string($volume) ? $volume : null);
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');

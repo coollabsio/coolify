@@ -196,6 +196,18 @@ it('preserves existing application file volume content when reparsing compose bi
         ->and($fileVolume->is_directory)->toBeFalse();
 });
 
+it('keeps the content of an unprefixed long-form bind source when reparsing', function () {
+    $application = makeComposeApplication("services:\n  app:\n    image: nginx:latest\n    volumes:\n      - type: bind\n        source: config/nginx.conf\n        target: /etc/nginx/nginx.conf\n        content: initial\n");
+
+    applicationParser($application);
+    applicationParser($application->fresh());
+
+    $fileVolume = $application->fileStorages()->where('mount_path', '/etc/nginx/nginx.conf')->sole();
+
+    expect($fileVolume->content)->toBe('initial')
+        ->and($fileVolume->is_directory)->toBeFalse();
+});
+
 it('preserves configuration for sibling application file mounts sharing a target', function () {
     $application = makeComposeApplication(SIBLING_FILE_COMPOSE);
     $baseDir = application_configuration_dir()."/{$application->uuid}";

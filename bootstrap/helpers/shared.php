@@ -2141,13 +2141,14 @@ function legacyReplaceLocalSource(Stringable $source, Stringable $replacedWith):
  * The saved file storage of a Compose bind. Sibling binds can mount different host paths to the same
  * container path, so the storage must match the host path too. A storage of a short-syntax source with
  * `${VAR:-default}` can keep the default path (keepSavedComposeBindSource()), and an older storage can
- * keep the path with a preview suffix.
+ * keep the path with a preview suffix. A long-form `type: bind` source needs no local-path prefix.
  */
 function findLocalFileVolumeConfig(
     Application|ServiceApplication|ServiceDatabase $resource,
     Stringable $source,
     Stringable $target,
     ?string $volume = null,
+    bool $isLongFormBind = false,
 ): ?LocalFileVolume {
     if ($resource instanceof Application) {
         $mainDirectory = str(base_configuration_dir()."/applications/{$resource->uuid}");
@@ -2174,7 +2175,7 @@ function findLocalFileVolumeConfig(
 
     $storages = $resource->fileStorages()->where('mount_path', $target->value())->get();
     foreach ($sources as $candidate) {
-        if (! sourceIsLocal($candidate)) {
+        if (! $isLongFormBind && ! sourceIsLocal($candidate)) {
             continue;
         }
         $found = $storages->first(function (LocalFileVolume $storage) use ($candidate, $mainDirectory): bool {
