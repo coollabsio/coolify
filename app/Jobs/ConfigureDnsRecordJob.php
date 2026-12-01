@@ -5,8 +5,6 @@ namespace App\Jobs;
 use App\Events\DnsRecordConfigurationFinished;
 use App\Exceptions\DnsRecordConflictException;
 use App\Models\DnsProviderZone;
-use App\Models\ManagedDnsRecord;
-use App\Models\ManagedDnsRecordReference;
 use App\Services\Dns\CloudflareDnsProvider;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DnsRecordHints;
@@ -62,7 +60,9 @@ class ConfigureDnsRecordJob implements ShouldQueue
                 $provider->createRecord($zone, $this->hostname, $this->content, $resource);
                 $message = "DNS record added for {$this->hostname}.";
             } catch (DnsRecordConflictException $conflict) {
-                if (! $this->isUnusedCoolifyRecord($zone, $conflict, $resource)) {
+                if ($resource === null || ! app(ManagedDnsRecordCleanup::class)->isUnusedCoolifyRecord(
+                    $zone, $conflict->providerRecordId, $conflict->currentComment, $this->hostname, [$resource],
+                )) {
                     $this->finished($zone, false, $conflict->getMessage(), [
                         'zone_id' => $zone->id, 'record_id' => $conflict->providerRecordId,
                         'current' => $conflict->currentValue, 'proposed' => $conflict->proposedValue,
@@ -91,31 +91,6 @@ class ConfigureDnsRecordJob implements ShouldQueue
         }
 
         $this->finished($zone, true, $message);
-    }
-
-    /**
-     * True when Coolify created the record (owned, and the provider comment still proves it) and no resource other
-     * than this one references the record or uses the hostname.
-     */
-    private function isUnusedCoolifyRecord(DnsProviderZone $zone, DnsRecordConflictException $conflict, ?Model $resource): bool
-    {
-        if ($resource === null) {
-            return false;
-        }
-
-        $record = ManagedDnsRecord::query()->with('references.resource')
-            ->where('dns_provider_zone_id', $zone->id)
-            ->where('provider_record_id', $conflict->providerRecordId)
-            ->first();
-        if ($record === null || ! $record->owned || $conflict->currentComment !== $record->ownershipComment()) {
-            return false;
-        }
-
-        $resourceKey = $resource->getMorphClass().'|'.$resource->getKey();
-        $usedByOtherResource = $record->references->contains(fn (ManagedDnsRecordReference $reference): bool => $reference->resource !== null
-            && $reference->resource_type.'|'.$reference->resource_id !== $resourceKey);
-
-        return ! $usedByOtherResource && app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname($this->hostname, [$resourceKey])->isEmpty();
     }
 
     /** @param  array{zone_id: int, record_id: string, current: string, proposed: string}|null  $conflict */

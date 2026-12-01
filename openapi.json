@@ -12502,7 +12502,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the application."
+                        "description": "No write access to the application, or other resources use the hostname and the token has no write access on the whole team."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -12628,7 +12628,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the service."
+                        "description": "No write access to the service, or other resources use the hostname and the token has no write access on the whole team."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -12709,7 +12709,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the application."
+                        "description": "No write access to the application. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -12780,7 +12780,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the service."
+                        "description": "No write access to the service. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"

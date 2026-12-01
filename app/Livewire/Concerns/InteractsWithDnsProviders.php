@@ -9,6 +9,7 @@ use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
 use App\Services\Dns\CloudflareDnsProvider;
 use App\Services\Dns\ManagedDnsRecordCleanup;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
@@ -58,6 +59,11 @@ trait InteractsWithDnsProviders
         $content = $this->dnsRecordContent($content);
         if ($zone === null || $content === null || ! $this->isDnsHostnameOfResource($hostname)) {
             $this->dispatch('error', 'No connected DNS provider or public server IP is available for this domain.');
+
+            return;
+        }
+        if (! app(ResourceDnsRecords::class)->mayClaimHostname($this->dnsResource(), $hostname)) {
+            $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
 
             return;
         }
@@ -117,8 +123,9 @@ trait InteractsWithDnsProviders
         $this->markDnsPending($hostnames);
 
         $proposalsByHostname = collect($this->dnsProviderProposals)->groupBy('hostname');
-        $canConfigureAutomatically = $proposalsByHostname->every(function ($proposals): bool {
-            if ($proposals->count() !== 1) {
+        $dns = app(ResourceDnsRecords::class);
+        $canConfigureAutomatically = $proposalsByHostname->every(function ($proposals, string $hostname) use ($dns): bool {
+            if ($proposals->count() !== 1 || ! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
                 return false;
             }
 
@@ -201,6 +208,12 @@ trait InteractsWithDnsProviders
 
             return;
         }
+        $dns = app(ResourceDnsRecords::class);
+        if (! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
+            $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+
+            return;
+        }
         try {
             app(CloudflareDnsProvider::class)->replaceRecord(
                 $zone,
@@ -210,6 +223,7 @@ trait InteractsWithDnsProviders
                 $this->dnsResourceForHostname($hostname),
                 (string) ($conflict['current'] ?? ''),
                 $this->otherDnsResourcesForHostname($hostname),
+                onlyUnusedCoolifyRecord: ! $dns->canUseTeamDns($this->dnsResource()),
             );
             unset($this->dnsProviderConflicts[$key]);
             $this->dispatch('success', "DNS record replaced for {$hostname}.");
