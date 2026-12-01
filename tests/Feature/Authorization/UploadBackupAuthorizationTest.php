@@ -11,6 +11,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Once;
@@ -212,6 +213,25 @@ test('unknown database uuid gets 404 from POST /upload/backup and no file lands 
     $response->assertNotFound();
 
     expect(File::exists($uploadDir.'/restore'))->toBeFalse();
+});
+
+test('admin gets 422 from POST /upload/backup when the declared total size exceeds the limit', function () {
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    $response = $this->withHeader('Accept', 'application/json')
+        ->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]), [
+            'file' => UploadedFile::fake()->createWithContent('backup.sql', 'SELECT 1;'),
+            'dzuuid' => (string) Str::uuid(),
+            'dzchunkindex' => 0,
+            'dztotalchunkcount' => 2,
+            'dzchunksize' => 9,
+            'dzchunkbyteoffset' => 0,
+            'dztotalfilesize' => 10 * 1024 * 1024 * 1024 + 1,
+        ]);
+
+    $response->assertUnprocessable();
+    $response->assertJsonPath('error', 'File exceeds maximum allowed size of 10 GiB.');
 });
 
 test('unauthenticated request is redirected to login', function () {

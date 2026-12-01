@@ -7666,6 +7666,16 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart\/form-data": {
+                            "schema": {
+                                "$ref": "#\/components\/schemas\/DatabaseImportUpload"
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "201": {
                         "description": "Upload completed"
@@ -22395,6 +22405,16 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart\/form-data": {
+                            "schema": {
+                                "$ref": "#\/components\/schemas\/DatabaseImportUpload"
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "201": {
                         "description": "Upload completed"
@@ -27376,6 +27396,50 @@
                             "null"
                         ],
                         "format": "date-time"
+                    }
+                },
+                "type": "object"
+            },
+            "DatabaseImportUpload": {
+                "description": "One chunk of a backup file. Send every chunk with the same upload_id. The response is 200 until the last chunk, then 201.",
+                "required": [
+                    "upload_id",
+                    "file"
+                ],
+                "properties": {
+                    "upload_id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "file": {
+                        "description": "The chunk. The file name must have a supported backup extension.",
+                        "type": "string",
+                        "format": "binary"
+                    },
+                    "dzuuid": {
+                        "description": "Chunk upload ID. Defaults to upload_id.",
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "dzchunkindex": {
+                        "description": "Zero-based index of the chunk.",
+                        "type": "integer"
+                    },
+                    "dztotalchunkcount": {
+                        "description": "Number of chunks.",
+                        "type": "integer"
+                    },
+                    "dzchunksize": {
+                        "description": "Chunk size in bytes.",
+                        "type": "integer"
+                    },
+                    "dzchunkbyteoffset": {
+                        "description": "Byte offset of the chunk in the file.",
+                        "type": "integer"
+                    },
+                    "dztotalfilesize": {
+                        "description": "Total file size in bytes. Uploads above 10 GiB are refused.",
+                        "type": "integer"
                     }
                 },
                 "type": "object"
