@@ -52,12 +52,12 @@
                                         </div>
                                         <div class="flex shrink-0 items-center gap-2">
                                             <x-forms.button
-                                                wire:click="add({{ (int) data_get($pull_request, 'number') }}, '{{ data_get($pull_request, 'html_url') }}')">
+                                                wire:click="add({{ (int) data_get($pull_request, 'number') }}, {{ Js::from(data_get($pull_request, 'html_url')) }})">
                                                 Configure
                                             </x-forms.button>
                                             @can('deploy', $application)
                                                 <x-forms.button
-                                                    wire:click="add_and_deploy({{ (int) data_get($pull_request, 'number') }}, '{{ data_get($pull_request, 'html_url') }}')">
+                                                    wire:click="add_and_deploy({{ (int) data_get($pull_request, 'number') }}, {{ Js::from(data_get($pull_request, 'html_url')) }})">
                                                     Deploy preview
                                                 </x-forms.button>
                                             @endcan
