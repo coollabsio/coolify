@@ -294,6 +294,23 @@ test('deleting a mount inside the resource directory still deletes it on the hos
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "rm -rf '{$path}'"));
 });
 
+test('the UI keeps the host file of a mount that a parse detached after the page opened', function () {
+    storageHostPathFakeServer(exists: 'OK');
+    $volume = storageHostPathFileVolume($this->application->workdir().'/data/zz', 'listen 8080;');
+    $component = Livewire::test(FileStorage::class, ['fileStorage' => $volume]);
+
+    $volume->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+
+    $component->call('convertToDirectory')->assertDispatched('error');
+    expect($volume->fresh()->is_directory)->toBeFalse();
+
+    $component->call('delete', 'password', ['permanently_delete'])
+        ->assertDispatched('success', 'Storage record deleted. The files on the server stay.');
+
+    expect($volume->fresh())->toBeNull();
+    storageHostPathAssertNoDelete();
+});
+
 test('the UI deletes a mount inside the resource directory on the host only when the user keeps the option checked', function (bool $isDirectory, array $selectedActions, bool $deletesOnHost, string $message) {
     storageHostPathFakeServer(exists: 'OK');
     $path = $this->application->workdir().'/data/zz';

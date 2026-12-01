@@ -19,6 +19,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -40,6 +41,7 @@ class FileStorage extends Component
 
     public bool $isReadOnly = false;
 
+    #[Locked]
     public bool $isDetachedFromCompose = false;
 
     public bool $hasEnabledBackup = false;
@@ -75,7 +77,7 @@ class FileStorage extends Component
             $this->fs_path = $this->fileStorage->fs_path;
         }
 
-        // A detached storage is not mounted anymore: Coolify does not change its files on the server.
+        // Display only. Actions read the saved status of the record, because a parse can detach it after mount.
         $this->isDetachedFromCompose = $this->fileStorage->is_detached_from_compose;
         $this->isReadOnly = $this->fileStorage->shouldBeReadOnlyInUI() || $this->fileStorage->is_too_large || $this->isDetachedFromCompose;
         $this->syncData();
@@ -283,7 +285,7 @@ class FileStorage extends Component
             } elseif ($this->fileStorage->is_host_file) {
                 $message = 'Host file mount removed.';
             }
-            if ($this->isDetachedFromCompose) {
+            if ($this->fileStorage->is_detached_from_compose) {
                 $message = 'Storage record deleted. The files on the server stay.';
             }
             $deletedFromServer = $this->canDeleteFromServer() && in_array('permanently_delete', $selectedActions, true);
@@ -310,7 +312,7 @@ class FileStorage extends Component
     {
         $this->authorize('update', $this->resource);
 
-        if ($this->isDetachedFromCompose) {
+        if ($this->fileStorage->is_detached_from_compose) {
             $this->dispatch('error', 'This storage is not in the Docker Compose file anymore and cannot be edited.');
 
             return;
@@ -390,14 +392,14 @@ class FileStorage extends Component
      */
     private function canDeleteFromServer(): bool
     {
-        return ! $this->isDetachedFromCompose
+        return ! $this->fileStorage->is_detached_from_compose
             && ! $this->fileStorage->is_host_file
             && ! $this->fileStorage->isOutsideResourceDirectory();
     }
 
     private function abortIfDetachedFromCompose(): void
     {
-        if ($this->isDetachedFromCompose) {
+        if ($this->fileStorage->is_detached_from_compose) {
             throw new \RuntimeException('This storage is not in the Docker Compose file anymore. Coolify does not change its files on the server.');
         }
     }
@@ -413,7 +415,7 @@ class FileStorage extends Component
     {
         $kind = $this->fileStorage->is_directory ? 'directory' : 'file';
         $deletionActions = match (true) {
-            $this->isDetachedFromCompose => [],
+            $this->fileStorage->is_detached_from_compose => [],
             $this->fileStorage->is_host_file => ['The mount will be removed from the container.'],
             default => ["The selected {$kind} will be permanently deleted from the container."],
         };
