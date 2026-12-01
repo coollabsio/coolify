@@ -57,6 +57,12 @@ class FileStorage extends Component
     #[Validate(['required', 'boolean'])]
     public bool $isPreviewSuffixEnabled = true;
 
+    /**
+     * Version of the saved fields that the form shows (see savedVersion()). A save stops when the record changed after the load.
+     */
+    #[Locked]
+    public ?string $loadedVersion = null;
+
     protected $rules = [
         'fileStorage.is_directory' => 'required',
         'fileStorage.fs_path' => 'required',
@@ -148,6 +154,7 @@ class FileStorage extends Component
 
             $changedFields = auditChangedFields($this->fileStorage);
             $this->fileStorage->save();
+            $this->loadedVersion = $this->savedVersion();
 
             return $changedFields;
         } else {
@@ -155,9 +162,34 @@ class FileStorage extends Component
             $this->content = auth()->user()?->can('update', $this->resource) ? $this->fileStorage->content : null;
             $this->isBasedOnGit = $this->fileStorage->is_based_on_git;
             $this->isPreviewSuffixEnabled = $this->fileStorage->is_preview_suffix_enabled ?? true;
+            $this->loadedVersion = $this->savedVersion();
         }
 
         return [];
+    }
+
+    private function savedVersion(): string
+    {
+        return hash('xxh128', json_encode([
+            $this->fileStorage->content,
+            $this->fileStorage->is_based_on_git,
+            $this->fileStorage->is_preview_suffix_enabled,
+        ]));
+    }
+
+    /**
+     * Loads the saved fields again when the record changed after this component loaded them, for example through the API.
+     */
+    private function reloadIfChangedElsewhere(): bool
+    {
+        if ($this->loadedVersion === $this->savedVersion()) {
+            return false;
+        }
+
+        $this->syncData();
+        $this->dispatch('error', 'This file mount changed somewhere else. Coolify loaded the saved version. Make your change again.');
+
+        return true;
     }
 
     /**
@@ -340,6 +372,10 @@ class FileStorage extends Component
             return;
         }
 
+        if ($this->reloadIfChangedElsewhere()) {
+            return;
+        }
+
         $original = $this->fileStorage->getOriginal();
         try {
             $this->validate();
@@ -352,6 +388,7 @@ class FileStorage extends Component
             $this->fileStorage->is_preview_suffix_enabled = $this->isPreviewSuffixEnabled;
             $changedFields = auditChangedFields($this->fileStorage);
             $this->fileStorage->save();
+            $this->loadedVersion = $this->savedVersion();
             $this->fileStorage->saveStorageOnServer();
             $this->auditFileStorageUpdate($changedFields);
             $this->dispatch('success', 'File updated.');
@@ -376,6 +413,10 @@ class FileStorage extends Component
         if ($this->fileStorage->is_too_large) {
             $this->dispatch('error', 'File on server is too large to edit from the UI.');
 
+            return;
+        }
+
+        if ($this->reloadIfChangedElsewhere()) {
             return;
         }
         $this->auditFileStorageUpdate($this->syncData(true));
