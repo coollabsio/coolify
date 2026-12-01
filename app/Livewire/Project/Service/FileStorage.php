@@ -164,23 +164,33 @@ class FileStorage extends Component
      * Switches a storage that kept its saved host path to the path that its Compose variable gives. The next
      * deployment mounts the new path; the data at the saved path stays where it is.
      */
-    public function useVariablePath(): void
+    public function useVariablePath(): mixed
     {
         $this->authorize('update', $this->resource);
 
-        $variablePath = $this->fileStorage->variable_fs_path;
-        if (blank($variablePath)) {
-            $this->dispatch('error', 'This storage already uses the path of its variable.');
+        try {
+            $this->abortIfDetachedFromCompose();
 
-            return;
+            $variablePath = $this->fileStorage->variable_fs_path;
+            if (blank($variablePath)) {
+                $this->dispatch('error', 'This storage already uses the path of its variable.');
+
+                return null;
+            }
+            $this->fileStorage->fs_path = $variablePath;
+            $this->fileStorage->variable_fs_path = null;
+            $changedFields = auditChangedFields($this->fileStorage);
+            $this->fileStorage->save();
+            $this->auditFileStorageUpdate($changedFields, 'switched_to_variable_path');
+            $this->fs_path = $variablePath;
+            $this->dispatch('success', 'The storage uses the path of its variable from the next deployment.');
+        } catch (\Throwable $e) {
+            $this->fileStorage->refresh();
+
+            return handleError($e, $this);
         }
-        $this->fileStorage->fs_path = $variablePath;
-        $this->fileStorage->variable_fs_path = null;
-        $changedFields = auditChangedFields($this->fileStorage);
-        $this->fileStorage->save();
-        $this->auditFileStorageUpdate($changedFields, 'switched_to_variable_path');
-        $this->fs_path = $variablePath;
-        $this->dispatch('success', 'The storage uses the path of its variable from the next deployment.');
+
+        return null;
     }
 
     public function convertToDirectory()

@@ -3972,7 +3972,11 @@ function serviceParser(Service $resource): Collection
 
     fillDockerComposeDefaultsForBareReferences($resource, $existingEnvironmentVariableKeys);
     syncDockerComposeEnvironmentVariableRequiredState($resource);
-    foreach ($usedServiceParts as $part) {
+    // Also sync the parts that the Compose file does not have anymore: their mounts become detached.
+    $serviceParts = $usedServiceParts->isEmpty()
+        ? collect()
+        : $resource->applications()->get()->concat($resource->databases()->get());
+    foreach ($serviceParts as $part) {
         syncComposeFileStorageStatuses($part, $mountedFileStorages
             ->where('resource_type', $part::class)
             ->where('resource_id', $part->id)

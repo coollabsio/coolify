@@ -274,3 +274,15 @@ it('queues a new service mount once without loading its service relation', funct
         return ! $job->localFileVolume->relationLoaded('service') && $job->afterCommit === true;
     });
 });
+
+it('marks the file mounts of a service part that the Compose file does not have anymore as detached', function () {
+    [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
+
+    serviceParser($service);
+    $service->update(['docker_compose_raw' => "services:\n  other:\n    image: nginx:latest\n"]);
+    serviceParser($service->fresh());
+
+    expect($serviceApplication->fresh()->is_removed_from_compose)->toBeTrue()
+        ->and($serviceApplication->fileStorages()->pluck('compose_status')->unique()->all())
+        ->toBe([LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+});

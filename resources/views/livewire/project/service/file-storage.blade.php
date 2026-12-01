@@ -97,7 +97,7 @@
                             @if ($hasContent)
                                 <x-table.row-action wire:click="loadStorageOnServer">Load from server</x-table.row-action>
                             @endif
-                            @if (filled($fileStorage->variable_fs_path))
+                            @if (filled($fileStorage->variable_fs_path) && !$isDetachedFromCompose)
                                 <x-modal-confirmation buttonFullWidth title="Use the Variable Path?" submitAction="useVariablePath"
                                     :confirmWithText="false" :confirmWithPassword="false"
                                     warningMessage="The data stays at the saved host path. Coolify does not copy or delete it."
