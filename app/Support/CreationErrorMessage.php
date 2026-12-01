@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Exceptions\ResourceCreationException;
 use App\Exceptions\ResourcePlacementException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Throwable;
 
 /**
@@ -17,6 +18,7 @@ class CreationErrorMessage
     public static function for(Throwable $e, string $fallback): string
     {
         $isExpected = $e instanceof ResourcePlacementException
+            || $e instanceof AuthorizationException
             || $e instanceof ResourceCreationException
             || $e instanceof \InvalidArgumentException
             || ($e instanceof \RuntimeException && ! $e instanceof \PDOException);

@@ -178,6 +178,7 @@ class CreateApplication implements Approvable, HasApprovalForm, Tool
                 $this->actingTeamId(), $args['project_uuid'], $args['environment_name'] ?? null,
                 $args['environment_uuid'] ?? null, $args['server_uuid'], $args['destination_uuid'] ?? null,
             );
+            $this->authorizeToolAction('placeResource', $placement->server, 'create_application');
             $application = CreateApplicationAction::run($placement, $type, $data, $instantDeploy);
         } catch (\Throwable $e) {
             return CreationErrorMessage::for($e, 'Could not create application.');

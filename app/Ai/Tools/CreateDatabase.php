@@ -11,6 +11,7 @@ use App\Ai\Ui\Field;
 use App\Ai\Ui\FieldType;
 use App\Enums\NewDatabaseTypes;
 use App\Exceptions\ResourcePlacementException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Approvals\Approval;
 use Laravel\Ai\Concerns\InteractsWithApprovals;
@@ -104,6 +105,7 @@ class CreateDatabase implements Approvable, HasApprovalForm, Tool
                 $args['server_uuid'],
                 $args['destination_uuid'] ?? null,
             );
+            $this->authorizeToolAction('placeResource', $placement->server, 'create_database');
             $database = CreateDatabaseAction::run(
                 $placement,
                 $type,
@@ -111,7 +113,7 @@ class CreateDatabase implements Approvable, HasApprovalForm, Tool
                 $args['image'] ?? null,
                 filter_var($args['instant_deploy'] ?? false, FILTER_VALIDATE_BOOLEAN),
             );
-        } catch (ResourcePlacementException $e) {
+        } catch (ResourcePlacementException|AuthorizationException $e) {
             return $e->getMessage();
         }
 

@@ -98,6 +98,7 @@ class CreateService implements Approvable, HasApprovalForm, Tool
                 $args['server_uuid'],
                 $args['destination_uuid'] ?? null,
             );
+            $this->authorizeToolAction('placeResource', $placement->server, 'create_service');
             $service = CreateServiceAction::run(
                 $placement,
                 $args['type'] ?? null,
