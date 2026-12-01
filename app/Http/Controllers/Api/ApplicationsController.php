@@ -32,6 +32,7 @@ use App\Services\Dns\ResourceDnsRecords;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -4511,15 +4512,12 @@ class ApplicationsController extends Controller
             $is_multi_line = $item->get('is_multiline') ?? false;
             $is_shown_once = $item->get('is_shown_once') ?? false;
             $key = str($item->get('key'))->trim()->replace(' ', '_')->value;
-            if ($is_preview) {
-                $env = $application->environment_variables_preview()->where('key', $key)->first();
-                if ($env) {
-                    if ($item->has('value')) {
-                        $env->value = $item->get('value');
-                    }
-                    $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment'])->all());
-                    $env->save();
-                } else {
+            $findVariable = fn () => ($is_preview ? $application->environment_variables_preview() : $application->environment_variables())
+                ->where('key', $key)
+                ->first();
+            $env = $findVariable();
+            if (! $env) {
+                try {
                     $env = $application->environment_variables()->create([
                         'key' => $item->get('key'),
                         'value' => $item->get('value'),
@@ -4533,31 +4531,19 @@ class ApplicationsController extends Controller
                         'resourceable_type' => get_class($application),
                         'resourceable_id' => $application->id,
                     ]);
-                }
-            } else {
-                $env = $application->environment_variables()->where('key', $key)->first();
-                if ($env) {
-                    if ($item->has('value')) {
-                        $env->value = $item->get('value');
-                    }
-                    $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment'])->all());
-                    $env->save();
-                } else {
-                    $env = $application->environment_variables()->create([
-                        'key' => $item->get('key'),
-                        'value' => $item->get('value'),
-                        'is_preview' => $is_preview,
-                        'is_literal' => $is_literal,
-                        'is_multiline' => $is_multi_line,
-                        'is_shown_once' => $is_shown_once,
-                        'is_runtime' => $item->get('is_runtime', true),
-                        'is_buildtime' => $item->get('is_buildtime', true),
-                        'comment' => $item->get('comment'),
-                        'resourceable_type' => get_class($application),
-                        'resourceable_id' => $application->id,
-                    ]);
+                    $returnedEnvs->push($this->removeSensitiveData($env));
+
+                    continue;
+                } catch (UniqueConstraintViolationException) {
+                    // Another request added the key after the check above, so update its variable.
+                    $env = $findVariable();
                 }
             }
+            if ($item->has('value')) {
+                $env->value = $item->get('value');
+            }
+            $env->fill($item->only(['is_literal', 'is_multiline', 'is_shown_once', 'is_runtime', 'is_buildtime', 'comment'])->all());
+            $env->save();
             $returnedEnvs->push($this->removeSensitiveData($env));
         }
 
@@ -4688,74 +4674,42 @@ class ApplicationsController extends Controller
         }
         $is_preview = $request->is_preview ?? false;
         $key = str($request->key)->trim()->replace(' ', '_')->value;
+        $existingVariables = $is_preview ? $application->environment_variables_preview : $application->environment_variables;
 
-        if ($is_preview) {
-            $env = $application->environment_variables_preview->where('key', $key)->first();
-            if ($env) {
-                return response()->json([
-                    'message' => 'Environment variable already exists. Use PATCH request to update it.',
-                ], 409);
-            } else {
-                $env = $application->environment_variables()->create([
-                    'key' => $request->key,
-                    'value' => $request->value,
-                    'is_preview' => $request->is_preview ?? false,
-                    'is_literal' => $request->is_literal ?? false,
-                    'is_multiline' => $request->is_multiline ?? false,
-                    'is_shown_once' => $request->is_shown_once ?? false,
-                    'is_runtime' => $request->is_runtime ?? true,
-                    'is_buildtime' => $request->is_buildtime ?? true,
-                    'comment' => $request->comment ?? null,
-                    'resourceable_type' => get_class($application),
-                    'resourceable_id' => $application->id,
-                ]);
-
-                auditLog('api.application.env_created', [
-                    'team_id' => $teamId,
-                    'application_uuid' => $application->uuid,
-                    'env_uuid' => $env->uuid,
-                    'env_key' => $env->key,
-                    'is_preview' => (bool) $is_preview,
-                ]);
-
-                return response()->json([
-                    'uuid' => $env->uuid,
-                ])->setStatusCode(201);
-            }
-        } else {
-            $env = $application->environment_variables->where('key', $key)->first();
-            if ($env) {
-                return response()->json([
-                    'message' => 'Environment variable already exists. Use PATCH request to update it.',
-                ], 409);
-            } else {
-                $env = $application->environment_variables()->create([
-                    'key' => $request->key,
-                    'value' => $request->value,
-                    'is_preview' => $request->is_preview ?? false,
-                    'is_literal' => $request->is_literal ?? false,
-                    'is_multiline' => $request->is_multiline ?? false,
-                    'is_shown_once' => $request->is_shown_once ?? false,
-                    'is_runtime' => $request->is_runtime ?? true,
-                    'is_buildtime' => $request->is_buildtime ?? true,
-                    'comment' => $request->comment ?? null,
-                    'resourceable_type' => get_class($application),
-                    'resourceable_id' => $application->id,
-                ]);
-
-                auditLog('api.application.env_created', [
-                    'team_id' => $teamId,
-                    'application_uuid' => $application->uuid,
-                    'env_uuid' => $env->uuid,
-                    'env_key' => $env->key,
-                    'is_preview' => (bool) $is_preview,
-                ]);
-
-                return response()->json([
-                    'uuid' => $env->uuid,
-                ])->setStatusCode(201);
-            }
+        if ($existingVariables->where('key', $key)->isNotEmpty()) {
+            return environmentVariableExistsResponse();
         }
+
+        try {
+            $env = $application->environment_variables()->create([
+                'key' => $request->key,
+                'value' => $request->value,
+                'is_preview' => $is_preview,
+                'is_literal' => $request->is_literal ?? false,
+                'is_multiline' => $request->is_multiline ?? false,
+                'is_shown_once' => $request->is_shown_once ?? false,
+                'is_runtime' => $request->is_runtime ?? true,
+                'is_buildtime' => $request->is_buildtime ?? true,
+                'comment' => $request->comment ?? null,
+                'resourceable_type' => get_class($application),
+                'resourceable_id' => $application->id,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Another request added the key after the check above.
+            return environmentVariableExistsResponse();
+        }
+
+        auditLog('api.application.env_created', [
+            'team_id' => $teamId,
+            'application_uuid' => $application->uuid,
+            'env_uuid' => $env->uuid,
+            'env_key' => $env->key,
+            'is_preview' => (bool) $is_preview,
+        ]);
+
+        return response()->json([
+            'uuid' => $env->uuid,
+        ])->setStatusCode(201);
     }
 
     #[OA\Delete(

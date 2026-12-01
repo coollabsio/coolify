@@ -22,6 +22,7 @@ use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -1872,19 +1873,22 @@ class ServicesController extends Controller
         $key = str($request->key)->trim()->replace(' ', '_')->value;
         $existingEnv = $service->environment_variables()->where('key', $key)->first();
         if ($existingEnv) {
-            return response()->json([
-                'message' => 'Environment variable already exists. Use PATCH request to update it.',
-            ], 409);
+            return environmentVariableExistsResponse();
         }
 
-        $env = $service->environment_variables()->create([
-            'key' => $key,
-            'value' => $request->value,
-            'is_literal' => $request->is_literal ?? false,
-            'is_multiline' => $request->is_multiline ?? false,
-            'is_shown_once' => $request->is_shown_once ?? false,
-            'comment' => $request->comment ?? null,
-        ]);
+        try {
+            $env = $service->environment_variables()->create([
+                'key' => $key,
+                'value' => $request->value,
+                'is_literal' => $request->is_literal ?? false,
+                'is_multiline' => $request->is_multiline ?? false,
+                'is_shown_once' => $request->is_shown_once ?? false,
+                'comment' => $request->comment ?? null,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Another request added the key after the check above.
+            return environmentVariableExistsResponse();
+        }
 
         auditLog('api.service.env_created', [
             'team_id' => $teamId,

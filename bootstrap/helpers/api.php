@@ -43,6 +43,13 @@ function invalidTokenResponse()
     return response()->json(['message' => 'Invalid token.', 'docs' => 'https://coolify.io/docs/api-reference/authorization'], 400);
 }
 
+function environmentVariableExistsResponse(): JsonResponse
+{
+    return response()->json([
+        'message' => 'Environment variable already exists. Use PATCH request to update it.',
+    ], 409);
+}
+
 function serializeApiResponse($data)
 {
     if ($data instanceof Collection) {
