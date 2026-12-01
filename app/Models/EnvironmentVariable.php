@@ -759,12 +759,15 @@ class EnvironmentVariable extends BaseModel
      * Rejects references to shared variables that are new in $value and that the logged-in user cannot read.
      * Also used for compose files, where the parser resolves the same references.
      *
+     * Without a logged-in user, nobody can be checked. $denyWithoutUser rejects every new reference then: use it
+     * for content that a user did not save, such as a Compose file that a deployment reads from the repository.
+     *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field): void
+    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false): void
     {
         $user = auth()->user();
-        if (! $user instanceof User || ! str_contains((string) $value, '{{')) {
+        if (! str_contains((string) $value, '{{') || (! $user instanceof User && ! $denyWithoutUser)) {
             return;
         }
 
@@ -772,6 +775,12 @@ class EnvironmentVariable extends BaseModel
         foreach (self::sharedVariableReferences($value) as $reference) {
             if (! in_array($reference['type'], SHARED_VARIABLE_TYPES, true) || in_array($reference, $storedReferences, true)) {
                 continue;
+            }
+
+            if (! $user instanceof User) {
+                throw ValidationException::withMessages([
+                    $field => "It adds a reference to the shared variable {$reference['type']}.{$reference['key']}, and no user is logged in to check that the reference is allowed. Load the Docker Compose file in Coolify as a user who can read the variable, then deploy again.",
+                ]);
             }
 
             $scope = self::sharedVariableScope($resource, $reference['type']);
@@ -785,6 +794,49 @@ class EnvironmentVariable extends BaseModel
                 ]);
             }
         }
+    }
+
+    /**
+     * Rejects new shared variable references in a Docker Compose file, like authorizeAddedSharedVariableReferencesIn().
+     * The parser resolves references in the decoded YAML values, so escapes such as "\u007b" are decoded first.
+     *
+     * @throws ValidationException
+     */
+    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false): void
+    {
+        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser);
+    }
+
+    /**
+     * The raw Compose text, followed by every string key and value of the decoded YAML. Shared variable
+     * references in this text are the references that the parser can resolve.
+     */
+    public static function composeReferenceText(?string $compose): ?string
+    {
+        if (blank($compose)) {
+            return $compose;
+        }
+
+        try {
+            $decoded = parseDockerComposeYaml($compose);
+        } catch (\Throwable) {
+            return $compose;
+        }
+
+        $strings = [];
+        $collect = function (mixed $node) use (&$collect, &$strings): void {
+            if (is_string($node)) {
+                $strings[] = $node;
+            } elseif (is_array($node)) {
+                foreach ($node as $key => $value) {
+                    $collect($key);
+                    $collect($value);
+                }
+            }
+        };
+        $collect($decoded);
+
+        return implode("\n", [$compose, ...$strings]);
     }
 
     /**
