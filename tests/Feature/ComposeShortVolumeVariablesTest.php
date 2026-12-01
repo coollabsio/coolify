@@ -133,3 +133,27 @@ it('keeps the named volume that an earlier parse made from a host path with a va
     expect($parse())->toBe('/media/data/wireguard:/fixture')
         ->and($result['owner']->fileStorages()->pluck('fs_path')->all())->toBe(['/media/data/wireguard']);
 })->with(['service', 'application']);
+
+it('keeps a sibling bind at the same mount path when it keeps the named volume of a variable', function () {
+    $application = Application::factory()->create([
+        'docker_compose_raw' => "services:\n  probe:\n    image: alpine:3.22\n    volumes:\n      - '\${DATA}/wireguard:/fixture'\n  sibling:\n    image: alpine:3.22\n    volumes:\n      - './second.conf:/fixture'\n",
+        'environment_id' => test()->environment->id,
+        'destination_id' => test()->destination->id,
+        'destination_type' => test()->destination->getMorphClass(),
+        'build_pack' => 'dockercompose',
+    ])->fresh();
+    applicationParser($application);
+    $siblingPath = base_configuration_dir()."/applications/{$application->uuid}/second.conf";
+    $application->fileStorages()->where('fs_path', $siblingPath)->firstOrFail()
+        ->update(['content' => 'sibling content', 'is_directory' => false]);
+
+    $application->environment_variables()->create(['key' => 'DATA', 'value' => '/media/data']);
+    // v4.7.7 mounted the host path of the variable and saved a file storage for it.
+    $application->fileStorages()->create(['fs_path' => '/media/data/wireguard', 'mount_path' => '/fixture', 'is_directory' => true]);
+    applicationParser($application->fresh());
+
+    $storages = $application->fileStorages()->get();
+    expect($storages->pluck('fs_path')->all())->toBe([$siblingPath])
+        ->and($storages->first()->content)->toBe('sibling content')
+        ->and($storages->first()->is_directory)->toBeFalse();
+});
