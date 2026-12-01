@@ -862,21 +862,35 @@ class LocalFileVolume extends BaseModel
                 $services = data_get(parseDockerComposeYaml($composeResource->docker_compose_raw), 'services', []);
             }
 
+            $variables = null;
             foreach ($services as $service) {
                 foreach (data_get($service, 'volumes', []) as $volume) {
                     if (is_string($volume)) {
                         $parsedVolume = parseDockerVolumeString($volume);
-                        $source = $parsedVolume['source']?->value();
                         $target = $parsedVolume['target']?->value();
+                        // Like the parser: the value of the variable, or the saved default path (keepSavedComposeBindSource()).
+                        $sources = [$parsedVolume['source']?->value()];
+                        if (str_contains($volume, '${')) {
+                            $variables ??= composeVolumeSourceVariables($composeResource);
+                            $sources[] = parseDockerVolumeString($volume, $variables)['source']?->value();
+                        }
                     } elseif (is_array($volume)) {
                         $source = data_get($volume, 'source');
                         $target = data_get($volume, 'target');
+                        $sources = [is_string($source) && data_get($volume, 'type') === 'bind'
+                            ? resolveComposeLongBindSource($source, $composeResource)
+                            : $source];
                     } else {
                         continue;
                     }
+                    if (! is_string($target)) {
+                        continue;
+                    }
 
-                    if ($source !== null && $target !== null && $this->matchesComposeVolume($source, $target, $mainDirectory)) {
-                        return $volume;
+                    foreach (array_unique(array_filter($sources, is_string(...))) as $source) {
+                        if ($this->matchesComposeVolume($source, $target, $mainDirectory)) {
+                            return $volume;
+                        }
                     }
                 }
             }
