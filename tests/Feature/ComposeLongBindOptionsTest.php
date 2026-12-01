@@ -188,11 +188,13 @@ YAML);
         ]);
 })->with(['service', 'application']);
 
-it('uses the default of a ${VAR:-default} long-form bind source as the host path', function (string $kind) {
+it('keeps a ${VAR:-default} long-form bind source for Docker Compose', function (string $kind) {
     $result = parseLongBind($kind, longBindCompose("'\${AO_CONFIG_FILE:-./agent-orchestrator.yaml}'", LONG_BIND_READ_ONLY_OPTIONS));
+    // The relative default points to the resource directory, like a relative source without a variable.
+    $expected = '${AO_CONFIG_FILE:-'.$result['directory'].'/agent-orchestrator.yaml}';
 
-    expect($result['volume']['source'])->toBe($result['directory'].'/agent-orchestrator.yaml')
-        ->and($result['storages']->pluck('fs_path')->all())->toBe([$result['directory'].'/agent-orchestrator.yaml']);
+    expect($result['volume']['source'])->toBe($expected)
+        ->and($result['storages']->pluck('fs_path')->all())->toBe([$expected]);
 })->with(['service', 'application']);
 
 it('keeps the volume name of a long-form named volume with a ${VAR:-default} source', function (string $kind) {
@@ -209,23 +211,11 @@ YAML);
     expect($result['volume']['source'])->toEndWith('_data-volume-pgdata');
 })->with(['service', 'application']);
 
-it('uses the value that the resource sets for a ${VAR:-default} long-form bind source', function (string $kind, string $value, string $expected) {
-    $result = parseLongBind($kind, longBindCompose("'\${AO_CONFIG_FILE:-./agent-orchestrator.yaml}'", LONG_BIND_READ_ONLY_OPTIONS), ['AO_CONFIG_FILE' => $value]);
-    $expected = str_replace('{directory}', $result['directory'], $expected);
-
-    expect($result['volume']['source'])->toBe($expected)
-        ->and($result['storages']->pluck('fs_path')->all())->toBe([$expected]);
-})->with(['service', 'application'])->with([
-    'absolute value' => ['/opt/ao-custom.yaml', '/opt/ao-custom.yaml'],
-    'relative value' => ['./custom.yaml', '{directory}/custom.yaml'],
-    'empty value' => ['', '{directory}/agent-orchestrator.yaml'],
-]);
-
 it('rejects an unsafe value for a ${VAR:-default} long-form bind source', function (string $kind) {
     parseLongBind($kind, longBindCompose("'\${AO_CONFIG_FILE:-./agent-orchestrator.yaml}'", LONG_BIND_READ_ONLY_OPTIONS), ['AO_CONFIG_FILE' => '/opt/x;touch /tmp/pwned']);
 })->with(['service', 'application'])->throws(Exception::class, 'the value of AO_CONFIG_FILE is not a safe path');
 
-it('keeps a ${VAR:-default} long-form bind source for Docker Compose when the value of the variable is not a plain path', function (string $kind, string $value) {
+it('keeps a ${VAR:-default} long-form bind source for Docker Compose when the resource sets its variable', function (string $kind, string $value) {
     $source = '${AO_CONFIG_FILE:-./agent-orchestrator.yaml}';
     $result = parseLongBind($kind, longBindCompose("'{$source}'", LONG_BIND_READ_ONLY_OPTIONS), ['BASE_DIR' => '/srv', 'AO_CONFIG_FILE' => $value]);
 
@@ -233,10 +223,30 @@ it('keeps a ${VAR:-default} long-form bind source for Docker Compose when the va
     expect($result['volume']['source'])->toStartWith('${AO_CONFIG_FILE:-'.base_configuration_dir().'/')
         ->and($result['volume']['source'])->toEndWith('/agent-orchestrator.yaml}');
 })->with(['service', 'application'])->with([
+    'absolute value' => ['/opt/ao-custom.yaml'],
+    'relative value' => ['./custom.yaml'],
+    'empty value' => [''],
     'braced variable reference' => ['${BASE_DIR}/ao.yaml'],
     'variable reference' => ['$BASE_DIR/ao.yaml'],
     'vault reference' => ['{{vault.AO_CONFIG_FILE}}'],
 ]);
+
+it('keeps the literal host path that an older version saved for a ${VAR:-default} long-form bind source', function (string $kind) {
+    $compose = longBindCompose("'\${AO_CONFIG_FILE:-./agent-orchestrator.yaml}'", LONG_BIND_READ_ONLY_OPTIONS);
+    $first = parseLongBind($kind, $compose);
+    $storage = $first['storages']->first();
+    $savedPath = $first['directory'].'/agent-orchestrator.yaml';
+    $storage->update(['fs_path' => $savedPath]);
+
+    $owner = $storage->resource;
+    $resource = $kind === 'service' ? $owner->service : $owner;
+    $resource->environment_variables()->create(['key' => 'AO_CONFIG_FILE', 'value' => '/opt/ao-custom.yaml']);
+    $parsed = ($kind === 'service' ? serviceParser($resource->fresh()) : applicationParser($resource->fresh()))->toArray();
+
+    expect($parsed['services']['probe']['volumes'][0]['source'])->toBe($savedPath)
+        ->and($storage->fresh()->fs_path)->toBe($savedPath)
+        ->and($storage->fresh()->variable_fs_path)->toBe('${AO_CONFIG_FILE:-'.$first['directory'].'/agent-orchestrator.yaml}');
+})->with(['service', 'application']);
 
 it('moves a mode suffix from the target of a long-form bind to read_only', function (string $kind, string $mode, bool $readOnly) {
     $result = parseLongBind($kind, <<<YAML

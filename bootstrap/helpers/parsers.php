@@ -436,21 +436,6 @@ function validateComposeContentVolumeSource(array $volume): void
 }
 
 /**
- * Replaces a `${VAR:-default}` volume source with its default, as the short volume syntax does.
- * An empty default becomes `${VAR}`. Other sources do not change.
- */
-function resolveComposeVolumeSourceDefault(string $source): string
-{
-    if (! preg_match('/^\$\{([^}]+)\}$/', $source, $matches) || ! str_contains($matches[1], ':-')) {
-        return $source;
-    }
-
-    [$varName, $defaultValue] = explode(':-', $matches[1], 2);
-
-    return $defaultValue !== '' ? $defaultValue : '${'.$varName.'}';
-}
-
-/**
  * Resolves the flat Compose variables in a volume source with the plain values of the resource, as Docker Compose does:
  * `${VAR}` is the value of VAR, and `${VAR:-default}` or `${VAR-default}` is the value of VAR or else the default.
  * Only non-empty values count. Coolify uses the result only to compare and show paths; Docker Compose mounts the source.
@@ -474,13 +459,14 @@ function resolveComposeVolumeSourceVariables(string $source, array $variables = 
 }
 
 /**
- * Checks the variables of a short-syntax host path before Docker Compose resolves it. Without a value, Docker Compose
+ * Checks the variables of a bind host path before Docker Compose resolves it. Without a value, Docker Compose
  * replaces `${VAR}` with an empty string and mounts a path under `/`. A plain value must be a shell-safe path.
- * Values with a variable or vault reference stay for Docker Compose to resolve.
+ * Values with a variable or vault reference stay for Docker Compose to resolve. The long syntax allows a variable
+ * without a value ($requireValues false), as older versions did.
  *
  * @throws Exception If a variable without a default is not set, or a plain value is not a safe path
  */
-function validateComposeShortBindVariables(Stringable $source, Application|Service $resource, bool $isPreview = false): void
+function validateComposeBindVariables(Stringable $source, Application|Service $resource, bool $isPreview = false, bool $requireValues = true): void
 {
     if (! $source->contains('${')) {
         return;
@@ -490,7 +476,7 @@ function validateComposeShortBindVariables(Stringable $source, Application|Servi
     preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)(\}|:?[-?+])/', $source->value(), $matches, PREG_SET_ORDER);
     foreach ($matches as [, $name, $operator]) {
         $value = $values->get($name);
-        if ($operator === '}' && blank($value) && ! str_starts_with($name, 'COOLIFY_') && ! str_starts_with($name, 'SERVICE_')) {
+        if ($requireValues && $operator === '}' && blank($value) && ! str_starts_with($name, 'COOLIFY_') && ! str_starts_with($name, 'SERVICE_')) {
             throw new Exception(
                 "Invalid Docker volume definition: the host path {$source} uses the variable {$name}, which has no value. ".
                 "Set {$name} in the environment variables of the resource, or add a default, for example \${{$name}:-/data}."
@@ -625,37 +611,6 @@ function composeVolumeSourceVariables(Application|Service $resource, bool $isPre
         ->mapWithKeys(fn ($variable) => [$variable->key => (string) $variable->real_value])
         ->reject(fn (string $value) => $value === '' || str_contains($value, '$') || RemoteSecretReferences::containsReference($value))
         ->all();
-}
-
-/**
- * Resolves a long-syntax bind source as Docker Compose does with the `.env` file that Coolify writes:
- * `${VAR:-default}` is the value of VAR when the resource sets it to a non-empty value, else the default.
- * A value with a variable or vault reference stays for Docker Compose to resolve.
- *
- * @throws Exception If the value of the variable is not a shell-safe path
- */
-function resolveComposeLongBindSource(string $source, Application|Service $resource, bool $isPreview = false): string
-{
-    if (! preg_match('/^\$\{([A-Za-z_][A-Za-z0-9_]*):-[^}]*\}$/', $source, $matches)) {
-        return resolveComposeVolumeSourceDefault($source);
-    }
-
-    $value = composeEnvironmentVariablesQuery($resource, $isPreview)->where('key', $matches[1])->first()?->real_value;
-    if (blank($value)) {
-        return resolveComposeVolumeSourceDefault($source);
-    }
-    // Docker Compose expands variable references in the `.env` file, and Coolify writes vault secrets to it.
-    if (str_contains($value, '$') || RemoteSecretReferences::containsReference($value)) {
-        return $source;
-    }
-
-    try {
-        validateShellSafePath($value, 'volume source');
-    } catch (Exception $e) {
-        throw new Exception("Invalid Docker volume definition (array syntax): the value of {$matches[1]} is not a safe path. ".$e->getMessage(), 0, $e);
-    }
-
-    return $value;
 }
 
 /**
@@ -1810,7 +1765,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     // Mode is available in $parsed['mode'] if needed
                     $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
                     if (composeShortSyntaxIsBind($source, $originalResource, $uuid)) {
-                        validateComposeShortBindVariables($source, $resource, $isPullRequest);
+                        validateComposeBindVariables($source, $resource, $isPullRequest);
                         $type = str('bind');
                         if ($foundConfig) {
                             $content = data_get($foundConfig, 'content');
@@ -1834,9 +1789,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     // Validate source and target for command injection (array/long syntax)
                     if ($source !== null && ! empty($source->value())) {
                         validateComposeBindSource($source->value());
-                        // A named volume keeps its source as written, so its volume name does not change.
+                        // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            $source = str(resolveComposeLongBindSource($source->value(), $resource, $isPullRequest));
+                            validateComposeBindVariables($source, $resource, $isPullRequest, requireValues: false);
                         }
                     }
                     validateComposeContentVolumeSource($volume);
@@ -3182,7 +3137,7 @@ function serviceParser(Service $resource): Collection
                     // Mode is available in $parsed['mode'] if needed
                     $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
                     if (composeShortSyntaxIsBind($source, $originalResource, $uuid)) {
-                        validateComposeShortBindVariables($source, $resource, false);
+                        validateComposeBindVariables($source, $resource, false);
                         $type = str('bind');
                         if ($foundConfig) {
                             $content = data_get($foundConfig, 'content');
@@ -3206,9 +3161,9 @@ function serviceParser(Service $resource): Collection
                     // Validate source and target for command injection (array/long syntax)
                     if ($source !== null && ! empty($source->value())) {
                         validateComposeBindSource($source->value());
-                        // A named volume keeps its source as written, so its volume name does not change.
+                        // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            $source = str(resolveComposeLongBindSource($source->value(), $resource));
+                            validateComposeBindVariables($source, $resource, false, requireValues: false);
                         }
                     }
                     validateComposeContentVolumeSource($volume);
