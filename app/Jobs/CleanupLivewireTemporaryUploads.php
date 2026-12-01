@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use League\Flysystem\UnableToRetrieveMetadata;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 
 /**
@@ -17,7 +18,18 @@ class CleanupLivewireTemporaryUploads
         $cutoff = now()->subMinutes(self::MAX_AGE_MINUTES)->getTimestamp();
 
         foreach ($storage->allFiles(FileUploadConfiguration::path()) as $file) {
-            if ($storage->lastModified($file) < $cutoff) {
+            try {
+                $lastModified = $storage->lastModified($file);
+            } catch (UnableToRetrieveMetadata $e) {
+                // Livewire can delete the file after it was listed.
+                if ($storage->exists($file)) {
+                    throw $e;
+                }
+
+                continue;
+            }
+
+            if ($lastModified < $cutoff) {
                 $storage->delete($file);
             }
         }
