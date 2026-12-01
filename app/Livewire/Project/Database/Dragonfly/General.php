@@ -6,6 +6,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneDragonfly;
+use App\Rules\DockerImageFormat;
 use App\Support\ValidationPatterns;
 use App\Traits\ListensToTeamChannel;
 use Exception;
@@ -76,7 +77,7 @@ class General extends Component
             'dragonflyPassword' => ValidationPatterns::databasePasswordRules(
                 enforcePattern: $this->dragonflyPassword !== $this->database->dragonfly_password,
             ),
-            'image' => 'required|string',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'isPublic' => 'nullable|boolean',
             'publicPort' => 'nullable|integer|min:1|max:65535',

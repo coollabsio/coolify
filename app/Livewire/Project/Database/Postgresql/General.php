@@ -6,6 +6,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandalonePostgresql;
+use App\Rules\DockerImageFormat;
 use App\Support\ValidationPatterns;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -82,7 +83,7 @@ class General extends Component
             'postgresHostAuthMethod' => 'nullable',
             'postgresConf' => 'nullable',
             'initScripts' => 'nullable',
-            'image' => 'required',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'isPublic' => 'nullable|boolean',
             'publicPort' => 'nullable|integer|min:1|max:65535',

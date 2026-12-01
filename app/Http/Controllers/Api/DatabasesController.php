@@ -29,6 +29,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
+use App\Rules\DockerImageFormat;
 use App\Support\ResourceStartActivity;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -663,7 +664,7 @@ class DatabasesController extends Controller
         $validator = customApiValidator($request->all(), [
             'name' => ValidationPatterns::nameRules(required: false, nullable: false),
             'description' => ValidationPatterns::descriptionRules(),
-            'image' => 'string',
+            'image' => ['string', 'max:255', new DockerImageFormat],
             'is_public' => 'boolean',
             'public_port' => 'numeric|nullable|between:1024,65535',
             'public_port_timeout' => 'integer|nullable|min:1',
@@ -2251,7 +2252,7 @@ class DatabasesController extends Controller
         $validator = customApiValidator($request->all(), [
             'name' => ValidationPatterns::nameRules(required: false, nullable: false),
             'description' => ValidationPatterns::descriptionRules(),
-            'image' => 'string',
+            'image' => ['string', 'max:255', new DockerImageFormat],
             'project_uuid' => 'string|required',
             'environment_name' => 'string|nullable',
             'environment_uuid' => 'string|nullable',

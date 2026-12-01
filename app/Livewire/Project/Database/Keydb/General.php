@@ -6,6 +6,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneKeydb;
+use App\Rules\DockerImageFormat;
 use App\Support\ValidationPatterns;
 use App\Traits\ListensToTeamChannel;
 use Exception;
@@ -79,7 +80,7 @@ class General extends Component
             'keydbPassword' => ValidationPatterns::databasePasswordRules(
                 enforcePattern: $this->keydbPassword !== $this->database->keydb_password,
             ),
-            'image' => 'required|string',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'isPublic' => 'nullable|boolean',
             'publicPort' => 'nullable|integer|min:1|max:65535',
