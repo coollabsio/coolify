@@ -8,6 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\URL;
+use League\Flysystem\UnableToRetrieveMetadata;
 use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -75,7 +76,18 @@ class LimitLivewireUploads
     {
         $storage = FileUploadConfiguration::storage();
         $usedBytes = collect($storage->allFiles(FileUploadConfiguration::path()))
-            ->sum(fn (string $file) => (int) $storage->size($file));
+            ->sum(function (string $file) use ($storage): int {
+                try {
+                    return (int) $storage->size($file);
+                } catch (UnableToRetrieveMetadata $e) {
+                    // The cleanup job can delete a file after the listing; only a missing file counts as zero.
+                    if ($storage->exists($file)) {
+                        throw $e;
+                    }
+
+                    return 0;
+                }
+            });
         if ($usedBytes + $incomingBytes > self::MAX_DIRECTORY_BYTES) {
             return false;
         }
