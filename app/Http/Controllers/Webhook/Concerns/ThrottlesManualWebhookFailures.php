@@ -90,6 +90,9 @@ trait ThrottlesManualWebhookFailures
         return 'hmac:'.hash('sha256', $request->getContent()).':'.$signature;
     }
 
+    /**
+     * @phpstan-assert-if-true string $failureKey
+     */
     protected function hasTooManyManualWebhookFailures(?string $failureKey): bool
     {
         return $failureKey !== null && RateLimiter::tooManyAttempts($failureKey, self::MANUAL_WEBHOOK_MAX_FAILURES);
