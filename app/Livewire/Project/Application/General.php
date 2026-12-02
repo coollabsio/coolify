@@ -115,6 +115,15 @@ class General extends Component
 
     public bool $isContainerLabelReadonlyEnabled = false;
 
+    /**
+     * Hosts of the manual labels that are not in the domains. Not empty while the switch to Coolify-managed labels waits for a confirmation.
+     *
+     * @var array<int, string>
+     */
+    public array $labelHostsLostOnManagedLabels = [];
+
+    private bool $managedLabelsSwitchConfirmed = false;
+
     public bool $isHttpBasicAuthEnabled = false;
 
     public ?string $httpBasicAuthUsername = null;
@@ -181,7 +190,7 @@ class General extends Component
             'staticImage' => ['required', Rule::enum(StaticImageTypes::class)],
             'baseDirectory' => array_merge(['required'], array_slice(ValidationPatterns::directoryPathRules(), 1)),
             'publishDirectory' => ValidationPatterns::directoryPathRules(),
-            'portsExposes' => ['nullable', 'string', 'regex:/^(\d+)(,\d+)*$/'],
+            'portsExposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'customNetworkAliases' => 'nullable',
             'dockerfile' => 'nullable',
@@ -532,6 +541,11 @@ class General extends Component
         try {
             $this->authorize('update', $this->application);
 
+            if ($this->switchToManagedLabelsNeedsConfirmation()) {
+                return;
+            }
+            $this->labelHostsLostOnManagedLabels = [];
+
             $oldPortsExposes = $this->application->ports_exposes;
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
             $oldIsPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;
@@ -750,6 +764,46 @@ class General extends Component
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
+    }
+
+    /**
+     * Coolify makes the labels from the domains. Hosts that only the manual labels route stop working, so ask first.
+     */
+    private function switchToManagedLabelsNeedsConfirmation(): bool
+    {
+        if ($this->managedLabelsSwitchConfirmed || ! $this->isContainerLabelReadonlyEnabled || $this->application->settings->is_container_label_readonly_enabled) {
+            return false;
+        }
+
+        $domainHosts = collect($this->application->fqdns)
+            ->map(fn (string $url) => strtolower((string) parse_url(trim($url), PHP_URL_HOST)))
+            ->all();
+        $lost = collect($this->application->proxyLabelUrls() ?? [])
+            ->reject(fn (string $url) => in_array(strtolower((string) parse_url($url, PHP_URL_HOST)), $domainHosts, true))
+            ->values()
+            ->all();
+        if ($lost === []) {
+            return false;
+        }
+
+        $this->labelHostsLostOnManagedLabels = $lost;
+        $this->isContainerLabelReadonlyEnabled = false;
+
+        return true;
+    }
+
+    public function confirmManagedLabels(): void
+    {
+        $this->authorize('update', $this->application);
+
+        $this->managedLabelsSwitchConfirmed = true;
+        $this->isContainerLabelReadonlyEnabled = true;
+        $this->instantSave();
+    }
+
+    public function cancelManagedLabels(): void
+    {
+        $this->labelHostsLostOnManagedLabels = [];
     }
 
     public function resetDefaultLabels($manualReset = false)

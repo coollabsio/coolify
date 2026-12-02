@@ -14,6 +14,7 @@ use App\Services\DeploymentConfiguration\ConfigurationDiff;
 use App\Services\DeploymentConfiguration\ConfigurationDiffer;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -668,6 +669,60 @@ class Application extends BaseModel
         $labels = decodeBase64EncodedLabels($this->custom_labels) ?? $this->custom_labels;
 
         return collect(preg_split("/\r\n|\n|\r/", $labels));
+    }
+
+    /**
+     * The URLs that the proxy routes to the application: the hosts of manually managed labels,
+     * or else the stored domains.
+     *
+     * @return array<int, string>
+     */
+    public function publicUrls(): array
+    {
+        return $this->proxyLabelUrls() ?? str($this->fqdn)->explode(',')->map(fn (string $url) => trim($url))->filter()->values()->all();
+    }
+
+    /**
+     * The URLs that the custom container labels route (Traefik `Host(...)` rules and Caddy site
+     * addresses), when the user edits the labels. Null when the labels come from the domains, or when
+     * no host can be read from them (for example `Host(`${DOMAIN}`)`), so the stored domains apply.
+     *
+     * @return array<int, string>|null
+     */
+    public function proxyLabelUrls(): ?array
+    {
+        $labels = $this->maintenanceProxyLabels();
+        if ($labels === null) {
+            return null;
+        }
+
+        $hosts = [];
+        foreach ($this->maintenanceTraefikRoutersFromLabels($labels) as $router) {
+            preg_match_all('/(?<![A-Za-z])Host\(([^)]*)\)/i', $router['rule'], $hostArguments);
+            foreach ($hostArguments[1] as $arguments) {
+                preg_match_all('/[`"\']([^`"\']+)[`"\']/', $arguments, $matches);
+                foreach ($matches[1] as $host) {
+                    $hosts[strtolower(trim($host))][] = $router['tls'] !== null ? 'https' : 'http';
+                }
+            }
+        }
+        foreach ($this->maintenanceCaddySitesFromLabels($labels) as $site) {
+            foreach (preg_split('/[\s,]+/', $site['address'], -1, PREG_SPLIT_NO_EMPTY) as $address) {
+                $isHttp = str_starts_with($address, 'http://') || str_ends_with($address, ':80');
+                $host = parse_url(preg_match('#^https?://#', $address) ? $address : "https://{$address}", PHP_URL_HOST);
+                if (is_string($host)) {
+                    $hosts[strtolower($host)][] = $isHttp ? 'http' : 'https';
+                }
+            }
+        }
+
+        $urls = collect($hosts)
+            ->filter(fn (array $schemes, string $host) => preg_match('/^[a-z0-9*][a-z0-9.*-]*$/', $host) === 1)
+            ->map(fn (array $schemes, string $host) => (in_array('https', $schemes, true) ? 'https' : 'http')."://{$host}")
+            ->values()
+            ->all();
+
+        return $urls === [] ? null : $urls;
     }
 
     /**
@@ -3487,7 +3542,7 @@ class Application extends BaseModel
             'config.build_pack' => 'required|string',
             'config.base_directory' => 'required|string',
             'config.publish_directory' => 'required|string',
-            'config.ports_exposes' => 'nullable|string',
+            'config.ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
             'config.settings.is_static' => 'required|boolean',
         ]);
         if ($deepValidator->fails()) {

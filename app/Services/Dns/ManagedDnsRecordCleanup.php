@@ -393,13 +393,42 @@ class ManagedDnsRecordCleanup
             ->whereRaw('LOWER(fqdn) LIKE ?', [$pattern])
             ->orWhereRaw('LOWER(docker_compose_domains) LIKE ?', [$pattern]));
 
+        // Manually managed labels are stored encoded, so every such application is a candidate.
+        $applications = Application::withoutGlobalScope(VisibleThroughAccessGrants::class)
+            ->where(fn (Builder $query) => $query
+                ->where($matchesFqdnOrCompose)
+                ->orWhere(fn (Builder $query) => $query
+                    ->whereNotNull('custom_labels')
+                    ->whereHas('settings', fn (Builder $query) => $query->where('is_container_label_readonly_enabled', false))))
+            ->get();
+
         return collect()
-            ->concat(Application::withoutGlobalScope(VisibleThroughAccessGrants::class)->where($matchesFqdnOrCompose)->get())
+            ->concat($applications)
             ->concat(ApplicationPreview::query()->where($matchesFqdnOrCompose)->get())
             ->concat(ServiceApplication::query()->whereRaw('LOWER(fqdn) LIKE ?', [$pattern])->get())
             ->reject(fn (Model $resource): bool => in_array($resource->getMorphClass().'|'.$resource->getKey(), $exceptKeys, true))
-            ->filter(fn (Model $resource): bool => in_array($hostname, $this->hostnamesOf($resource), true))
+            ->filter(fn (Model $resource): bool => in_array($hostname, $this->hostnamesOf($resource), true)
+                || in_array($hostname, $this->labelHostnamesOf($resource), true))
             ->values();
+    }
+
+    /**
+     * Hostnames that manually managed container labels route. A DNS record for them stays in use.
+     *
+     * @return array<int, string>
+     */
+    private function labelHostnamesOf(Model $resource): array
+    {
+        if (! $resource instanceof Application) {
+            return [];
+        }
+
+        return collect($resource->proxyLabelUrls() ?? [])
+            ->map(fn (string $url) => parse_url($url, PHP_URL_HOST))
+            ->filter(fn ($host): bool => is_string($host) && $host !== '')
+            ->map(fn (string $host): string => $this->normalizeHostname($host))
+            ->values()
+            ->all();
     }
 
     /**

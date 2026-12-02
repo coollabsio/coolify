@@ -817,3 +817,73 @@ test('rejects host paths when updating persistent storage through the API', func
 
     expect($storage->refresh()->host_path)->toBeNull();
 })->with(['application', 'database', 'service']);
+
+test('rejects a second persistent storage with the same name through the API', function (string $resourceType) {
+    if ($resourceType === 'application') {
+        $resource = createTestApplication($this);
+        $url = "/api/v1/applications/{$resource->uuid}/storages";
+        $payload = [];
+    } elseif ($resourceType === 'database') {
+        $resource = createTestDatabase($this);
+        $url = "/api/v1/databases/{$resource->uuid}/storages";
+        $payload = [];
+    } else {
+        [$service, $resource] = createTestServiceApplication($this);
+        $url = "/api/v1/services/{$service->uuid}/storages";
+        $payload = ['resource_uuid' => $resource->uuid];
+    }
+
+    $headers = [
+        'Authorization' => 'Bearer '.$this->bearerToken,
+        'Content-Type' => 'application/json',
+    ];
+
+    $this->withHeaders($headers)
+        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data1']))
+        ->assertCreated();
+
+    $this->withHeaders($headers)
+        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2']))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.name', 'The name is in use by another storage of this resource.');
+
+    expect($resource->persistentStorages()->where('mount_path', '/data2')->exists())->toBeFalse();
+})->with(['application', 'database', 'service']);
+
+test('rejects renaming a persistent storage to the name of another storage through the API', function (string $resourceType) {
+    if ($resourceType === 'application') {
+        $resource = createTestApplication($this);
+        $url = "/api/v1/applications/{$resource->uuid}/storages";
+    } else {
+        $resource = createTestDatabase($this);
+        $url = "/api/v1/databases/{$resource->uuid}/storages";
+    }
+
+    foreach (['first', 'second'] as $name) {
+        LocalPersistentVolume::create([
+            'name' => $name,
+            'mount_path' => "/{$name}",
+            'resource_id' => $resource->id,
+            'resource_type' => $resource->getMorphClass(),
+        ]);
+    }
+    $second = LocalPersistentVolume::where('name', 'second')->firstOrFail();
+
+    $headers = [
+        'Authorization' => 'Bearer '.$this->bearerToken,
+        'Content-Type' => 'application/json',
+    ];
+
+    $this->withHeaders($headers)
+        ->patchJson($url, ['uuid' => $second->uuid, 'type' => 'persistent', 'name' => 'first'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.name', 'The name is in use by another storage of this resource.');
+
+    expect($second->refresh()->name)->toBe('second');
+
+    $this->withHeaders($headers)
+        ->patchJson($url, ['uuid' => $second->uuid, 'type' => 'persistent', 'name' => 'second', 'mount_path' => '/moved'])
+        ->assertOk();
+
+    expect($second->refresh()->mount_path)->toBe('/moved');
+})->with(['application', 'database']);
