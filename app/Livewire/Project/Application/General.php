@@ -416,6 +416,10 @@ class General extends Component
             if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
                 throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
             }
+            // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
 
             // Application properties
             $this->application->name = $this->name;
@@ -471,9 +475,6 @@ class General extends Component
             $this->application->settings->is_container_label_escape_enabled = $this->isContainerLabelEscapeEnabled;
             $this->application->settings->is_container_label_readonly_enabled = $this->isContainerLabelReadonlyEnabled;
 
-            if ($this->isBuildServerEnabled && $this->application->settings->isDirty('is_build_server_enabled')) {
-                $this->authorize('useBuildServers', $this->application);
-            }
             if ($this->application->isDirty(['docker_registry_image_name', 'build_pack'])) {
                 $this->ensureImageNameIsNotShared();
             }

@@ -144,6 +144,22 @@ describe('build server setting', function () {
 
         expect($this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
     })->with(['general' => [General::class], 'advanced' => [Advanced::class]]);
+
+    test('a refused build server toggle in the UI is not saved by a later action of the same request', function (string $laterMethod) {
+        $this->actingAs($this->developer);
+        session(['currentTeam' => $this->team]);
+
+        Livewire::test(Advanced::class, ['application' => $this->shopApp])
+            ->update(
+                calls: [
+                    ['method' => 'instantSave', 'params' => [], 'path' => ''],
+                    ['method' => $laterMethod, 'params' => [], 'path' => ''],
+                ],
+                updates: ['isBuildServerEnabled' => true],
+            );
+
+        expect($this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
+    })->with(['saveStopGracePeriod', 'saveCertificateResolver']);
 });
 
 describe('Docker image name', function () {
