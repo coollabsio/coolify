@@ -245,7 +245,7 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
 function backupDirectoryCommands(string $directory, Server $server): array
 {
     $directory = escapeshellarg($directory);
-    $commands = ['mkdir -p '.$directory];
+    $commands = [...closeDataDirectoryCommands($server), 'mkdir -p '.$directory];
     if ($server->isNonRoot()) {
         $commands[] = ownershipCommand($directory, $server);
     }

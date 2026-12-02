@@ -84,6 +84,24 @@ function base_configuration_dir(): string
 {
     return '/data/coolify';
 }
+
+/**
+ * Closes the Coolify data directory of a server to other users, as install.sh does on the Coolify host. Coolify writes
+ * secrets (compose files, .env files, backups) under it with the default umask (0644). The mode is not recursive,
+ * so the files and bind mount sources in it keep their modes. A non-root SSH user gets no change: that user must
+ * enter the directory, and the sudo parser already closes each directory that Coolify creates for it.
+ *
+ * @return list<string>
+ */
+function closeDataDirectoryCommands(Server $server): array
+{
+    if ($server->isNonRoot()) {
+        return [];
+    }
+    $directory = base_configuration_dir();
+
+    return ["mkdir -p {$directory} && chmod 700 {$directory}"];
+}
 function application_configuration_dir(): string
 {
     return base_configuration_dir().'/applications';
