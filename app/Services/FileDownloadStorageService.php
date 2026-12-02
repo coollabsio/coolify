@@ -121,6 +121,7 @@ class FileDownloadStorageService
             'use_path_style_endpoint' => $storage->usesPathStyleEndpoint(),
             'credentials' => false,
             'retries' => 0,
+            'http_handler' => $storage->httpHandler(),
             'http' => array_merge($storage->httpClientOptions(), [
                 'connect_timeout' => 15,
                 'timeout' => 15,
