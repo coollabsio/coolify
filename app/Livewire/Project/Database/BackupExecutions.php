@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Database;
 
 use App\Models\ScheduledDatabaseBackup;
+use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ServiceDatabase;
 use App\Traits\ListensToTeamChannel;
 use App\Traits\PreparesBackupDownloads;
@@ -39,6 +40,11 @@ class BackupExecutions extends Component
     public $delete_backup_s3 = false;
 
     public $delete_backup_sftp = false;
+
+    /**
+     * @var array{known: array<int, string>, locked: array<int, string>}|null
+     */
+    private ?array $messageRedactionSecrets = null;
 
     public function getListeners(): array
     {
@@ -211,6 +217,14 @@ class BackupExecutions extends Component
     private function updateCurrentPage()
     {
         $this->currentPage = intval($this->skip / $this->defaultTake) + 1;
+    }
+
+    /**
+     * The output of an execution with secrets hidden.
+     */
+    public function executionMessage(ScheduledDatabaseBackupExecution $execution): ?string
+    {
+        return $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->database));
     }
 
     public function mount(ScheduledDatabaseBackup $backup)
