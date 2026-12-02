@@ -256,6 +256,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
         // Owners of application containers outside this server's applications, in one query.
         $foreignApplicationIdsByUuid = containerApplicationIdsByUuid(
+            $this->server,
             $this->applications,
             $this->containers
                 ->map(fn ($container) => collect(data_get($container, 'labels')))
@@ -287,7 +288,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             }
             // Containers are matched by owner UUID; numeric ids differ between instances.
             if (isContainerOfType($labels, 'application')) {
-                $applicationId = resolveContainerApplicationId($this->applications, $labels, $foreignApplicationIdsByUuid);
+                $applicationId = resolveContainerApplicationId($this->server, $this->applications, $labels, $foreignApplicationIdsByUuid);
                 if ($applicationId === null) {
                     continue;
                 }

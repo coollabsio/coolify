@@ -7,6 +7,7 @@ use App\Actions\Database\StartDatabaseImport;
 use App\Support\DatabaseBackupFileValidator;
 use App\Support\DatabaseImport\DatabaseImportException;
 use App\Support\DatabaseImport\DatabaseImportSource;
+use App\Support\DatabaseImport\UploadByteQuota;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,6 +18,7 @@ use Illuminate\Validation\Rule;
 use Pion\Laravel\ChunkUpload\Handler\HandlerFactory;
 use Pion\Laravel\ChunkUpload\Receiver\FileReceiver;
 use Spatie\Activitylog\Models\Activity;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 trait HandlesDatabaseImportsApi
 {
@@ -35,6 +37,11 @@ trait HandlesDatabaseImportsApi
         }
         if ((int) $request->input('dzTotalFilesize', 0) > StartDatabaseImport::MAX_BYTES) {
             return response()->json(['message' => 'Validation failed.', 'errors' => ['file' => ['The backup exceeds the 10 GiB limit.']]], 422);
+        }
+        try {
+            UploadByteQuota::consume((int) $request->user()->id, $request->file('file'));
+        } catch (HttpException $exception) {
+            return response()->json(['message' => $exception->getMessage()], $exception->getStatusCode());
         }
 
         $request->merge(['dzuuid' => $request->input('dzuuid', $request->string('upload_id')->value())]);

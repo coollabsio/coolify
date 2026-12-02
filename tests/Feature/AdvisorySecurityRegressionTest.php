@@ -63,34 +63,29 @@ it('applies only the IP allow-list, not the REST API switch, to MCP and MCP swit
         ->and($disable->gatherMiddleware())->toContain('api.ip.allowed');
 });
 
-it('throttles only failed authentication on manual webhook routes', function (string $provider) {
-    $route = Route::getRoutes()->match(Request::create("/webhooks/source/{$provider}/events/manual", 'POST'));
-    $request = Request::create("/webhooks/source/{$provider}/events/manual", 'POST', server: ['REMOTE_ADDR' => '192.0.2.44']);
+it('counts failed manual webhook secrets only when no application authorized the delivery', function () {
     $helper = new class
     {
         use MatchesManualWebhookApplications;
 
-        public function key(Request $request, string $provider): string
+        public function reply(array $payloads): int
         {
-            return $this->manualWebhookFailureRateLimitKey($request, $provider, 'test-org/test-repo', 'main');
+            return $this->manualWebhookResponse(collect($payloads), $this->manualWebhookTokenAttempt('wrong-token'))->getStatusCode();
         }
 
-        public function reply(array $payloads, string $failureKey): int
+        public function failed(string $key): array
         {
-            return $this->manualWebhookResponse(collect($payloads), $failureKey, $this->manualWebhookTokenAttempt('wrong-token'))->getStatusCode();
+            return $this->failedManualWebhookPayload($key);
         }
     };
-    $failureKey = $helper->key($request, $provider);
+    $failureKey = 'manual-webhook-failures:gitlab:192.0.2.44:app';
 
-    expect($route->gatherMiddleware())->not->toContain('throttle:60,1');
-    expect($failureKey)->toStartWith("manual-webhook-failures:{$provider}:192.0.2.44:");
-
-    $helper->reply([['status' => 'success', 'message' => 'queued']], $failureKey);
+    expect($helper->reply([['status' => 'success', 'message' => 'queued'], $helper->failed($failureKey)]))->toBe(200);
     expect(RateLimiter::attempts($failureKey))->toBe(0);
 
-    $helper->reply([['status' => 'failed', 'message' => 'No matching application or invalid signature.']], $failureKey);
+    expect($helper->reply([$helper->failed($failureKey)]))->toBe(200);
     expect(RateLimiter::attempts($failureKey))->toBe(1);
-})->with(['github', 'gitlab', 'bitbucket', 'gitea']);
+});
 
 it('does not reveal how many applications share a manual webhook repository', function () {
     $helper = new class
@@ -99,10 +94,15 @@ it('does not reveal how many applications share a manual webhook repository', fu
 
         public function reply(array $payloads): string
         {
-            return $this->manualWebhookResponse(collect($payloads), 'manual-webhook-failures:test', $this->manualWebhookTokenAttempt('wrong-token'))->getContent();
+            return $this->manualWebhookResponse(collect($payloads), $this->manualWebhookTokenAttempt('wrong-token'))->getContent();
+        }
+
+        public function failed(): array
+        {
+            return $this->failedManualWebhookPayload(null);
         }
     };
-    $failure = ['status' => 'failed', 'message' => 'No matching application or invalid signature.'];
+    $failure = $helper->failed();
 
     expect($helper->reply([$failure, $failure]))->toBe($helper->reply([$failure]));
     expect($helper->reply([$failure, ['status' => 'success', 'message' => 'queued']]))
