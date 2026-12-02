@@ -6,6 +6,9 @@ use App\Models\ApplicationSetting;
 use App\Models\Server;
 use App\Services\RepositoryDetector;
 use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 function repositoryDetector(string $repository = 'https://github.com/test/repo', string $baseDirectory = '/'): RepositoryDetector
 {
@@ -206,7 +209,8 @@ test('scanner reads only regular Git blobs and honors build directory', function
     try {
         $detector = repositoryDetector($repo, '/app');
         $process = runRepositoryScan($detector, $uuid, $throughSudoParser);
-        expect($process->isSuccessful())->toBeTrue($process->getErrorOutput());
+        expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+            ->and(fileperms("/tmp/{$uuid}") & 0777)->toBe(0700);
         $result = (new ReflectionMethod($detector, 'parseOutput'))->invoke($detector, $process->getOutput());
         expect($result->dockerfiles)->toBe(['Dockerfile', 'services/Dockerfile.worker'])
             ->and($result->dockerComposeFiles)->toBe(['compose.yaml'])
