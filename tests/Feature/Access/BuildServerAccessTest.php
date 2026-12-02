@@ -10,6 +10,7 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
@@ -98,6 +99,21 @@ test('a project-scoped member cannot turn on build servers on the advanced page'
         ->call('instantSave');
 
     expect((bool) $this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
+});
+
+test('build servers for a new resource need write on the whole team of its environment, not of the session team', function () {
+    $otherTeam = Team::factory()->create();
+    $otherTeam->members()->attach([$this->developer->id => ['role' => 'owner'], $this->admin->id => ['role' => 'owner']]);
+    $shopEnvironment = $this->shopApp->environment;
+
+    $this->actingAs($this->developer);
+    session(['currentTeam' => $otherTeam]);
+    expect(Gate::allows('useBuildServers', $shopEnvironment))->toBeFalse()
+        ->and(Gate::allows('useTeamCredentials', $shopEnvironment))->toBeFalse();
+
+    $this->actingAs($this->admin);
+    expect(Gate::allows('useBuildServers', $shopEnvironment))->toBeTrue()
+        ->and(Gate::allows('useTeamCredentials', $shopEnvironment))->toBeTrue();
 });
 
 test('a project-scoped member cannot use the image name of an application outside the grant', function (string $imageName) {
