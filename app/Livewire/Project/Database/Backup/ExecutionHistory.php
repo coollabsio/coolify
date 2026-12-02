@@ -38,6 +38,11 @@ class ExecutionHistory extends Component
 
     public bool $delete_backup_s3 = false;
 
+    /**
+     * @var array{known: array<int, string>, locked: array<int, string>}|null
+     */
+    private ?array $messageRedactionSecrets = null;
+
     public function getListeners(): array
     {
         return [
@@ -221,7 +226,7 @@ class ExecutionHistory extends Component
             'started_at' => $execution->created_at,
             'finished_at' => $execution->finished_at ?? $execution->updated_at,
             'size' => $execution->size,
-            'message' => $execution->message,
+            'message' => $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->database)),
             'filename' => $execution->filename,
             'local_storage_deleted' => (bool) $execution->local_storage_deleted,
             'has_live_s3_copies' => $execution->s3Replicas->contains(fn ($replica) => $replica->s3_uploaded === true && ! $replica->s3_storage_deleted),

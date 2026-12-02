@@ -164,15 +164,17 @@ function sentinelEnvFile(string $script): array
 }
 
 /**
- * Fakes all processes and keeps the content of every file that Server::uploadProxyFile()
- * copies with scp, keyed by the remote upload path.
+ * Fakes all processes and keeps the content and the local mode of every file that
+ * Server::uploadProxyFile() copies with scp, keyed by the remote upload path.
  */
 function fakeProxyFileUploads(): void
 {
     $GLOBALS['proxyFileUploads'] = [];
+    $GLOBALS['proxyFileUploadModes'] = [];
     Process::fake(function (PendingProcess $process) {
         if (preg_match("#'(/[^']*coolify-proxy-file-[^']+)'.*'(/tmp/coolify-upload-[0-9a-f]+)'#", (string) $process->command, $matches)) {
             $GLOBALS['proxyFileUploads'][$matches[2]] = file_get_contents($matches[1]);
+            $GLOBALS['proxyFileUploadModes'][$matches[2]] = fileperms($matches[1]) & 0777;
         }
 
         return Process::result();

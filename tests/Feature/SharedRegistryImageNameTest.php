@@ -58,7 +58,7 @@ describe('deployment guard', function () {
         $server = makeRegistryImageApplication($this->environment, $this->destination, ['name' => 'server', 'build_pack' => 'dockerfile']);
 
         expect(fn () => runSharedRegistryImageGuard($server))
-            ->toThrow(DeploymentException::class, 'The application web also builds the Docker image ghcr.io/acme/monorepo');
+            ->toThrow(DeploymentException::class, 'Another application of this team also builds the Docker image ghcr.io/acme/monorepo');
     });
 
     test('allows deployments that reuse a shared image without pushing it', function (bool $restartOnly, bool $additionalServer) {

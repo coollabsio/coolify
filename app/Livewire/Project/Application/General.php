@@ -19,6 +19,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
 
@@ -416,6 +417,10 @@ class General extends Component
             if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
                 throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
             }
+            // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
 
             // Application properties
             $this->application->name = $this->name;
@@ -470,6 +475,10 @@ class General extends Component
             $this->application->settings->is_preserve_repository_enabled = $this->isPreserveRepositoryEnabled;
             $this->application->settings->is_container_label_escape_enabled = $this->isContainerLabelEscapeEnabled;
             $this->application->settings->is_container_label_readonly_enabled = $this->isContainerLabelReadonlyEnabled;
+
+            if ($this->application->isDirty(['docker_registry_image_name', 'build_pack'])) {
+                $this->ensureImageNameIsNotShared();
+            }
 
             $this->saveApplicationSettingsWithAudit($this->application);
         } else {
@@ -526,6 +535,24 @@ class General extends Component
             $this->isPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;
             $this->isContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
             $this->isContainerLabelReadonlyEnabled = $this->application->settings->is_container_label_readonly_enabled;
+        }
+    }
+
+    /**
+     * Every save path checks the image name, because instantSave can also save the application.
+     */
+    private function ensureImageNameIsNotShared(): void
+    {
+        $otherApplication = $this->application->otherApplicationBuildingSameImage();
+        $message = match (true) {
+            $this->application->applicationUsingSameImageOutsideAccess(auth()->user()) !== null => $this->application->imageOutsideAccessMessage(),
+            $otherApplication !== null => $this->application->sharedImageNameMessage($otherApplication),
+            default => null,
+        };
+        if ($message !== null) {
+            $this->addError('dockerRegistryImageName', $message);
+
+            throw ValidationException::withMessages(['dockerRegistryImageName' => $message]);
         }
     }
 
@@ -586,6 +613,9 @@ class General extends Component
             }
             $this->dispatch('configurationChanged');
         } catch (\Throwable $e) {
+            // Remove rejected values from the model, so a later action cannot save them. The form keeps the typed values.
+            $this->application->refresh();
+
             return handleError($e, $this);
         }
     }
@@ -704,7 +734,14 @@ class General extends Component
         }
 
         // Sync property to model before checking/modifying
-        $this->syncData(toModel: true);
+        try {
+            $this->syncData(toModel: true);
+        } catch (\Throwable $e) {
+            $this->application->refresh();
+            $this->syncData();
+
+            return handleError($e, $this);
+        }
 
         if ($this->buildPack !== 'nixpacks' && $this->buildPack !== 'railpack') {
             $this->isStatic = false;
@@ -927,13 +964,12 @@ class General extends Component
                 $this->dispatch('warning', __('warning.sslipdomain'));
             }
 
-            $this->syncData(toModel: true);
-
-            $otherApplication = $this->application->isDirty(['docker_registry_image_name', 'build_pack'])
-                ? $this->application->otherApplicationBuildingSameImage()
-                : null;
-            if ($otherApplication) {
-                $this->addError('dockerRegistryImageName', $this->application->sharedImageNameMessage($otherApplication));
+            try {
+                $this->syncData(toModel: true);
+            } catch (ValidationException $e) {
+                // Remove the rejected values from the model, but keep the typed values in the form, so the user can correct them.
+                $this->application->refresh();
+                $this->setErrorBag($e->validator->errors());
 
                 return;
             }
