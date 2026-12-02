@@ -13,12 +13,13 @@ class CleanupDatabaseImportUploads extends Command
 
     protected $signature = 'cleanup:database-import-uploads';
 
-    protected $description = 'Delete staged API database import uploads that were not imported within a day';
+    protected $description = 'Delete staged database import uploads that were not imported within a day';
 
     /**
-     * Uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore. Starting an import
-     * copies the file to the server and deletes it while it holds the import lock of the database, so an
-     * upload is only deleted while this command holds that lock too.
+     * API uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore and uploads
+     * from the UI at upload/{database uuid}/restore. Starting an import copies the file to the server
+     * and deletes it while it holds the import lock of the database, so an upload is only deleted while
+     * this command holds that lock too.
      */
     public function handle(): int
     {
@@ -35,6 +36,12 @@ class CleanupDatabaseImportUploads extends Command
                 $this->deleteIfEmpty($databaseDirectory);
             }
             $this->deleteIfEmpty($teamDirectory);
+        }
+
+        foreach (Storage::directories('upload') as $uploadDirectory) {
+            if ($uploadDirectory !== 'upload/imports' && $this->lastModified($uploadDirectory) < $cutoff && $this->deleteUnlessImporting($uploadDirectory, basename($uploadDirectory))) {
+                $deleted++;
+            }
         }
 
         $this->info("Deleted {$deleted} staged database import upload(s).");

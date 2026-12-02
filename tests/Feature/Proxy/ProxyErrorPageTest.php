@@ -178,6 +178,14 @@ it('pushes the custom page and falls back to the default page after a reset', fu
         ->not->toContain($this->team->name);
 });
 
+it('stages proxy files in /tmp readable only by the SSH user', function () {
+    $this->server->uploadProxyFile('/data/coolify/proxy/error-pages/503.html', '<h1>Maintenance</h1>');
+
+    // scp gives the new file in /tmp the mode of the local file.
+    expect($GLOBALS['proxyFileUploadModes'])->toHaveCount(1)
+        ->and(array_values($GLOBALS['proxyFileUploadModes']))->toBe([0600]);
+});
+
 it('keeps Swarm servers on the plain catch-all without a page container', function (string $swarmSetting) {
     $server = useErrorPageProxy($this->server, ProxyTypes::TRAEFIK->value);
     $server->settings->update([$swarmSetting => true]);
