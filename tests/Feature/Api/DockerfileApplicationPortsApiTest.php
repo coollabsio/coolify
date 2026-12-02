@@ -1,0 +1,60 @@
+<?php
+
+use App\Models\Application;
+use App\Models\Environment;
+use App\Models\InstanceSettings;
+use App\Models\Project;
+use App\Models\Server;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+
+    $this->team = Team::factory()->create();
+    $this->user = User::factory()->create();
+    $this->team->members()->attach($this->user->id, ['role' => 'owner']);
+    session(['currentTeam' => $this->team]);
+
+    $this->token = $this->user->createToken('dockerfile-ports-test', ['*'])->plainTextToken;
+    $this->server = Server::factory()->create(['team_id' => $this->team->id]);
+    $this->project = Project::factory()->create(['team_id' => $this->team->id]);
+    $this->environment = Environment::factory()->create(['project_id' => $this->project->id]);
+});
+
+function createDockerfileApplicationPorts(string $dockerfile, array $extra = []): Application
+{
+    $response = test()->withHeaders(['Authorization' => 'Bearer '.test()->token])
+        ->postJson('/api/v1/applications/dockerfile', [
+            'project_uuid' => test()->project->uuid,
+            'environment_uuid' => test()->environment->uuid,
+            'server_uuid' => test()->server->uuid,
+            'dockerfile' => base64_encode($dockerfile),
+            'autogenerate_domain' => false,
+            ...$extra,
+        ])
+        ->assertCreated();
+
+    return Application::where('uuid', $response->json('uuid'))->firstOrFail();
+}
+
+test('uses ports_exposes from the request', function () {
+    $application = createDockerfileApplicationPorts("FROM node:22\nEXPOSE 3000\n", ['ports_exposes' => '4000,4001']);
+
+    expect($application->ports_exposes)->toBe('4000,4001');
+});
+
+test('uses the EXPOSE port of the Dockerfile without ports_exposes', function () {
+    $application = createDockerfileApplicationPorts("FROM node:22\nEXPOSE 3000\n");
+
+    expect($application->ports_exposes)->toBe('3000');
+});
+
+test('uses port 80 without ports_exposes and EXPOSE', function () {
+    $application = createDockerfileApplicationPorts("FROM nginx:alpine\n");
+
+    expect($application->ports_exposes)->toBe('80');
+});

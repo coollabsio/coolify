@@ -39,6 +39,19 @@ class LocalPersistentVolume extends BaseModel
         'ignores_compose_driver_options' => 'boolean',
     ];
 
+    /**
+     * Whether another volume of the same resource uses this name (unique index on name, resource_id, resource_type).
+     */
+    public function hasDuplicateName(): bool
+    {
+        return static::query()
+            ->where('name', $this->name)
+            ->where('resource_id', $this->resource_id)
+            ->where('resource_type', $this->resource_type)
+            ->when($this->exists, fn ($query) => $query->whereKeyNot($this->getKey()))
+            ->exists();
+    }
+
     public function resource()
     {
         return $this->morphTo('resource');

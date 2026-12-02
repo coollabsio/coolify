@@ -254,6 +254,8 @@ test('every exported value arrives unchanged on the target', function () {
         GiteaApp::class => ['html_url' => 'https://gitea.fuzz.example.test', 'api_url' => 'https://gitea.fuzz.example.test/api/v1'],
         // The import accepts only plain host names and IPs as certificate names.
         SslCertificate::class => ['common_name' => 'fuzz-db', 'subject_alternative_names' => ['DNS:fuzz-db.example.test', 'IP:10.0.0.9']],
+        // The import accepts only public endpoints and valid bucket names, as the API does.
+        S3Storage::class => ['type' => 's3', 'endpoint' => 'https://93.184.216.34', 'bucket' => 'fuzz-bucket'],
         ScheduledTask::class => ['frequency' => '*/7 * * * *'],
         ScheduledDatabaseBackup::class => ['frequency' => '0 3 * * *'],
         ScheduledVolumeBackup::class => ['frequency' => '0 4 * * *'],
@@ -303,6 +305,7 @@ test('every exported value arrives unchanged on the target', function () {
         'last_online_at' => 'The import sets the status, which sets the time.',
         'GithubRunnerConfig.is_enabled' => 'The target disables the runners until the user enables them.',
         'ServerSetting.ssh_host_key_source' => 'The import marks a moved host key as transfer.',
+        'S3Storage.is_usable' => 'The target tests the storage connection before it uses the storage.',
     ];
     expect(ServerTransferSnapshot::diff($before, ServerTransferSnapshot::take($this->server->uuid), $changedOnPurpose)['unexplained'])->toBe([]);
 });
