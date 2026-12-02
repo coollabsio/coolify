@@ -9,7 +9,9 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\EnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Services\ImageScan\SecurityCard;
+use App\Services\Security\SensitiveDataRedactor;
 use App\Traits\AuditsApplicationSettings;
+use Illuminate\Support\Collection;
 use Livewire\Component;
 use Throwable;
 
@@ -32,6 +34,11 @@ class Show extends Component
     public bool $fullscreen = false;
 
     private bool $deploymentFinishedDispatched = false;
+
+    /**
+     * @var array{known: list<string>, locked: list<string>}|null
+     */
+    private ?array $displayRedactionSecrets = null;
 
     public function getListeners()
     {
@@ -255,9 +262,21 @@ class Show extends Component
         ]);
     }
 
-    public function getLogLinesProperty()
+    /**
+     * The displayed log lines, with secrets hidden. Lines stored before write-time redaction can still hold values.
+     * Remote secrets are not fetched on each poll: the log writers hid them already.
+     */
+    public function getLogLinesProperty(): Collection
     {
-        return decode_remote_command_output($this->application_deployment_queue);
+        $secrets = $this->displayRedactionSecrets ??= $this->logRedactionSecrets(resolveRemoteSecrets: false);
+        $redactor = app(SensitiveDataRedactor::class);
+
+        return decode_remote_command_output($this->application_deployment_queue)
+            ->map(function (array $line) use ($redactor, $secrets): array {
+                $line['line'] = $redactor->redactText((string) $line['line'], $secrets['known'], $secrets['locked']);
+
+                return $line;
+            });
     }
 
     /**
@@ -305,11 +324,12 @@ class Show extends Component
     /**
      * @return array{known: list<string>, locked: list<string>}
      */
-    private function logRedactionSecrets(): array
+    private function logRedactionSecrets(bool $resolveRemoteSecrets = true): array
     {
         return EnvironmentVariable::logRedactionSecretsFor(
             $this->application,
             includePreview: (int) $this->application_deployment_queue->pull_request_id !== 0,
+            resolveRemoteSecrets: $resolveRemoteSecrets,
         );
     }
 
