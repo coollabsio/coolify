@@ -224,11 +224,15 @@ class Show extends Component
 
     private function isKeepAliveOn()
     {
-        if (in_array(data_get($this->application_deployment_queue, 'status'), [ApplicationDeploymentStatus::FINISHED->value, ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::SKIPPED->value], true)) {
-            $this->isKeepAliveOn = false;
-        } else {
-            $this->isKeepAliveOn = true;
-        }
+        $this->isKeepAliveOn = ! $this->isDeploymentDone();
+    }
+
+    /**
+     * Read from the stored status, not from the public $isKeepAliveOn, which the browser can change.
+     */
+    private function isDeploymentDone(): bool
+    {
+        return in_array(data_get($this->application_deployment_queue, 'status'), [ApplicationDeploymentStatus::FINISHED->value, ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::SKIPPED->value], true);
     }
 
     public function polling()
@@ -264,12 +268,13 @@ class Show extends Component
 
     /**
      * The displayed log lines, with secrets hidden. Lines stored before write-time redaction can still hold values.
-     * Remote secrets are not fetched on each poll: the log writers have hidden their values since remote secrets were added.
+     * Remote secrets are fetched only for deployments that are done, so a poll does not call the secret manager. A running
+     * deployment writes redacted lines already. A done one can hold an older value that was moved to a secret manager later.
      * A private key spans many lines, so its block becomes one redacted line, as in the export.
      */
     public function getLogLinesProperty(): Collection
     {
-        $secrets = $this->displayRedactionSecrets ??= $this->logRedactionSecrets(resolveRemoteSecrets: false);
+        $secrets = $this->displayRedactionSecrets ??= $this->logRedactionSecrets(resolveRemoteSecrets: $this->isDeploymentDone());
         $redactor = app(SensitiveDataRedactor::class);
         $insidePrivateKey = false;
 
