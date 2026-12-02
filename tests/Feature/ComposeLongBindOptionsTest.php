@@ -215,6 +215,16 @@ it('rejects an unsafe value for a ${VAR:-default} long-form bind source', functi
     parseLongBind($kind, longBindCompose("'\${AO_CONFIG_FILE:-./agent-orchestrator.yaml}'", LONG_BIND_READ_ONLY_OPTIONS), ['AO_CONFIG_FILE' => '/opt/x;touch /tmp/pwned']);
 })->with(['service', 'application'])->throws(Exception::class, 'the value of AO_CONFIG_FILE is not a safe path');
 
+it('rejects a long-form bind source with a variable that has no value', function (string $kind) {
+    parseLongBind($kind, longBindCompose("'/volumes/\${STAGE}/data'", LONG_BIND_READ_ONLY_OPTIONS));
+})->with(['service', 'application'])->throws(Exception::class, 'uses the variable STAGE, which has no value');
+
+it('accepts a long-form bind source with a variable that the resource sets', function (string $kind) {
+    $result = parseLongBind($kind, longBindCompose("'/volumes/\${STAGE}/data'", LONG_BIND_READ_ONLY_OPTIONS), ['STAGE' => 'production']);
+
+    expect($result['volume']['source'])->toBe('/volumes/${STAGE}/data');
+})->with(['service', 'application']);
+
 it('keeps a ${VAR:-default} long-form bind source for Docker Compose when the resource sets its variable', function (string $kind, string $value) {
     $source = '${AO_CONFIG_FILE:-./agent-orchestrator.yaml}';
     $result = parseLongBind($kind, longBindCompose("'{$source}'", LONG_BIND_READ_ONLY_OPTIONS), ['BASE_DIR' => '/srv', 'AO_CONFIG_FILE' => $value]);

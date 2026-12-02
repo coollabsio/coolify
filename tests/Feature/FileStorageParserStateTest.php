@@ -157,9 +157,14 @@ it('keeps safe array source expressions in both parsers', function (string $sour
     $compose = "services:\n  app:\n    image: nginx\n    volumes:\n      - type: bind\n        source: '".$source."'\n        target: /app/data\n";
     $application = makeComposeApplication($compose);
     [$service] = makeComposeService($compose);
+    // A bind source variable without a default must have a value.
+    foreach ([$application, $service] as $resource) {
+        $resource->environment_variables()->create(['key' => 'DATA', 'value' => '/srv/app']);
+        $resource->environment_variables()->create(['key' => 'HOME', 'value' => '/root']);
+    }
 
-    expect(fn () => applicationParser($application))->not->toThrow(Exception::class)
-        ->and(fn () => serviceParser($service))->not->toThrow(Exception::class);
+    expect(fn () => applicationParser($application->fresh()))->not->toThrow(Exception::class)
+        ->and(fn () => serviceParser($service->fresh()))->not->toThrow(Exception::class);
 })->with(['${DATA}', '${DATA}/config', '${DATA}//config', '${DATA:-/srv/app/data}', '/srv/$HOME/config.yml', '$HOME/$FILE', '${DATA:-/srv/$HOME/config.yml}', '${DATA:+/srv/app}', '${DATA:-${HOME}/config.yml}', '${DATA:-/srv/app}/file', '${DATA:?missing}', '${DATA?missing}', '${DATA-/srv/app}', '${DATA+/srv/app}']);
 
 it('preserves existing application file volume content when reparsing compose bind mounts', function () {

@@ -497,12 +497,11 @@ function resolveComposeVolumeSourceVariables(string $source, array $variables = 
 /**
  * Checks the variables of a bind host path before Docker Compose resolves it. Without a value, Docker Compose
  * replaces `${VAR}` with an empty string and mounts a path under `/`. A plain value must be a shell-safe path.
- * Values with a variable or vault reference stay for Docker Compose to resolve. The long syntax allows a variable
- * without a value ($requireValues false), as older versions did.
+ * Values with a variable or vault reference stay for Docker Compose to resolve.
  *
  * @throws Exception If a variable without a default is not set, or a plain value is not a safe path
  */
-function validateComposeBindVariables(Stringable $source, Application|Service $resource, bool $isPreview = false, bool $requireValues = true): void
+function validateComposeBindVariables(Stringable $source, Application|Service $resource, bool $isPreview = false): void
 {
     if (! $source->contains('${')) {
         return;
@@ -512,7 +511,7 @@ function validateComposeBindVariables(Stringable $source, Application|Service $r
     preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)(\}|:?[-?+])/', $source->value(), $matches, PREG_SET_ORDER);
     foreach ($matches as [, $name, $operator]) {
         $value = $values->get($name);
-        if ($requireValues && $operator === '}' && blank($value) && ! str_starts_with($name, 'COOLIFY_') && ! str_starts_with($name, 'SERVICE_')) {
+        if ($operator === '}' && blank($value) && ! str_starts_with($name, 'COOLIFY_') && ! str_starts_with($name, 'SERVICE_')) {
             throw new Exception(
                 "Invalid Docker volume definition: the host path {$source} uses the variable {$name}, which has no value. ".
                 "Set {$name} in the environment variables of the resource, or add a default, for example \${{$name}:-/data}."
@@ -1890,7 +1889,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         validateComposeBindSource($source->value());
                         // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            validateComposeBindVariables($source, $resource, $isPullRequest, requireValues: false);
+                            validateComposeBindVariables($source, $resource, $isPullRequest);
                         }
                     }
                     validateComposeContentVolumeSource($volume);
@@ -3315,7 +3314,7 @@ function serviceParser(Service $resource): Collection
                         validateComposeBindSource($source->value());
                         // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            validateComposeBindVariables($source, $resource, false, requireValues: false);
+                            validateComposeBindVariables($source, $resource, false);
                         }
                     }
                     validateComposeContentVolumeSource($volume);
