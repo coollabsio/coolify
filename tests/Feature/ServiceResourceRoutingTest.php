@@ -598,3 +598,23 @@ test('execution tooltips show the S3 storage of each run and no icon for local-o
     expect(substr_count($html, 'data-tooltip="S3 storage: Unavailable"'))->toBe(2)
         ->and($html)->not->toContain('Cloudflare R2');
 });
+
+test('service execution history hides service secrets in stored backup outputs', function () {
+    $this->ownService->environment_variables()->create(['key' => 'SERVICE_PASSWORD_POSTGRES', 'value' => 'stored-service-db-password', 'is_shown_once' => true]);
+    $schedule = ScheduledDatabaseBackup::create([
+        'team_id' => $this->teamA->id,
+        'frequency' => 'daily',
+        'database_id' => $this->ownServiceDatabase->id,
+        'database_type' => $this->ownServiceDatabase->getMorphClass(),
+    ]);
+    $execution = ScheduledDatabaseBackupExecution::create([
+        'scheduled_database_backup_id' => $schedule->id,
+        'status' => 'failed',
+        'message' => 'pg_dump: password stored-service-db-password rejected',
+    ]);
+
+    Livewire::test(BackupExecutions::class, ['service' => $this->ownService])
+        ->call('openExecution', $execution->uuid)
+        ->assertSee('pg_dump: password')
+        ->assertDontSee('stored-service-db-password');
+});
