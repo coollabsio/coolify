@@ -36,7 +36,7 @@ function multiS3Storage(Team $team, string $name): S3Storage
         'key' => 'key',
         'secret' => 'secret',
         'bucket' => strtolower($name).'-bucket',
-        'endpoint' => 'https://s3.example.com',
+        'endpoint' => 'https://8.8.8.8',
         'team_id' => $team->id,
     ]);
 }
