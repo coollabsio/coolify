@@ -181,6 +181,26 @@ test('uploaded backups use the same preparation as server backups', function (st
     'bz2 SQL' => ["BZh91AY&SY\x00\x00", true],
 ]);
 
+test('uploaded backups reach the server readable only by their owner', function () {
+    Storage::fake();
+    Storage::put("upload/{$this->database->uuid}/restore", "-- PostgreSQL database dump\nSELECT 1;\n");
+    $local = Storage::path("upload/{$this->database->uuid}/restore");
+    chmod($local, 0644);
+    $modeAtCopy = null;
+    Process::fake(function ($process) use ($local, &$modeAtCopy) {
+        $command = is_array($process->command) ? implode(' ', $process->command) : $process->command;
+        if (str_contains($command, 'scp ')) {
+            $modeAtCopy = fileperms($local) & 0777;
+        }
+
+        return Process::result();
+    });
+
+    app(StartDatabaseImport::class)->handle($this->database, new DatabaseImportSource('upload'), $this->team->id);
+
+    expect($modeAtCopy)->toBe(0600);
+});
+
 test('s3 backups are prepared in the s3 helper and streamed into the database container', function () {
     $storage = S3Storage::create([
         'name' => 'Import S3',

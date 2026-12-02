@@ -138,11 +138,11 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
                 if ($streamToS3) {
                     $this->startStreamHelper($streamS3, $verifySourceCommand, $source, $containerName, $image, $server, $streamResolveOptions);
                 }
-                $archiveOutput = instant_remote_process(array_filter([
+                $archiveOutput = instant_remote_process([
                     $verifySourceCommand,
-                    $streamToS3 ? null : 'mkdir -p '.escapeshellarg($backupDirectory),
+                    ...($streamToS3 ? [] : backupDirectoryCommands($backupDirectory, $server)),
                     $archiveCommand,
-                ]), $server, timeout: $this->timeout, disableMultiplexing: true);
+                ], $server, timeout: $this->timeout, disableMultiplexing: true);
             } finally {
                 if ($streamToS3) {
                     instant_remote_process(['docker rm -f '.escapeshellarg($containerName).' >/dev/null 2>&1 || true'], $server, throwError: false, disableMultiplexing: true);

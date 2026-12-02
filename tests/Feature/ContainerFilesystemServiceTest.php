@@ -372,6 +372,26 @@ it('uploads by scp-ing to the server then docker cp into the container', functio
     @unlink($local);
 });
 
+it('copies uploads to the server readable only by their owner', function () {
+    $local = tempnam(sys_get_temp_dir(), 'up');
+    file_put_contents($local, 'data');
+    chmod($local, 0644);
+    $modeAtCopy = null;
+    Process::fake(function ($process) use ($local, &$modeAtCopy) {
+        $command = is_array($process->command) ? implode(' ', $process->command) : $process->command;
+        if (str_contains($command, 'scp ')) {
+            $modeAtCopy = fileperms($local) & 0777;
+        }
+
+        return Process::result();
+    });
+
+    (new ContainerFilesystemService(fsServer(), 'app-123'))->upload($local, '/app/plugins/x.jar');
+
+    expect($modeAtCopy)->toBe(0600);
+    @unlink($local);
+});
+
 it('rejects failed or corrupt read responses', function (string $output) {
     Process::fake(['*' => Process::result(output: $output)]);
     (new ContainerFilesystemService(fsServer(), 'app-123'))->read('/app/a.txt');

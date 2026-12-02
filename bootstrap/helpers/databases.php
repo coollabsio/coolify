@@ -234,6 +234,26 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
     $foldersToCheck->each(fn ($folder) => deleteEmptyBackupFolder($folder, $server));
 }
 
+/**
+ * Creates a local backup directory that only its owner can open. Backup files are written by a root shell with the
+ * default umask (0644), so the closed directory keeps them from other users of the server. On a server with a
+ * non-root SSH user, the directory gets the ownership step that the sudo parser adds only to unquoted paths: the
+ * SSH user owns it, because backup downloads read it over SFTP as that user.
+ *
+ * @return list<string>
+ */
+function backupDirectoryCommands(string $directory, Server $server): array
+{
+    $directory = escapeshellarg($directory);
+    $commands = ['mkdir -p '.$directory];
+    if ($server->isNonRoot()) {
+        $commands[] = ownershipCommand($directory, $server);
+    }
+    $commands[] = 'chmod 700 '.$directory;
+
+    return $commands;
+}
+
 function streamBackupFromServer(Server $server, string $filename, string $contentType): StreamedResponse
 {
     $privateKey = $server->privateKey;

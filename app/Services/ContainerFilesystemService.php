@@ -342,6 +342,8 @@ class ContainerFilesystemService
         $escapedDest = escapeshellarg($destPath);
 
         try {
+            // scp gives the server copy the mode of the local file. In /tmp, other users of the server must not read it.
+            chmod($localTmpPath, 0600);
             instant_scp($localTmpPath, $serverTmp, $this->server);
             instant_remote_process(
                 ["docker cp {$escapedServerTmp} {$escapedContainer}:{$escapedDest}"],
