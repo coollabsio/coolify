@@ -293,12 +293,14 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
         'driver' => 's3',
         'key' => $s3->key,
         'secret' => $s3->secret,
+        'credentials' => $s3->awsCredentials(),
         'region' => $s3->region,
         'bucket' => $s3->bucket,
         'endpoint' => $s3->endpoint,
         'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
         'aws_url' => $s3->awsUrl(),
-        'http' => ['verify' => ! $s3->skip_tls_verification],
+        'http_handler' => $s3->httpHandler(),
+        'http' => $s3->httpClientOptions(),
         'throw' => true,
     ]);
 
