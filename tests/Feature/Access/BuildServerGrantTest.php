@@ -206,9 +206,30 @@ describe('Docker image name', function () {
         session(['currentTeam' => $this->team]);
 
         Livewire::test(General::class, ['application' => $this->shopApp])
+            ->set('description', 'Changed description')
             ->set('dockerRegistryImageName', 'registry.example.com/blog')
             ->call('submit')
-            ->assertHasErrors('dockerRegistryImageName');
+            ->assertHasErrors('dockerRegistryImageName')
+            ->assertSet('description', 'Changed description')
+            ->assertSet('dockerRegistryImageName', 'registry.example.com/blog');
+
+        $saved = $this->shopApp->fresh();
+        expect($saved->docker_registry_image_name)->toBe('registry.example.com/shop')
+            ->and($saved->description)->not->toBe('Changed description');
+    });
+
+    test('a refused image name in the UI is not saved by a later action of the same request', function () {
+        $this->actingAs($this->developer);
+        session(['currentTeam' => $this->team]);
+
+        Livewire::test(General::class, ['application' => $this->shopApp])
+            ->update(
+                calls: [
+                    ['method' => 'instantSave', 'params' => [], 'path' => ''],
+                    ['method' => 'resetDefaultLabels', 'params' => [true], 'path' => ''],
+                ],
+                updates: ['dockerRegistryImageName' => 'registry.example.com/blog'],
+            );
 
         expect($this->shopApp->fresh()->docker_registry_image_name)->toBe('registry.example.com/shop');
     });

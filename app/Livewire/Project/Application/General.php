@@ -613,6 +613,9 @@ class General extends Component
             }
             $this->dispatch('configurationChanged');
         } catch (\Throwable $e) {
+            // Remove rejected values from the model, so a later action cannot save them. The form keeps the typed values.
+            $this->application->refresh();
+
             return handleError($e, $this);
         }
     }
