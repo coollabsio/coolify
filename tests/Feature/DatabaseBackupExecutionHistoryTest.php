@@ -2,6 +2,7 @@
 
 use App\Jobs\DatabaseBackupJob;
 use App\Livewire\Project\Database\Backup\ExecutionHistory;
+use App\Livewire\Project\Database\BackupExecutions;
 use App\Livewire\Project\Database\ScheduledBackups;
 use App\Models\AuditEvent;
 use App\Models\Environment;
@@ -251,4 +252,19 @@ it('deletes the executions with their schedule and removes orphaned executions',
 
     expect($orphan->fresh())->toBeNull()
         ->and($this->execution->fresh())->toBeNull();
+});
+
+it('hides the database password in stored backup outputs for members', function () {
+    $this->database->update(['postgres_password' => 'stored-backup-db-password']);
+    $failed = executionHistoryExecution($this->backup, 'failed', ['message' => 'pg_dump: connection to postgres://postgres:stored-backup-db-password@db failed']);
+    $this->actingAs(executionHistoryMember($this->team));
+
+    Livewire::test(ExecutionHistory::class, ['database' => $this->database])
+        ->call('openExecution', $failed->uuid)
+        ->assertSee('pg_dump: connection to')
+        ->assertDontSee('stored-backup-db-password');
+
+    Livewire::test(BackupExecutions::class, ['backup' => $this->backup])
+        ->assertSee('pg_dump: connection to')
+        ->assertDontSee('stored-backup-db-password');
 });

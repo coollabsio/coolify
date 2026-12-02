@@ -140,6 +140,9 @@ class Advanced extends Component
             $this->application->settings->gpu_count = $this->gpuCount;
             $this->application->settings->gpu_device_ids = $this->gpuDeviceIds;
             $this->application->settings->gpu_options = $this->gpuOptions;
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
             $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
             $this->application->settings->is_consistent_container_name_enabled = $this->isConsistentContainerNameEnabled;
             $this->application->settings->custom_internal_name = $this->customInternalName;
