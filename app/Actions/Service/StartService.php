@@ -86,7 +86,7 @@ class StartService
         } else {
             $commands[] = "{$compose} up -d --remove-orphans --force-recreate --build < /dev/null";
         }
-        $commands[] = "docker network connect $service->uuid coolify-proxy >/dev/null 2>&1 || true";
+        $commands[] = dockerProxyNetworkConnectCommand($service->uuid);
         $commands = array_merge($commands, $this->logDrainNetworkConnectCommands($service));
         if ($service->is_maintenance_enabled) {
             // Domains can change with the compose file, so the maintenance routes follow them.

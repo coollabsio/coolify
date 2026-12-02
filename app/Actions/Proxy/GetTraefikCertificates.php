@@ -67,6 +67,7 @@ class GetTraefikCertificates
         $applications = $server->applications();
         $previews = $server->previews();
         $domains = $applications->pluck('fqdn')
+            ->concat($applications->flatMap(fn ($application) => $application->proxyLabelUrls() ?? []))
             ->concat($applications->pluck('docker_compose_domains'))
             ->concat($previews->pluck('fqdn'))
             ->concat($previews->pluck('docker_compose_domains'))
