@@ -7,6 +7,7 @@ use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
+use App\Services\Access\AccessResolver;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
@@ -1330,6 +1331,55 @@ class Application extends BaseModel
             ->where('docker_registry_image_name', $this->docker_registry_image_name)
             ->whereNotIn('build_pack', $buildPacksWithoutPushedImage)
             ->first();
+    }
+
+    /**
+     * Another application of the team that uses the same Docker image name, and that $user cannot change.
+     * A build pushes the image with the registry login of the server that builds it, so a user who sets this name
+     * could replace the image that the other application runs. Docker image applications count too, because they pull it.
+     * It compares with every application of the team, also with those outside the access grants of the user.
+     */
+    public function applicationUsingSameImageOutsideAccess(User $user): ?Application
+    {
+        $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
+        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true)) {
+            return null;
+        }
+        $teamId = $this->team()?->id;
+        if ($teamId === null) {
+            return null;
+        }
+        $imageName = self::comparableRegistryImageName($this->docker_registry_image_name);
+
+        return app(AccessResolver::class)->withoutVisibilityScope(fn () => Application::query()
+            ->whereRelation('environment.project', 'team_id', $teamId)
+            ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
+            ->whereNotNull('docker_registry_image_name')
+            ->where('build_pack', '!=', 'dockercompose')
+            ->get()
+            ->filter(fn (Application $other) => self::comparableRegistryImageName($other->docker_registry_image_name) === $imageName)
+            ->first(fn (Application $other) => ! $user->can('update', $other)));
+    }
+
+    public function imageOutsideAccessMessage(): string
+    {
+        return "An application that you cannot change uses the Docker image {$this->docker_registry_image_name}. Set a different Docker image name.";
+    }
+
+    /**
+     * Docker Hub accepts the same repository with and without the docker.io host and the library/ prefix.
+     */
+    private static function comparableRegistryImageName(?string $imageName): string
+    {
+        $name = str((string) $imageName)->trim()->lower();
+        foreach (['docker.io/', 'index.docker.io/', 'registry-1.docker.io/'] as $dockerHubHost) {
+            if ($name->startsWith($dockerHubHost)) {
+                $name = $name->after($dockerHubHost);
+                break;
+            }
+        }
+
+        return $name->chopStart('library/')->value();
     }
 
     public function sharedImageNameMessage(Application $otherApplication): string
