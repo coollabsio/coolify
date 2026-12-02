@@ -967,6 +967,8 @@ class Server extends BaseModel
         $uploadPath = '/tmp/coolify-upload-'.bin2hex(random_bytes(8));
         $localPath = tempnam(sys_get_temp_dir(), 'coolify-proxy-file-');
         try {
+            // scp creates the file in /tmp with the mode of the local file, so other users cannot read it.
+            chmod($localPath, 0600);
             file_put_contents($localPath, $contents);
             instant_scp($localPath, $uploadPath, $this);
         } finally {
