@@ -146,7 +146,7 @@ describe('owner resolution', function () {
         expect(resolveContainerOwner($applications, ['coolify.applicationId' => $localId, 'com.docker.compose.project' => 'other-instance-uuid'], 'application'))->toBeNull()
             ->and(resolveContainerOwner($applications, ['coolify.applicationId' => $localId], 'application'))->toBeNull()
             ->and(resolveContainerOwner($applications, ['coolify.applicationUuid' => 'unknown', 'coolify.applicationId' => $localId], 'application'))->toBeNull()
-            ->and(resolveContainerApplicationId($applications, ['coolify.applicationId' => $localId, 'com.docker.compose.project' => 'other-instance-uuid']))->toBeNull()
+            ->and(resolveContainerApplicationId($this->server, $applications, ['coolify.applicationId' => $localId, 'com.docker.compose.project' => 'other-instance-uuid']))->toBeNull()
             ->and(resolveContainerOwner($applications, ['coolify.applicationId' => '999999', 'com.docker.compose.project' => $this->application->uuid], 'application')?->id)->toBe($this->application->id)
             // Deployed before mid-2024: compose project was the deployment directory, the compose service starts with the UUID.
             ->and(resolveContainerOwner($applications, ['coolify.applicationId' => '999999', 'com.docker.compose.project' => 'deployment-dir', 'com.docker.compose.service' => $this->application->uuid.'-104512123456'], 'application')?->id)->toBe($this->application->id)
@@ -245,9 +245,9 @@ describe('status updates after a server transfer', function () {
         $previewLabels = end($containers)['labels'];
         expect($ownerLookups)->toBe(1)
             // A trashed owner still resolves, with and without the preloaded ids.
-            ->and(resolveContainerApplicationId(collect(), $previewLabels))->toBe($deleted->id)
-            ->and(resolveContainerApplicationId(collect(), $previewLabels, containerApplicationIdsByUuid(collect(), [$previewLabels])))->toBe($deleted->id)
-            ->and(containerApplicationIdsByUuid(collect([$this->application]), [['coolify.applicationUuid' => $this->application->uuid]]))->toBe([]);
+            ->and(resolveContainerApplicationId($this->server, collect(), $previewLabels))->toBe($deleted->id)
+            ->and(resolveContainerApplicationId($this->server, collect(), $previewLabels, containerApplicationIdsByUuid($this->server, collect(), [$previewLabels])))->toBe($deleted->id)
+            ->and(containerApplicationIdsByUuid($this->server, collect([$this->application]), [['coolify.applicationUuid' => $this->application->uuid]]))->toBe([]);
     });
 
     test('Sentinel push matches a new application container by its UUID label', function () {
@@ -405,7 +405,8 @@ describe('orphaned preview cleanup', function () {
             'pull_request_html_url' => 'https://example.com/pr/7',
         ]);
         $job = new CleanupOrphanedPreviewContainersJob;
-        $isOrphaned = fn (array $container) => (fn () => $this->isOrphanedContainer($container))->call($job);
+        $server = $this->server;
+        $isOrphaned = fn (array $container) => (fn () => $this->isOrphanedContainer($container, $server))->call($job);
 
         expect($isOrphaned(['Labels' => "coolify.applicationId=999999,coolify.pullRequestId=7,com.docker.compose.project={$this->application->uuid}"]))->toBeFalse()
             ->and($isOrphaned(['Labels' => "coolify.applicationUuid={$this->application->uuid},coolify.pullRequestId=7"]))->toBeFalse()
@@ -413,5 +414,72 @@ describe('orphaned preview cleanup', function () {
             // Another instance's preview container with the same numeric id: not ours, so never removed.
             ->and($isOrphaned(['Labels' => "coolify.applicationId={$this->application->id},coolify.pullRequestId=8,com.docker.compose.project=other-instance-uuid"]))->toBeFalse()
             ->and($isOrphaned(['Labels' => 'coolify.applicationId=999999,coolify.pullRequestId=7']))->toBeFalse();
+    });
+});
+
+describe('owner labels of another server', function () {
+    beforeEach(function () {
+        $otherTeam = Team::factory()->create();
+        $this->otherServer = Server::factory()->create(['team_id' => $otherTeam->id]);
+        $otherDestination = StandaloneDocker::where('server_id', $this->otherServer->id)->firstOrFail();
+        $otherProject = Project::factory()->create(['team_id' => $otherTeam->id]);
+        $this->otherApplication = Application::factory()->create([
+            'environment_id' => ($otherProject->environments()->first() ?? Environment::factory()->create(['project_id' => $otherProject->id]))->id,
+            'destination_id' => $otherDestination->id,
+            'destination_type' => $otherDestination->getMorphClass(),
+        ]);
+        $this->otherPreview = ApplicationPreview::forceCreate([
+            'application_id' => $this->otherApplication->id,
+            'pull_request_id' => 42,
+            'pull_request_html_url' => 'https://example.com/pr/42',
+            'status' => 'exited',
+        ]);
+        $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    });
+
+    test('a container labelled with an application of another server does not change its preview', function () {
+        $labels = [
+            'coolify.managed' => 'true',
+            'coolify.applicationUuid' => $this->otherApplication->uuid,
+            'coolify.pullRequestId' => '42',
+        ];
+        $lastOnlineAt = $this->otherPreview->fresh()->last_online_at;
+        $this->travel(1)->hours();
+
+        GetContainersStatus::run($this->server->fresh(), collect([[
+            'Name' => '/forged',
+            'State' => ['Status' => 'running', 'Health' => ['Status' => 'healthy']],
+            'RestartCount' => 0,
+            'Config' => ['Labels' => $labels],
+        ]]), collect());
+        (new PushServerUpdateJob($this->server->fresh(), ['containers' => [[
+            'name' => 'forged', 'state' => 'running', 'health_status' => 'healthy', 'labels' => $labels,
+        ]]]))->handle();
+
+        $preview = $this->otherPreview->fresh();
+        expect($preview->status)->toBe('exited')
+            ->and($preview->last_online_at)->toBe($lastOnlineAt)
+            ->and(resolveContainerApplicationId($this->server, collect(), $labels))->toBeNull()
+            ->and(containerApplicationIdsByUuid($this->server, collect(), [$labels]))->toBe([])
+            ->and(resolveContainerApplicationId($this->otherServer, collect(), $labels))->toBe($this->otherApplication->id);
+    });
+
+    test('a preview container of an application with this server as additional destination still resolves', function () {
+        $this->otherApplication->additional_servers()->attach($this->server->id, [
+            'standalone_docker_id' => $this->destination->id,
+        ]);
+
+        GetContainersStatus::run($this->server->fresh(), collect([[
+            'Name' => '/'.$this->otherApplication->uuid.'-pr-42',
+            'State' => ['Status' => 'running', 'Health' => ['Status' => 'healthy']],
+            'RestartCount' => 0,
+            'Config' => ['Labels' => [
+                'coolify.managed' => 'true',
+                'coolify.applicationUuid' => $this->otherApplication->uuid,
+                'coolify.pullRequestId' => '42',
+            ]],
+        ]]), collect());
+
+        expect($this->otherPreview->fresh()->status)->toBe('running:healthy');
     });
 });

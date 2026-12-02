@@ -179,3 +179,32 @@ test('validate accepts the certificate names that Coolify exports', function () 
 
     expect(ServerTransferBundle::validate($bundle)['errors'])->toBe([]);
 });
+
+test('validate rejects backup storages with a local or private endpoint or an invalid bucket', function (array $storage, string $field) {
+    $bundle = bundleTestMinimalBundle();
+    $bundle['s3_storages'] = [$storage];
+
+    $result = ServerTransferBundle::validate($bundle);
+
+    expect($result['valid'])->toBeFalse()
+        ->and(implode(' ', $result['errors']))->toContain('s3_storages.0: ')
+        ->and(implode(' ', $result['errors']))->toContain($field);
+})->with([
+    'loopback S3' => [['endpoint' => 'http://127.0.0.1:9000', 'bucket' => 'backups'], 'endpoint'],
+    'private S3' => [['endpoint' => 'http://10.0.0.5:9000', 'bucket' => 'backups'], 'endpoint'],
+    'localhost name' => [['endpoint' => 'http://localhost:9000', 'bucket' => 'backups'], 'endpoint'],
+    'missing endpoint' => [['bucket' => 'backups'], 'endpoint'],
+    'invalid bucket' => [['endpoint' => 'https://93.184.216.34', 'bucket' => '../backups'], 'bucket'],
+    'loopback SFTP' => [['type' => 'sftp', 'endpoint' => 'sftp://127.0.0.1:22/backups'], 'endpoint'],
+    'wrong scheme' => [['type' => 'sftp', 'endpoint' => 'http://93.184.216.34/backups'], 'endpoint'],
+]);
+
+test('validate accepts backup storages with a public endpoint', function () {
+    $bundle = bundleTestMinimalBundle();
+    $bundle['s3_storages'] = [
+        ['endpoint' => 'https://93.184.216.34', 'bucket' => 'backups'],
+        ['type' => 'sftp', 'endpoint' => 'sftp://93.184.216.34:2222/backups', 'bucket' => '/backups'],
+    ];
+
+    expect(ServerTransferBundle::validate($bundle)['errors'])->toBe([]);
+});

@@ -75,11 +75,11 @@ beforeEach(function () {
 
     $this->firstS3 = S3Storage::create([
         'name' => 'first', 'region' => 'us-east-1', 'key' => 'k1', 'secret' => 's1',
-        'bucket' => 'first-bucket', 'endpoint' => 'https://first.example.com', 'team_id' => $this->team->id,
+        'bucket' => 'first-bucket', 'endpoint' => 'https://93.184.216.34', 'team_id' => $this->team->id,
     ]);
     $this->secondS3 = S3Storage::create([
         'name' => 'second', 'region' => 'us-east-1', 'key' => 'k2', 'secret' => 's2',
-        'bucket' => 'second-bucket', 'endpoint' => 'https://second.example.com', 'team_id' => $this->team->id,
+        'bucket' => 'second-bucket', 'endpoint' => 'https://93.184.216.35', 'team_id' => $this->team->id,
     ]);
 
     $this->databaseBackup = ScheduledDatabaseBackup::create([
