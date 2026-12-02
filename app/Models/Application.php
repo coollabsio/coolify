@@ -3109,14 +3109,14 @@ class Application extends BaseModel
 
         return collect([
             // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another user of the server
-            // cannot plant the folder or a symbolic link at the path before the clone.
-            "mkdir /tmp/{$uuid}",
-            "cd /tmp/{$uuid}",
+            // cannot plant the folder or a symbolic link at the path before the clone. Mode 700 keeps the clone
+            // private to root. The sudo parser runs mkdir as root, so each `cd` into the folder is inside a
+            // `sh -c` script that also runs as root.
+            "mkdir -m 700 /tmp/{$uuid}",
             // One sh -c line: the non-root sudo parser would turn `&& if ...; then` into invalid `&& sudo if`.
             // The submodule step runs in the same script, because a deploy key is removed when the script exits.
-            'sh -c '.escapeshellarg($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}"),
-            "cd {$checkoutDir}",
-            'sh -c '.escapeshellarg($readComposeFile),
+            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; ".($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}")),
+            'sh -c '.escapeshellarg("cd {$checkoutDir} || exit 1; {$readComposeFile}"),
         ]);
     }
 

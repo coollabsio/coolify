@@ -13,7 +13,9 @@ use App\Support\SftpFilesystemAdapter;
 use App\Support\WebdavFilesystemAdapter;
 use App\Traits\Auditable;
 use App\Traits\HasSafeStringAttribute;
+use Aws\Handler\Guzzle\GuzzleHandler;
 use GuzzleHttp\Client;
+use GuzzleHttp\HandlerStack;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -747,9 +749,11 @@ class S3Storage extends BaseModel
             'region' => $this['region'],
             'key' => $this['key'],
             'secret' => $this['secret'],
+            'credentials' => $this->awsCredentials(),
             'bucket' => $this['bucket'],
             'endpoint' => $this['endpoint'],
             'use_path_style_endpoint' => $this->usesPathStyleEndpoint(),
+            'http_handler' => $this->httpHandler(),
             'http' => array_merge($this->httpClientOptions(), [
                 'connect_timeout' => self::CONNECTION_TIMEOUT_SECONDS,
                 'timeout' => self::REQUEST_TIMEOUT_SECONDS,
@@ -758,48 +762,38 @@ class S3Storage extends BaseModel
     }
 
     /**
-     * The Guzzle options of every request from Coolify to the endpoint: the DNS pin of SafeWebhookUrl, and the TLS
-     * certificate check, which a storage with a self-signed or private CA certificate can turn off. With
-     * virtual-hosted-style URLs, the S3 client sends the requests to the bucket host, so it checks and pins that host too.
+     * The Guzzle options of every request from Coolify to the endpoint: the DNS pin of SafeWebhookUrl, which throws
+     * before a client is built when the endpoint is not allowed, and the TLS certificate check, which a storage with
+     * a self-signed or private CA certificate can turn off. Use them with httpHandler(), which checks each request host.
      *
      * @return array<string, mixed>
      */
     public function httpClientOptions(): array
     {
-        $options = array_merge(SafeWebhookUrl::httpClientOptions((string) $this->endpoint, $this->trustedInternalHosts()), [
+        return array_merge(SafeWebhookUrl::httpClientOptions((string) $this->endpoint, $this->trustedInternalHosts()), [
             'verify' => ! $this->skip_tls_verification,
         ]);
-
-        $bucketUrl = $this->virtualHostedBucketUrl();
-        if ($bucketUrl !== null) {
-            $bucketPins = SafeWebhookUrl::httpClientOptions($bucketUrl, $this->trustedInternalHosts())['curl'][CURLOPT_RESOLVE] ?? [];
-            $options['curl'][CURLOPT_RESOLVE] = [...($options['curl'][CURLOPT_RESOLVE] ?? []), ...$bucketPins];
-        }
-
-        return $options;
     }
 
     /**
-     * The endpoint URL with the bucket host (`bucket.endpoint`) that the S3 client uses for virtual-hosted-style
-     * requests, or null when it uses path-style requests. As the AWS SDK endpoint rules do, an IP endpoint, a bucket
-     * that is not a valid host label, and a bucket with dots on HTTPS use path-style requests.
+     * The access key of the storage. The AWS SDK must never use the default credentials of the Coolify host.
+     *
+     * @return array{key: string, secret: string}
      */
-    private function virtualHostedBucketUrl(): ?string
+    public function awsCredentials(): array
     {
-        $endpoint = (string) $this->endpoint;
-        $host = parse_url($endpoint, PHP_URL_HOST);
-        $bucket = (string) $this->bucket;
-        if ($this->usesPathStyleEndpoint() || ! is_string($host) || $host === '' || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP)) {
-            return null;
-        }
+        return ['key' => (string) $this->key, 'secret' => (string) $this->secret];
+    }
 
-        $label = '[a-z0-9]([a-z0-9-]*[a-z0-9])?';
-        $pattern = strtolower((string) parse_url($endpoint, PHP_URL_SCHEME)) === 'http' ? "/^{$label}(\\.{$label})*$/" : "/^{$label}$/";
-        if (strlen($bucket) < 3 || strlen($bucket) > 63 || filter_var($bucket, FILTER_VALIDATE_IP) || ! preg_match($pattern, $bucket)) {
-            return null;
-        }
+    /**
+     * The AWS SDK HTTP handler for the storage. It checks and pins the host of each request with SafeWebhookUrl.
+     */
+    public function httpHandler(): GuzzleHandler
+    {
+        $stack = HandlerStack::create();
+        $stack->push(SafeWebhookUrl::pinEachRequestMiddleware($this->trustedRequestHosts()), 'pin_request_host');
 
-        return Str::replaceFirst('://'.$host, '://'.$bucket.'.'.$host, $endpoint);
+        return new GuzzleHandler(new Client(['handler' => $stack]));
     }
 
     /**
@@ -1086,6 +1080,23 @@ class S3Storage extends BaseModel
      *
      * @return array<int, string>
      */
+    /**
+     * The host names that S3 requests may send to a private address. When the endpoint host is a trusted name,
+     * its virtual-hosted-style host `bucket.endpoint` is trusted too.
+     *
+     * @return array<int, string>
+     */
+    public function trustedRequestHosts(): array
+    {
+        $trustedHosts = $this->trustedInternalHosts();
+        $endpointHost = parse_url((string) $this->endpoint, PHP_URL_HOST);
+        if (is_string($endpointHost) && filled($this->bucket) && SafeWebhookUrl::isTrustedHostname($endpointHost, $trustedHosts)) {
+            $trustedHosts[] = strtolower($this->bucket.'.'.$endpointHost);
+        }
+
+        return $trustedHosts;
+    }
+
     public function trustedInternalHosts(): array
     {
         return $this->uuid === 'minio' && parse_url($this->endpoint, PHP_URL_HOST) === 'coolify-minio'

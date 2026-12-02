@@ -58,7 +58,7 @@ class OauthController extends Controller
             'request_error_description' => request()->query('error_description'),
             'has_code' => request()->query->has('code'),
             'has_state' => request()->query->has('state'),
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'exception' => $exception,
         ]);
     }

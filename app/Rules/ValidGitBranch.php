@@ -32,7 +32,7 @@ class ValidGitBranch implements ValidationRule
                 Log::warning('Git branch validation failed - dangerous character', [
                     'branch' => $branch,
                     'character' => $char,
-                    'ip' => request()->ip(),
+                    'ip' => client_ip(request()),
                     'user_id' => auth()->id(),
                 ]);
                 $fail('The :attribute contains invalid characters.');
