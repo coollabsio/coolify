@@ -2,6 +2,8 @@
 
 use App\Models\CloudProviderToken;
 use App\Models\InstanceSettings;
+use App\Models\PrivateKey;
+use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -508,6 +510,36 @@ describe('DELETE /api/v1/cloud-tokens/{uuid}', function () {
         ])->deleteJson('/api/v1/cloud-tokens/non-existent-uuid');
 
         $response->assertStatus(404);
+    });
+
+    test('refuses to delete a token while the cloud server delete of a deleted server still waits', function () {
+        $token = CloudProviderToken::factory()->create([
+            'team_id' => $this->team->id,
+            'provider' => 'hetzner',
+        ]);
+        $server = Server::factory()->create([
+            'team_id' => $this->team->id,
+            'private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id,
+            'cloud_provider_token_id' => $token->id,
+            'hetzner_server_id' => 12345,
+        ]);
+        // The server API soft-deletes the server and queues DeleteServer, which needs the token.
+        $server->delete();
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer '.$this->bearerToken,
+            'Content-Type' => 'application/json',
+        ])->deleteJson("/api/v1/cloud-tokens/{$token->uuid}");
+
+        $response->assertStatus(400);
+        expect(CloudProviderToken::find($token->id))->not->toBeNull();
+
+        $server->forceDelete();
+
+        $this->withHeaders([
+            'Authorization' => 'Bearer '.$this->bearerToken,
+            'Content-Type' => 'application/json',
+        ])->deleteJson("/api/v1/cloud-tokens/{$token->uuid}")->assertStatus(200);
     });
 });
 

@@ -4,6 +4,7 @@ use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\ServerFilesFromServerJob;
 use App\Livewire\Project\Application\Domains;
+use App\Livewire\Project\Application\General;
 use App\Livewire\Project\Application\PreviewDomains;
 use App\Livewire\Project\Application\Previews;
 use App\Models\Application;
@@ -18,6 +19,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DnsRecordHints;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -3692,4 +3694,100 @@ it('still suggests a www counterpart for a hostname', function () {
     $wwwCounterpartUrl = new ReflectionMethod(Domains::class, 'wwwCounterpartUrl');
 
     expect($wwwCounterpartUrl->invoke(new Domains, 'https://example.com:8443/app'))->toBe('https://www.example.com:8443/app');
+});
+
+it('lists the hosts of manually managed labels instead of the stored domains', function (string $labels, array $expected) {
+    $this->application->update(['fqdn' => 'https://old.example.com', 'custom_labels' => base64_encode($labels)]);
+    $this->application->settings()->update(['is_container_label_readonly_enabled' => false]);
+
+    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()]);
+
+    expect(collect($component->get('domainRows'))->pluck('url')->all())->toBe($expected);
+})->with([
+    'traefik' => [
+        "traefik.enable=true\n"
+        ."traefik.http.routers.http-0-app.entryPoints=http\n"
+        ."traefik.http.routers.http-0-app.rule=Host(`new.example.com`) && PathPrefix(`/`)\n"
+        ."traefik.http.routers.https-0-app.entryPoints=https\n"
+        ."traefik.http.routers.https-0-app.rule=Host(`new.example.com`) && PathPrefix(`/`)\n"
+        ."traefik.http.routers.https-0-app.tls=true\n"
+        .'traefik.http.routers.plain.rule=Host(`a.example.com`) || Host(`b.example.com`)',
+        ['https://new.example.com', 'http://a.example.com', 'http://b.example.com'],
+    ],
+    'caddy' => [
+        "caddy_0=https://new.example.com\n"
+        ."caddy_0.handle_path=/*\n"
+        .'caddy_1=plain.example.com:80',
+        ['https://new.example.com', 'http://plain.example.com'],
+    ],
+    'no readable host' => [
+        "traefik.http.routers.app.rule=Host(`\${DOMAIN}`)\n"
+        .'traefik.http.routers.regex.rule=HostRegexp(`.+`)',
+        ['https://old.example.com'],
+    ],
+]);
+
+it('lists the stored domains while Coolify manages the labels', function () {
+    $this->application->update([
+        'fqdn' => 'https://old.example.com',
+        'custom_labels' => base64_encode('traefik.http.routers.x.rule=Host(`new.example.com`)'),
+    ]);
+
+    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()]);
+
+    expect(collect($component->get('domainRows'))->pluck('url')->all())->toBe(['https://old.example.com']);
+});
+
+function moveApplicationHostToManualLabels(Application $application): Application
+{
+    $application->update([
+        'fqdn' => 'https://old.example.com',
+        'custom_labels' => base64_encode("traefik.http.routers.app.rule=Host(`new.example.com`)\ntraefik.http.routers.app.tls=true"),
+    ]);
+    $application->settings()->update(['is_container_label_readonly_enabled' => false]);
+
+    return $application->fresh();
+}
+
+it('checks domain conflicts against the hosts of manually managed labels', function () {
+    moveApplicationHostToManualLabels($this->application);
+
+    expect(checkDomainUsage(domain: 'https://new.example.com')['conflicts'])->toHaveCount(1)
+        ->and(checkDomainUsage(domain: 'https://old.example.com')['hasConflicts'])->toBeFalse()
+        ->and(checkIfDomainIsAlreadyUsedViaAPI(['https://new.example.com'], $this->team->id)['conflicts'])->toHaveCount(1);
+});
+
+it('keeps a DNS record in use while manually managed labels route its host', function () {
+    $application = moveApplicationHostToManualLabels($this->application);
+
+    expect(app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname('new.example.com')->pluck('uuid')->all())
+        ->toBe([$application->uuid]);
+});
+
+it('asks before Coolify makes the labels from domains that miss the label hosts', function () {
+    $application = moveApplicationHostToManualLabels($this->application);
+
+    $component = Livewire::test(General::class, ['application' => $application])
+        ->set('isContainerLabelReadonlyEnabled', true)
+        ->call('instantSave')
+        ->assertSet('labelHostsLostOnManagedLabels', ['https://new.example.com'])
+        ->assertSet('isContainerLabelReadonlyEnabled', false);
+    expect($application->fresh()->settings->is_container_label_readonly_enabled)->toBeFalse();
+
+    $component->call('confirmManagedLabels')->assertSet('labelHostsLostOnManagedLabels', []);
+    $application = $application->fresh();
+    expect($application->settings->is_container_label_readonly_enabled)->toBeTrue()
+        ->and(base64_decode($application->custom_labels))->toContain('Host(`old.example.com`)');
+});
+
+it('switches to labels managed by Coolify without asking when the domains contain the label hosts', function () {
+    $application = moveApplicationHostToManualLabels($this->application);
+    $application->update(['fqdn' => 'https://new.example.com']);
+
+    Livewire::test(General::class, ['application' => $application->fresh()])
+        ->set('isContainerLabelReadonlyEnabled', true)
+        ->call('instantSave')
+        ->assertSet('labelHostsLostOnManagedLabels', []);
+
+    expect($application->fresh()->settings->is_container_label_readonly_enabled)->toBeTrue();
 });

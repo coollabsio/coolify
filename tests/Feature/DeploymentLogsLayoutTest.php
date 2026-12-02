@@ -189,3 +189,49 @@ it('exports the displayed deployment logs with secrets hidden and the full log w
     expect($full)->toContain('[DEBUG] internal debug step')
         ->not->toContain('deploy-export-canary');
 });
+
+it('hides environment values in stored log lines on the deployment page for read-only members', function () {
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    EnvironmentVariable::query()->create([
+        'key' => 'PAYMENT_DSN',
+        'value' => 'unlocked-dsn-canary-value',
+        'resourceable_type' => $this->application->getMorphClass(),
+        'resourceable_id' => $this->application->id,
+        'is_preview' => false,
+        'is_shown_once' => false,
+    ]);
+    // A line stored by a writer that did not hide unlocked values.
+    $deployment = ApplicationDeploymentQueue::create([
+        'application_id' => $this->application->id,
+        'deployment_uuid' => 'deploy-stored-unredacted',
+        'server_id' => $this->server->id,
+        'status' => ApplicationDeploymentStatus::FAILED->value,
+        'logs' => json_encode([
+            [
+                'command' => 'echo DB_PASSWORD=stored-db-password',
+                'output' => 'starting worker with PAYMENT_DSN=unlocked-dsn-canary-value',
+                'type' => 'stdout',
+                'timestamp' => now()->toISOString(),
+                'hidden' => false,
+                'batch' => 1,
+                'order' => 1,
+            ],
+        ], JSON_THROW_ON_ERROR),
+    ]);
+
+    $response = $this->get(route('project.application.deployment.show', [
+        'project_uuid' => $this->project->uuid,
+        'environment_uuid' => $this->environment->uuid,
+        'application_uuid' => $this->application->uuid,
+        'deployment_uuid' => $deployment->deployment_uuid,
+    ]));
+
+    $response->assertSuccessful()
+        ->assertSee('starting worker with')
+        ->assertDontSee('unlocked-dsn-canary-value')
+        ->assertDontSee('stored-db-password');
+});
