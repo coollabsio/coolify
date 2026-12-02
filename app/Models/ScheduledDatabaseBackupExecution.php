@@ -64,7 +64,8 @@ class ScheduledDatabaseBackupExecution extends BaseModel
     }
 
     /**
-     * The values to hide in the outputs of this database's backups. Remote secrets are not fetched: the backup job hid them already.
+     * The values to hide in the outputs of this database's backups. Remote secrets are not fetched: the backup commands use only the database password of
+     * the running container, and the backup job hides it.
      *
      * @return array{known: array<int, string>, locked: array<int, string>}
      */
