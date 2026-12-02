@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Services\Dashboard;
+
+use App\Models\Server;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * The usage data of a server that the dashboard can read without SSH: the root disk usage, the summary, and the CPU
+ * and memory usage of the last hour of the last Sentinel report, and the connection state from the server settings.
+ */
+final class ServerUsage
+{
+    private const DISK_TTL_SECONDS = 86400;
+
+    private const SUMMARY_TTL_SECONDS = 3600;
+
+    /** Called on every Sentinel push. A missing value (no push for a day) shows as unknown. */
+    public static function rememberDisk(Server $server, int|float|string $percent): void
+    {
+        if (! is_numeric($percent)) {
+            return;
+        }
+
+        Cache::put(self::diskKey($server), ['percent' => (float) $percent, 'at' => now()->getTimestamp()], self::DISK_TTL_SECONDS);
+    }
+
+    /**
+     * @return ?array{percent: float, at: Carbon}
+     */
+    public static function disk(Server $server): ?array
+    {
+        $stored = Cache::get(self::diskKey($server));
+        if (! is_array($stored) || ! isset($stored['percent'], $stored['at'])) {
+            return null;
+        }
+
+        return ['percent' => (float) $stored['percent'], 'at' => Carbon::createFromTimestamp($stored['at'])];
+    }
+
+    /**
+     * Called on every report of a Sentinel that sends its summary.
+     *
+     * @param  array<string, mixed>  $parsed  The result of SentinelMetricsClient::parseSummary().
+     */
+    public static function rememberSummary(Server $server, array $parsed): void
+    {
+        Cache::put(self::summaryKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], self::SUMMARY_TTL_SECONDS);
+    }
+
+    /**
+     * The summary of the last report, or null when no report sent one within the time after which Coolify stops
+     * trusting Sentinel (Server::waitBeforeDoingSshCheck()).
+     *
+     * @return ?array{cpu: ?float, memUsed: ?int, memTotal: ?int, diskPercent: ?float, load1: ?float, load15: ?float, at: Carbon}
+     */
+    public static function summary(Server $server): ?array
+    {
+        $summary = self::fresh($server, self::summaryKey($server));
+
+        // Summaries stored before load15 was parsed have no such key.
+        return $summary === null ? null : ['load15' => null, ...$summary];
+    }
+
+    /**
+     * Called on every report of a Sentinel that sends `host_usage`.
+     *
+     * @param  array<string, mixed>  $parsed  The result of SentinelMetricsClient::parseHostUsage().
+     */
+    public static function rememberHostUsage(Server $server, array $parsed): void
+    {
+        Cache::put(self::hostUsageKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], self::SUMMARY_TTL_SECONDS);
+    }
+
+    /**
+     * The CPU and memory usage of the last hour from the last report, with the same freshness rule as summary().
+     *
+     * @return ?array{windowSeconds: ?int, cpuCount: ?int, cpuAvg: ?float, cpuMax: ?float, memAvg: ?float, memMax: ?float, at: Carbon}
+     */
+    public static function hostUsage(Server $server): ?array
+    {
+        return self::fresh($server, self::hostUsageKey($server));
+    }
+
+    /**
+     * @return ?array<string, mixed>
+     */
+    private static function fresh(Server $server, string $key): ?array
+    {
+        $stored = Cache::get($key);
+        if (! is_array($stored) || ! is_array($stored['summary'] ?? null) || ! isset($stored['at'])) {
+            return null;
+        }
+
+        $at = Carbon::createFromTimestamp($stored['at']);
+        if ($at->isBefore(now()->subSeconds($server->waitBeforeDoingSshCheck()))) {
+            return null;
+        }
+
+        return [...$stored['summary'], 'at' => $at];
+    }
+
+    /**
+     * The connection state from the settings flags, like Server::isFunctional() but without its side effects.
+     *
+     * @return array{label: string, type: 'success'|'warning'|'error', connected: bool}
+     */
+    public static function state(Server $server): array
+    {
+        $settings = $server->settings;
+
+        return match (true) {
+            (bool) $settings->force_disabled => ['label' => 'Disabled', 'type' => 'error', 'connected' => false],
+            $server->hasPlaceholderIp() => ['label' => 'Not set up', 'type' => 'warning', 'connected' => false],
+            ! $settings->is_reachable => ['label' => 'Unreachable', 'type' => 'error', 'connected' => false],
+            ! $settings->is_usable => ['label' => 'Not ready', 'type' => 'warning', 'connected' => false],
+            default => ['label' => 'Reachable', 'type' => 'success', 'connected' => true],
+        };
+    }
+
+    public static function diskThreshold(Server $server): int
+    {
+        return (int) ($server->settings->server_disk_usage_notification_threshold ?? 80);
+    }
+
+    private static function summaryKey(Server $server): string
+    {
+        return 'server-usage-summary:'.$server->id;
+    }
+
+    private static function hostUsageKey(Server $server): string
+    {
+        return 'server-usage-host:'.$server->id;
+    }
+
+    private static function diskKey(Server $server): string
+    {
+        return 'server-usage-disk:'.$server->id;
+    }
+}

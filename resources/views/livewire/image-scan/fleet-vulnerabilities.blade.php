@@ -15,11 +15,13 @@
         }
     })">
     <x-slot:title>
-        Security | Coolify
+        Vulnerabilities | Coolify
     </x-slot>
 
+    <livewire:dashboard.tabs active="vulnerabilities" />
+
     <div class="min-w-0">
-        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Security</h1>
+        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Vulnerabilities</h1>
         <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">
             What each resource of your team needs, from its last image scan.
         </p>

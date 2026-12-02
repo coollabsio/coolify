@@ -845,7 +845,7 @@ class GlobalSearch extends Component
                 'search_text' => 'team audit log activity history events',
             ] : null,
             [
-                'name' => 'Security',
+                'name' => 'Vulnerabilities',
                 'type' => 'navigation',
                 'description' => 'What each resource of your team needs, from its last image scan',
                 'link' => route('vulnerabilities'),

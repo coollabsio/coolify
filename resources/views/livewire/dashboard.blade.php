@@ -19,6 +19,8 @@
     @endphp
 
     <div class="flex min-w-0 flex-col gap-8">
+        <livewire:dashboard.tabs active="overview" />
+
         @if ($pendingInvitations->isNotEmpty())
             <div class="flex min-w-0 flex-col gap-2">
                 @foreach ($pendingInvitations as $invitation)
@@ -61,6 +63,8 @@
                 </x-callout>
             @endif
         </div>
+
+        <livewire:dashboard.needs-attention />
 
         {{-- First on every screen size, so starred resources are one tap away on phones too. --}}
         @if ($starredResources->isNotEmpty())
@@ -144,7 +148,7 @@
             </section>
         @endif
 
-        {{-- Wide screens: projects and servers fill the left, activity is a fixed-width column on the right.
+        {{-- Wide screens: servers fill the left, activity is a fixed-width column on the right.
              It stays one column while the activity side has no section (no deployments, no traffic). --}}
         <div class="grid min-w-0 gap-8 xl:items-start xl:has-[.dashboard-activity_section]:grid-cols-[minmax(0,1fr)_22rem] 2xl:has-[.dashboard-activity_section]:grid-cols-[minmax(0,1fr)_26rem]">
         <div class="dashboard-activity hidden min-w-0 has-[section]:flex flex-col gap-8 xl:order-last">
@@ -156,195 +160,6 @@
         </div>
 
         <div class="flex min-w-0 flex-col gap-8">
-        <section class="@container mb-0! min-w-0" x-data="{
-            viewMode: @js($this->listView('dashboard_projects', 'table')),
-            setViewMode(mode) {
-                this.viewMode = mode;
-                $wire.saveListView('dashboard_projects', mode);
-            }
-        }">
-            <x-section-heading title="Projects"
-                :href="$projects->count() > $dashboardItemLimit ? route('project.index') : null">
-                {{-- Projects has no sidebar entry, so the dashboard is where new projects start. --}}
-                @can('createAnyResource')
-                    <x-slot:titleAction>
-                        <x-modal-input title="New Project">
-                            <x-slot:content>
-                                <button type="button" class="{{ $titleIconButton }}" title="New project"
-                                    aria-label="New project">
-                                    <x-reicon name="plus" class="size-3" />
-                                </button>
-                            </x-slot:content>
-                            <livewire:project.add-empty />
-                        </x-modal-input>
-                    </x-slot:titleAction>
-                @endcan
-                {{-- The dashboard canvas link lives here, so it never adds a row above the page. --}}
-                <x-slot:actions>
-                    <x-canvas-view-toggle :views="$dashboardProjects->isNotEmpty() ? null : []"
-                        :list-url="route('dashboard')" :canvas-url="route('dashboard.canvas')" />
-                </x-slot:actions>
-            </x-section-heading>
-
-            @if ($dashboardProjects->isEmpty())
-                <x-empty title="No projects yet"
-                    description="Create your first deployment workspace."
-                    icon-name="projects" size="sm" />
-            @else
-                <div x-cloak x-show="viewMode === 'grid'"
-                    class="grid min-w-0 grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-4">
-                    @foreach ($dashboardProjects as $project)
-                        @php
-                            $firstEnvironment = $project->environments->first();
-                            $resourceCount = $projectResourceCounts[$project->id];
-                        @endphp
-
-                        <article
-                            class="group relative flex min-h-28 min-w-0 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
-                            <a href="{{ $project->navigateTo() }}" {{ wireNavigate() }}
-                                class="absolute inset-0 rounded-xl"
-                                aria-label="Open {{ $project->name }}"></a>
-
-                            <div class="flex min-w-0 items-start gap-3">
-                                <div
-                                    class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
-                                    @if ($project->icon_path)
-                                        <img src="{{ project_icon_url($project) }}"
-                                            alt="{{ $project->name }} icon"
-                                            class="h-full w-full rounded-lg object-cover">
-                                    @else
-                                        <x-reicon name="projects" class="size-4" />
-                                    @endif
-                                </div>
-                                <div class="min-w-0 flex-1 self-center">
-                                    <h3
-                                        class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
-                                        {{ $project->name }}
-                                    </h3>
-                                    @if (filled($project->description))
-                                        <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                            {{ $project->description }}
-                                        </p>
-                                    @endif
-                                </div>
-                            </div>
-
-                            <div class="mt-auto flex items-center justify-between gap-3 border-t border-neutral-100 pt-2.5 dark:border-white/[0.06]">
-                                <p class="project-card-stats relative z-10 min-w-0">
-                                    <b>{{ $project->environments->count() }}</b>
-                                    {{ $project->environments->count() === 1 ? 'environment' : 'environments' }}
-                                    <span class="project-card-stats-dot" aria-hidden="true">&middot;</span>
-                                    <b>{{ $resourceCount }}</b>
-                                    {{ $resourceCount === 1 ? 'resource' : 'resources' }}
-                                </p>
-
-                                <div class="relative z-10 flex shrink-0 items-center gap-0.5">
-                                    @if ($firstEnvironment)
-                                        @can('createAnyResource')
-                                            <a href="{{ route('project.resource.create', [
-                                                'project_uuid' => $project->uuid,
-                                                'environment_uuid' => $firstEnvironment->uuid,
-                                            ]) }}"
-                                                {{ wireNavigate() }}
-                                                class="{{ $iconButton }}"
-                                                title="Add resource"
-                                                aria-label="Add resource to {{ $project->name }}">
-                                                <x-reicon name="plus" class="size-3" />
-                                            </a>
-                                        @endcan
-                                    @endif
-                                    @can('update', $project)
-                                        <a href="{{ route('project.edit', ['project_uuid' => $project->uuid]) }}"
-                                            {{ wireNavigate() }}
-                                            class="{{ $iconButton }}"
-                                            title="Project settings"
-                                            aria-label="Open settings for {{ $project->name }}">
-                                            <x-reicon name="settings" class="size-3" />
-                                        </a>
-                                    @endcan
-                                </div>
-                            </div>
-                        </article>
-                    @endforeach
-                </div>
-
-                <div x-show="viewMode === 'table'" class="{{ $tableShell }} transition-opacity" wire:loading.class="opacity-50 pointer-events-none"
-                    wire:target="setProjectSort">
-                    <div class="grid grid-cols-[minmax(0,1fr)_7rem_4.5rem] gap-4 @2xl:min-w-[560px] @2xl:grid-cols-[minmax(0,1.2fr)_7rem_minmax(0,1.5fr)_4.5rem] {{ $tableHead }}">
-                        <x-table.sort-header label="Project" asc="name-asc" desc="name-desc"
-                            action="setProjectSort" :current="$projectSort" />
-                        <x-table.sort-header label="Contents" asc="resources-asc" desc="resources-desc" first="desc"
-                            action="setProjectSort" :current="$projectSort" title="Sort by resource count" />
-                        <div class="hidden @2xl:block">
-                            <x-table.sort-header label="Description" asc="description-asc" desc="description-desc"
-                                action="setProjectSort" :current="$projectSort" />
-                        </div>
-                        <span class="text-right">Actions</span>
-                    </div>
-                    @foreach ($dashboardProjects as $project)
-                        @php
-                            $firstEnvironment = $project->environments->first();
-                        @endphp
-                        <div wire:key="dashboard-project-row-{{ $project->uuid }}"
-                            class="relative grid grid-cols-[minmax(0,1fr)_7rem_4.5rem] gap-4 @2xl:min-w-[560px] @2xl:grid-cols-[minmax(0,1.2fr)_7rem_minmax(0,1.5fr)_4.5rem] {{ $tableRow }}">
-                            <a href="{{ $project->navigateTo() }}" {{ wireNavigate() }}
-                                class="absolute inset-0" aria-label="Open {{ $project->name }}"></a>
-                            <div class="flex min-w-0 items-center gap-3">
-                                <div
-                                    class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
-                                    @if ($project->icon_path)
-                                        <img src="{{ project_icon_url($project) }}" alt="{{ $project->name }} icon"
-                                            class="h-full w-full rounded-lg object-cover">
-                                    @else
-                                        <x-reicon name="projects" class="size-4" />
-                                    @endif
-                                </div>
-                                <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
-                                    {{ $project->name }}
-                                </p>
-                            </div>
-                            <div class="relative z-10 flex w-fit items-center gap-3 font-medium text-neutral-600 dark:text-fg-dim">
-                                <span class="inline-flex items-center gap-1" data-tooltip="Environments"
-                                    aria-label="Environments">
-                                    <x-reicon name="layers" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
-                                    {{ $project->environments->count() }}
-                                </span>
-                                <span class="inline-flex items-center gap-1" data-tooltip="Resources"
-                                    aria-label="Resources">
-                                    <x-reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
-                                    {{ $projectResourceCounts[$project->id] }}
-                                </span>
-                            </div>
-                            <p class="hidden truncate text-neutral-500 @2xl:block dark:text-fg-dim">
-                                {{ filled($project->description) ? $project->description : '-' }}
-                            </p>
-                            <div class="relative z-10 flex items-center justify-end gap-0.5">
-                                @if ($firstEnvironment)
-                                    @can('createAnyResource')
-                                        <a href="{{ route('project.resource.create', [
-                                            'project_uuid' => $project->uuid,
-                                            'environment_uuid' => $firstEnvironment->uuid,
-                                        ]) }}"
-                                            {{ wireNavigate() }} class="{{ $iconButton }}" title="Add resource"
-                                            aria-label="Add resource to {{ $project->name }}">
-                                            <x-reicon name="plus" class="size-3" />
-                                        </a>
-                                    @endcan
-                                @endif
-                                @can('update', $project)
-                                    <a href="{{ route('project.edit', ['project_uuid' => $project->uuid]) }}"
-                                        {{ wireNavigate() }} class="{{ $iconButton }}" title="Project settings"
-                                        aria-label="Open settings for {{ $project->name }}">
-                                        <x-reicon name="settings" class="size-3" />
-                                    </a>
-                                @endcan
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            @endif
-        </section>
-
         @if ($showsTeamSections)
         <section class="@container mb-0! min-w-0" x-data="{
             viewMode: @js($this->listView('dashboard_servers', 'table')),
@@ -363,11 +178,11 @@
                         </a>
                     </x-slot:titleAction>
                 @endcan
-                @if ($dashboardServers->isNotEmpty())
-                    <x-slot:actions>
-                        <x-canvas-view-toggle />
-                    </x-slot:actions>
-                @endif
+                {{-- The dashboard canvas link lives here, so it never adds a row above the page. --}}
+                <x-slot:actions>
+                    <x-canvas-view-toggle :views="$dashboardServers->isNotEmpty() ? null : []"
+                        :list-url="route('dashboard')" :canvas-url="route('dashboard.canvas')" />
+                </x-slot:actions>
             </x-section-heading>
 
             @if ($dashboardServers->isEmpty())
@@ -543,6 +358,14 @@
                 </div>
             @endif
         </section>
+        @elseif ($starredResources->isEmpty())
+            {{-- Members limited to some projects have no servers section; their resources live under Projects. --}}
+            <x-empty title="Nothing starred yet" description="Open a project and star the resources you use most."
+                icon-name="projects" size="sm">
+                <x-slot:contents>
+                    <a href="{{ route('project.index') }}" {{ wireNavigate() }} class="button">Open projects</a>
+                </x-slot:contents>
+            </x-empty>
         @endif
         </div>
         </div>
