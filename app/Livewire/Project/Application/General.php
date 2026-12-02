@@ -734,6 +734,9 @@ class General extends Component
         try {
             $this->syncData(toModel: true);
         } catch (\Throwable $e) {
+            $this->application->refresh();
+            $this->syncData();
+
             return handleError($e, $this);
         }
 

@@ -213,6 +213,39 @@ describe('Docker image name', function () {
         expect($this->shopApp->fresh()->docker_registry_image_name)->toBe('registry.example.com/shop');
     });
 
+    test('a refused build pack change in the UI is not saved by a later action of the same request', function () {
+        $runner = buildServerGrantApplication($this->shopProduction, $this->shopDestination, [
+            'build_pack' => 'dockerimage',
+            'docker_registry_image_name' => 'registry.example.com/blog',
+        ]);
+        $this->actingAs($this->developer);
+        session(['currentTeam' => $this->team]);
+
+        Livewire::test(General::class, ['application' => $runner])
+            ->update(
+                calls: [['method' => 'resetDefaultLabels', 'params' => [true], 'path' => '']],
+                updates: ['buildPack' => 'dockerfile'],
+            )
+            ->assertSet('buildPack', 'dockerimage');
+
+        expect($runner->fresh()->build_pack)->toBe('dockerimage');
+    });
+
+    test('a refused build pack change in the UI shows the saved build pack again', function () {
+        $runner = buildServerGrantApplication($this->shopProduction, $this->shopDestination, [
+            'build_pack' => 'dockerimage',
+            'docker_registry_image_name' => 'registry.example.com/blog',
+        ]);
+        $this->actingAs($this->developer);
+        session(['currentTeam' => $this->team]);
+
+        Livewire::test(General::class, ['application' => $runner])
+            ->set('buildPack', 'dockerfile')
+            ->assertSet('buildPack', 'dockerimage');
+
+        expect($runner->fresh()->build_pack)->toBe('dockerimage');
+    });
+
     test('a team admin can build the image that another project runs', function () {
         buildServerGrantApi($this->adminToken, 'PATCH', "/api/v1/applications/{$this->shopApp->uuid}", ['docker_registry_image_name' => 'registry.example.com/blog'])
             ->assertOk();
