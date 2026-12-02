@@ -19,6 +19,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
 
@@ -115,6 +116,15 @@ class General extends Component
 
     public bool $isContainerLabelReadonlyEnabled = false;
 
+    /**
+     * Hosts of the manual labels that are not in the domains. Not empty while the switch to Coolify-managed labels waits for a confirmation.
+     *
+     * @var array<int, string>
+     */
+    public array $labelHostsLostOnManagedLabels = [];
+
+    private bool $managedLabelsSwitchConfirmed = false;
+
     public bool $isHttpBasicAuthEnabled = false;
 
     public ?string $httpBasicAuthUsername = null;
@@ -181,7 +191,7 @@ class General extends Component
             'staticImage' => ['required', Rule::enum(StaticImageTypes::class)],
             'baseDirectory' => array_merge(['required'], array_slice(ValidationPatterns::directoryPathRules(), 1)),
             'publishDirectory' => ValidationPatterns::directoryPathRules(),
-            'portsExposes' => ['nullable', 'string', 'regex:/^(\d+)(,\d+)*$/'],
+            'portsExposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'customNetworkAliases' => 'nullable',
             'dockerfile' => 'nullable',
@@ -407,6 +417,10 @@ class General extends Component
             if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
                 throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
             }
+            // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
 
             // Application properties
             $this->application->name = $this->name;
@@ -457,13 +471,14 @@ class General extends Component
             // Application settings properties
             $this->application->settings->is_static = $this->isStatic;
             $this->application->settings->is_spa = $this->isSpa;
-            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
-                $this->authorize('useBuildServers', $this->application);
-            }
             $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
             $this->application->settings->is_preserve_repository_enabled = $this->isPreserveRepositoryEnabled;
             $this->application->settings->is_container_label_escape_enabled = $this->isContainerLabelEscapeEnabled;
             $this->application->settings->is_container_label_readonly_enabled = $this->isContainerLabelReadonlyEnabled;
+
+            if ($this->application->isDirty(['docker_registry_image_name', 'build_pack'])) {
+                $this->ensureImageNameIsNotShared();
+            }
 
             $this->saveApplicationSettingsWithAudit($this->application);
         } else {
@@ -523,6 +538,24 @@ class General extends Component
         }
     }
 
+    /**
+     * Every save path checks the image name, because instantSave can also save the application.
+     */
+    private function ensureImageNameIsNotShared(): void
+    {
+        $otherApplication = $this->application->otherApplicationBuildingSameImage();
+        $message = match (true) {
+            $this->application->applicationUsingSameImageOutsideAccess(auth()->user()) !== null => $this->application->imageOutsideAccessMessage(),
+            $otherApplication !== null => $this->application->sharedImageNameMessage($otherApplication),
+            default => null,
+        };
+        if ($message !== null) {
+            $this->addError('dockerRegistryImageName', $message);
+
+            throw ValidationException::withMessages(['dockerRegistryImageName' => $message]);
+        }
+    }
+
     public function setSiteType(): void
     {
         $this->isStatic = $this->siteType !== 'dynamic';
@@ -534,6 +567,11 @@ class General extends Component
     {
         try {
             $this->authorize('update', $this->application);
+
+            if ($this->switchToManagedLabelsNeedsConfirmation()) {
+                return;
+            }
+            $this->labelHostsLostOnManagedLabels = [];
 
             $oldPortsExposes = $this->application->ports_exposes;
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
@@ -575,6 +613,9 @@ class General extends Component
             }
             $this->dispatch('configurationChanged');
         } catch (\Throwable $e) {
+            // Remove rejected values from the model, so a later action cannot save them. The form keeps the typed values.
+            $this->application->refresh();
+
             return handleError($e, $this);
         }
     }
@@ -693,7 +734,14 @@ class General extends Component
         }
 
         // Sync property to model before checking/modifying
-        $this->syncData(toModel: true);
+        try {
+            $this->syncData(toModel: true);
+        } catch (\Throwable $e) {
+            $this->application->refresh();
+            $this->syncData();
+
+            return handleError($e, $this);
+        }
 
         if ($this->buildPack !== 'nixpacks' && $this->buildPack !== 'railpack') {
             $this->isStatic = false;
@@ -753,6 +801,46 @@ class General extends Component
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
+    }
+
+    /**
+     * Coolify makes the labels from the domains. Hosts that only the manual labels route stop working, so ask first.
+     */
+    private function switchToManagedLabelsNeedsConfirmation(): bool
+    {
+        if ($this->managedLabelsSwitchConfirmed || ! $this->isContainerLabelReadonlyEnabled || $this->application->settings->is_container_label_readonly_enabled) {
+            return false;
+        }
+
+        $domainHosts = collect($this->application->fqdns)
+            ->map(fn (string $url) => strtolower((string) parse_url(trim($url), PHP_URL_HOST)))
+            ->all();
+        $lost = collect($this->application->proxyLabelUrls() ?? [])
+            ->reject(fn (string $url) => in_array(strtolower((string) parse_url($url, PHP_URL_HOST)), $domainHosts, true))
+            ->values()
+            ->all();
+        if ($lost === []) {
+            return false;
+        }
+
+        $this->labelHostsLostOnManagedLabels = $lost;
+        $this->isContainerLabelReadonlyEnabled = false;
+
+        return true;
+    }
+
+    public function confirmManagedLabels(): void
+    {
+        $this->authorize('update', $this->application);
+
+        $this->managedLabelsSwitchConfirmed = true;
+        $this->isContainerLabelReadonlyEnabled = true;
+        $this->instantSave();
+    }
+
+    public function cancelManagedLabels(): void
+    {
+        $this->labelHostsLostOnManagedLabels = [];
     }
 
     public function resetDefaultLabels($manualReset = false)
@@ -876,13 +964,12 @@ class General extends Component
                 $this->dispatch('warning', __('warning.sslipdomain'));
             }
 
-            $this->syncData(toModel: true);
-
-            $otherApplication = $this->application->isDirty(['docker_registry_image_name', 'build_pack'])
-                ? $this->application->otherApplicationBuildingSameImage()
-                : null;
-            if ($otherApplication) {
-                $this->addError('dockerRegistryImageName', $this->application->sharedImageNameMessage($otherApplication));
+            try {
+                $this->syncData(toModel: true);
+            } catch (ValidationException $e) {
+                // Remove the rejected values from the model, but keep the typed values in the form, so the user can correct them.
+                $this->application->refresh();
+                $this->setErrorBag($e->validator->errors());
 
                 return;
             }

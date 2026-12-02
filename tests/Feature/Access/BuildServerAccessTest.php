@@ -119,8 +119,8 @@ test('build servers for a new resource need write on the whole team of its envir
 test('a project-scoped member cannot use the image name of an application outside the grant', function (string $imageName) {
     $response = buildServerTestPatch($this->developerToken, $this->shopApp, ['docker_registry_image_name' => $imageName]);
 
-    $response->assertUnprocessable()->assertJsonValidationErrors('docker_registry_image_name');
-    expect($response->json('errors.docker_registry_image_name.0'))->not->toContain($this->blogApp->name)
+    $response->assertForbidden();
+    expect($response->json('message'))->not->toContain($this->blogApp->name)
         ->and($this->shopApp->fresh()->docker_registry_image_name)->not->toBe($imageName);
 })->with(['acme/blog', 'docker.io/acme/blog', 'index.docker.io/acme/blog']);
 
