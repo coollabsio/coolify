@@ -100,7 +100,7 @@ it('queues the upgrade step only for servers with the root SSH user that this in
 
     (require database_path('migrations/2026_12_02_142309_close_data_directory_on_servers.php'))->up();
 
-    Queue::assertPushed(CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($this->server));
+    Queue::assertPushedOn(maintenance_queue(), CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($this->server));
     Queue::assertNotPushed(CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($nonRoot) || $job->server->is($transferred));
 });
 

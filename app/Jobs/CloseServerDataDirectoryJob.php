@@ -20,7 +20,14 @@ class CloseServerDataDirectoryJob implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public Server $server) {}
+    /**
+     * The upgrade queues this job for every server at once. The maintenance pool bounds how many run together, so
+     * they do not take the workers of deployments, crons, or other jobs.
+     */
+    public function __construct(public Server $server)
+    {
+        $this->onQueue(maintenance_queue());
+    }
 
     public function handle(): void
     {
