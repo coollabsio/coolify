@@ -368,15 +368,6 @@ fi
 
 SH;
 
-        if (! $dumpAll) {
-            return $preflight.$clientSafety.<<<SH
-if [ "$(stream | grep -c '^USE `')" -gt 1 ]; then
-  fail 'This backup contains more than one database. Select "Backup contains all databases" to restore it. Nothing was changed.'
-fi
-stream | {$binary} \$client_safety -u \${$prefix}_USER -p\${$prefix}_PASSWORD \${$prefix}_DATABASE
-SH;
-        }
-
         // linuxserver.io images keep root@localhost without a password next to root@% with
         // the root password, so root without a password is used when only that login works.
         $rootLogin = '-u root ${root_password:+"-p$root_password"}';
@@ -389,6 +380,20 @@ fi
 
 SH;
         $database = "\${{$prefix}_DATABASE:-default}";
+
+        if (! $dumpAll) {
+            // Service images without an application user (no MYSQL_USER) restore as root.
+            return $preflight.$clientSafety.<<<SH
+if [ "$(stream | grep -c '^USE `')" -gt 1 ]; then
+  fail 'This backup contains more than one database. Select "Backup contains all databases" to restore it. Nothing was changed.'
+fi
+if [ -n "\${{$prefix}_USER:-}" ]; then
+  stream | {$binary} \$client_safety -u \${$prefix}_USER -p\${$prefix}_PASSWORD \${$prefix}_DATABASE
+  exit \$?
+fi
+{$selectRootLogin}stream | {$binary} \$client_safety {$rootLogin} \${$prefix}_DATABASE
+SH;
+        }
 
         if ($restoreMysqlUsers) {
             $source = 'stream';
