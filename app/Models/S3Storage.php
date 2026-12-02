@@ -759,15 +759,47 @@ class S3Storage extends BaseModel
 
     /**
      * The Guzzle options of every request from Coolify to the endpoint: the DNS pin of SafeWebhookUrl, and the TLS
-     * certificate check, which a storage with a self-signed or private CA certificate can turn off.
+     * certificate check, which a storage with a self-signed or private CA certificate can turn off. With
+     * virtual-hosted-style URLs, the S3 client sends the requests to the bucket host, so it checks and pins that host too.
      *
      * @return array<string, mixed>
      */
     public function httpClientOptions(): array
     {
-        return array_merge(SafeWebhookUrl::httpClientOptions((string) $this->endpoint, $this->trustedInternalHosts()), [
+        $options = array_merge(SafeWebhookUrl::httpClientOptions((string) $this->endpoint, $this->trustedInternalHosts()), [
             'verify' => ! $this->skip_tls_verification,
         ]);
+
+        $bucketUrl = $this->virtualHostedBucketUrl();
+        if ($bucketUrl !== null) {
+            $bucketPins = SafeWebhookUrl::httpClientOptions($bucketUrl, $this->trustedInternalHosts())['curl'][CURLOPT_RESOLVE] ?? [];
+            $options['curl'][CURLOPT_RESOLVE] = [...($options['curl'][CURLOPT_RESOLVE] ?? []), ...$bucketPins];
+        }
+
+        return $options;
+    }
+
+    /**
+     * The endpoint URL with the bucket host (`bucket.endpoint`) that the S3 client uses for virtual-hosted-style
+     * requests, or null when it uses path-style requests. As the AWS SDK endpoint rules do, an IP endpoint, a bucket
+     * that is not a valid host label, and a bucket with dots on HTTPS use path-style requests.
+     */
+    private function virtualHostedBucketUrl(): ?string
+    {
+        $endpoint = (string) $this->endpoint;
+        $host = parse_url($endpoint, PHP_URL_HOST);
+        $bucket = (string) $this->bucket;
+        if ($this->usesPathStyleEndpoint() || ! is_string($host) || $host === '' || filter_var(trim($host, '[]'), FILTER_VALIDATE_IP)) {
+            return null;
+        }
+
+        $label = '[a-z0-9]([a-z0-9-]*[a-z0-9])?';
+        $pattern = strtolower((string) parse_url($endpoint, PHP_URL_SCHEME)) === 'http' ? "/^{$label}(\\.{$label})*$/" : "/^{$label}$/";
+        if (strlen($bucket) < 3 || strlen($bucket) > 63 || filter_var($bucket, FILTER_VALIDATE_IP) || ! preg_match($pattern, $bucket)) {
+            return null;
+        }
+
+        return Str::replaceFirst('://'.$host, '://'.$bucket.'.'.$host, $endpoint);
     }
 
     /**
