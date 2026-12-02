@@ -7,10 +7,13 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use App\Models\StandaloneDocker;
+use App\Models\SwarmDocker;
 use App\Support\DomainPortOverrides;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Spatie\Url\Url;
@@ -127,7 +130,7 @@ function resolveContainerOwner(Collection $resources, Collection|array|string $l
  * @param  array<string, int>|null  $applicationIdsByUuid  Owners outside $applications, preloaded with
  *                                                         containerApplicationIdsByUuid(); null queries per call.
  */
-function resolveContainerApplicationId(Collection $applications, Collection|array|string $labels, ?array $applicationIdsByUuid = null): ?int
+function resolveContainerApplicationId(Server $server, Collection $applications, Collection|array|string $labels, ?array $applicationIdsByUuid = null): ?int
 {
     $labels = is_string($labels) ? format_docker_labels_to_json($labels) : collect($labels);
 
@@ -144,9 +147,7 @@ function resolveContainerApplicationId(Collection $applications, Collection|arra
         return $applicationIdsByUuid[$uuid] ?? null;
     }
 
-    $id = Application::withTrashed()->where('uuid', $uuid)->value('id');
-
-    return $id !== null ? (int) $id : null;
+    return applicationIdsOnServerByUuid($server, [$uuid])[$uuid] ?? null;
 }
 
 /**
@@ -157,7 +158,7 @@ function resolveContainerApplicationId(Collection $applications, Collection|arra
  * @param  iterable<Collection|array|string>  $containerLabels
  * @return array<string, int>
  */
-function containerApplicationIdsByUuid(Collection $applications, iterable $containerLabels): array
+function containerApplicationIdsByUuid(Server $server, Collection $applications, iterable $containerLabels): array
 {
     $uuids = [];
     foreach ($containerLabels as $labels) {
@@ -173,8 +174,24 @@ function containerApplicationIdsByUuid(Collection $applications, iterable $conta
         return [];
     }
 
+    return applicationIdsOnServerByUuid($server, array_keys($uuids));
+}
+
+/**
+ * Ids of the applications (including trashed ones) with the given UUIDs that deploy to $server, as primary
+ * or additional destination, keyed by UUID. Container labels are not trusted: a container on one server
+ * must not resolve to an application of another server or team.
+ *
+ * @param  array<int, string>  $uuids
+ * @return array<string, int>
+ */
+function applicationIdsOnServerByUuid(Server $server, array $uuids): array
+{
     return Application::withTrashed()
-        ->whereIn('uuid', array_keys($uuids))
+        ->whereIn('uuid', $uuids)
+        ->where(fn ($query) => $query
+            ->whereHasMorph('destination', [StandaloneDocker::class, SwarmDocker::class], fn ($destination) => $destination->where('server_id', $server->id))
+            ->orWhereIn('id', DB::table('additional_destinations')->where('server_id', $server->id)->select('application_id')))
         ->pluck('id', 'uuid')
         ->map(fn ($id) => (int) $id)
         ->all();
