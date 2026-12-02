@@ -8,11 +8,21 @@ use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\Server;
 use App\Models\ServerSetting;
 use App\Models\Team;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    // Requests to a storage check its address, so the test hosts resolve to a public IP.
+    SafeWebhookUrl::resolveHostsUsing(fn (): array => ['93.184.216.34']);
+});
+
+afterEach(function () {
+    SafeWebhookUrl::resolveHostsUsing(null);
+});
 
 test('scheduled_database_backup_executions table has s3_uploaded column', function () {
     expect(Schema::hasColumn('scheduled_database_backup_executions', 's3_uploaded'))->toBeTrue();

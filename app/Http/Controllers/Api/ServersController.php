@@ -596,7 +596,7 @@ class ServersController extends Controller
         if (! $request->name) {
             $request->offsetSet('name', generate_random_name());
         }
-        if (! $request->user) {
+        if (! $request->filled('user')) {
             $request->offsetSet('user', 'root');
         }
         if (is_null($request->port)) {

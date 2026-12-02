@@ -2,7 +2,10 @@
 
 namespace App\Services\ServerTransfer;
 
+use App\Enums\BackupStorageType;
 use App\Helpers\SslHelper;
+use App\Rules\SafeWebhookUrl;
+use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
 use Closure;
 use Illuminate\Support\Facades\Validator;
@@ -189,6 +192,20 @@ class ServerTransferBundle
                 foreach (['html_url', 'api_url'] as $field) {
                     self::check($errors, "{$key}.{$i}.{$field}", $source[$field] ?? null, ['nullable', 'string', 'url', $gitSourceUrl]);
                 }
+            }
+        }
+
+        // Coolify connects to a backup storage from this instance, so the endpoint gets the same check as a storage
+        // made with the API: no local or private address, unless the instance allows it.
+        foreach (self::items(data_get($bundle, 's3_storages')) as $i => $storage) {
+            $type = BackupStorageType::tryFrom((string) ($storage['type'] ?? '')) ?? BackupStorageType::S3;
+            $rules = ['endpoint' => ['required', 'string', 'max:255', new SafeWebhookUrl(schemes: $type->endpointSchemes())]];
+            if ($type === BackupStorageType::S3) {
+                $rules['bucket'] = ['required', new ValidS3BucketName];
+            }
+            // SafeWebhookUrl names the field in some messages without the :attribute placeholder, so the path is a prefix.
+            foreach (Validator::make($storage, $rules)->errors()->all() as $message) {
+                $errors[] = "s3_storages.{$i}: {$message}";
             }
         }
 
