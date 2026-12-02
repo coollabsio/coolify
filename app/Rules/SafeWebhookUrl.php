@@ -207,6 +207,16 @@ class SafeWebhookUrl implements ValidationRule
     }
 
     /**
+     * Whether the instance admin or the caller trusts this host name. A trusted name may resolve to a private address.
+     *
+     * @param  array<int, string>  $trustedInternalHosts
+     */
+    public static function isTrustedHostname(string $host, array $trustedInternalHosts = []): bool
+    {
+        return (new self(trustedInternalHosts: $trustedInternalHosts))->isAllowedHostname(rtrim(strtolower($host), '.'));
+    }
+
+    /**
      * Guzzle middleware that checks and pins the host of each request, for clients that build the request URL
      * themselves, such as the AWS SDK. It turns off redirects.
      *

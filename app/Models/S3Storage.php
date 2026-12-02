@@ -762,17 +762,17 @@ class S3Storage extends BaseModel
     }
 
     /**
-     * The Guzzle options of every request from Coolify to the endpoint: no redirects, and the TLS certificate check,
-     * which a storage with a self-signed or private CA certificate can turn off. Use them with httpHandler().
+     * The Guzzle options of every request from Coolify to the endpoint: the DNS pin of SafeWebhookUrl, which throws
+     * before a client is built when the endpoint is not allowed, and the TLS certificate check, which a storage with
+     * a self-signed or private CA certificate can turn off. Use them with httpHandler(), which checks each request host.
      *
      * @return array<string, mixed>
      */
     public function httpClientOptions(): array
     {
-        return [
-            'allow_redirects' => false,
+        return array_merge(SafeWebhookUrl::httpClientOptions((string) $this->endpoint, $this->trustedInternalHosts()), [
             'verify' => ! $this->skip_tls_verification,
-        ];
+        ]);
     }
 
     /**
@@ -791,7 +791,7 @@ class S3Storage extends BaseModel
     public function httpHandler(): GuzzleHandler
     {
         $stack = HandlerStack::create();
-        $stack->push(SafeWebhookUrl::pinEachRequestMiddleware($this->trustedInternalHosts()), 'pin_request_host');
+        $stack->push(SafeWebhookUrl::pinEachRequestMiddleware($this->trustedRequestHosts()), 'pin_request_host');
 
         return new GuzzleHandler(new Client(['handler' => $stack]));
     }
@@ -1080,6 +1080,23 @@ class S3Storage extends BaseModel
      *
      * @return array<int, string>
      */
+    /**
+     * The host names that S3 requests may send to a private address. When the endpoint host is a trusted name,
+     * its virtual-hosted-style host `bucket.endpoint` is trusted too.
+     *
+     * @return array<int, string>
+     */
+    public function trustedRequestHosts(): array
+    {
+        $trustedHosts = $this->trustedInternalHosts();
+        $endpointHost = parse_url((string) $this->endpoint, PHP_URL_HOST);
+        if (is_string($endpointHost) && filled($this->bucket) && SafeWebhookUrl::isTrustedHostname($endpointHost, $trustedHosts)) {
+            $trustedHosts[] = strtolower($this->bucket.'.'.$endpointHost);
+        }
+
+        return $trustedHosts;
+    }
+
     public function trustedInternalHosts(): array
     {
         return $this->uuid === 'minio' && parse_url($this->endpoint, PHP_URL_HOST) === 'coolify-minio'
