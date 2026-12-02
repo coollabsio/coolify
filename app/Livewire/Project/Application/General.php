@@ -471,6 +471,13 @@ class General extends Component
             $this->application->settings->is_container_label_escape_enabled = $this->isContainerLabelEscapeEnabled;
             $this->application->settings->is_container_label_readonly_enabled = $this->isContainerLabelReadonlyEnabled;
 
+            if ($this->isBuildServerEnabled && $this->application->settings->isDirty('is_build_server_enabled')) {
+                $this->authorize('useBuildServers', $this->application);
+            }
+            if ($this->application->isDirty(['docker_registry_image_name', 'build_pack'])) {
+                $this->ensureImageNameIsNotShared();
+            }
+
             $this->saveApplicationSettingsWithAudit($this->application);
         } else {
             // From model to properties. Commands, configuration, and secrets can embed credentials, so only users who can update the application get them.
@@ -526,6 +533,24 @@ class General extends Component
             $this->isPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;
             $this->isContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
             $this->isContainerLabelReadonlyEnabled = $this->application->settings->is_container_label_readonly_enabled;
+        }
+    }
+
+    /**
+     * Every save path checks the image name, because instantSave can also save the application.
+     */
+    private function ensureImageNameIsNotShared(): void
+    {
+        $otherApplication = $this->application->otherApplicationBuildingSameImage();
+        $message = match (true) {
+            $this->application->applicationUsingSameImageOutsideAccess(auth()->user()) !== null => $this->application->imageOutsideAccessMessage(),
+            $otherApplication !== null => $this->application->sharedImageNameMessage($otherApplication),
+            default => null,
+        };
+        if ($message !== null) {
+            $this->addError('dockerRegistryImageName', $message);
+
+            throw new Exception($message);
         }
     }
 
@@ -704,7 +729,11 @@ class General extends Component
         }
 
         // Sync property to model before checking/modifying
-        $this->syncData(toModel: true);
+        try {
+            $this->syncData(toModel: true);
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
 
         if ($this->buildPack !== 'nixpacks' && $this->buildPack !== 'railpack') {
             $this->isStatic = false;
@@ -928,15 +957,6 @@ class General extends Component
             }
 
             $this->syncData(toModel: true);
-
-            $otherApplication = $this->application->isDirty(['docker_registry_image_name', 'build_pack'])
-                ? $this->application->otherApplicationBuildingSameImage()
-                : null;
-            if ($otherApplication) {
-                $this->addError('dockerRegistryImageName', $this->application->sharedImageNameMessage($otherApplication));
-
-                return;
-            }
 
             if ($this->application->isDirty('redirect')) {
                 $this->setRedirect();
