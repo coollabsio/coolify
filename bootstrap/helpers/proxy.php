@@ -356,6 +356,18 @@ function dockerProxyNetworkEnsureCommand(string $network): string
     return 'sh -c '.escapeShellValue($script);
 }
 
+/**
+ * Connects coolify-proxy to $network without making it the default gateway of the proxy.
+ * Docker picks the gateway by name when priorities are equal, and a gateway change breaks the open
+ * connections of the proxy. Docker < 28 has no --gw-priority, so the second command connects without it.
+ */
+function dockerProxyNetworkConnectCommand(string $network): string
+{
+    $safe = escapeshellarg($network);
+
+    return "docker network connect --gw-priority -1 {$safe} coolify-proxy >/dev/null 2>&1 || docker network connect {$safe} coolify-proxy >/dev/null 2>&1 || true";
+}
+
 function collectProxyDockerNetworksByServer(Server $server)
 {
     if (! $server->isFunctional()) {
@@ -444,7 +456,7 @@ function connectProxyToNetworks(Server $server)
 
             return [
                 dockerNetworkEnsureCommand($network, overlay: true, quietCreate: true),
-                "docker network connect {$safe} coolify-proxy >/dev/null 2>&1 || true",
+                dockerProxyNetworkConnectCommand($network),
                 "echo 'Successfully connected coolify-proxy to {$safe} network.'",
             ];
         });
@@ -458,7 +470,7 @@ function connectProxyToNetworks(Server $server)
         '        continue',
         '    fi',
         '    if docker network inspect "$network" >/dev/null 2>&1; then',
-        '        docker network connect "$network" coolify-proxy >/dev/null 2>&1 || true',
+        '        docker network connect --gw-priority -1 "$network" coolify-proxy >/dev/null 2>&1 || docker network connect "$network" coolify-proxy >/dev/null 2>&1 || true',
         '    fi',
         'done',
     ]);

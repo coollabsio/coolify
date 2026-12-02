@@ -2067,7 +2067,8 @@ class ServerTransferImporter
                 ? $this->privateKeyMap[(string) data_get($payload, 'private_key_uuid')]->id
                 : null,
             'skip_tls_verification' => (bool) data_get($payload, 'skip_tls_verification', false),
-            'is_usable' => (bool) data_get($payload, 'is_usable', true),
+            // The connection test of the transfer checklist makes the storage usable on this instance.
+            'is_usable' => false,
         ]);
         $storage->uuid = $uuid;
         $storage->save();

@@ -280,8 +280,8 @@ class Storage extends Component
 
             $this->validate([
                 'name' => ValidationPatterns::volumeNameRules(),
-                'mount_path' => 'required|string',
-            ], ValidationPatterns::volumeNameMessages());
+                'mount_path' => ['required', ...ValidationPatterns::volumeMountPathRules()],
+            ], [...ValidationPatterns::volumeNameMessages(), ...ValidationPatterns::volumeMountPathMessages()]);
 
             if ($reason = $this->volumeUnavailableReason) {
                 $this->dispatch('error', 'Failed to add volume.', $reason);

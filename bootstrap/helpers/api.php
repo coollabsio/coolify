@@ -43,6 +43,13 @@ function invalidTokenResponse()
     return response()->json(['message' => 'Invalid token.', 'docs' => 'https://coolify.io/docs/api-reference/authorization'], 400);
 }
 
+function environmentVariableExistsResponse(): JsonResponse
+{
+    return response()->json([
+        'message' => 'Environment variable already exists. Use PATCH request to update it.',
+    ], 409);
+}
+
 function serializeApiResponse($data)
 {
     if ($data instanceof Collection) {
@@ -308,7 +315,7 @@ function sharedDataApplications(?Application $application = null): array
         'install_command' => ValidationPatterns::shellSafeCommandRules(),
         'build_command' => ValidationPatterns::shellSafeCommandRules(),
         'start_command' => ValidationPatterns::shellSafeCommandRules(),
-        'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/',
+        'ports_exposes' => ValidationPatterns::exposedPortsRules(),
         'ports_mappings' => ValidationPatterns::portMappingRules(),
         'custom_network_aliases' => 'string|nullable',
         'base_directory' => ValidationPatterns::directoryPathRules(),
@@ -335,8 +342,8 @@ function sharedDataApplications(?Application $application = null): array
         'limits_memory_swap' => 'string',
         'limits_memory_swappiness' => 'numeric',
         'limits_memory_reservation' => 'string',
-        'limits_cpus' => 'string',
-        'limits_cpuset' => 'string|nullable',
+        'limits_cpus' => ValidationPatterns::cpuLimitRules(),
+        'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
         'limits_cpu_shares' => 'numeric',
         'custom_labels' => 'string|nullable',
         'custom_docker_run_options' => ValidationPatterns::shellSafeCommandRules(2000),
