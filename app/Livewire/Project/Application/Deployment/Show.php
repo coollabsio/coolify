@@ -264,19 +264,38 @@ class Show extends Component
 
     /**
      * The displayed log lines, with secrets hidden. Lines stored before write-time redaction can still hold values.
-     * Remote secrets are not fetched on each poll: the log writers hid them already.
+     * Remote secrets are not fetched on each poll: the log writers have hidden their values since remote secrets were added.
+     * A private key spans many lines, so its block becomes one redacted line, as in the export.
      */
     public function getLogLinesProperty(): Collection
     {
         $secrets = $this->displayRedactionSecrets ??= $this->logRedactionSecrets(resolveRemoteSecrets: false);
         $redactor = app(SensitiveDataRedactor::class);
+        $insidePrivateKey = false;
 
         return decode_remote_command_output($this->application_deployment_queue)
-            ->map(function (array $line) use ($redactor, $secrets): array {
-                $line['line'] = $redactor->redactText((string) $line['line'], $secrets['known'], $secrets['locked']);
+            ->map(function (array $line) use ($redactor, $secrets, &$insidePrivateKey): ?array {
+                $text = (string) $line['line'];
+                if ($insidePrivateKey) {
+                    if (preg_match('/-----END [A-Z ]*PRIVATE KEY-----/', $text, $end, PREG_OFFSET_CAPTURE) !== 1) {
+                        return null;
+                    }
+                    $insidePrivateKey = false;
+                    $text = substr($text, $end[0][1] + strlen($end[0][0]));
+                    if (trim($text) === '') {
+                        return null;
+                    }
+                }
+                if (preg_match('/-----BEGIN [A-Z ]*PRIVATE KEY-----(?!.*-----END [A-Z ]*PRIVATE KEY-----)/', $text, $begin, PREG_OFFSET_CAPTURE) === 1) {
+                    $insidePrivateKey = true;
+                    $text = substr($text, 0, $begin[0][1]).REDACTED;
+                }
+                $line['line'] = $redactor->redactText($text, $secrets['known'], $secrets['locked']);
 
                 return $line;
-            });
+            })
+            ->filter()
+            ->values();
     }
 
     /**
