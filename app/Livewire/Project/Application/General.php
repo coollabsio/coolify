@@ -19,6 +19,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
 
@@ -551,7 +552,7 @@ class General extends Component
         if ($message !== null) {
             $this->addError('dockerRegistryImageName', $message);
 
-            throw new Exception($message);
+            throw ValidationException::withMessages(['dockerRegistryImageName' => $message]);
         }
     }
 
@@ -957,7 +958,15 @@ class General extends Component
                 $this->dispatch('warning', __('warning.sslipdomain'));
             }
 
-            $this->syncData(toModel: true);
+            try {
+                $this->syncData(toModel: true);
+            } catch (ValidationException $e) {
+                // Remove the rejected values from the model, but keep the typed values in the form, so the user can correct them.
+                $this->application->refresh();
+                $this->setErrorBag($e->validator->errors());
+
+                return;
+            }
 
             if ($this->application->isDirty('redirect')) {
                 $this->setRedirect();
