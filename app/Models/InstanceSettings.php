@@ -54,6 +54,7 @@ class InstanceSettings extends Model
         'instance_name',
         'is_api_enabled',
         'allowed_ips',
+        'trusted_proxies',
         'auto_update_frequency',
         'update_check_frequency',
         'update_channel',
