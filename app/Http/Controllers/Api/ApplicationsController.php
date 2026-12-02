@@ -1759,6 +1759,9 @@ class ApplicationsController extends Controller
             return response()->json(['message' => 'Server not found.'], 404);
         }
         $this->authorize('placeResource', $server);
+        if (filter_var($useBuildServer, FILTER_VALIDATE_BOOLEAN)) {
+            $this->authorize('useBuildServers');
+        }
         if (! $server->canHostResources()) {
             return response()->json([
                 'message' => 'Validation failed.',
@@ -3652,6 +3655,9 @@ class ApplicationsController extends Controller
 
         $this->authorize('update', $application);
         $settingsBefore = $application->settings->getAttributes();
+        if (filter_var($request->use_build_server, FILTER_VALIDATE_BOOLEAN) && ! $application->settings->is_build_server_enabled) {
+            $this->authorize('useBuildServers', $application);
+        }
 
         if ($request->has('redact_all_env_values_in_logs') || $request->has('include_coolify_default_variables')) {
             $this->authorize('manageEnvironment', $application);

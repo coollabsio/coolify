@@ -457,6 +457,9 @@ class General extends Component
             // Application settings properties
             $this->application->settings->is_static = $this->isStatic;
             $this->application->settings->is_spa = $this->isSpa;
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
             $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
             $this->application->settings->is_preserve_repository_enabled = $this->isPreserveRepositoryEnabled;
             $this->application->settings->is_container_label_escape_enabled = $this->isContainerLabelEscapeEnabled;

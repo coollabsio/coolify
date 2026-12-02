@@ -7,6 +7,7 @@ use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
@@ -33,6 +34,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -1261,25 +1263,57 @@ class Application extends BaseModel
      * Another application of the team that builds and pushes an image with the same Docker image name.
      * Both push the same tags (the commit SHA, `latest`, `pr-<id>-<commit>`), so one application can run the image of the other.
      * The Docker image tag does not keep them apart: it is pushed in addition, and rollbacks read the commit SHA tag.
+     * It checks every application of the team, also the ones that the actor cannot see, and compares the repositories
+     * that the names resolve to (`acme/shop` and `docker.io/acme/shop` are the same).
      */
     public function otherApplicationBuildingSameImage(): ?Application
     {
         $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
-        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true)) {
+        $teamId = $this->team()?->id;
+        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true) || $teamId === null) {
             return null;
         }
+        $repository = self::registryRepository($this->docker_registry_image_name);
+        $projectIds = Project::withoutGlobalScope(VisibleThroughAccessGrants::class)->where('team_id', $teamId)->select('id');
+        $environmentIds = Environment::withoutGlobalScope(VisibleThroughAccessGrants::class)->whereIn('project_id', $projectIds)->select('id');
 
-        return Application::query()
-            ->whereRelation('environment.project.team', 'id', $this->team()->id)
+        return Application::withoutGlobalScope(VisibleThroughAccessGrants::class)
+            ->whereIn('environment_id', $environmentIds)
             ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
-            ->where('docker_registry_image_name', $this->docker_registry_image_name)
+            ->whereNotNull('docker_registry_image_name')
             ->whereNotIn('build_pack', $buildPacksWithoutPushedImage)
-            ->first();
+            ->get()
+            ->first(fn (Application $application) => self::registryRepository($application->docker_registry_image_name) === $repository);
+    }
+
+    /**
+     * The repository that an image name resolves to: Docker Hub names get the `docker.io` registry and the
+     * `library/` namespace. Names are compared without case.
+     */
+    public static function registryRepository(string $imageName): string
+    {
+        $name = strtolower(trim($imageName));
+        $firstPart = str($name)->before('/')->value();
+        $hasRegistry = str_contains($name, '/') && (str_contains($firstPart, '.') || str_contains($firstPart, ':') || $firstPart === 'localhost');
+        $registry = $hasRegistry ? $firstPart : 'docker.io';
+        $path = $hasRegistry ? str($name)->after('/')->value() : $name;
+        if (in_array($registry, ['index.docker.io', 'registry-1.docker.io', 'registry.hub.docker.com'], true)) {
+            $registry = 'docker.io';
+        }
+        if ($registry === 'docker.io' && ! str_contains($path, '/')) {
+            $path = "library/{$path}";
+        }
+
+        return "{$registry}/{$path}";
     }
 
     public function sharedImageNameMessage(Application $otherApplication): string
     {
-        return "The application {$otherApplication->name} also builds the Docker image {$this->docker_registry_image_name}. "
+        $owner = Gate::allows('view', $otherApplication)
+            ? "The application {$otherApplication->name}"
+            : 'Another application of this team';
+
+        return "{$owner} also builds the Docker image {$this->docker_registry_image_name}. "
             .'Coolify tags each build with the commit SHA (latest for a Dockerfile set in Coolify, pr-<id>-<commit> for previews) and pushes the Docker image tag only in addition. '
             .'A different Docker image tag does not keep the images apart, so one application can run the image of the other. '
             ."Set a different Docker image name for each application in the General settings, for example {$this->docker_registry_image_name}-staging.";
