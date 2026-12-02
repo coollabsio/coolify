@@ -1764,7 +1764,7 @@ class ApplicationsController extends Controller
         }
         $this->authorize('placeResource', $server);
         if ($request->boolean('use_build_server')) {
-            $this->authorize('useBuildServers');
+            $this->authorize('useBuildServers', $environment);
         }
         if (! $server->canHostResources()) {
             return response()->json([
@@ -2095,7 +2095,7 @@ class ApplicationsController extends Controller
             if ($return instanceof JsonResponse) {
                 return $return;
             }
-            $this->authorize('useTeamCredentials');
+            $this->authorize('useTeamCredentials', $environment);
             $sourceRepository = $type === 'private-gh-app'
                 ? $this->githubAppRepository($request->github_app_uuid, $request->git_repository, $teamId)
                 : $this->giteaAppRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository);
@@ -2340,7 +2340,7 @@ class ApplicationsController extends Controller
             if (! $privateKey) {
                 return response()->json(['message' => 'Private Key not found.'], 404);
             }
-            $this->authorize('useTeamCredentials');
+            $this->authorize('useTeamCredentials', $environment);
 
             $application = new Application;
             removeUnnecessaryFieldsFromRequest($request);
