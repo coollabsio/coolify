@@ -9,7 +9,9 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\EnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Services\ImageScan\SecurityCard;
+use App\Services\Security\SensitiveDataRedactor;
 use App\Traits\AuditsApplicationSettings;
+use Illuminate\Support\Collection;
 use Livewire\Component;
 use Throwable;
 
@@ -32,6 +34,11 @@ class Show extends Component
     public bool $fullscreen = false;
 
     private bool $deploymentFinishedDispatched = false;
+
+    /**
+     * @var array{known: list<string>, locked: list<string>}|null
+     */
+    private ?array $displayRedactionSecrets = null;
 
     public function getListeners()
     {
@@ -217,11 +224,15 @@ class Show extends Component
 
     private function isKeepAliveOn()
     {
-        if (in_array(data_get($this->application_deployment_queue, 'status'), [ApplicationDeploymentStatus::FINISHED->value, ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::SKIPPED->value], true)) {
-            $this->isKeepAliveOn = false;
-        } else {
-            $this->isKeepAliveOn = true;
-        }
+        $this->isKeepAliveOn = ! $this->isDeploymentDone();
+    }
+
+    /**
+     * Read from the stored status, not from the public $isKeepAliveOn, which the browser can change.
+     */
+    private function isDeploymentDone(): bool
+    {
+        return in_array(data_get($this->application_deployment_queue, 'status'), [ApplicationDeploymentStatus::FINISHED->value, ApplicationDeploymentStatus::FAILED->value, ApplicationDeploymentStatus::SKIPPED->value], true);
     }
 
     public function polling()
@@ -255,9 +266,41 @@ class Show extends Component
         ]);
     }
 
-    public function getLogLinesProperty()
+    /**
+     * The displayed log lines, with secrets hidden. Lines stored before write-time redaction can still hold values.
+     * Remote secrets are fetched only for deployments that are done, so a poll does not call the secret manager. A running
+     * deployment writes redacted lines already. A done one can hold an older value that was moved to a secret manager later.
+     * A private key spans many lines, so its block becomes one redacted line, as in the export.
+     */
+    public function getLogLinesProperty(): Collection
     {
-        return decode_remote_command_output($this->application_deployment_queue);
+        $secrets = $this->displayRedactionSecrets ??= $this->logRedactionSecrets(resolveRemoteSecrets: $this->isDeploymentDone());
+        $redactor = app(SensitiveDataRedactor::class);
+        $insidePrivateKey = false;
+
+        return decode_remote_command_output($this->application_deployment_queue)
+            ->map(function (array $line) use ($redactor, $secrets, &$insidePrivateKey): ?array {
+                $text = (string) $line['line'];
+                if ($insidePrivateKey) {
+                    if (preg_match('/-----END [A-Z ]*PRIVATE KEY-----/', $text, $end, PREG_OFFSET_CAPTURE) !== 1) {
+                        return null;
+                    }
+                    $insidePrivateKey = false;
+                    $text = substr($text, $end[0][1] + strlen($end[0][0]));
+                    if (trim($text) === '') {
+                        return null;
+                    }
+                }
+                if (preg_match('/-----BEGIN [A-Z ]*PRIVATE KEY-----(?!.*-----END [A-Z ]*PRIVATE KEY-----)/', $text, $begin, PREG_OFFSET_CAPTURE) === 1) {
+                    $insidePrivateKey = true;
+                    $text = substr($text, 0, $begin[0][1]).REDACTED;
+                }
+                $line['line'] = $redactor->redactText($text, $secrets['known'], $secrets['locked']);
+
+                return $line;
+            })
+            ->filter()
+            ->values();
     }
 
     /**
@@ -305,11 +348,12 @@ class Show extends Component
     /**
      * @return array{known: list<string>, locked: list<string>}
      */
-    private function logRedactionSecrets(): array
+    private function logRedactionSecrets(bool $resolveRemoteSecrets = true): array
     {
         return EnvironmentVariable::logRedactionSecretsFor(
             $this->application,
             includePreview: (int) $this->application_deployment_queue->pull_request_id !== 0,
+            resolveRemoteSecrets: $resolveRemoteSecrets,
         );
     }
 

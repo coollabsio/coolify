@@ -367,13 +367,11 @@ class All extends Component
     {
         $this->validate([
             "forms.{$storageId}.name" => ValidationPatterns::volumeNameRules(),
-            "forms.{$storageId}.mountPath" => ['required', 'string', 'regex:'.ValidationPatterns::DIRECTORY_PATH_PATTERN],
+            "forms.{$storageId}.mountPath" => ['required', ...ValidationPatterns::volumeMountPathRules()],
             "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
         ], array_merge(
             ValidationPatterns::volumeNameMessages(),
-            [
-                "forms.{$storageId}.mountPath.regex" => 'Mount path must start with / and only contain safe path characters.',
-            ]
+            ValidationPatterns::volumeMountPathMessages("forms.{$storageId}.mountPath")
         ), [
             "forms.{$storageId}.name" => 'name',
             "forms.{$storageId}.mountPath" => 'mount',

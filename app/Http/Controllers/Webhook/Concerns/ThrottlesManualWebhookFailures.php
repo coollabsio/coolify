@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Webhook\Concerns;
 
+use App\Models\Application;
+use App\Rules\ManualWebhookSecret;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -9,16 +11,20 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
- * Throttles manual webhook deliveries that fail authentication.
+ * Throttles guesses of short manual webhook secrets.
  *
- * Failures are counted per provider, client address, repository and branch
- * filter. The repository and branch come from the payload and select the
- * applications whose secrets are checked, so a guesser can only exhaust the
- * bucket of the applications it targets. Git hosts deliver from shared egress
- * IPs; one misconfigured repository (wrong secret, deleted application,
- * untracked branch) therefore cannot lock out deliveries for other repositories.
+ * Failures are counted per provider, client address and application. The lockout
+ * is checked before the secret of the application is compared: a locked
+ * application is not compared, so a 429 does not tell a guesser whether its
+ * guess was right, and the guess rate stays at MANUAL_WEBHOOK_MAX_FAILURES per
+ * window. The key does not depend on the branch or action in the payload, so a
+ * guesser cannot get a new bucket by changing them.
  *
- * Valid deliveries are processed while locked: every sender shares the proxy's address.
+ * Only secrets shorter than ManualWebhookSecret::UNTHROTTLED_MIN_LENGTH are
+ * throttled. On self-hosted instances every delivery reaches PHP from the proxy
+ * address, so a locked application also refuses valid deliveries until the
+ * window ends. Long secrets (the generated default) cannot be guessed, so they
+ * are never locked and nobody can block their deliveries.
  *
  * In one failure window, only distinct failed attempts are counted. An attempt
  * is identified by what the secret check depends on: the GitLab token, or the
@@ -34,18 +40,21 @@ trait ThrottlesManualWebhookFailures
 
     protected const int MANUAL_WEBHOOK_FAILURE_DECAY_SECONDS = 60;
 
-    /**
-     * @param  string  $fullName  Canonical repository path from manualWebhookRepositoryFullName().
-     * @param  mixed  $branch  Branch used to select applications, or null when all branches match.
-     */
-    protected function manualWebhookFailureRateLimitKey(Request $request, string $provider, string $fullName, mixed $branch): string
-    {
-        $scope = json_encode([
-            mb_strtolower($fullName),
-            is_scalar($branch) ? (string) $branch : null,
-        ]);
+    protected const string MANUAL_WEBHOOK_LOCKED_MARKER = 'manual_webhook_locked_failure_key';
 
-        return "manual-webhook-failures:{$provider}:".$this->manualWebhookFailureClientAddress($request).':'.hash('sha256', (string) $scope);
+    protected const string MANUAL_WEBHOOK_FAILED_MARKER = 'manual_webhook_failed_failure_key';
+
+    /**
+     * The failure bucket of an application, or null when its secret is long
+     * enough to need no throttling.
+     */
+    protected function manualWebhookFailureKey(Request $request, string $provider, Application $application, string $secret): ?string
+    {
+        if (mb_strlen($secret) >= ManualWebhookSecret::UNTHROTTLED_MIN_LENGTH) {
+            return null;
+        }
+
+        return "manual-webhook-failures:{$provider}:".$this->manualWebhookFailureClientAddress($request).':'.$application->uuid;
     }
 
     /**
@@ -81,9 +90,35 @@ trait ThrottlesManualWebhookFailures
         return 'hmac:'.hash('sha256', $request->getContent()).':'.$signature;
     }
 
-    protected function hasTooManyManualWebhookFailures(string $failureKey): bool
+    /**
+     * @phpstan-assert-if-true string $failureKey
+     */
+    protected function hasTooManyManualWebhookFailures(?string $failureKey): bool
     {
-        return RateLimiter::tooManyAttempts($failureKey, self::MANUAL_WEBHOOK_MAX_FAILURES);
+        return $failureKey !== null && RateLimiter::tooManyAttempts($failureKey, self::MANUAL_WEBHOOK_MAX_FAILURES);
+    }
+
+    /**
+     * Internal payload for a locked application. manualWebhookResponse() turns
+     * it into a 429 when no other application authorized the delivery.
+     *
+     * @return array<string, string>
+     */
+    protected function lockedManualWebhookPayload(string $failureKey): array
+    {
+        return [self::MANUAL_WEBHOOK_LOCKED_MARKER => $failureKey];
+    }
+
+    /**
+     * Internal payload for a failed secret check. manualWebhookResponse()
+     * counts it when no other application authorized the delivery. The key is
+     * null for a long secret, which is not counted.
+     *
+     * @return array<string, ?string>
+     */
+    protected function failedManualWebhookPayload(?string $failureKey): array
+    {
+        return [self::MANUAL_WEBHOOK_FAILED_MARKER => $failureKey];
     }
 
     protected function tooManyManualWebhookFailuresResponse(string $failureKey): Response

@@ -205,7 +205,7 @@ class SecurityController extends Controller
         if (! $request->name) {
             $request->offsetSet('name', generate_random_name());
         }
-        if (! $request->description) {
+        if (! $request->filled('description')) {
             $request->offsetSet('description', 'Created by Coolify via API');
         }
 

@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\Team;
 use App\Support\ValidationPatterns;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
@@ -203,24 +204,27 @@ class SharedEnvironmentVariablesController extends Controller
         ], fn ($value) => ! is_null($value));
 
         if ($this->keyExistsInScope($teamId, $request->key, $type, $scope)) {
-            return response()->json([
-                'message' => 'Environment variable already exists. Use PATCH request to update it.',
-            ], 409);
+            return environmentVariableExistsResponse();
         }
 
-        $env = SharedEnvironmentVariable::create([
-            'key' => $request->key,
-            'value' => $request->value,
-            'is_literal' => $request->boolean('is_literal'),
-            'is_multiline' => $request->boolean('is_multiline'),
-            'is_shown_once' => $request->boolean('is_shown_once'),
-            'comment' => $request->comment,
-            'type' => $type,
-            'team_id' => $teamId,
-            'project_id' => $attributes['project_id'] ?? null,
-            'environment_id' => $attributes['environment_id'] ?? null,
-            'server_id' => $attributes['server_id'] ?? null,
-        ]);
+        try {
+            $env = SharedEnvironmentVariable::create([
+                'key' => $request->key,
+                'value' => $request->value,
+                'is_literal' => $request->boolean('is_literal'),
+                'is_multiline' => $request->boolean('is_multiline'),
+                'is_shown_once' => $request->boolean('is_shown_once'),
+                'comment' => $request->comment,
+                'type' => $type,
+                'team_id' => $teamId,
+                'project_id' => $attributes['project_id'] ?? null,
+                'environment_id' => $attributes['environment_id'] ?? null,
+                'server_id' => $attributes['server_id'] ?? null,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            // Another request added the key after the check above.
+            return environmentVariableExistsResponse();
+        }
 
         auditLog('api.shared_env.created', [
             'team_id' => $teamId,

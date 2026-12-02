@@ -162,6 +162,10 @@ class StartDatabaseImport
             }
             $serverPath = "/tmp/database-import-{$operation}";
             $magic = bin2hex((string) file_get_contents($local, length: 6));
+            // scp gives the file on the server the mode of the local file. Mode 0600 keeps the file private in the shared /tmp.
+            if (! chmod($local, 0600)) {
+                throw new DatabaseImportException('Could not protect the uploaded backup before the copy to the server.');
+            }
             instant_scp($local, $serverPath, $server);
             $source->uploadId ? Storage::deleteDirectory(dirname($staged)) : Storage::delete($staged);
             $commandList = [...$commandList, ...$this->copyIntoContainer($serverPath, $magic, $server, $operation, $container, $containerPath, $cleanup)];
