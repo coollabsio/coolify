@@ -333,10 +333,21 @@ class ContainerFilesystemService
         return 'file';
     }
 
+    /**
+     * Copies a local file into the container through a staging directory on the server.
+     * scp writes the file as the SSH user with the mode of the local file, usually 0644,
+     * so the directory comes from mktemp (mode 700, owned by the SSH user, never an existing
+     * path) and other users of the server cannot read the file. The file keeps its mode
+     * because docker cp copies it into the container.
+     */
     public function upload(string $localTmpPath, string $destPath): void
     {
         validateShellSafePath($destPath, 'upload path');
-        $serverTmp = '/tmp/coolify-upload-'.Str::random(16);
+        $serverTmpDir = trim((string) instant_remote_process(['mktemp -d /tmp/coolify-upload-XXXXXXXXXX'], $this->server, no_sudo: true));
+        if (preg_match('#\A/tmp/coolify-upload-[A-Za-z0-9]{10}\z#', $serverTmpDir) !== 1) {
+            throw new \RuntimeException('Could not create a temporary upload directory on the server.');
+        }
+        $serverTmp = $serverTmpDir.'/upload';
         $escapedServerTmp = escapeshellarg($serverTmp);
         $escapedContainer = escapeshellarg($this->container);
         $escapedDest = escapeshellarg($destPath);
@@ -348,7 +359,7 @@ class ContainerFilesystemService
                 $this->server,
             );
         } finally {
-            instant_remote_process(["rm -f {$escapedServerTmp}"], $this->server, throwError: false);
+            instant_remote_process(['rm -rf '.escapeshellarg($serverTmpDir)], $this->server, throwError: false);
         }
     }
 

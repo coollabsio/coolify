@@ -299,6 +299,7 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
             'endpoint' => $s3->endpoint,
             'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
             'aws_url' => $s3->awsUrl(),
+            // Checks the endpoint address, pins it, and turns off redirects, as for every other request to the storage.
             'http' => $s3->httpClientOptions(),
             'throw' => true,
         ]);

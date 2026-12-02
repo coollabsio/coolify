@@ -30,6 +30,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\VolumeBackup\BackupFailed;
 use App\Notifications\VolumeBackup\BackupSuccess;
+use App\Rules\SafeWebhookUrl;
 use App\Services\ScheduledJobDeliveryService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -51,6 +52,15 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    // Requests to a storage check its address, so the test hosts resolve to a public IP.
+    SafeWebhookUrl::resolveHostsUsing(fn (): array => ['93.184.216.34']);
+});
+
+afterEach(function () {
+    SafeWebhookUrl::resolveHostsUsing(null);
+});
 
 it('types service backup S3 storage state as a nullable Eloquent collection', function () {
     $property = new ReflectionProperty(ServiceVolumeBackupIndex::class, 's3s');
@@ -2448,6 +2458,20 @@ it('throws when the S3 filesystem reports that deletion failed', function () {
     expect(fn () => deleteBackupsS3('archive.tar.gz', $s3))
         ->toThrow(RuntimeException::class, 'could not be deleted');
 });
+
+it('does not send S3 delete requests to a local or private endpoint', function (string $endpoint) {
+    Storage::shouldReceive('build')->never();
+    $s3 = new S3Storage([
+        'key' => 'key',
+        'secret' => 'secret',
+        'region' => 'us-east-1',
+        'bucket' => 'backups',
+        'endpoint' => $endpoint,
+    ]);
+
+    expect(fn () => deleteBackupsS3('archive.tar.gz', $s3))
+        ->toThrow(RuntimeException::class, 'could not be deleted');
+})->with(['http://127.0.0.1:9000', 'http://10.0.0.5:9000']);
 
 it('cleans an interrupted S3 upload and coordinates recovery with the backup lock', function () {
     $team = Team::factory()->create();

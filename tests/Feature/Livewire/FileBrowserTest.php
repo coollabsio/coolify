@@ -453,7 +453,9 @@ it('renames and deletes files with apostrophes', function () {
 });
 
 it('uploads a file and clears the upload state', function () {
-    Process::fake(['*' => Process::result(output: '')]);
+    Process::fake(fn ($process) => Process::result(
+        output: str_contains(remoteProcessScript($process), 'mktemp -d') ? '/tmp/coolify-upload-Ab3dE6gH9k' : '',
+    ));
     $database = fbRunningDatabase($this->environment, $this->destination);
     $this->actingAs($this->admin);
     session(['currentTeam' => $this->team]);

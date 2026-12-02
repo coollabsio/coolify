@@ -233,6 +233,9 @@ class ApplicationsController extends Controller
 
     private function sharedImageNameValidationResponse(Application $application): ?JsonResponse
     {
+        if ($application->applicationUsingSameImageOutsideAccess(auth()->user())) {
+            return response()->json(['message' => $application->imageOutsideAccessMessage()], 403);
+        }
         $otherApplication = $application->otherApplicationBuildingSameImage();
         if (! $otherApplication) {
             return null;
@@ -1760,6 +1763,9 @@ class ApplicationsController extends Controller
             return response()->json(['message' => 'Server not found.'], 404);
         }
         $this->authorize('placeResource', $server);
+        if ($request->boolean('use_build_server')) {
+            $this->authorize('useBuildServers', $environment);
+        }
         if (! $server->canHostResources()) {
             return response()->json([
                 'message' => 'Validation failed.',
@@ -2089,7 +2095,7 @@ class ApplicationsController extends Controller
             if ($return instanceof JsonResponse) {
                 return $return;
             }
-            $this->authorize('useTeamCredentials');
+            $this->authorize('useTeamCredentials', $environment);
             $sourceRepository = $type === 'private-gh-app'
                 ? $this->githubAppRepository($request->github_app_uuid, $request->git_repository, $teamId)
                 : $this->giteaAppRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository);
@@ -2334,7 +2340,7 @@ class ApplicationsController extends Controller
             if (! $privateKey) {
                 return response()->json(['message' => 'Private Key not found.'], 404);
             }
-            $this->authorize('useTeamCredentials');
+            $this->authorize('useTeamCredentials', $environment);
 
             $application = new Application;
             removeUnnecessaryFieldsFromRequest($request);
@@ -3649,6 +3655,10 @@ class ApplicationsController extends Controller
 
         $this->authorize('update', $application);
         $settingsBefore = $application->settings->getAttributes();
+
+        if ($request->boolean('use_build_server') && ! $application->settings->is_build_server_enabled) {
+            $this->authorize('useBuildServers', $application);
+        }
 
         if ($request->has('redact_all_env_values_in_logs') || $request->has('include_coolify_default_variables')) {
             $this->authorize('manageEnvironment', $application);

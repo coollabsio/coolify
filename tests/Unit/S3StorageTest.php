@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\S3Storage;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
@@ -148,6 +149,38 @@ test('S3Storage checks the TLS certificate unless the storage skips the check', 
     'checks the certificate' => [false, true, "-e 'MC_REGION=us-east-1'"],
     'skips the check' => [true, false, "-e 'MC_REGION=us-east-1' -e MC_INSECURE=true"],
 ]);
+
+test('S3Storage checks and pins the bucket host of virtual-hosted-style requests', function (bool $pathStyle, string $endpoint, string $bucket, array $pins) {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => str_starts_with($host, 'private.') ? ['127.0.0.1'] : ['93.184.216.34']);
+
+    try {
+        $s3Storage = new S3Storage;
+        $s3Storage->setRawAttributes(['endpoint' => $endpoint, 'bucket' => $bucket, 'use_path_style_endpoint' => $pathStyle]);
+
+        expect($s3Storage->httpClientOptions()['curl'][CURLOPT_RESOLVE] ?? [])->toBe($pins);
+    } finally {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    }
+})->with([
+    'path-style' => [true, 'https://s3.example.com', 'backups', ['s3.example.com:443:93.184.216.34']],
+    'virtual-hosted-style' => [false, 'https://s3.example.com', 'backups', ['s3.example.com:443:93.184.216.34', 'backups.s3.example.com:443:93.184.216.34']],
+    'bucket with dots on HTTPS uses path-style' => [false, 'https://s3.example.com', 'my.backups', ['s3.example.com:443:93.184.216.34']],
+    'bucket with dots on HTTP' => [false, 'http://s3.example.com:9000', 'my.backups', ['s3.example.com:9000:93.184.216.34', 'my.backups.s3.example.com:9000:93.184.216.34']],
+    'IP endpoint uses path-style' => [false, 'https://93.184.216.34', 'backups', []],
+]);
+
+test('S3Storage refuses a bucket host that resolves to a private address', function () {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => str_starts_with($host, 'private.') ? ['127.0.0.1'] : ['93.184.216.34']);
+
+    try {
+        $s3Storage = new S3Storage;
+        $s3Storage->setRawAttributes(['endpoint' => 'https://s3.example.com', 'bucket' => 'private', 'use_path_style_endpoint' => false]);
+
+        expect(fn () => $s3Storage->httpClientOptions())->toThrow(RuntimeException::class, 'unsafe IP address');
+    } finally {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    }
+});
 
 test('S3Storage detects the URL style from the endpoint host', function (?string $endpoint, bool $usesPathStyle) {
     expect(S3Storage::detectPathStyleEndpoint($endpoint))->toBe($usesPathStyle);

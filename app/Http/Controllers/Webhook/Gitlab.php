@@ -442,15 +442,13 @@ class Gitlab extends Controller
 
                 return response($return_payloads);
             }
-            $matched_branch = $x_gitlab_event === 'merge_request' ? $base_branch : $branch;
-            $failure_key = $this->manualWebhookFailureRateLimitKey($request, 'gitlab', $full_name, $matched_branch);
             // GitLab sends a static token. A repeated wrong token is one guess.
             $failure_attempt = $this->manualWebhookTokenAttempt($x_gitlab_token);
             $applications = Application::query();
             if ($x_gitlab_event === 'push') {
                 $applications = $this->manualWebhookApplications($applications->where('git_branch', $branch), $full_name);
                 if ($applications->isEmpty()) {
-                    return $this->unauthenticatedManualWebhookResponse($failure_key, $failure_attempt);
+                    return $this->unauthenticatedManualWebhookResponse();
                 }
             }
             if ($x_gitlab_event === 'merge_request') {
@@ -459,7 +457,7 @@ class Gitlab extends Controller
                 }
                 $applications = $this->manualWebhookApplications($applications, $full_name);
                 if ($applications->isEmpty()) {
-                    return $this->unauthenticatedManualWebhookResponse($failure_key, $failure_attempt);
+                    return $this->unauthenticatedManualWebhookResponse();
                 }
             }
             foreach ($applications as $application) {
@@ -475,6 +473,14 @@ class Gitlab extends Controller
 
                     continue;
                 }
+                // A locked application is refused before its secret is compared, so
+                // the response does not tell a guesser whether the guess was right.
+                $failure_key = $this->manualWebhookFailureKey($request, 'gitlab', $application, $webhook_secret);
+                if ($this->hasTooManyManualWebhookFailures($failure_key)) {
+                    $return_payloads->push($this->lockedManualWebhookPayload($failure_key));
+
+                    continue;
+                }
                 if (! hash_equals($webhook_secret, $x_gitlab_token ?? '')) {
                     auditLogWebhookFailure('gitlab', 'invalid_signature', [
                         'application_uuid' => $application->uuid,
@@ -482,7 +488,7 @@ class Gitlab extends Controller
                         'repository' => $full_name ?? null,
                         'event' => $x_gitlab_event,
                     ]);
-                    $return_payloads->push($this->unauthenticatedManualWebhookFailurePayload());
+                    $return_payloads->push($this->failedManualWebhookPayload($failure_key));
 
                     continue;
                 }
@@ -673,7 +679,7 @@ class Gitlab extends Controller
                 }
             }
 
-            return $this->manualWebhookResponse($return_payloads, $failure_key, $failure_attempt);
+            return $this->manualWebhookResponse($return_payloads, $failure_attempt);
         } catch (InvalidWebhookPayloadException $e) {
             return response([[
                 'status' => 'failed',
