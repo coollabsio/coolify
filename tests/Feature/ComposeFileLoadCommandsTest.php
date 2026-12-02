@@ -65,9 +65,13 @@ test('the Compose file loads through the server commands for root and non-root u
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')]);
     $process->setInput($commands->implode("\n")."\n");
     $process->run();
+    $stagingMode = fileperms("/tmp/{$uuid}") & 0777;
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 
-    expect($commands->implode("\n"))->not->toContain("cd '/artifacts/")
+    // The folder belongs to root, so a non-root user cannot `cd` into it outside a sudo `sh -c` line.
+    expect($stagingMode)->toBe(0700)
+        ->and($commands->filter(fn (string $line) => str_starts_with($line, 'cd ')))->toBeEmpty()
+        ->and($commands->implode("\n"))->not->toContain("cd '/artifacts/")
         ->and($process->getErrorOutput())->not->toContain('syntax error')
         ->and($process->getExitCode())->toBe(0)
         ->and($process->getOutput())->toBe($this->compose);
