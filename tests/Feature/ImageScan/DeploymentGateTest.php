@@ -1726,6 +1726,6 @@ describe('Compose images set with a variable', function () {
         $this->application->update(['docker_compose' => $this->variableCompose]);
 
         expect(ResourceScans::composeServiceNames($this->application->fresh()))
-            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db']);
+            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db', 'ghcr.io/zammad/zammad' => 'zammad']);
     });
 });

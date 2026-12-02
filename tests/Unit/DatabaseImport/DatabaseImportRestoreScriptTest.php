@@ -658,6 +658,21 @@ test('restores MariaDB backups into a container that sets only the MYSQL variabl
     'all databases' => [true, '-u root -proot_pass app'],
 ]);
 
+test('restores one MySQL or MariaDB database as root when the container has no application user', function (string $engine, array $env, string $arguments) {
+    $run = restoreScriptRun($engine, restoreScriptFixture('mysql-sql'), env: $env + [
+        'MYSQL_USER' => null,
+        'MYSQL_PASSWORD' => null,
+        'MARIADB_USER' => null,
+        'MARIADB_PASSWORD' => null,
+    ]);
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(end($run['calls'])['args'])->toBe($arguments);
+})->with(['mysql', 'mariadb'])->with([
+    'root password' => [[], '-u root -proot_pass app'],
+    'linuxserver.io root without a password' => [['STUB_FAIL_MATCH' => '-proot_pass -N -e SELECT 1'], '-u root app'],
+]);
+
 test('restores MySQL and MariaDB backups containing all databases after checking the format', function (string $engine, string $fixture) {
     $run = restoreScriptRun($engine, restoreScriptFixture($fixture), dumpAll: true);
 
