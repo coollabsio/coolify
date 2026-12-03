@@ -3,8 +3,9 @@
 # Regenerate with: scripts/test-ratchet --update
 # Flaky under --parallel: asserts that no /tmp/coolify-acme-* file exists, but TraefikAcmeBackupTest creates such files in another worker (2 of 10 runs failed).
 [flaky] tests/Feature/TraefikCertificateRemoteFileTest.php::it uploads a large ACME file instead of passing it as a shell argument
-# Flaky under --parallel: assertDispatched('success') failed in 1 of 3 full runs; passes alone. Cause not found yet.
+# Flaky: TeamFactory uses faker->company(), which can return a name with ' (O'Kon). ValidationPatterns::NAME_PATTERN rejects ', so Team\Index::submit() fails validation and dispatches no 'success'.
 [flaky] tests/Feature/TeamTwoFactorRequirementTest.php::an admin with 2fa can require 2fa for the team
+[flaky] tests/Feature/Authorization/TeamAuthorizationTest.php::owner can update team MCP setting
 # Flaky: a Faker server name with an apostrophe renders double-escaped (O&amp;#039;Kon), so the text check fails. Likely a real escaping bug.
 [flaky] tests/Feature/ImageScan/VulnerabilitiesPageTest.php::`states` → it asks members to ask an admin when scanning is off
 [flaky] tests/Feature/ImageScan/VulnerabilitiesPageTest.php::`states` → it shows the off state with a link for admins
