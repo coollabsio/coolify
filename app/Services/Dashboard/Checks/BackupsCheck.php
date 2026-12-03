@@ -46,8 +46,9 @@ final class BackupsCheck implements CheckProvider
                 urgency: $row['status'] === BackupCoverageStatus::Failing ? 1 : 2,
                 badgeType: $row['status']->badgeType(),
                 badgeLabel: $row['status']->label(),
-                title: $row['name'],
+                title: $row['status']->attentionTitle(),
                 subtitle: collect([
+                    $row['name'],
                     $row['typeLabel'],
                     $row['server']?->name,
                     $row['lastSuccessAt'] ? 'last backup '.$row['lastSuccessAt']->diffForHumans() : null,

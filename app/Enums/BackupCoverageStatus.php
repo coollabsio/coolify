@@ -52,6 +52,21 @@ enum BackupCoverageStatus: string
     }
 
     /**
+     * The problem as a sentence, for the "Needs attention" list of the dashboard.
+     */
+    public function attentionTitle(): string
+    {
+        return match ($this) {
+            self::Failing => 'The last backup failed',
+            self::Stale => 'The backup is overdue',
+            self::NotCovered => 'The database has no backup schedule',
+            self::Disabled => 'All backup schedules are disabled',
+            self::LocalOnly => 'The backups are not on S3',
+            self::Healthy => 'The backups work',
+        };
+    }
+
+    /**
      * The statuses the dashboard lists under "Needs attention": data that is not backed up now.
      *
      * @return list<self>
