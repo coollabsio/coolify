@@ -172,6 +172,12 @@ class Init extends Command
         }
 
         try {
+            $this->call('servers:close-data-directory');
+        } catch (\Throwable $e) {
+            echo "Could not queue closing the data directory on servers: {$e->getMessage()}\n";
+        }
+
+        try {
             $localhost = $this->servers->where('id', 0)->first();
             if ($localhost) {
                 $localhost->setupDynamicProxyConfiguration();

@@ -3658,30 +3658,34 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         if ($this->use_build_server) {
             $this->server = $this->mainServer;
-            $this->execute_remote_command(
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
             $this->server = $this->build_server;
-            $this->execute_remote_command(
-                [
-                    'command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}"),
-                ],
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ['command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}")],
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
         } else {
-            $this->execute_remote_command(
-                [
-                    'command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}"),
-                ],
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ['command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}")],
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
         }
+    }
+
+    /**
+     * @return list<array{command: string, hidden: bool}>
+     */
+    private function closeDataDirectory(): array
+    {
+        return array_map(
+            fn (string $command): array => ['command' => $command, 'hidden' => true],
+            closeDataDirectoryCommands($this->server),
+        );
     }
 
     /**

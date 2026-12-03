@@ -28,6 +28,7 @@ class StartSqlite
 
         $this->commands = [
             "echo 'Starting database.'",
+            ...closeDataDirectoryCommands($this->database->destination->server),
             "mkdir -p $this->configuration_dir",
         ];
 
