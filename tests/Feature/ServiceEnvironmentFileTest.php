@@ -80,7 +80,8 @@ test('json service values with leading whitespace are not interpolated', functio
         'value' => "\n {\"price\":\"\$HOME\"}",
     ]);
 
-    expect($line)->toBe('CONFIG="{\\"price\\":\\"\\$HOME\\"}"');
+    // Only the edge line breaks are removed; the edge spaces stay (f73cbb9729, #4734).
+    expect($line)->toBe('CONFIG=" {\\"price\\":\\"\\$HOME\\"}"');
 });
 
 test('multiline service values are quoted and not interpolated', function () {

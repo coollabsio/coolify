@@ -75,5 +75,6 @@ it('keeps shared variable values unchanged when the developer view is saved with
     $component->call('submit')->assertHasNoErrors();
     $component->call('submit')->assertHasNoErrors();
 
-    expect($this->team->environment_variables()->get()->pluck('value', 'key')->all())->toBe($values);
+    // Compare by key: the read order of the rows is not part of the behavior.
+    expect($this->team->environment_variables()->orderBy('key')->get()->pluck('value', 'key')->all())->toBe(collect($values)->sortKeys()->all());
 });
