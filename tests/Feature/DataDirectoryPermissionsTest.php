@@ -93,18 +93,18 @@ it('closes the data directory when a server is validated', function (string $ssh
         ->and(str_contains(dataDirectoryRemoteScript(), 'mkdir -p /data/coolify && chmod 700 /data/coolify'))->toBe($closes);
 })->with('data directory servers');
 
-it('queues the upgrade step only for servers with the root SSH user that this instance manages', function () {
+it('queues closing the data directory only for servers with the root SSH user that this instance manages', function () {
     $team = $this->server->team;
     $nonRoot = Server::factory()->create(['team_id' => $team->id, 'user' => 'ubuntu']);
     $transferred = Server::factory()->create(['team_id' => $team->id, 'server_metadata' => ['transfer' => ['status' => 'transferred']]]);
 
-    (require database_path('migrations/2026_12_02_142309_close_data_directory_on_servers.php'))->up();
+    $this->artisan('servers:close-data-directory')->assertSuccessful();
 
     Queue::assertPushedOn(maintenance_queue(), CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($this->server));
     Queue::assertNotPushed(CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($nonRoot) || $job->server->is($transferred));
 });
 
-it('closes the data directory of a reachable server in the upgrade step', function (bool $reachable) {
+it('closes the data directory of a reachable server in the queued job', function (bool $reachable) {
     $this->server->settings->update(['is_reachable' => $reachable]);
 
     (new CloseServerDataDirectoryJob($this->server->fresh()))->handle();
