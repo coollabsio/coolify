@@ -12,7 +12,7 @@ permissions: {}
 # Composer cache, and pull requests only restore it.
 
 concurrency:
-  group: tests-${{ github.event.pull_request.number || github.ref }}
+  group: test-suite-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
