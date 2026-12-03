@@ -5,9 +5,6 @@
     $groupLabel = 'px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-fg-faint';
     $muted = 'text-[11px] text-neutral-500 dark:text-fg-faint';
     $secondary = 'truncate text-[11px] text-neutral-600 dark:text-fg-dim';
-    $chip = 'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium ring-1 ring-inset transition-colors';
-    $chipIdle = 'bg-white text-neutral-700 ring-neutral-200 hover:bg-neutral-50 dark:bg-white/[0.035] dark:text-fg-dim dark:ring-white/[0.08] dark:hover:bg-white/[0.06]';
-    $chipSelected = 'bg-coollabs/10 text-coollabs ring-coollabs/25 dark:bg-brand/15 dark:text-brand-light dark:ring-brand-light/25';
     $link = 'text-[12px] font-medium text-neutral-800 underline decoration-neutral-400/40 underline-offset-4 transition-colors hover:text-neutral-950 hover:decoration-current dark:text-fg dark:decoration-white/25 dark:hover:decoration-current';
 @endphp
 
@@ -25,22 +22,6 @@
         </p>
     </div>
 
-    @if ($hasResources)
-        <div class="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-            @foreach (\App\Enums\BackupCoverageStatus::cases() as $status)
-                @php
-                    $selected = in_array($status->value, $statuses, true);
-                    $count = $statusCounts[$status->value] ?? 0;
-                @endphp
-                <button type="button" wire:key="status-chip-{{ $status->value }}"
-                    wire:click="toggleStatus('{{ $status->value }}')" aria-pressed="{{ $selected ? 'true' : 'false' }}"
-                    class="{{ $chip }} {{ $selected ? $chipSelected : $chipIdle }} {{ $count === 0 && ! $selected ? 'opacity-60' : '' }}">
-                    <x-status-badge :type="$status->badgeType()" :label="$status->label()" size="sm" class="text-inherit!" />
-                    <span class="tabular-nums">{{ number_format($count) }}</span>
-                </button>
-            @endforeach
-        </div>
-    @endif
 
     <div class="min-w-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
         <x-table.toolbar class="border-b border-neutral-200 p-3 dark:border-white/[0.08]">
@@ -49,7 +30,29 @@
                     wire:model.live.debounce.300ms="search" />
             </x-slot:search>
 
-            <x-table.filter :active-count="count($servers) + count($projects)" reset-action="resetFilters">
+            <x-table.filter :active-count="count($statuses) + count($servers) + count($projects)" reset-action="resetFilters">
+                <span class="{{ $groupLabel }}">Status</span>
+                @foreach (\App\Enums\BackupCoverageStatus::cases() as $option)
+                    @php
+                        $selected = in_array($option->value, $statuses, true);
+                    @endphp
+                    <button type="button" class="listbox-option" role="option" wire:key="status-option-{{ $option->value }}"
+                        aria-selected="{{ $selected ? 'true' : 'false' }}"
+                        wire:click="toggleStatus('{{ $option->value }}')">
+                        <x-status-badge :type="$option->badgeType()" :label="$option->label()" size="sm" />
+                        <span class="flex shrink-0 items-center gap-2">
+                            <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint">{{ number_format($statusCounts[$option->value] ?? 0) }}</span>
+                            <span class="{{ $checkbox($selected) }}">
+                            @if ($selected)
+                                <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                                    <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8"
+                                        stroke-linecap="round" stroke-linejoin="round" />
+                                </svg>
+                            @endif
+                        </span>
+                        </span>
+                    </button>
+                @endforeach
                 @if ($serverOptions !== [])
                     <span class="{{ $groupLabel }}">Server</span>
                     @foreach ($serverOptions as $uuid => $name)
