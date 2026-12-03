@@ -182,7 +182,7 @@ test('members see the server canvas without server IPs and cannot edit it', func
         ->assertJsonPath('zones.0.ip', '203.0.113.20');
 });
 
-test('the server canvas never shows another team servers or resources', function () {
+test('the server canvas API never shows another team servers or resources, and a direct link switches to the server team', function () {
     $otherTeam = Team::factory()->create(['show_boarding' => false]);
     $outsider = User::factory()->create();
     $otherTeam->members()->attach($outsider->id, ['role' => 'owner']);
@@ -198,9 +198,11 @@ test('the server canvas never shows another team servers or resources', function
         ->assertOk();
     expect($all->json('zones'))->toBe([])->and($all->json('nodes'))->toBe([]);
 
+    // A direct link switches the session to the server team, because the user is a member of it (#12669).
     serverCanvasSession($this, $outsider, $otherTeam)
         ->get(route('server.canvas', ['server_uuid' => $this->web->uuid]))
-        ->assertNotFound();
+        ->assertOk();
+    expect(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
 });
 
 test('the canvas pages open for team members', function () {
