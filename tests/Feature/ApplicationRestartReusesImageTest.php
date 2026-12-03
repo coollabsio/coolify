@@ -47,7 +47,7 @@ function restartTestApplication(array $attributes = []): Application
     ]);
 }
 
-function restartTestJob(Application $application, bool $restartOnly): ApplicationDeploymentJob
+function restartTestJob(Application $application, bool $restartOnly, string $commit = 'HEAD'): ApplicationDeploymentJob
 {
     $deployment = ApplicationDeploymentQueue::create([
         'application_id' => $application->id,
@@ -55,7 +55,7 @@ function restartTestJob(Application $application, bool $restartOnly): Applicatio
         'status' => ApplicationDeploymentStatus::IN_PROGRESS->value,
         'server_id' => test()->server->id,
         'destination_id' => test()->destination->id,
-        'commit' => 'HEAD',
+        'commit' => $commit,
         'pull_request_id' => 0,
         'restart_only' => $restartOnly,
     ]);
@@ -66,7 +66,7 @@ function restartTestJob(Application $application, bool $restartOnly): Applicatio
 /**
  * A finished deployment with the current configuration, so no build setting changed since then.
  */
-function markRestartTestApplicationDeployed(Application $application): void
+function markRestartTestApplicationDeployed(Application $application, string $commit = 'HEAD', bool $rollback = false): void
 {
     $deployment = ApplicationDeploymentQueue::create([
         'application_id' => $application->id,
@@ -74,8 +74,9 @@ function markRestartTestApplicationDeployed(Application $application): void
         'status' => ApplicationDeploymentStatus::FINISHED->value,
         'server_id' => test()->server->id,
         'destination_id' => test()->destination->id,
-        'commit' => 'HEAD',
+        'commit' => $commit,
         'pull_request_id' => 0,
+        'rollback' => $rollback,
     ]);
     $application->markDeploymentConfigurationApplied($deployment);
 }
@@ -146,4 +147,47 @@ test('a deployment of an inline Dockerfile application builds the image again', 
 
     expect(restartTestLogs($job))->toContain('Building docker image started.')
         ->not->toContain('Build step skipped.');
+});
+
+function queueRestartTestRestart(Application $application): ApplicationDeploymentQueue
+{
+    $deploymentUuid = new_public_id();
+    queue_application_deployment(application: $application, deployment_uuid: $deploymentUuid, restart_only: true);
+
+    return ApplicationDeploymentQueue::where('deployment_uuid', $deploymentUuid)->firstOrFail();
+}
+
+test('a restart after a rollback keeps the commit that runs, not the branch head', function () {
+    $commit = str_repeat('a', 40);
+    $application = restartTestApplication();
+    markRestartTestApplicationDeployed($application, 'b'.str_repeat('0', 39));
+    markRestartTestApplicationDeployed($application, $commit, rollback: true);
+
+    expect(queueRestartTestRestart($application)->commit)->toBe($commit);
+});
+
+test('a restart uses the commit setting when the source changed since the running deployment', function () {
+    $application = restartTestApplication();
+    markRestartTestApplicationDeployed($application, str_repeat('a', 40), rollback: true);
+    $application->update(['git_branch' => 'other-branch']);
+
+    expect(queueRestartTestRestart($application)->commit)->toBe('HEAD');
+});
+
+test('a restart without a deployed commit uses the commit setting', function () {
+    $application = restartTestApplication();
+
+    expect(queueRestartTestRestart($application)->commit)->toBe('HEAD');
+});
+
+test('a restart of a Docker image application keeps the image tag of a rollback', function () {
+    $application = restartTestApplication([
+        'build_pack' => 'dockerimage',
+        'docker_registry_image_name' => 'nginx',
+        'docker_registry_image_tag' => 'latest',
+    ]);
+
+    $job = restartTestJob($application, restartOnly: true, commit: '1.27-alpine');
+
+    expect((fn () => $this->resolveDockerImageTag())->call($job))->toBe('1.27-alpine');
 });

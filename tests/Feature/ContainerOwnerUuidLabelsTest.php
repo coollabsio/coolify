@@ -12,6 +12,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
+use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
@@ -120,6 +121,61 @@ describe('container lookups for services and databases', function () {
             ->and($partOf(['coolify.serviceId' => '999', 'coolify.service.subType' => 'application', 'coolify.service.subId' => '999', 'com.docker.compose.project' => $service->uuid, 'com.docker.compose.service' => 'web']))->toBe($part->id)
             // Another instance's container with the same numeric ids: not ours.
             ->and($partOf(['coolify.serviceId' => (string) $service->id, 'coolify.service.subType' => 'application', 'coolify.service.subId' => (string) $part->id, 'com.docker.compose.project' => 'other']))->toBeNull();
+    });
+
+    test('a running container of a converted service part resolves to the new part by compose service name', function () {
+        $service = Service::factory()->create([
+            'environment_id' => $this->environment->id,
+            'server_id' => $this->server->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+        ]);
+        $database = ServiceDatabase::create(['service_id' => $service->id, 'name' => 'meilisearch', 'image' => 'getmeili/meilisearch:v1.12']);
+        $application = ServiceApplication::create(['service_id' => $service->id, 'name' => 'clickhouse', 'image' => 'clickhouse/clickhouse-server']);
+        $services = collect([$service->fresh()]);
+        $labels = fn (string $subType, string $name) => [
+            'coolify.serviceUuid' => $service->uuid,
+            'coolify.service.subType' => $subType,
+            'coolify.service.subUuid' => 'deleted-part-uuid',
+            'com.docker.compose.service' => $name,
+        ];
+
+        [, $subType, $part] = resolveServiceContainerOwner($services, $labels('application', 'meilisearch'));
+        expect($subType)->toBe('database')->and($part?->is($database))->toBeTrue();
+
+        [, $subType, $part] = resolveServiceContainerOwner($services, $labels('database', 'clickhouse'));
+        expect($subType)->toBe('application')->and($part?->is($application))->toBeTrue();
+
+        [$owner, , $part] = resolveServiceContainerOwner($services, $labels('application', 'removed'));
+        expect($owner?->id)->toBe($service->id)->and($part)->toBeNull();
+    });
+
+    test('status check shows a converted service part as running before the service restarts', function () {
+        $service = Service::factory()->create([
+            'environment_id' => $this->environment->id,
+            'server_id' => $this->server->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+        ]);
+        $database = ServiceDatabase::create(['service_id' => $service->id, 'name' => 'meilisearch', 'image' => 'getmeili/meilisearch:v1.12', 'status' => 'exited']);
+        $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+
+        GetContainersStatus::run($this->server->fresh(), collect([[
+            'Name' => '/meilisearch-'.$service->uuid,
+            'State' => ['Status' => 'running', 'Health' => ['Status' => 'healthy']],
+            'RestartCount' => 0,
+            'Config' => ['Labels' => [
+                'coolify.managed' => 'true',
+                'coolify.type' => 'service',
+                'coolify.serviceUuid' => $service->uuid,
+                'coolify.service.subType' => 'application',
+                'coolify.service.subUuid' => 'deleted-part-uuid',
+                'com.docker.compose.project' => $service->uuid,
+                'com.docker.compose.service' => 'meilisearch',
+            ]],
+        ]]), collect());
+
+        expect($database->fresh()->status)->toBe('running:healthy');
     });
 });
 

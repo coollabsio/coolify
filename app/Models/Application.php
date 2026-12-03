@@ -1008,8 +1008,15 @@ class Application extends BaseModel
         return $repository;
     }
 
-    public function gitCommitLink($link): ?string
+    /**
+     * Web URL of a commit. Null for a value that is not a commit SHA, for example `HEAD` (a deployment that
+     * did not resolve the branch head) or the image tag of a Docker image application.
+     */
+    public function gitCommitLink(?string $link): ?string
     {
+        if (preg_match('/^[0-9a-f]{4,64}$/i', (string) $link) !== 1) {
+            return null;
+        }
         if (! is_null(data_get($this, 'source.html_url')) && ! is_null(data_get($this, 'git_repository')) && ! is_null(data_get($this, 'git_branch'))) {
             if (str($this->source->html_url)->contains('bitbucket')) {
                 return "{$this->sourceRepositoryUrl()}/commits/{$link}";
@@ -1845,6 +1852,27 @@ class Application extends BaseModel
         }
 
         return app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($previousSnapshot, $this), $this->deploymentConfigurationSnapshot());
+    }
+
+    /**
+     * The commit (or Docker image tag) that a restart deploys: the one of the last successful deployment,
+     * so a restart keeps a rollback and does not deploy newer commits of the branch. Null when the
+     * source changed since that deployment, or when it is unknown, so the restart uses the settings.
+     */
+    public function restartCommit(): ?string
+    {
+        $commit = $this->get_last_successful_deployment(['commit'])?->commit;
+        if (blank($commit) || $commit === 'HEAD') {
+            return null;
+        }
+
+        $diff = $this->pendingDeploymentConfigurationDiff();
+        $sourceChanged = $diff->isLegacyFallback() || collect($diff->changes())->contains(
+            fn (array $change): bool => $change['section'] === 'source'
+                || in_array($change['key'], ['runtime.docker_registry_image_name', 'runtime.docker_registry_image_tag'], true)
+        );
+
+        return $sourceChanged ? null : $commit;
     }
 
     public function hasPendingDeploymentConfigurationChanges(): bool

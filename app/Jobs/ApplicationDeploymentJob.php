@@ -160,6 +160,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private bool $restart_only;
 
+    /** The deployment is a restart, also for build packs that run a regular deployment for it. */
+    private bool $is_restart = false;
+
     private ?string $docker_compose_build_fingerprint = null;
 
     private ?string $dockerImage = null;
@@ -347,6 +350,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->force_rebuild = true;
         }
         $this->restart_only = $this->application_deployment_queue->restart_only;
+        $this->is_restart = $this->restart_only;
         // These build packs need the cloned repository to start, so a restart runs a regular deployment.
         // The deployment skips the build when the image for the commit exists.
         $this->restart_only = $this->restart_only && ! in_array($this->application->build_pack, ['dockerimage', 'dockerfile', 'dockercompose'], true);
@@ -900,7 +904,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             return $this->dockerImagePreviewTag;
         }
 
-        if ($this->rollback && str($this->commit)->isNotEmpty()) {
+        // A restart reuses the tag of the running deployment, so it keeps a rollback.
+        if (($this->rollback || $this->is_restart) && str($this->commit)->isNotEmpty() && $this->commit !== 'HEAD') {
             return $this->commit;
         }
 
