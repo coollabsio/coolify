@@ -20,12 +20,14 @@
                                 <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $item->subtitle }}</span>
                             @endif
                         </div>
-                        <x-status-badge :type="$item->badgeType" :label="$item->badgeLabel" />
+                        <span class="w-32 shrink-0">
+                            <x-status-badge :type="$item->badgeType" :label="$item->badgeLabel" />
+                        </span>
                         @if ($item->url)
                             <a href="{{ $item->url }}" {{ wireNavigate() }}
-                                class="w-24 shrink-0 text-right font-medium underline-offset-2 hover:underline">{{ $item->actionLabel ?? 'Open' }}</a>
+                                class="w-28 shrink-0 truncate font-medium underline-offset-2 hover:underline">{{ $item->actionLabel ?? 'Open' }}</a>
                         @else
-                            <span class="w-24 shrink-0"></span>
+                            <span class="w-28 shrink-0"></span>
                         @endif
                     </div>
                 @endforeach
