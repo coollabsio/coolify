@@ -1,0 +1,397 @@
+<?php
+
+namespace Tests\Golden\Support;
+
+use App\Actions\Database\StartDatabase;
+use App\Helpers\SslHelper;
+use App\Models\Environment;
+use App\Models\EnvironmentVariable;
+use App\Models\InstanceSettings;
+use App\Models\PrivateKey;
+use App\Models\Project;
+use App\Models\Server;
+use App\Models\StandaloneClickhouse;
+use App\Models\StandaloneDocker;
+use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneKeydb;
+use App\Models\StandaloneMariadb;
+use App\Models\StandaloneMongodb;
+use App\Models\StandaloneMysql;
+use App\Models\StandalonePostgresql;
+use App\Models\StandaloneRedis;
+use App\Models\Team;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Client\Request;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\Yaml\Yaml;
+use Throwable;
+
+/**
+ * The PHP adapter of the golden tests: fixture -> database state -> operation -> recorded transcript.
+ *
+ * A fixture describes the state before the operation in API and UI field names, with fixed ids,
+ * passwords, versions and time. The adapter creates every row with its fixed id at creation time, so
+ * the model hooks use the fixed values. It runs the operation through its real entry point, records
+ * every process (all remote transports end in the Process facade) and every outbound HTTP request,
+ * and returns a stack-neutral document.
+ *
+ * Another stack keeps tests/Fixtures/golden/ and rewrites only this class. GoldenDecoder,
+ * GoldenNormalizer and GoldenComparator are pure and can be ported line by line.
+ *
+ * Fixture (tests/Fixtures/golden/<area>/<case>.yaml):
+ *   operation       registry key, for example database.start (see operation())
+ *   now             the fixed time of the run
+ *   versions        coolify, helper
+ *   team            name (default Golden Team)
+ *   server          uuid, name, ip, user (root or a non-root user), port, proxy, settings (server setting fields)
+ *   destination     network (default coolify)
+ *   project         uuid, name, environment
+ *   database        type (postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly, clickhouse), uuid, and
+ *                   the fields of the database API (name, image, passwords, *_conf, enable_ssl, is_public,
+ *                   public_port, limits_*), plus environment_variables: [{key, value}]
+ *   server_replies  [{match, stdout, stderr, exit_code}]: the first reply whose match is a substring of the
+ *                   command or its stdin answers; other calls succeed with no output
+ *   http_replies    [{match, status, body}]: match is a substring of "<METHOD> <url>"
+ *   compare         exact (default) or semantic
+ *   variants        name => overrides; each variant is its own case <case>-<name>. Maps merge by key,
+ *                   other values replace.
+ *
+ * Expected output (tests/Fixtures/golden/<area>/expected/<case>.yaml):
+ *   calls   in order: {via: batch, host, script} | {via: stdin, host, command, input} | {via: scp, host, upload}
+ *           | {via: local, command, input}. A written file is <file <path>> in the script.
+ *   files   '<host>:<path>' => the last content written
+ *   http    [{method, url, body}]
+ *   error   null, the error that the user sees, or the exception class and message
+ */
+final class GoldenHarness
+{
+    private const DATABASE_TYPES = [
+        'postgresql' => StandalonePostgresql::class,
+        'mysql' => StandaloneMysql::class,
+        'mariadb' => StandaloneMariadb::class,
+        'mongodb' => StandaloneMongodb::class,
+        'redis' => StandaloneRedis::class,
+        'keydb' => StandaloneKeydb::class,
+        'dragonfly' => StandaloneDragonfly::class,
+        'clickhouse' => StandaloneClickhouse::class,
+    ];
+
+    /** A fixed host key, so no command fetches the key of the server first. */
+    private const SSH_HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
+
+    /** @var list<array{command: string, input: ?string, uploads: array<string, string>}> */
+    private array $processes = [];
+
+    /** @var list<array{method: string, url: string, body?: string}> */
+    private array $requests = [];
+
+    private bool $recording = false;
+
+    /**
+     * @param  array<string, mixed>  $fixture
+     */
+    private function __construct(private readonly array $fixture) {}
+
+    /**
+     * Fixture cases of one area: one case per file, plus one per entry under `variants:`.
+     *
+     * @return array<string, array{0: string, 1: ?string}> case name => [fixture path, variant]
+     */
+    public static function cases(string $area): array
+    {
+        $cases = [];
+        foreach (glob(self::fixtureDirectory($area).'/*.yaml') as $path) {
+            $name = pathinfo($path, PATHINFO_FILENAME);
+            $cases[$name] = [$path, null];
+            foreach (array_keys(Yaml::parseFile($path)['variants'] ?? []) as $variant) {
+                $cases["{$name}-{$variant}"] = [$path, $variant];
+            }
+        }
+
+        return $cases;
+    }
+
+    public static function fixtureDirectory(string $area): string
+    {
+        return dirname(__DIR__, 2)."/Fixtures/golden/{$area}";
+    }
+
+    /**
+     * Compares the document with expected/<case>.yaml next to the fixtures.
+     *
+     * exact: the YAML text of the whole document. semantic: YAML and JSON files parsed, one line per
+     * difference (for a stack that writes the same files with other quoting or key order). Select it
+     * with `compare: semantic` in the fixture or GOLDEN_COMPARE=semantic.
+     * UPDATE_GOLDEN_SNAPSHOTS=1 writes the expected file. A missing expected file is written locally
+     * and fails in CI.
+     *
+     * @param  array<string, mixed>  $document
+     */
+    public static function assertMatchesExpected(array $document, string $area, string $case, string $mode = 'exact'): void
+    {
+        $actual = Yaml::dump($document, 12, 2, Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK | Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE | Yaml::DUMP_COMPACT_NESTED_MAPPING);
+        $expectedPath = self::fixtureDirectory($area)."/expected/{$case}.yaml";
+
+        if (getenv('UPDATE_GOLDEN_SNAPSHOTS') || ! file_exists($expectedPath)) {
+            if (! getenv('UPDATE_GOLDEN_SNAPSHOTS') && getenv('CI')) {
+                test()->fail("Missing expected file {$expectedPath}. Run UPDATE_GOLDEN_SNAPSHOTS=1 locally and commit it.");
+            }
+            @mkdir(dirname($expectedPath), 0755, true);
+            file_put_contents($expectedPath, $actual);
+        }
+
+        if ((getenv('GOLDEN_COMPARE') ?: $mode) === 'semantic') {
+            expect(GoldenComparator::semanticDifferences(Yaml::parseFile($expectedPath), Yaml::parse($actual)))->toBe([]);
+
+            return;
+        }
+
+        expect($actual)->toBe(file_get_contents($expectedPath));
+    }
+
+    /**
+     * Loads a fixture with its variant merged in (maps merge by key, all other values replace).
+     *
+     * @return array<string, mixed>
+     */
+    public static function load(string $path, ?string $variant = null): array
+    {
+        $fixture = Yaml::parseFile($path);
+        $overrides = $variant === null ? [] : ($fixture['variants'][$variant] ?? throw new \InvalidArgumentException("Unknown variant {$variant} in {$path}"));
+        unset($fixture['variants']);
+
+        return self::merge($fixture, $overrides);
+    }
+
+    /**
+     * Runs the fixture and returns the golden document.
+     *
+     * @param  array<string, mixed>  $fixture
+     * @return array<string, mixed>
+     */
+    public static function run(array $fixture): array
+    {
+        return (new self($fixture))->execute();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function execute(): array
+    {
+        $this->fakeTransports();
+        config([
+            'constants.coolify.version' => $this->fixture['versions']['coolify'] ?? '4.0.0-golden',
+            'constants.coolify.helper_version' => $this->fixture['versions']['helper'] ?? '1.0.0-golden',
+            'constants.ssh.mux_enabled' => false,
+        ]);
+        test()->travelTo(CarbonImmutable::parse($this->fixture['now']));
+
+        $server = $this->createServer();
+        $resource = isset($this->fixture['database']) ? $this->createDatabase($server) : null;
+        $operation = $this->operation($this->fixture['operation'], $resource);
+
+        $error = null;
+        $this->recording = true;
+        try {
+            $result = $operation();
+            if (is_string($result)) {
+                $error = $result;
+            }
+        } catch (Throwable $e) {
+            $error = class_basename($e).': '.$e->getMessage();
+        }
+        $this->recording = false;
+
+        $transcript = GoldenNormalizer::normalize(
+            GoldenDecoder::decode($this->processes, [$server->ip => $server->name]),
+            $this->generatedIds(),
+        );
+
+        return [
+            'operation' => $this->fixture['operation'],
+            'calls' => $transcript['calls'],
+            'files' => $transcript['files'],
+            'http' => $this->requests,
+            'error' => $error,
+        ];
+    }
+
+    /**
+     * The registry of operations: key => the entry point that the user action calls.
+     */
+    private function operation(string $key, ?Model $resource): Closure
+    {
+        return match ($key) {
+            'database.start' => fn () => StartDatabase::run($resource->fresh()),
+            default => throw new \InvalidArgumentException("Unknown golden operation {$key}"),
+        };
+    }
+
+    private function createServer(): Server
+    {
+        InstanceSettings::forceCreate(['id' => 0]);
+        $fixture = $this->fixture['server'];
+
+        $team = Team::forceCreate(['name' => $this->fixture['team']['name'] ?? 'Golden Team', 'personal_team' => false]);
+        $key = PrivateKey::factory()->create(['team_id' => $team->id]);
+
+        $server = new Server;
+        $server->forceFill([
+            'uuid' => $fixture['uuid'],
+            'name' => $fixture['name'],
+            'ip' => $fixture['ip'],
+            'user' => $fixture['user'] ?? 'root',
+            'port' => $fixture['port'] ?? 22,
+            'team_id' => $team->id,
+            'private_key_id' => $key->id,
+        ])->save();
+        $server->proxy->set('type', $fixture['proxy'] ?? 'TRAEFIK');
+        $server->save();
+        $server->settings->forceFill([
+            'is_reachable' => true,
+            'is_usable' => true,
+            'ssh_host_key' => self::SSH_HOST_KEY,
+            ...$fixture['settings'] ?? [],
+        ])->saveQuietly();
+
+        // A validated server has a CA certificate for database SSL.
+        SslHelper::generateSslCertificate(commonName: 'Coolify CA Certificate', serverId: $server->id, isCaCertificate: true, validityDays: 10 * 365);
+
+        $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
+        if (isset($this->fixture['destination']['network'])) {
+            $destination->forceFill(['network' => $this->fixture['destination']['network']])->save();
+        }
+
+        return $server->fresh();
+    }
+
+    private function createDatabase(Server $server): Model
+    {
+        $projectFixture = $this->fixture['project'];
+        $project = new Project;
+        $project->forceFill(['uuid' => $projectFixture['uuid'], 'name' => $projectFixture['name'], 'team_id' => $server->team_id])->save();
+        $environmentName = $projectFixture['environment'] ?? 'production';
+        $environment = Environment::query()->where('project_id', $project->id)->where('name', $environmentName)->first()
+            ?? Environment::forceCreate(['name' => $environmentName, 'project_id' => $project->id]);
+        $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
+
+        $attributes = $this->fixture['database'];
+        $class = self::DATABASE_TYPES[$attributes['type']] ?? throw new \InvalidArgumentException("Unknown database type {$attributes['type']}");
+        $variables = $attributes['environment_variables'] ?? [];
+        unset($attributes['type'], $attributes['environment_variables']);
+
+        /** @var Model $database */
+        $database = new $class;
+        $database->forceFill([
+            ...$attributes,
+            'environment_id' => $environment->id,
+            'destination_id' => $destination->id,
+            'destination_type' => $destination->getMorphClass(),
+        ])->save();
+
+        foreach ($variables as $variable) {
+            EnvironmentVariable::create([
+                ...$variable,
+                'resourceable_type' => $class,
+                'resourceable_id' => $database->id,
+            ]);
+        }
+
+        return $database;
+    }
+
+    private function fakeTransports(): void
+    {
+        $replies = $this->fixture['server_replies'] ?? [];
+        Process::fake(function (PendingProcess $process) use ($replies) {
+            $command = is_array($process->command) ? implode(' ', $process->command) : (string) $process->command;
+            $input = is_string($process->input) ? $process->input : null;
+            if (! $this->recording) {
+                return Process::result();
+            }
+            $this->processes[] = ['command' => $command, 'input' => $input, 'uploads' => $this->uploads($command)];
+
+            foreach ($replies as $reply) {
+                if (str_contains($command."\n".$input, $reply['match'])) {
+                    return Process::result(output: $reply['stdout'] ?? '', errorOutput: $reply['stderr'] ?? '', exitCode: $reply['exit_code'] ?? 0);
+                }
+            }
+
+            return Process::result();
+        });
+
+        $httpReplies = $this->fixture['http_replies'] ?? [];
+        Http::fake(function (Request $request) use ($httpReplies) {
+            if ($this->recording) {
+                $this->requests[] = array_filter(['method' => $request->method(), 'url' => $request->url(), 'body' => $request->body()], fn ($value) => $value !== '');
+            }
+            foreach ($httpReplies as $reply) {
+                if (str_contains($request->method().' '.$request->url(), $reply['match'])) {
+                    return Http::response($reply['body'] ?? '', $reply['status'] ?? 200);
+                }
+            }
+
+            return Http::response('', 200);
+        });
+    }
+
+    /**
+     * scp deletes its local temporary file after the call, so read it while the process runs.
+     *
+     * @return array<string, string>
+     */
+    private function uploads(string $command): array
+    {
+        if (! preg_match('/(?:^|\s)scp\s/', $command) || ! str_contains($command, ' -- ')) {
+            return [];
+        }
+        $source = GoldenDecoder::shellWords(substr($command, strpos($command, ' -- ') + 4))[0] ?? '';
+
+        return is_file($source) ? [$source => (string) file_get_contents($source)] : [];
+    }
+
+    /**
+     * Ids that model hooks generated: every uuid in the database that the fixture does not contain.
+     *
+     * @return list<string>
+     */
+    private function generatedIds(): array
+    {
+        $fixtureText = Yaml::dump($this->fixture, 20);
+        $ids = [];
+        foreach (Schema::getTableListing() as $table) {
+            if (Schema::hasColumn($table, 'uuid')) {
+                foreach (DB::table($table)->whereNotNull('uuid')->pluck('uuid') as $uuid) {
+                    if (! str_contains($fixtureText, (string) $uuid)) {
+                        $ids[] = (string) $uuid;
+                    }
+                }
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private static function merge(array $base, array $overrides): array
+    {
+        foreach ($overrides as $key => $value) {
+            $base[$key] = is_array($value) && ! array_is_list($value) && is_array($base[$key] ?? null) && ! array_is_list($base[$key])
+                ? self::merge($base[$key], $value)
+                : $value;
+        }
+
+        return $base;
+    }
+}
