@@ -100,8 +100,16 @@ it('queues closing the data directory only for servers with the root SSH user th
 
     $this->artisan('servers:close-data-directory')->assertSuccessful();
 
-    Queue::assertPushedOn(maintenance_queue(), CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($this->server));
+    Queue::assertPushedOn('default', CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($this->server));
     Queue::assertNotPushed(CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($nonRoot) || $job->server->is($transferred));
+});
+
+it('queues closing the data directory on the maintenance pool on Cloud', function () {
+    config(['constants.coolify.self_hosted' => false]);
+
+    $this->artisan('servers:close-data-directory')->assertSuccessful();
+
+    Queue::assertPushedOn('maintenance', CloseServerDataDirectoryJob::class);
 });
 
 it('lists the servers without queuing jobs in a dry run', function () {
