@@ -38,9 +38,10 @@ test('unchecking read after checking delete creates a delete-only token', functi
 
 test('the permissions of a token are stored in a stable order', function () {
     Livewire::test(ApiTokens::class)
-        ->set('form.description', 'write-and-read')
-        ->set('form.permissions.1', 'write')
+        ->set('form.description', 'read-and-deploy')
+        // Check "Deploy": the browser appends it to ['read'], so the list is ['read', 'deploy'].
+        ->set('form.permissions.1', 'deploy')
         ->call('addNewToken');
 
-    expect($this->owner->tokens()->sole()->abilities)->toBe(['read', 'write']);
+    expect($this->owner->tokens()->sole()->abilities)->toBe(['deploy', 'read']);
 });
