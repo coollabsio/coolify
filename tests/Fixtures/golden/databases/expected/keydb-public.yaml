@@ -1,0 +1,136 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      echo 'Creating directories.'
+      mkdir -p /data/coolify/databases/goldenkeydb0000000000001
+      echo 'Directories created successfully.'
+      rm -rf /data/coolify/databases/goldenkeydb0000000000001/ssl
+      echo '<file /data/coolify/databases/goldenkeydb0000000000001/docker-compose.yml>' | base64 -d | tee /data/coolify/databases/goldenkeydb0000000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldenkeydb0000000000001/README.md>' | tee /data/coolify/databases/goldenkeydb0000000000001/README.md > /dev/null
+      echo 'Pulling eqalpha/keydb:latest image.'
+      docker compose -f /data/coolify/databases/goldenkeydb0000000000001/docker-compose.yml pull
+      docker stop --time=30 goldenkeydb0000000000001 2>/dev/null || true
+      docker rm -f goldenkeydb0000000000001 2>/dev/null || true
+      docker compose -f /data/coolify/databases/goldenkeydb0000000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "docker container inspect 'goldenkeydb0000000000001' --format '{{json .}}'"
+  - via: batch
+    host: golden-server
+    script: "docker network inspect 'coolify' --format '{{.EnableIPv6}}'"
+  - via: batch
+    host: golden-server
+    script: |-
+      mkdir -p /data/coolify/databases/goldenkeydb0000000000001/proxy
+      echo '<file /data/coolify/databases/goldenkeydb0000000000001/proxy/nginx.conf>' | base64 -d | tee /data/coolify/databases/goldenkeydb0000000000001/proxy/nginx.conf > /dev/null
+      echo '<file /data/coolify/databases/goldenkeydb0000000000001/proxy/docker-compose.yaml>' | base64 -d | tee /data/coolify/databases/goldenkeydb0000000000001/proxy/docker-compose.yaml > /dev/null
+      docker compose --project-directory /data/coolify/databases/goldenkeydb0000000000001/proxy -f /data/coolify/databases/goldenkeydb0000000000001/proxy/docker-compose.yaml pull
+      bash -c 'output=$(docker rm -f '\''goldenkeydb0000000000001-proxy'\'' 2>&1); exit_code=$?; if [ "$exit_code" -ne 0 ] && printf '\''%s'\'' "$output" | grep -Eq '\''No such container:'\''; then exit 0; fi; if [ "$exit_code" -ne 0 ]; then printf '\''%s\n'\'' "$output" >&2; else printf '\''%s\n'\'' "$output"; fi; exit $exit_code'
+      docker compose --project-directory /data/coolify/databases/goldenkeydb0000000000001/proxy -f /data/coolify/databases/goldenkeydb0000000000001/proxy/docker-compose.yaml up -d
+files:
+  'golden-server:/data/coolify/databases/goldenkeydb0000000000001/README.md': |
+    Resource name: golden-keydb
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldenkeydb0000000000001/docker-compose.yml': |
+    services:
+        goldenkeydb0000000000001:
+            image: 'eqalpha/keydb:latest'
+            command: "keydb-server --requirepass 'fixture-keydb-password' --appendonly yes"
+            container_name: goldenkeydb0000000000001
+            environment:
+                - REDIS_PASSWORD=fixture-keydb-password
+                - COOLIFY_RESOURCE_UUID=goldenkeydb0000000000001
+                - COOLIFY_CONTAINER_NAME=goldenkeydb0000000000001
+                - COOLIFY_APP_NAME=golden-keydb
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldenkeydb0000000000001
+                - coolify.resourceName=golden-keydb
+                - coolify.serviceName=golden-keydb
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-keydb
+            healthcheck:
+                test:
+                    - CMD
+                    - keydb-cli
+                    - '--pass'
+                    - fixture-keydb-password
+                    - ping
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'keydb-data-goldenkeydb0000000000001:/data'
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        keydb-data-goldenkeydb0000000000001:
+            name: keydb-data-goldenkeydb0000000000001
+            external: false
+  'golden-server:/data/coolify/databases/goldenkeydb0000000000001/proxy/docker-compose.yaml': |
+    services:
+      goldenkeydb0000000000001-proxy:
+        image: 'nginx:stable-alpine'
+        container_name: goldenkeydb0000000000001-proxy
+        restart: unless-stopped
+        labels:
+          coolify.databaseProxyConfigVersion: '2'
+        ports:
+          - '16380:16380'
+        networks:
+          - coolify
+        volumes:
+          - { type: bind, source: /data/coolify/databases/goldenkeydb0000000000001/proxy/nginx.conf, target: /etc/nginx/nginx.conf }
+        healthcheck:
+          test: [CMD, stat, /etc/nginx/nginx.conf]
+          interval: 5s
+          timeout: 5s
+          retries: 3
+          start_period: 1s
+    networks:
+      coolify:
+        external: true
+        name: coolify
+        attachable: true
+  'golden-server:/data/coolify/databases/goldenkeydb0000000000001/proxy/nginx.conf': |-
+    user  nginx;
+    worker_processes  auto;
+
+    error_log  /var/log/nginx/error.log;
+
+    events {
+        worker_connections  1024;
+    }
+    stream {
+       resolver 127.0.0.11 valid=10s;
+       server {
+            listen 16380;
+            set $upstream goldenkeydb0000000000001:6379;
+            proxy_pass $upstream;
+            proxy_timeout 3600s;
+       }
+    }
+http: []
+error: null
