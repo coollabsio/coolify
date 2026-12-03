@@ -1,0 +1,97 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [main, next]
+  push:
+    branches: [main, next]
+
+permissions: {}
+
+# No cache-mode here: the trigger default lets pushes to main and next save the
+# Composer cache, and pull requests only restore it.
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  php:
+    name: PHP tests
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.4, the version of the production image
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: "8.4"
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - name: Find the Composer cache directory
+        id: composer
+        run: echo "cache=$(composer config cache-files-dir)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Cache the Composer packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ steps.composer.outputs.cache }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install the Composer packages
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Build the frontend assets that the rendered pages load
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Run the Feature and Unit tests and check them against the known failures
+        env:
+          JUNIT: ${{ runner.temp }}/junit.xml
+        run: |
+          status=0
+          php artisan test --compact --parallel --testsuite=Feature,Unit --log-junit "$JUNIT" || status=$?
+          scripts/test-ratchet --junit "$JUNIT" --exit-code "$status"
+
+      - name: Upload the JUnit report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: junit-php
+          path: ${{ runner.temp }}/junit.xml
+          if-no-files-found: ignore
+
+  js:
+    name: JavaScript tests
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the npm packages and Chromium for the browser tests
+        run: |
+          node --version
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run the JavaScript tests
+        run: npm run test:js
