@@ -338,6 +338,8 @@ class SftpConnection
             proc_close($this->process);
         }
         $this->input = $this->output = $this->process = null;
+        $this->buffer = '';
+        $this->earlyReplies = $this->abandonedRequests = [];
         $this->removePrivateDirectory();
     }
 
@@ -431,6 +433,10 @@ class SftpConnection
         }
 
         $this->presentedHostKey = $this->pinnedHostKey ?? $this->knownHostKey($directory);
+        // ssh is logged in, so it does not need the key or the password program anymore. A killed worker skips
+        // __destruct, and these files must not stay on the disk then. known_hosts stays: a rekey checks the host key again.
+        @unlink($directory.'/identity');
+        @unlink($directory.'/askpass');
     }
 
     /**
@@ -472,7 +478,12 @@ class SftpConnection
         }
         while (true) {
             [$type, $payload] = $this->packet();
-            $replyId = unpack('N', $payload)[1] ?? null;
+            if (strlen($payload) < 4) {
+                $this->disconnect();
+
+                throw new SftpConnectionFailed('The SFTP server sent a reply without a request ID.');
+            }
+            $replyId = unpack('N', $payload)[1];
             $rest = substr($payload, 4);
             if ($replyId === $id) {
                 return [$type, $rest];
@@ -553,7 +564,7 @@ class SftpConnection
 
     private static function statusCode(string $reply): ?int
     {
-        return unpack('N', $reply)[1] ?? null;
+        return strlen($reply) >= 4 ? unpack('N', $reply)[1] : null;
     }
 
     /**
@@ -600,6 +611,9 @@ class SftpConnection
     {
         $length = unpack('N', $this->read(4))[1];
         if ($length < 1 || $length > self::MAX_PACKET_BYTES) {
+            // The rest of the packet stays in the pipe, so the next reply cannot be read anymore.
+            $this->disconnect();
+
             throw new SftpConnectionFailed('The SFTP server sent a packet with an invalid length.');
         }
         $packet = $this->read($length);
@@ -646,7 +660,8 @@ class SftpConnection
         $output = $this->directory !== null ? (string) @file_get_contents($this->directory.'/stderr') : '';
         $error = trim(implode("\n", array_filter(
             preg_split('/\r?\n/', $output),
-            fn (string $line): bool => ! str_starts_with($line, 'Warning: Permanently added'),
+            // "** WARNING: connection is not using a post-quantum key exchange algorithm" and its notes.
+            fn (string $line): bool => ! str_starts_with($line, 'Warning: Permanently added') && ! str_starts_with($line, '** '),
         )));
         $this->disconnect();
         // A server that no longer offers the type of the saved key also changed its host key.

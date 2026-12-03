@@ -247,7 +247,8 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
     }
 
     $file = escapeshellarg($filename);
-    if (instant_remote_process(["test -f {$file} && echo found"], $server, throwError: false) !== 'found') {
+    $size = instant_remote_process(["test -f {$file} && stat -c %s -- {$file}"], $server, throwError: false);
+    if (! is_string($size) || ! ctype_digit($size)) {
         throw new FileNotFoundException($filename);
     }
     $readCommand = $server->isNonRoot() ? parseCommandsByLineForSudo(collect(["cat -- {$file}"]), $server)[0] : "cat -- {$file}";
@@ -270,6 +271,8 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
         proc_close($process);
     }, 200, [
         'Content-Type' => $contentType,
+        // A browser marks a download that ends early (lost connection, failed read) as incomplete.
+        'Content-Length' => $size,
         'Content-Disposition' => 'attachment; filename="'.basename($filename).'"',
     ]);
 }

@@ -69,6 +69,7 @@ it('streams a backup file from the server with the requested content type', func
 
     expect($response->headers->get('content-type'))->toBe('application/gzip')
         ->and($response->headers->get('content-disposition'))->toBe('attachment; filename="archive.tar.gz"')
+        ->and($response->headers->get('content-length'))->toBe('15')
         ->and(downloadedBackup($response))->toBe('backup contents')
         ->and(file_exists($this->stubDir.'/sudo-used'))->toBeFalse();
 });
