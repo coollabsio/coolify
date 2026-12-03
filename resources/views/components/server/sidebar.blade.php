@@ -34,6 +34,7 @@
             'active' => $activeMenu === 'private-key',
             'icon' => 'keys',
             'group' => 'Settings',
+            'warning' => (bool) $server->privateKey?->isWeak(),
         ],
         [
             'label' => 'Cloud Token',

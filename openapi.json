@@ -29501,6 +29501,26 @@
                         "type": "string",
                         "description": "The fingerprint of the private key."
                     },
+                    "key_type": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "ed25519",
+                            "ecdsa",
+                            "rsa",
+                            "dsa"
+                        ],
+                        "description": "The type of the key. Null when the key cannot be loaded."
+                    },
+                    "key_bits": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "The size of the key in bits. Null when the key cannot be loaded."
+                    },
+                    "is_weak": {
+                        "type": "boolean",
+                        "description": "True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys."
+                    },
                     "is_git_related": {
                         "type": "boolean"
                     },

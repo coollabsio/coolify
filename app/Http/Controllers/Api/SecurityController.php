@@ -14,6 +14,13 @@ class SecurityController extends Controller
 {
     private function removeSensitiveData($team)
     {
+        foreach ($team instanceof PrivateKey ? [$team] : $team as $key) {
+            $keyInfo = $key->keyInfo();
+            $key->setAttribute('key_type', data_get($keyInfo, 'type'));
+            $key->setAttribute('key_bits', data_get($keyInfo, 'bits'));
+            $key->setAttribute('is_weak', $key->isWeak($keyInfo));
+        }
+
         if (request()->attributes->get('can_read_sensitive', false) === false) {
             $team->makeHidden([
                 'private_key',
