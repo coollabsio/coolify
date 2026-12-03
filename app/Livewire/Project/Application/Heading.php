@@ -42,6 +42,10 @@ class Heading extends Component
     #[Locked]
     public bool $loadComposeOnOpen = false;
 
+    /** @var array{builds: bool, reasons: array<int, string>}|null */
+    #[Locked]
+    public ?array $restartPlan = null;
+
     public function getListeners()
     {
         return [
@@ -170,19 +174,20 @@ class Heading extends Component
     /**
      * What the Restart button will do, from the same configuration diff that the deployment job uses to skip
      * the build. A restart also builds when the image is no longer on the server, which only the job can see.
-     *
-     * @return array{builds: bool, reasons: array<int, string>}
+     * The diff reads the configuration snapshot of the last deployment, so it loads only when the Restart
+     * dialog opens, not on each status poll.
      */
-    #[Computed]
-    public function restartPlan(): array
+    public function loadRestartPlan(): void
     {
         if ($this->application->build_pack === 'dockerimage') {
-            return ['builds' => false, 'reasons' => []];
+            $this->restartPlan = ['builds' => false, 'reasons' => []];
+
+            return;
         }
 
         $diff = $this->application->pendingDeploymentConfigurationDiff();
 
-        return ['builds' => $diff->requiresBuild(), 'reasons' => $diff->buildReasons()];
+        $this->restartPlan = ['builds' => $diff->requiresBuild(), 'reasons' => $diff->buildReasons()];
     }
 
     #[Computed]

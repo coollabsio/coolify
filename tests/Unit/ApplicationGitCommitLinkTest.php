@@ -134,3 +134,16 @@ it('links full repository URLs of applications with a git source', function (str
         'https://gitlab.com/coollabsio/coolify/commit/abc1234',
     ],
 ]);
+
+it('does not link a commit that is not a SHA', function (?string $commit) {
+    $application = new Application;
+    $application->setRelation('source', null);
+    $application->git_repository = 'https://github.com/coollabsio/coolify.git';
+
+    expect($application->gitCommitLink($commit))->toBeNull();
+})->with([
+    'unresolved branch head' => 'HEAD',
+    'Docker image tag' => '1.27-alpine',
+    'empty' => '',
+    'none' => null,
+]);
