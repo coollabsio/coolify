@@ -8,12 +8,14 @@ use App\Traits\HasSafeStringAttribute;
 use DanHarrin\LivewireRateLimiting\WithRateLimiting;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use phpseclib3\Crypt\DSA;
+use phpseclib3\Crypt\EC;
 use phpseclib3\Crypt\PublicKeyLoader;
 use phpseclib3\Crypt\RSA;
 
@@ -28,6 +30,9 @@ use phpseclib3\Crypt\RSA;
         'private_key' => ['type' => 'string', 'format' => 'private-key'],
         'public_key' => ['type' => 'string', 'description' => 'The public key of the private key.'],
         'fingerprint' => ['type' => 'string', 'description' => 'The fingerprint of the private key.'],
+        'key_type' => ['type' => 'string', 'nullable' => true, 'enum' => ['ed25519', 'ecdsa', 'rsa', 'dsa'], 'description' => 'The type of the key. Null when the key cannot be loaded.'],
+        'key_bits' => ['type' => 'integer', 'nullable' => true, 'description' => 'The size of the key in bits. Null when the key cannot be loaded.'],
+        'is_weak' => ['type' => 'boolean', 'description' => 'True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys.'],
         'is_git_related' => ['type' => 'boolean'],
         'team_id' => ['type' => 'integer'],
         'created_at' => ['type' => 'string'],
@@ -88,6 +93,7 @@ class PrivateKey extends BaseModel
         });
 
         static::saved(function ($key) {
+            Cache::forget(self::weakKeysCacheKey($key->team_id));
             if ($key->wasChanged('private_key')) {
                 try {
                     $key->storeInFileSystem();
@@ -102,6 +108,7 @@ class PrivateKey extends BaseModel
         });
 
         static::deleted(function ($key) {
+            Cache::forget(self::weakKeysCacheKey($key->team_id));
             self::deleteFromStorage($key);
         });
     }
@@ -109,6 +116,60 @@ class PrivateKey extends BaseModel
     public function getPublicKeyAttribute()
     {
         return self::extractPublicKeyFromPrivate($this->private_key) ?? 'Error loading private key';
+    }
+
+    /**
+     * RSA keys below this size give less than 128-bit security.
+     */
+    public const MIN_STRONG_RSA_BITS = 3072;
+
+    /**
+     * @return array{type: 'ed25519'|'ecdsa'|'rsa'|'dsa', bits: int}|null
+     */
+    public function keyInfo(): ?array
+    {
+        try {
+            $key = PublicKeyLoader::loadPrivateKey((string) $this->private_key);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return match (true) {
+            $key instanceof RSA => ['type' => 'rsa', 'bits' => $key->getLength()],
+            $key instanceof DSA => ['type' => 'dsa', 'bits' => $key->getLength()['L']],
+            $key instanceof EC => $key->getCurve() === 'Ed25519'
+                ? ['type' => 'ed25519', 'bits' => 256]
+                : ['type' => 'ecdsa', 'bits' => $key->getLength()],
+            default => null,
+        };
+    }
+
+    /**
+     * Whether the key is too weak for current attacks and should be rotated.
+     */
+    public function isWeak(?array $keyInfo = null): bool
+    {
+        $keyInfo ??= $this->keyInfo();
+
+        return match (data_get($keyInfo, 'type')) {
+            'dsa' => true,
+            'rsa' => $keyInfo['bits'] < self::MIN_STRONG_RSA_BITS,
+            default => false,
+        };
+    }
+
+    /**
+     * Whether the team has a weak key. The sidebars show a warning for it on every page, so the result is cached.
+     */
+    public static function teamHasWeakKeys(int $teamId): bool
+    {
+        return Cache::remember(self::weakKeysCacheKey($teamId), now()->addHour(),
+            fn (): bool => self::where('team_id', $teamId)->get()->contains(fn (self $key): bool => $key->isWeak()));
+    }
+
+    private static function weakKeysCacheKey(?int $teamId): string
+    {
+        return "team:{$teamId}:has-weak-private-keys";
     }
 
     public function getPublicKey()

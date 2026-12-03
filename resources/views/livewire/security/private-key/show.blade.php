@@ -2,6 +2,20 @@
     <div class="relative">
     <form wire:submit="changePrivateKey" class="flex flex-col gap-4"
         wire:loading.class="pointer-events-none opacity-50" wire:target="delete">
+        @php($keyInfo = $private_key->keyInfo())
+        @if ($private_key->isWeak($keyInfo))
+            <x-callout type="warning" title="Weak key">
+                This {{ strtoupper($keyInfo['type']) }} key has {{ $keyInfo['bits'] }} bits. Attackers can break such keys sooner than Ed25519 keys or RSA keys with {{ App\Models\PrivateKey::MIN_STRONG_RSA_BITS }} bits or more.
+                @can('update', $private_key)
+                    @if (($counts['Server'] ?? 0) > 0)
+                        Click <span class="font-semibold">Rotate key</span> to move the servers to a new Ed25519 key.
+                    @endif
+                    @if (array_sum($counts) > ($counts['Server'] ?? 0))
+                        Replace the key in Git apps and applications by hand.
+                    @endif
+                @endcan
+            </x-callout>
+        @endif
         <div class="grid gap-4 lg:grid-cols-2">
             <x-forms.input canGate="update" :canResource="$private_key" id="name" label="Name" required />
             <x-forms.input canGate="update" :canResource="$private_key" id="description" label="Description" />
