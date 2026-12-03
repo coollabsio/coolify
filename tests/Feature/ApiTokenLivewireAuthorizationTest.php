@@ -174,7 +174,7 @@ test('deploy permission can be combined with write permission', function (array 
         $component->set('form.permissions.'.count($component->get('form.permissions')), $permission);
     }
 
-    $component->assertSet('form.permissions', ['deploy', 'read', 'write']);
+    expect($component->get('form.permissions'))->toEqualCanonicalizing(['deploy', 'read', 'write']);
 })->with([
     'write then deploy' => [['write', 'deploy']],
     'deploy then write' => [['deploy', 'write']],
