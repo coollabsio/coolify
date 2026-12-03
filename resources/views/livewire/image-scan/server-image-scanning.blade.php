@@ -71,7 +71,7 @@
                     </x-slot:actions>
                 @endcan
                 @if (! $enabled)
-                    <x-empty size="sm" icon-name="shield-alert" title="Image scanning is off for {{ $server->name }}."
+                    <x-empty size="sm" icon-name="shield-alert" :title="'Image scanning is off for '.$server->name.'.'"
                         description="{{ $costText }}">
                         @cannot('update', $server)
                             <x-slot:actions>
