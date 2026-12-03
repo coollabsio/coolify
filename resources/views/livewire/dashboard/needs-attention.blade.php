@@ -6,7 +6,7 @@
             <div class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                 @foreach ($items as $item)
                     <div wire:key="attention-{{ $item->key }}"
-                        class="flex min-h-14 items-center gap-3 border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
+                        class="flex min-h-14 items-center gap-3 border-t border-neutral-200 px-4 py-2.5 text-[12px] transition-colors first:border-t-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
                         <span class="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded text-neutral-500 dark:text-fg-dim">
                             @if ($item->resource)
                                 <x-resource-logo :resource="$item->resource" icon-class="size-3.5" />
