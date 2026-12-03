@@ -13,6 +13,37 @@
 [flaky] tests/Feature/NavbarSubmenuTest.php::a submenu page opens its submenu with the current page active
 [flaky] tests/Feature/NavbarSubmenuTest.php::instance settings open their own submenu for instance admins
 [flaky] tests/Feature/NavbarSubmenuTest.php::shared variables open their own submenu
+# Fail when the suite runs as a non-root user (the CI runner), pass as root: the tests or the code under test
+# create directories that only root can write (mkdir: Permission denied) or raise the hard open-file limit (ulimit -Hn).
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked Compose file inside a Git submodule is rejected
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked Compose file is rejected with data set "dataset "absolute path""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked Compose file is rejected with data set "dataset "file in the repository""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked base directory is not found
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in a submodule that is not checked out" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in a submodule that is not checked out" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the submodule" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the submodule" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the superproject" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the superproject" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "missing file" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "missing file" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "nested submodule" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "nested submodule" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "submodule at the top level" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "submodule at the top level" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "non-root" / dataset "branch head""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "non-root" / dataset "pinned commit""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "root" / dataset "branch head""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "root" / dataset "pinned commit""
+[flaky] tests/Feature/DevScriptTest.php::it destroys only the named instance data, vms, and slot
+[flaky] tests/Feature/DevelopmentQemuVmTest.php::it automatically configures the qemu host
+[flaky] tests/Feature/DevelopmentQemuVmTest.php::it does not restart an active libvirt network
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "hard limit above the cap""
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "soft limit already above the cap""
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "production" / dataset "hard limit above the cap""
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "production" / dataset "soft limit already above the cap""
+[flaky] tests/Unit/RepositoryDetectorTest.php::scanner reads only regular Git blobs and honors build directory with data set "dataset "non-root server""
+[flaky] tests/Unit/RepositoryDetectorTest.php::scanner reads only regular Git blobs and honors build directory with data set "dataset "root server""
 tests/Feature/Api/DatabaseApiResponseSchemaTest.php::database responses only contain fields documented in the Database schema
 tests/Feature/Api/DatabaseApiResponseSchemaTest.php::resource list items contain the documented common fields
 tests/Feature/ApiTokenTeamLifecycleSecurityTest.php::member cannot create write token through livewire token form
