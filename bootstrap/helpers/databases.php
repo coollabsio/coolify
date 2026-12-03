@@ -1,5 +1,6 @@
 <?php
 
+use App\Helpers\SshMultiplexingHelper;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\EnvironmentVariable;
 use App\Models\S3Storage;
@@ -234,6 +235,10 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
     $foldersToCheck->each(fn ($folder) => deleteEmptyBackupFolder($folder, $server));
 }
 
+/**
+ * Streams a backup file from the server through the server's SSH connection: the same host key check, Cloudflare
+ * tunnel, and sudo rules as every other command on the server.
+ */
 function streamBackupFromServer(Server $server, string $filename, string $contentType): StreamedResponse
 {
     $privateKey = $server->privateKey;
@@ -241,33 +246,28 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
         throw new RuntimeException('Private key not found for this server.');
     }
 
-    $disk = Storage::build([
-        'driver' => 'sftp',
-        'host' => formatHostForUrl($server->ip),
-        'port' => (int) $server->port,
-        'username' => $server->user,
-        'privateKey' => $privateKey->getKeyLocation(),
-        'root' => '/',
-    ]);
-
-    if (! $disk->exists($filename)) {
+    $file = escapeshellarg($filename);
+    if (instant_remote_process(["test -f {$file} && echo found"], $server, throwError: false) !== 'found') {
         throw new FileNotFoundException($filename);
     }
+    $readCommand = $server->isNonRoot() ? parseCommandsByLineForSudo(collect(["cat -- {$file}"]), $server)[0] : "cat -- {$file}";
+    // No timeout: a large backup can take longer than the command timeout to download.
+    $sshCommand = SshMultiplexingHelper::generateSshStdinCommand($server, $readCommand, commandTimeout: 0);
 
-    return new StreamedResponse(function () use ($disk, $filename) {
+    return new StreamedResponse(function () use ($sshCommand) {
         if (ob_get_level()) {
             ob_end_clean();
         }
-        $stream = $disk->readStream($filename);
-        if ($stream === false || is_null($stream)) {
+        $process = proc_open($sshCommand, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        if (! is_resource($process)) {
             abort(500, 'Failed to open stream for the requested file.');
         }
-        while (! feof($stream)) {
-            echo fread($stream, 2048);
+        while (! feof($pipes[1])) {
+            echo fread($pipes[1], 65536);
             flush();
         }
-
-        fclose($stream);
+        fclose($pipes[1]);
+        proc_close($process);
     }, 200, [
         'Content-Type' => $contentType,
         'Content-Disposition' => 'attachment; filename="'.basename($filename).'"',
