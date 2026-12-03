@@ -51,21 +51,24 @@
 
             <x-table.filter :active-count="count($statuses) + count($servers) + count($projects)" reset-action="resetFilters">
                 <span class="{{ $groupLabel }}">Status</span>
-                @foreach ($statusOptions as $option => $optionLabel)
+                @foreach ($statusOptions as $option => $statusOption)
                     @php
                         $selected = in_array($option, $statuses, true);
                     @endphp
                     <button type="button" class="listbox-option" role="option" wire:key="status-option-{{ $option }}"
                         aria-selected="{{ $selected ? 'true' : 'false' }}"
                         wire:click="toggleStatus('{{ $option }}')">
-                        <span>{{ $optionLabel }}</span>
-                        <span class="{{ $checkbox($selected) }}">
-                            @if ($selected)
-                                <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-                                    <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8"
-                                        stroke-linecap="round" stroke-linejoin="round" />
-                                </svg>
-                            @endif
+                        <span class="truncate">{{ $statusOption['label'] }}</span>
+                        <span class="flex shrink-0 items-center gap-2">
+                            <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint">{{ number_format($statusOption['count']) }}</span>
+                            <span class="{{ $checkbox($selected) }}">
+                                @if ($selected)
+                                    <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                                        <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8"
+                                            stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                @endif
+                            </span>
                         </span>
                     </button>
                 @endforeach

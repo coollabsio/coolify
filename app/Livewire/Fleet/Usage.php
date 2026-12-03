@@ -4,11 +4,13 @@ namespace App\Livewire\Fleet;
 
 use App\Models\Server;
 use App\Services\Access\AccessResolver;
+use App\Services\Dashboard\Checks\UsageCheck;
 use App\Services\Dashboard\ServerUsage;
 use App\Services\SentinelMetricsClient;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -19,6 +21,24 @@ use Livewire\Component;
  */
 class Usage extends Component
 {
+    /** The filter options: a server that Coolify cannot use, one with an alert of the Overview, or neither. */
+    public const STATUSES = [
+        'needs_attention' => 'Needs attention',
+        'unreachable' => 'Unreachable',
+        'healthy' => 'Healthy',
+    ];
+
+    #[Url(except: '')]
+    public string $search = '';
+
+    /**
+     * Untyped, like in Backups: a malformed URL or request value must not fail the page.
+     *
+     * @var list<string> Keys of self::STATUSES.
+     */
+    #[Url(except: [])]
+    public $statuses = [];
+
     /**
      * Values read over SSH, keyed by server UUID. A value is null when its read failed.
      *
@@ -34,6 +54,30 @@ class Usage extends Component
     public function boot(): void
     {
         abort_unless(app(AccessResolver::class)->coversWholeTeam(auth()->user(), currentTeam()->id), 403);
+    }
+
+    public function updated(): void
+    {
+        $this->statuses = array_values(array_intersect(
+            array_filter(is_array($this->statuses) ? $this->statuses : [], 'is_string'),
+            array_keys(self::STATUSES),
+        ));
+    }
+
+    public function toggleStatus(string $status): void
+    {
+        if (! array_key_exists($status, self::STATUSES)) {
+            return;
+        }
+
+        $this->statuses = in_array($status, $this->statuses, true)
+            ? array_values(array_diff($this->statuses, [$status]))
+            : [...$this->statuses, $status];
+    }
+
+    public function resetFilters(): void
+    {
+        $this->statuses = [];
     }
 
     public function loadLive(): void
@@ -64,10 +108,30 @@ class Usage extends Component
 
     public function render(): View
     {
+        $this->updated();
         $user = auth()->user();
+        $check = app(UsageCheck::class);
+        $search = mb_strtolower(trim($this->search));
+        $servers = $this->servers()->map(fn (Server $server): array => [
+            'server' => $server,
+            'status' => match (true) {
+                ! ServerUsage::state($server)['connected'] => 'unreachable',
+                $check->serverItems($server) !== [] => 'needs_attention',
+                default => 'healthy',
+            },
+        ]);
+        $inSearch = $servers->filter(fn (array $entry): bool => $search === ''
+            || str_contains(mb_strtolower($entry['server']->name), $search)
+            || str_contains(mb_strtolower((string) $entry['server']->ip), $search));
+        $shown = $this->statuses === []
+            ? $inSearch
+            : $inSearch->filter(fn (array $entry): bool => in_array($entry['status'], $this->statuses, true));
 
         return view('livewire.fleet.usage', [
-            'rows' => $this->servers()->map(function (Server $server) use ($user): array {
+            'statusCounts' => $inSearch->countBy('status'),
+            'hasServers' => $servers->isNotEmpty(),
+            'rows' => $shown->values()->map(function (array $entry) use ($user): array {
+                $server = $entry['server'];
                 $metrics = $this->readsMetrics($server);
                 $pushedSummary = $metrics ? ServerUsage::summary($server) : null;
                 $pushedHostUsage = $metrics ? ServerUsage::hostUsage($server) : null;

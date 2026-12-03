@@ -42,15 +42,23 @@ final class UsageCheck implements CheckProvider
     {
         return Server::query()->where('team_id', $team->id)->with('settings')->orderBy('name')->get()
             ->reject(fn (Server $server): bool => $server->isTransferredAway())
-            ->flatMap(function (Server $server): array {
-                $connection = $this->connectionItem($server);
-                if ($connection !== null) {
-                    return [$connection];
-                }
-
-                return array_filter([$this->diskItem($server), ...$this->busyItems($server)]);
-            })
+            ->flatMap(fn (Server $server): array => $this->serverItems($server))
             ->values();
+    }
+
+    /**
+     * The attention items of one server. The Usage tab filters its servers with them.
+     *
+     * @return array<int, AttentionItem>
+     */
+    public function serverItems(Server $server): array
+    {
+        $connection = $this->connectionItem($server);
+        if ($connection !== null) {
+            return [$connection];
+        }
+
+        return array_values(array_filter([$this->diskItem($server), ...$this->busyItems($server)]));
     }
 
     /** A disabled server or one without an IP is intended, so only a lost connection is reported. */

@@ -1,4 +1,8 @@
 @php
+    $checkbox = fn (bool $selected) => $selected
+        ? 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
+        : 'flex size-4 shrink-0 items-center justify-center rounded-[5px] border border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]';
+    $groupLabel = 'px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-fg-faint';
     $muted = 'text-[11px] text-neutral-500 dark:text-fg-faint';
     $link = 'text-[12px] font-medium text-neutral-800 underline decoration-neutral-400/40 underline-offset-4 transition-colors hover:text-neutral-950 hover:decoration-current dark:text-fg dark:decoration-white/25 dark:hover:decoration-current';
     $dot = [
@@ -31,9 +35,45 @@
 
     <div wire:init="loadLive"
         class="min-w-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
-        @if ($rows->isEmpty())
+        @if ($hasServers)
+            <x-table.toolbar class="border-b border-neutral-200 p-3 dark:border-white/[0.08]">
+                <x-slot:search>
+                    <x-table.search placeholder="Search by name or IP" loading-target="search"
+                        wire:model.live.debounce.300ms="search" />
+                </x-slot:search>
+
+                <x-table.filter :active-count="count($statuses)" reset-action="resetFilters">
+                    <span class="{{ $groupLabel }}">Status</span>
+                    @foreach (\App\Livewire\Fleet\Usage::STATUSES as $option => $label)
+                        @php
+                            $selected = in_array($option, $statuses, true);
+                        @endphp
+                        <button type="button" class="listbox-option" role="option" wire:key="status-option-{{ $option }}"
+                            aria-selected="{{ $selected ? 'true' : 'false' }}"
+                            wire:click="toggleStatus('{{ $option }}')">
+                            <span class="truncate">{{ $label }}</span>
+                            <span class="flex shrink-0 items-center gap-2">
+                                <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint">{{ number_format($statusCounts[$option] ?? 0) }}</span>
+                                <span class="{{ $checkbox($selected) }}">
+                                    @if ($selected)
+                                        <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                                            <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor" stroke-width="1.8"
+                                                stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                    @endif
+                                </span>
+                            </span>
+                        </button>
+                    @endforeach
+                </x-table.filter>
+            </x-table.toolbar>
+        @endif
+
+        @if (! $hasServers)
             <x-empty size="sm" icon-name="servers" title="No servers yet"
                 description="Servers of your team show here with their CPU, memory, and disk usage." />
+        @elseif ($rows->isEmpty())
+            <x-empty size="sm" title="No matching servers" description="Try other filters, or reset them." />
         @else
             <div class="data-table">
                 <div class="data-table-header usage-fleet-grid">
