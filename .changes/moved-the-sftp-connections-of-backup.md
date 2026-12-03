@@ -1,0 +1,6 @@
+---
+type: security
+---
+Moved the SFTP connections of backup storages to the OpenSSH client, which uses a post-quantum key exchange
+
+- Connection tests, backup downloads through Coolify, and the deletion of old backups use `mlkem768x25519-sha256` or `sntrup761x25519-sha512` when the SFTP server supports it
