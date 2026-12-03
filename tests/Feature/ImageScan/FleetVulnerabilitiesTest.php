@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Dashboard;
+use App\Livewire\Dashboard\NeedsAttention;
 use App\Livewire\GlobalSearch;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Models\Application;
@@ -620,30 +620,23 @@ describe('markers', function () {
 });
 
 describe('dashboard and search', function () {
-    it('shows the dashboard callout only for resources that need an update now', function () {
+    it('lists only the resources that need an update now under Needs attention', function () {
         $this->actingAs($this->admin);
         session(['currentTeam' => $this->team]);
         fleetScan(fleetApplication('available-app'), 'update_available');
         fleetScan(fleetApplication('nofix-app'), 'no_fix');
 
-        Livewire::test(Dashboard::class)->assertDontSee('a security update now.');
+        Livewire::test(NeedsAttention::class)->assertDontSee('An image needs a security update now');
 
-        $scan = fleetScan(fleetApplication('now-app'), 'update_now');
+        fleetScan(fleetApplication('now-app'), 'update_now');
 
         $now = Application::query()->where('name', 'now-app')->firstOrFail();
-        Livewire::test(Dashboard::class)
-            ->assertSee('1 resource needs a security update now.')
-            ->assertSee('Review')
-            ->assertSeeHtml($now->uuid)
-            ->assertSeeHtml('coolify.image-scan.dashboard-update-now-dismissed.'.$this->team->id)
-            ->assertSeeHtml('href="'.e(route('vulnerabilities', ['statuses' => ['update_now']])).'"');
-
-        fleetScan(fleetApplication('other-now-app'), 'update_now');
-
-        Livewire::test(Dashboard::class)->assertSee('2 resources need a security update now.');
-
-        expect(Dashboard::securityCalloutTitle(1))->toBe('1 resource needs a security update now.')
-            ->and(Dashboard::securityCalloutTitle(3))->toBe('3 resources need a security update now.');
+        Livewire::test(NeedsAttention::class)
+            ->assertSee('An image needs a security update now')
+            ->assertSee('now-app')
+            ->assertSeeHtml(e(TeamVulnerabilities::vulnerabilitiesUrl($now)))
+            ->assertDontSee('available-app')
+            ->assertDontSee('nofix-app');
     });
 
     it('offers the Security page and a search for a vulnerability ID', function () {

@@ -8,3 +8,4 @@ type: added
 - The image scanning page is now the `Vulnerabilities` tab of the dashboard, under `Dashboard` > `Vulnerabilities`, and no longer has its own menu item
 - The `Overview` tab of the dashboard lists critical and high findings under `Needs attention`, for team admins
 - Each tab shows the number of its items that need attention
+- Images to update now show under `Needs attention` for every user who can see the resource, in place of the red callout at the top of the dashboard

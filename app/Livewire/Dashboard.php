@@ -8,7 +8,6 @@ use App\Models\Server;
 use App\Models\Star;
 use App\Models\TeamInvitation;
 use App\Services\Access\AccessResolver;
-use App\Services\ImageScan\TeamVulnerabilities;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Collection;
@@ -37,14 +36,6 @@ class Dashboard extends Component
     #[Locked]
     public bool $showsTeamSections = true;
 
-    /**
-     * UUIDs of the resources the user can see that need a security update now (update_now).
-     *
-     * @var list<string>
-     */
-    #[Locked]
-    public array $securityUpdateNow = [];
-
     public function mount()
     {
         $this->showsTeamSections = app(AccessResolver::class)->coversWholeTeam(auth()->user(), currentTeam()->id);
@@ -55,7 +46,6 @@ class Dashboard extends Component
             return;
         }
 
-        $this->securityUpdateNow = TeamVulnerabilities::updateNowResources(currentTeam()->id);
         $this->privateKeys = $this->showsTeamSections ? PrivateKey::ownedByCurrentTeamCached() : collect();
         $this->servers = $this->showsTeamSections ? Server::ownedByCurrentTeamCached() : collect();
     }
@@ -196,16 +186,6 @@ class Dashboard extends Component
         [$column, $direction] = array_pad(explode('-', $sort, 2), 2, null);
 
         return in_array($column, $columns, true) && in_array($direction, ['asc', 'desc'], true);
-    }
-
-    /**
-     * "1 resource needs a security update now." / "3 resources need a security update now."
-     */
-    public static function securityCalloutTitle(int $count): string
-    {
-        return $count === 1
-            ? '1 resource needs a security update now.'
-            : "{$count} resources need a security update now.";
     }
 
     /**

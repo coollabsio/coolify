@@ -25,6 +25,9 @@ use Illuminate\Support\Collection;
  */
 final class TeamSecurity
 {
+    /** Key prefix of the findings for images to update now. The dashboard lists them through VulnerabilitiesCheck. */
+    public const UPDATE_NOW_KEY_PREFIX = 'resource-update-now-';
+
     /** A patch check older than this is out of date. */
     private const PATCH_CHECK_MAX_AGE_DAYS = 7;
 
@@ -282,7 +285,7 @@ final class TeamSecurity
     {
         return TeamVulnerabilities::updateNowResourceModels($team->id)
             ->map(fn (Model $resource): array => self::finding(
-                key: 'resource-update-now-'.$resource->getAttribute('uuid'),
+                key: self::UPDATE_NOW_KEY_PREFIX.$resource->getAttribute('uuid'),
                 severity: SecurityFindingSeverity::High,
                 category: 'resource',
                 title: 'An image needs a security update now',

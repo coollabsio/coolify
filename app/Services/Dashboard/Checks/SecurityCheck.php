@@ -13,6 +13,7 @@ use Illuminate\Support\Collection;
 
 /**
  * The security findings of the team (TeamSecurity). Admin data: only admins and owners with access to the whole team.
+ * Images to update now are left to VulnerabilitiesCheck, so they show once and also to members.
  */
 final class SecurityCheck implements CheckProvider
 {
@@ -40,6 +41,8 @@ final class SecurityCheck implements CheckProvider
     {
         return TeamSecurity::load($team)->findings
             ->filter(fn (array $finding): bool => in_array($finding['severity'], SecurityFindingSeverity::needsAttention(), true))
+            // VulnerabilitiesCheck lists them, also for members.
+            ->reject(fn (array $finding): bool => str_starts_with($finding['key'], TeamSecurity::UPDATE_NOW_KEY_PREFIX))
             ->map(fn (array $finding): AttentionItem => new AttentionItem(
                 key: 'security-'.$finding['key'],
                 urgency: $finding['severity'] === SecurityFindingSeverity::Critical ? 0 : 1,
