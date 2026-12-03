@@ -285,7 +285,7 @@ class Patches extends Component
             if (! ConfigureAutomaticSecurityUpdates::supportFor($packageManager)) {
                 throw new \Exception('The update log is available only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.');
             }
-            $output = trim((string) instant_remote_process([ConfigureAutomaticSecurityUpdates::logCommand($packageManager)], $this->server, throwError: false));
+            $output = trim((string) instant_remote_process([ConfigureAutomaticSecurityUpdates::logCommand($packageManager)], $this->server));
             $this->automaticUpdatesLog = $output === '' ? 'The server returned no log output.' : $output;
         } catch (\Throwable $e) {
             return handleError($e, $this);
