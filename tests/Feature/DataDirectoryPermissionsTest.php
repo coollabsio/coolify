@@ -104,6 +104,14 @@ it('queues closing the data directory only for servers with the root SSH user th
     Queue::assertNotPushed(CloseServerDataDirectoryJob::class, fn ($job) => $job->server->is($nonRoot) || $job->server->is($transferred));
 });
 
+it('lists the servers without queuing jobs in a dry run', function () {
+    $this->artisan('servers:close-data-directory', ['--dry-run' => true])
+        ->expectsOutputToContain($this->server->uuid)
+        ->assertSuccessful();
+
+    Queue::assertNotPushed(CloseServerDataDirectoryJob::class);
+});
+
 it('closes the data directory of a reachable server in the queued job', function (bool $reachable) {
     $this->server->settings->update(['is_reachable' => $reachable]);
 

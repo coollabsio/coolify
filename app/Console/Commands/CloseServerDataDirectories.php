@@ -12,22 +12,29 @@ use Illuminate\Console\Command;
  */
 class CloseServerDataDirectories extends Command
 {
-    protected $signature = 'servers:close-data-directory';
+    protected $signature = 'servers:close-data-directory {--dry-run : List the servers without queuing jobs}';
 
     protected $description = 'Queue closing /data/coolify to other users on every server with the root SSH user';
 
     public function handle(): int
     {
-        $queued = 0;
-        Server::query()->chunkById(100, function ($servers) use (&$queued) {
+        $dryRun = (bool) $this->option('dry-run');
+        $count = 0;
+        Server::query()->chunkById(100, function ($servers) use (&$count, $dryRun) {
             $servers
                 ->reject(fn (Server $server) => $server->isTransferredAway() || $server->isNonRoot())
-                ->each(function (Server $server) use (&$queued) {
-                    CloseServerDataDirectoryJob::dispatch($server);
-                    $queued++;
+                ->each(function (Server $server) use (&$count, $dryRun) {
+                    if ($dryRun) {
+                        $this->line("{$server->uuid} {$server->name} ({$server->ip})");
+                    } else {
+                        CloseServerDataDirectoryJob::dispatch($server);
+                    }
+                    $count++;
                 });
         });
-        $this->info("Queued closing the data directory on {$queued} servers.");
+        $this->info($dryRun
+            ? "Dry run: would queue closing the data directory on {$count} servers."
+            : "Queued closing the data directory on {$count} servers.");
 
         return self::SUCCESS;
     }
