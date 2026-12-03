@@ -50,7 +50,7 @@ function knownHostsTestCheckGitJob(Application $stored, ApplicationDeploymentQue
     };
     $application->setRawAttributes($stored->getAttributes(), true);
     $application->exists = true;
-    $application->setRelation('settings', (object) ['include_source_commit_in_build' => false, 'use_build_secrets' => false]);
+    $application->setRelation('settings', (object) ['include_source_commit_in_build' => false, 'use_build_secrets' => false, 'is_container_label_readonly_enabled' => true]);
     $application->setRelation('private_key', null);
     foreach (['application' => $application, 'application_deployment_queue' => $queue, 'deployment_uuid' => 'test', 'pull_request_id' => 0, 'commit' => 'HEAD', 'rollback' => false, 'git_type' => 'other', 'branch' => 'main', 'saved_outputs' => collect()] as $name => $value) {
         (new ReflectionProperty(ApplicationDeploymentJob::class, $name))->setValue($job, $value);
