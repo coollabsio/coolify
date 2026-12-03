@@ -224,6 +224,20 @@
                         @endif
                     </div>
 
+                    @if ($autoUpdatesSupported)
+                        <div class="flex flex-col gap-2">
+                            <div class="flex items-center gap-2">
+                                <x-forms.button type="button" wire:click="loadAutomaticUpdatesLog">
+                                    {{ $automaticUpdatesLog === null ? 'Show update log' : 'Reload update log' }}
+                                </x-forms.button>
+                                <x-helper helper="Shows the last and the next run of the automatic updates, and the log of the last runs on the server. Use it to check that security updates are installed." />
+                            </div>
+                            @if ($automaticUpdatesLog !== null)
+                                <pre class="max-h-96 overflow-auto rounded-lg bg-white p-4 font-mono text-xs leading-5 text-neutral-700 ring-1 ring-neutral-200 dark:bg-neutral-950 dark:text-neutral-300 dark:ring-white/[0.08]">{{ $automaticUpdatesLog }}</pre>
+                            @endif
+                        </div>
+                    @endif
+
                     <x-callout type="info" title="Supported package managers">
                         Automated package discovery currently supports apk, apt, dnf, pacman, and zypper. Automatic
                         security updates are available for apt and dnf (Debian, Ubuntu, and RHEL family)@if ($packageManager && ! $autoUpdatesSupported); this server uses {{ $packageManager }}@endif.
