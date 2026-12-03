@@ -396,7 +396,7 @@ class ServerPatchCheck extends CustomEmailNotification
         $otherUpdates = max(0, ($this->patchData['total_updates'] ?? 0) - $securityUpdates);
         $lines = "• Security Updates: {$securityUpdates}\n• Other Updates: {$otherUpdates}\n";
         if (($time = $this->automaticSecurityUpdatesTime()) !== null) {
-            $lines .= "• Automatic security updates are on: security updates are installed every day at {$time} (server time). Other updates are not installed automatically.\n";
+            $lines .= "• Automatic security updates are configured to install security updates every day at {$time} (server time). Other updates are not installed automatically.\n";
         }
 
         return $lines;
