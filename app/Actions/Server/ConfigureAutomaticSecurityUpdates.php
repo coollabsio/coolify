@@ -87,7 +87,7 @@ class ConfigureAutomaticSecurityUpdates
                 .' && echo '.base64_encode(self::aptConfig()).' | base64 -d | cmp -s - '.self::APT_CONFIG_FILE
                 ." && echo {$timerDropIn} | base64 -d | cmp -s - ".self::APT_TIMER_DROP_IN_DIRECTORY.'/coolify.conf'
                 .' && echo '.base64_encode(self::serviceDropIn()).' | base64 -d | cmp -s - '.self::APT_SERVICE_DROP_IN_DIRECTORY.'/coolify.conf'
-                ." && systemctl is-enabled --quiet apt-daily.timer apt-daily-upgrade.timer; then echo CONFIGURED=yes; else echo CONFIGURED=no; fi'",
+                ." && systemctl is-enabled --quiet apt-daily.timer && systemctl is-enabled --quiet apt-daily-upgrade.timer; then echo CONFIGURED=yes; else echo CONFIGURED=no; fi'",
             'dnf' => "sh -c '".self::dnfTimerSelection()
                 .'if grep -qx "upgrade_type = security" '.self::DNF_CONFIG_FILE.' 2>/dev/null'
                 .' && grep -qx "apply_updates = yes" '.self::DNF_CONFIG_FILE
