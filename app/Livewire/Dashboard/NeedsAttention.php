@@ -32,8 +32,22 @@ class NeedsAttention extends Component
 
         return $checks->visible(auth()->user(), $team)
             ->flatMap(fn (CheckProvider $provider): Collection => $checks->attention($provider, $team))
-            ->sort(fn (AttentionItem $a, AttentionItem $b): int => ($a->urgency <=> $b->urgency) ?: strnatcasecmp($a->title, $b->title))
+            ->sort(fn (AttentionItem $a, AttentionItem $b): int => ($a->urgency <=> $b->urgency)
+                ?: (self::badgeRank($a) <=> self::badgeRank($b))
+                ?: strnatcasecmp($a->title, $b->title))
             ->take(self::ITEM_LIMIT)
             ->values();
+    }
+
+    /**
+     * Red badges before yellow ones at the same urgency.
+     */
+    private static function badgeRank(AttentionItem $item): int
+    {
+        return match ($item->badgeType) {
+            'error' => 0,
+            'warning' => 1,
+            default => 2,
+        };
     }
 }
