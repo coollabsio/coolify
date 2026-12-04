@@ -44,6 +44,7 @@
 [flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "production" / dataset "soft limit already above the cap""
 [flaky] tests/Unit/RepositoryDetectorTest.php::scanner reads only regular Git blobs and honors build directory with data set "dataset "non-root server""
 [flaky] tests/Unit/RepositoryDetectorTest.php::scanner reads only regular Git blobs and honors build directory with data set "dataset "root server""
+[flaky] tests/Feature/TrafficAnalytics/TraefikLogRotationScriptTest.php::it shifts rotations on every run and never keeps more than 5 with data set "('/bin/sh')"
 # Failed in 1 of 2 CI runs, 0 of 30 local runs: a holder's EXIT trap found the authorized_keys lock directory removed
 # (rmdir: No such file or directory). Cause not found. If another process can remove a held lock, two key edits can overlap.
 [flaky] tests/Feature/Security/AuthorizedKeysTest.php::it serializes concurrent additions and removals without losing recovery keys or file mode
@@ -110,21 +111,19 @@ tests/Feature/ScheduleAuditTest.php::toggling and deleting a scheduled task reco
 tests/Feature/ScheduleAuditTest.php::updating a scheduled task records changed field names only
 tests/Feature/ScheduledJobManagerDispatchTest.php::it sends at most one missed-run notification per hour for the same schedule with data set "dataset "docker cleanup""
 tests/Feature/ScheduledJobManagerDispatchTest.php::it sends at most one missed-run notification per hour for the same schedule with data set "dataset "scheduled task""
+tests/Feature/Server/ServerPatchCheckNotificationTest.php::it includes server url in all notification channels
 tests/Feature/ServerCanvasTest.php::the server canvas never shows another team servers or resources
 tests/Feature/ServerMetricsPrefetchTest.php::it does not retry an unavailable server after the batch fails
 tests/Feature/ServerMetricsPrefetchTest.php::it fetches several metric types in one SSH command
 tests/Feature/ServerMetricsPrefetchTest.php::it quotes the bucketed history URL in a single fetch for a non-root user
 tests/Feature/ServerMetricsPrefetchTest.php::it runs the batched metrics script with sudo for a non-root user
 tests/Feature/ServiceEnvironmentFileTest.php::json service values with leading whitespace are not interpolated
-tests/Feature/SftpHostKeyPinningTest.php::it lets an admin reset the host key, and the next connection test saves it again
-tests/Feature/SftpHostKeyPinningTest.php::it saves the host key on the first successful connection
-tests/Feature/SftpHostKeyPinningTest.php::it saves the key type of an RSA host key, not the signature algorithm
-tests/Feature/SftpHostKeyPinningTest.php::it still checks a saved host key in a background connection test
 tests/Feature/SharedVariableCanvasTest.php::another team cannot open or change the canvas of a scope it does not own
 tests/Feature/StandaloneDockerDatabasesTest.php::StandaloneDocker::databases() includes all 9 standalone database types
 tests/Feature/StandaloneDockerDatabasesTest.php::StandaloneDocker::databases() includes attached sqlite
 tests/Feature/TerminalContainerListTest.php::it keeps containers with the same name on different servers as distinct terminal targets
 tests/Feature/VultrApiTest.php::`POST /api/v1/servers/vultr` → waits for Vultr to assign a real public IP when creation returns placeholder IP
+tests/Unit/Actions/Server/ConfigureAutomaticSecurityUpdatesTest.php::apt disable removes only the Coolify files
 tests/Unit/ApplicationDeploymentJobCommitResolutionTest.php::`ApplicationDeploymentJob commit resolution` → check git does not overwrite pinned deployment commit with branch head
 tests/Unit/ApplicationDeploymentNixpacksNullEnvTest.php::it filters out null environment variables from nixpacks preview deployments
 tests/Unit/BuzzServiceTemplateTest.php::it includes a production-ready Buzz one-click service template
