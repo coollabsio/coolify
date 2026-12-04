@@ -61,7 +61,16 @@ type Api = {
     withAbility(ability: Ability): Promise<ApiClient>;
 };
 
-export const test = base.extend<{ api: Api; name: (label: string) => string }, { suite: SuiteState; validator: OpenApiValidator }>({
+export type NewProject = { uuid: string; name: string };
+
+type TestFixtures = {
+    api: Api;
+    name: (label: string) => string;
+    /** Creates a project with the root token, and deletes it after the test. */
+    newProject: (label: string) => Promise<NewProject>;
+};
+
+export const test = base.extend<TestFixtures, { suite: SuiteState; validator: OpenApiValidator }>({
     suite: [async ({}, use) => use(readState()), { scope: 'worker' }],
 
     validator: [
@@ -110,6 +119,22 @@ export const test = base.extend<{ api: Api; name: (label: string) => string }, {
         });
 
         await Promise.all(contexts.map((context) => context.dispose()));
+    },
+
+    newProject: async ({ api, name }, use) => {
+        const root = await api.root();
+        const created: string[] = [];
+        await use(async (label) => {
+            const projectName = name(label);
+            const response = await root.post<{ uuid: string }>('projects', { data: { name: projectName } });
+            expect(response.status, JSON.stringify(response.body)).toBe(201);
+            created.push(response.body.uuid);
+            return { uuid: response.body.uuid, name: projectName };
+        });
+        // A test can delete its project itself, so a 404 is fine here.
+        for (const uuid of created) {
+            expect([200, 404]).toContain((await root.delete(`projects/${uuid}`)).status);
+        }
     },
 });
 
