@@ -859,6 +859,14 @@ deployment, and a foldable Recent deployments panel at the bottom left (active, 
 recent; a row shows its card, the status opens the deployment). Communicate server health with
 the shared status badge.
 
+Fleet-wide topics (Security, Vulnerabilities, Backups) are tabs of the
+dashboard under `/dashboard/<topic>`, not sidebar items. Every tab page, the
+Overview, and the dashboard canvas start with `<livewire:dashboard.tabs>`: an
+in-flow segmented row of `app-tab` pills with the number of urgent items after
+each label. Each topic is a check provider in
+`App\Services\Dashboard\CheckProviders`. The Overview merges the urgent items
+of all providers into one "Needs attention" list, one row shape for all.
+
 ### Top-level dashboard destinations
 
 Every page opened directly from the main sidebar uses the same compact content

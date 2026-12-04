@@ -43,14 +43,12 @@ beforeEach(function () {
     ]);
 });
 
-it('shows dashboard with projects and servers after login', function () {
+it('shows dashboard with servers after login', function () {
     loginAndSkipBoarding();
 
     $page = visit('/dashboard');
 
     $page->assertSee('Dashboard')
-        ->assertSee('Core Project Alpha')
-        ->assertSee('Core Project Beta')
         ->assertSee('localhost')
         ->assertSee('remote-web')
         ->screenshot(filename: 'core-dashboard');

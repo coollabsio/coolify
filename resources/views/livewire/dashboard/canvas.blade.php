@@ -2,6 +2,10 @@
     <x-slot:title>
         Dashboard > Canvas | Coolify
     </x-slot>
+    {{-- Same inset as the content of the other pages. --}}
+    <div class="shrink-0 px-5 pt-4 pb-3 sm:px-8 lg:px-10">
+        <livewire:dashboard.tabs active="overview" />
+    </div>
     {{-- data-poll: deployments start without a broadcast event, so the canvas reloads while it is open. --}}
     <div data-environment-canvas data-endpoint="/dashboard/canvas" data-poll="5"
         data-team="{{ $teamId }}" data-user="{{ auth()->id() }}" class="relative min-h-0 flex-1" wire:ignore>

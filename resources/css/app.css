@@ -4004,6 +4004,81 @@ input[type="search"]::-webkit-search-results-decoration {
     }
 }
 
+.backups-fleet-grid {
+    grid-template-columns: minmax(12rem, 1.6fr) minmax(7rem, 0.9fr) 8rem 7.5rem 5.5rem 5.5rem 7rem;
+}
+
+@media (max-width: 1023px) {
+    .backups-fleet-grid {
+        grid-template-columns: minmax(10rem, 1.5fr) 8rem 7.5rem 7rem;
+    }
+
+    .backups-fleet-grid > .backups-fleet-secondary {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .backups-fleet-grid {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 0.375rem;
+    }
+
+    .backups-fleet-grid > .backups-fleet-tertiary {
+        display: none;
+    }
+}
+
+.usage-fleet-grid {
+    grid-template-columns: minmax(12rem, 1.6fr) repeat(3, minmax(8rem, 1fr)) 7rem 7.5rem;
+}
+
+@media (max-width: 1023px) {
+    .usage-fleet-grid {
+        grid-template-columns: minmax(10rem, 1.4fr) repeat(3, minmax(6.5rem, 1fr)) 6rem;
+    }
+
+    .usage-fleet-grid > .usage-fleet-secondary {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .usage-fleet-grid {
+        grid-template-columns: minmax(0, 1fr) repeat(3, minmax(4.5rem, auto));
+        row-gap: 0.375rem;
+    }
+
+    .usage-fleet-grid > .usage-fleet-tertiary {
+        display: none;
+    }
+}
+
+.security-fleet-grid {
+    grid-template-columns: 6.5rem minmax(14rem, 2fr) minmax(8rem, 1fr) 6rem 7.5rem;
+}
+
+@media (max-width: 1023px) {
+    .security-fleet-grid {
+        grid-template-columns: 6.5rem minmax(10rem, 1.6fr) minmax(7rem, 1fr) 7rem;
+    }
+
+    .security-fleet-grid > .security-fleet-secondary {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .security-fleet-grid {
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 0.375rem;
+    }
+
+    .security-fleet-grid > .security-fleet-tertiary {
+        display: none;
+    }
+}
+
 .fleet-servers-table-grid {
     grid-template-columns: minmax(9rem, 1.4fr) 8rem 8rem 8rem 5rem 8rem 5.5rem;
 }

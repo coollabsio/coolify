@@ -6,6 +6,8 @@ use App\Events\SentinelSynchronized;
 use App\Jobs\CheckAndStartSentinelJob;
 use App\Jobs\PushServerUpdateJob;
 use App\Models\Server;
+use App\Services\Dashboard\ServerUsage;
+use App\Services\SentinelMetricsClient;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
@@ -50,10 +52,46 @@ class ProcessSentinelReport
             SentinelSynchronized::dispatch($server);
         }
 
+        $this->rememberUsage($server, $data);
+
         $this->updateSentinelIfOutdated($server, $version);
 
         if ($this->shouldDispatchUpdate($server, $data)) {
             PushServerUpdateJob::dispatch($server, $data);
+        }
+    }
+
+    /**
+     * Stores the disk usage, the host summary, and the host usage of the last hour of every report for the dashboard.
+     * PushServerUpdateJob runs only when the containers change, which is too seldom for these values. Older Sentinels
+     * send no `summary` or `host_usage`, and Sentinel sends null when it could not read its store. Each value is stored
+     * on its own, and a malformed value or a failed cache write must not fail the report.
+     */
+    private function rememberUsage(Server $server, array $data): void
+    {
+        $disk = data_get($data, 'filesystem_usage_root.used_percentage');
+        if (is_numeric($disk)) {
+            try {
+                ServerUsage::rememberDisk($server, $disk);
+            } catch (\Throwable) {
+            }
+        }
+
+        // The dashboard reads the server over SSH instead of a value that is missing or failed to parse.
+        $summary = data_get($data, 'summary');
+        if (is_array($summary)) {
+            try {
+                ServerUsage::rememberSummary($server, SentinelMetricsClient::parseSummary($summary));
+            } catch (\Throwable) {
+            }
+        }
+
+        $hostUsage = data_get($data, 'host_usage');
+        if (is_array($hostUsage)) {
+            try {
+                ServerUsage::rememberHostUsage($server, SentinelMetricsClient::parseHostUsage($hostUsage));
+            } catch (\Throwable) {
+            }
         }
     }
 
