@@ -1364,7 +1364,7 @@ test('transfer keeps whether a volume is an existing Docker volume', function ()
 test('transfer keeps the link between an application volume and its sqlite database', function () {
     $sqlite = StandaloneSqlite::create([
         'name' => 'app-sqlite',
-        'image' => 'peakimages/sqlite:3.54.1-v0.3.0',
+        'image' => 'peakimages/sqlite:3.54.1-v0.4.0',
         'environment_id' => $this->environment->id,
         'destination_id' => $this->destination->id,
         'destination_type' => $this->destination->getMorphClass(),
