@@ -10,7 +10,7 @@ ARG POSTGRES_VERSION=18
 # https://nginx.org/en/linux_packages.html
 ARG NGINX_VERSION=1.31.10-r1
 # https://hub.docker.com/r/peakimages/aube/tags?name=node26
-ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.0-node26-v0.1.0@sha256:77780eeb44d92b07585af01d089b678e2410b513014d0d136749d91dc7aa4e31
+ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.3-node26-v0.2.0@sha256:1ed46620b7ed93a3295df72bee3041226fe2a70cae00e218c0a2ebebd3c51377
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
 
