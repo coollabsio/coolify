@@ -18,7 +18,12 @@ class SftpPacketReader
 
     public function uint64(): int
     {
-        return unpack('J', $this->take(8))[1];
+        $value = unpack('J', $this->take(8))[1];
+        if ($value < 0) {
+            throw new SftpConnectionFailed('The SFTP server sent a value that is too large.');
+        }
+
+        return $value;
     }
 
     public function string(): string

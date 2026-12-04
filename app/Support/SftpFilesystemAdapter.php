@@ -40,7 +40,7 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
     public function fileExists(string $path): bool
     {
         try {
-            return ($this->connection->stat($this->location($path))['type'] ?? null) === 'file';
+            return $this->type($this->location($path)) === 'file';
         } catch (Throwable $exception) {
             throw UnableToCheckExistence::forLocation($path, $exception);
         }
@@ -49,7 +49,7 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
     public function directoryExists(string $path): bool
     {
         try {
-            return ($this->connection->stat($this->location($path))['type'] ?? null) === 'directory';
+            return $this->type($this->location($path)) === 'directory';
         } catch (Throwable $exception) {
             throw UnableToCheckExistence::forLocation($path, $exception);
         }
@@ -58,10 +58,13 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
     public function write(string $path, string $contents, Config $config): void
     {
         $stream = fopen('php://temp', 'w+b');
-        fwrite($stream, $contents);
-        rewind($stream);
 
         try {
+            // php://temp moves to a disk file above 2 MB. A full disk must not upload a part of the contents.
+            if (fwrite($stream, $contents) !== strlen($contents)) {
+                throw UnableToWriteFile::atLocation($path, 'Could not stage the contents in a temporary file.');
+            }
+            rewind($stream);
             $this->writeStream($path, $stream, $config);
         } finally {
             fclose($stream);
@@ -69,10 +72,14 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
     }
 
     /**
-     * The error has the SFTP status of the server, for example "SSH_FX_PERMISSION_DENIED".
+     * The error has the SFTP status of the server, for example "SSH_FX_PERMISSION_DENIED". An explicit visibility is
+     * refused before the upload, because the server and not the request sets the mode of the new file.
      */
     public function writeStream(string $path, $contents, Config $config): void
     {
+        if ($config->get(Config::OPTION_VISIBILITY) !== null) {
+            throw UnableToWriteFile::atLocation($path, 'SFTP storages do not support visibility.');
+        }
         $location = $this->location($path);
 
         try {
@@ -285,12 +292,36 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
     }
 
     /**
+     * The type of the entry, or null when it does not exist. It throws when the server does not return the type, so
+     * that a caller does not take an existing entry for a missing one.
+     *
+     * @return 'file'|'directory'|'other'|null
+     */
+    private function type(string $location): ?string
+    {
+        return $this->stat($location)['type'] ?? null;
+    }
+
+    /**
+     * @return array{type: 'file'|'directory'|'other', size: int|null, modified: int|null}|null Null when the entry does not exist.
+     */
+    private function stat(string $location): ?array
+    {
+        $stat = $this->connection->stat($location);
+        if (($stat['type'] ?? null) === 'unknown') {
+            throw new RuntimeException("The server does not return the type of \"{$location}\".");
+        }
+
+        return $stat;
+    }
+
+    /**
      * @return array{type: 'file'|'directory'|'other', size: int|null, modified: int|null}
      */
     private function fileStat(string $path, string $type): array
     {
         try {
-            $stat = $this->connection->stat($this->location($path));
+            $stat = $this->stat($this->location($path));
         } catch (Throwable $exception) {
             throw UnableToRetrieveMetadata::create($path, $type, $exception->getMessage(), $exception);
         }
@@ -310,7 +341,7 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
         if ($directory === '' || $directory === '.') {
             return;
         }
-        $type = $this->connection->stat($directory)['type'] ?? null;
+        $type = $this->type($directory);
         if ($type === 'directory') {
             return;
         }
@@ -323,7 +354,7 @@ class SftpFilesystemAdapter implements DeletesEmptyDirectories, FilesystemAdapte
             $this->connection->makeDirectory($directory);
         } catch (SftpRequestFailed $exception) {
             // Another upload can create the directory at the same time.
-            if (($this->connection->stat($directory)['type'] ?? null) !== 'directory') {
+            if ($this->type($directory) !== 'directory') {
                 throw $exception;
             }
         }
