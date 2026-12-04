@@ -28,12 +28,15 @@ export default defineConfig({
         screenshot: 'only-on-failure',
     },
     projects: [
-        { name: 'setup', testMatch: /setup\/.*\.setup\.ts$/, teardown: 'cleanup', use: { ...devices['Desktop Chrome'] } },
-        { name: 'cleanup', testMatch: /setup\/.*\.teardown\.ts$/ },
-        { name: 'api', testMatch: /api\/.*\.spec\.ts$/, dependencies: ['setup'] },
+        // Each project has its own testDir: a testMatch pattern sees the absolute path, and a checkout
+        // path such as /work/coolify-api/ would then match the specs of another project.
+        { name: 'setup', testDir: './setup', testMatch: /\.setup\.ts$/, teardown: 'cleanup', use: { ...devices['Desktop Chrome'] } },
+        { name: 'cleanup', testDir: './setup', testMatch: /\.teardown\.ts$/ },
+        { name: 'api', testDir: './api', testMatch: /\.spec\.ts$/, dependencies: ['setup'] },
         {
             name: 'ui',
-            testMatch: /ui\/.*\.spec\.ts$/,
+            testDir: './ui',
+            testMatch: /\.spec\.ts$/,
             dependencies: ['setup'],
             use: { ...devices['Desktop Chrome'], storageState: authFile('owner.json') },
         },
