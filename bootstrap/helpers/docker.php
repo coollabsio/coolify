@@ -229,15 +229,24 @@ function resolveServiceContainerOwner(Collection $services, Collection|array $fl
     $subType = $labels->get('coolify.service.subType');
     $parts = $subType === 'database' ? $service->databases : $service->applications;
     $subUuid = $labels->get('coolify.service.subUuid');
-    if (filled($subUuid)) {
-        return [$service, $subType, $parts->firstWhere('uuid', $subUuid)];
+    $part = filled($subUuid) ? $parts->firstWhere('uuid', $subUuid) : null;
+    if ($part) {
+        return [$service, $subType, $part];
     }
 
+    // No UUID label, or the part was converted (application <-> database) after the container started:
+    // the compose service name stays the same, while the UUID and type labels change only on a restart.
+    $composeServiceName = $labels->get('com.docker.compose.service');
+    $otherParts = $subType === 'database' ? $service->applications : $service->databases;
     $legacySubId = $labels->get('coolify.service.subId');
-    $part = $parts->firstWhere('name', $labels->get('com.docker.compose.service'))
-        ?? (is_numeric($legacySubId) ? $parts->first(fn ($part) => (int) $part->id === (int) $legacySubId) : null);
+    $part = $parts->firstWhere('name', $composeServiceName)
+        ?? $otherParts->firstWhere('name', $composeServiceName)
+        ?? (blank($subUuid) && is_numeric($legacySubId) ? $parts->first(fn ($part) => (int) $part->id === (int) $legacySubId) : null);
+    if (! $part) {
+        return [$service, $subType, null];
+    }
 
-    return [$service, $subType, $part];
+    return [$service, $part instanceof ServiceDatabase ? 'database' : 'application', $part];
 }
 
 /**

@@ -57,6 +57,7 @@ Use the following workflow to test a self-hosted upgrade:
 php artisan test --compact                          # all tests
 php artisan test --compact --filter=testName         # single test
 php artisan test --compact tests/Feature/SomeTest.php  # specific file
+node --test resources/js/*.test.js                   # JavaScript unit tests
 
 # Code formatting (Pint, Laravel preset)
 vendor/bin/pint --dirty --format agent              # format changed files
@@ -65,6 +66,68 @@ vendor/bin/pint --dirty --format agent              # format changed files
 npm run dev                     # vite dev server
 npm run build                   # production build
 ```
+
+## Writing tests
+
+A test states behavior that a user, an API client, or a server can observe. Coolify can move to another stack later. After such a move, a test of behavior at these boundaries can still run, because its HTTP calls and its data files do not depend on PHP. A test of PHP internals is deleted together with the PHP code. These rules take precedence over the `testing-best-practices` skill where the two differ.
+
+### Test the change at its outer boundary
+
+| Change | Test through | Assert |
+| --- | --- | --- |
+| REST API (`/api/v1`) | An HTTP request with a real token (`withToken()` or a `Bearer` header) | The status, the JSON fields, and the state read back. Also 401 without a token, 403 for a missing ability, 404 for a resource of another team, and the 422 error body |
+| Inbound webhook | An HTTP request with a realistic payload and its signature headers | The queued deployment or preview. Also the rejection of a wrong signature |
+| Commands or files that Coolify sends to a server | `fakeRemoteProcesses()` in `tests/Support/RemoteProcessTestHelpers.php` | The commands in order and the full content of each written file. A substring check misses a changed flag or a doubled command. Add a case with a non-root user |
+| A whole server operation (golden) | A fixture in `tests/Fixtures/golden/<area>/<case>.yaml` (state in API field names, fixed ids, time and versions, scripted server replies), run by `tests/Golden/<Area>GoldenTest.php`. The format is in the docblock of `tests/Golden/Support/GoldenHarness.php` | The whole transcript in `expected/<case>.yaml`: the calls in order, every written file, the HTTP calls, and the error. Add a non-root variant. Accept an intended change with `UPDATE_GOLDEN_SNAPSHOTS=1` and review the diff. Compare a code change with `scripts/golden-snapshot-diff` |
+| Compose parser | A case in `service-reference.yaml` or `application-reference.yaml` | The golden output (see [Testing the Service Parser](#testing-the-service-parser)) |
+| Livewire action | `Livewire::test()` | The result that stays after the request: database state, a dispatched job or event, a redirect, or an authorization error. `assertSet()` alone and HTML checks do not count |
+| Authorization | The real route or action | Allowed for the permitted role, denied for a member, and not found for another team (see [Authorization](#authorization)) |
+| JavaScript logic | A `node:test` file next to the module in `resources/js/` | The return values and the calls to browser APIs |
+| Behavior that needs a real page | A browser test in `tests/v4/Browser` | What the user sees, found by role, label, or `name` attribute |
+| Pure function or validation rule | A Pest dataset | The output for each input |
+
+### Do not write these tests
+
+- A test that reads a source file under `app/`, `bootstrap/`, `resources/views/`, or `routes/` and matches its text.
+- A test that calls a private or protected member through reflection (`ReflectionMethod`, `setAccessible`). Use the public entry point, for example `handle()` of a job.
+- A test that asserts only that a mock or fake was called and checks no result.
+- A test of markup, CSS classes, static text, or an HTML snapshot.
+- A test of a constant, a config value, or a framework feature.
+- A test that pins the text of a service template. `ServiceParserReferenceTest` parses every template.
+- A test that gets its expected value from the code under test.
+
+A guard test that checks a project-wide rule over every model or file is allowed, for example `tests/Unit/ServerTransfer/ServerTransferCoverageTest.php`. Keep it free of false positives.
+
+### Prove that each test catches a defect
+
+1. Write the test.
+2. Break the code under test once. For example, change a value or remove a check.
+3. Run the test, and see it fail.
+4. Restore the code, and see the test pass.
+
+- Derive the expected value from the requirement, the issue, or a fixture file.
+- For a bug fix, write the test first. It must fail for the reason that the report gives.
+- Name the test after the behavior, for example `member cannot stop an application of another team`.
+
+### Keep test data in data files
+
+- Use a Pest dataset for a table of inputs and expected outputs.
+- When a table has many cases or large outputs, put the cases in YAML or JSON files under `tests/Fixtures/`, as `tests/Fixtures/parser/` does. Data files can move to another stack. PHP test code cannot.
+
+### Keep tests stable
+
+- Fix the time with `$this->travelTo()`. Fix the UUIDs and passwords that appear in the output.
+- Do not call `sleep()`.
+- Create all data in the test. Do not depend on the order of tests.
+- The suite runs on SQLite, and production runs on Postgres. Read the SQLite and Postgres items in `.ai/lessons.md` before you write a query, a cast, or a boolean check.
+
+### When an existing test fails
+
+1. Find the commit that changed the behavior, with `git log` or `git bisect`.
+2. If the change was intended, update the test to the new requirement.
+3. If the change was not intended, fix the code and keep the test.
+4. Do not copy the new actual value into the expected value if you do not know why it changed.
+5. If the failing test is one of the kinds in [Do not write these tests](#do-not-write-these-tests), report it and propose to delete it. Do not delete it without approval.
 
 ## Testing the Service Parser
 
@@ -283,7 +346,7 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 - PHP 8.4 (the version in `docker/production/Dockerfile`; the host CLI can be newer, so do not use 8.5-only syntax): constructor property promotion, explicit return types, type hints
 - Validation uses inline `Validator` facade in controllers/Livewire components and custom rules in `app/Rules/` — not Form Request classes
 - Run `vendor/bin/pint --dirty --format agent` before finalizing changes
-- Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see Test Enforcement below)
+- Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see [Writing tests](#writing-tests) and Test Enforcement below)
 - Check sibling files for conventions before creating new files
 - Nixpacks is deprecated. Never recommend it to users (issue replies, docs, UI copy, workarounds). Recommend the Dockerfile build pack, or Railpack where it fits.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.

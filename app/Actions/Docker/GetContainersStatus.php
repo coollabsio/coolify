@@ -327,7 +327,7 @@ class GetContainersStatus implements ShouldBeUnique
                 }
             }
             if ($isServiceContainer) {
-                if (! $parentService) {
+                if (! $parentService || ! $serviceSubResource) {
                     continue;
                 }
                 $serviceLabelId = $parentService->id;
