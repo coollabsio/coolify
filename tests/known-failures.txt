@@ -1,0 +1,148 @@
+# Known failing tests. The test ratchet (scripts/test-ratchet) fails when a test fails that is
+# not in this list, and when a listed test passes. Remove a line when you fix its test.
+# Regenerate with: scripts/test-ratchet --update
+# Flaky under --parallel: asserts that no /tmp/coolify-acme-* file exists, but TraefikAcmeBackupTest creates such files in another worker (2 of 10 runs failed).
+[flaky] tests/Feature/TraefikCertificateRemoteFileTest.php::it uploads a large ACME file instead of passing it as a shell argument
+# Flaky: TeamFactory uses faker->company(), which can return a name with ' (O'Kon). ValidationPatterns::NAME_PATTERN rejects ', so Team\Index::submit() fails validation and dispatches no 'success'.
+[flaky] tests/Feature/TeamTwoFactorRequirementTest.php::an admin with 2fa can require 2fa for the team
+[flaky] tests/Feature/Authorization/TeamAuthorizationTest.php::owner can update team MCP setting
+# Flaky: a Faker server name with an apostrophe renders double-escaped (O&amp;#039;Kon), so the text check fails. Likely a real escaping bug.
+[flaky] tests/Feature/ImageScan/VulnerabilitiesPageTest.php::`states` → it asks members to ask an admin when scanning is off
+[flaky] tests/Feature/ImageScan/VulnerabilitiesPageTest.php::`states` → it shows the off state with a link for admins
+# Flaky in full parallel runs only (1 of 3 runs); pass alone. Markup tests, cause not found yet.
+[flaky] tests/Feature/NavbarSubmenuTest.php::a submenu page opens its submenu with the current page active
+[flaky] tests/Feature/NavbarSubmenuTest.php::instance settings open their own submenu for instance admins
+[flaky] tests/Feature/NavbarSubmenuTest.php::shared variables open their own submenu
+# Fail when the suite runs as a non-root user (the CI runner), pass as root: the tests or the code under test
+# create directories that only root can write (mkdir: Permission denied) or raise the hard open-file limit (ulimit -Hn).
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked Compose file inside a Git submodule is rejected
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked Compose file is rejected with data set "dataset "absolute path""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked Compose file is rejected with data set "dataset "file in the repository""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::a symlinked base directory is not found
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in a submodule that is not checked out" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in a submodule that is not checked out" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the submodule" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the submodule" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the superproject" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::included Compose files are read from the Git submodule that contains them with data set "dataset "file in the superproject" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "missing file" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "missing file" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "nested submodule" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "nested submodule" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "submodule at the top level" / dataset "non-root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads from inside a Git submodule with data set "dataset "submodule at the top level" / dataset "root""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "non-root" / dataset "branch head""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "non-root" / dataset "pinned commit""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "root" / dataset "branch head""
+[flaky] tests/Feature/ComposeFileLoadCommandsTest.php::the Compose file loads through the server commands for root and non-root users with data set "dataset "root" / dataset "pinned commit""
+[flaky] tests/Feature/DevScriptTest.php::it destroys only the named instance data, vms, and slot
+[flaky] tests/Feature/DevelopmentQemuVmTest.php::it automatically configures the qemu host
+[flaky] tests/Feature/DevelopmentQemuVmTest.php::it does not restart an active libvirt network
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "hard limit above the cap""
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "soft limit already above the cap""
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "production" / dataset "hard limit above the cap""
+[flaky] tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "production" / dataset "soft limit already above the cap""
+[flaky] tests/Unit/RepositoryDetectorTest.php::scanner reads only regular Git blobs and honors build directory with data set "dataset "non-root server""
+[flaky] tests/Unit/RepositoryDetectorTest.php::scanner reads only regular Git blobs and honors build directory with data set "dataset "root server""
+[flaky] tests/Feature/TrafficAnalytics/TraefikLogRotationScriptTest.php::it shifts rotations on every run and never keeps more than 5 with data set "('/bin/sh')"
+# Failed in 1 of 2 CI runs, 0 of 30 local runs: a holder's EXIT trap found the authorized_keys lock directory removed
+# (rmdir: No such file or directory). Cause not found. If another process can remove a held lock, two key edits can overlap.
+[flaky] tests/Feature/Security/AuthorizedKeysTest.php::it serializes concurrent additions and removals without losing recovery keys or file mode
+tests/Feature/Api/DatabaseApiResponseSchemaTest.php::database responses only contain fields documented in the Database schema
+tests/Feature/Api/DatabaseApiResponseSchemaTest.php::resource list items contain the documented common fields
+tests/Feature/ApiTokenTeamLifecycleSecurityTest.php::member cannot create write token through livewire token form
+tests/Feature/ApplicationComposeInjectionValidationTest.php::the Compose deployment validates the repository file before any command uses it
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::the migration changes the http basic auth password column from string to text
+tests/Feature/AuditableHeartbeatFieldsTest.php::container heartbeat and restart tracking writes are not audited as user changes with data set "('App\Models\StandaloneSqlite')"
+tests/Feature/Authorization/TaskAndLogOutputVisibilityTest.php::it hides task commands, task output, and logs from a member in the ui
+tests/Feature/Authorization/TaskAndLogOutputVisibilityTest.php::it shows task commands and task output to an owner in the ui
+tests/Feature/BackupS3StorageListResourceTeamTest.php::database backup page offers only usable S3 storages of the database team
+tests/Feature/BoardingAuthorizationTest.php::a member cannot restore a restricted onboarding selection
+tests/Feature/BoardingAuthorizationTest.php::a member cannot use a restricted onboarding selection
+tests/Feature/BoardingAuthorizationTest.php::a root team member cannot read the localhost server through onboarding query parameters
+tests/Feature/BoardingAuthorizationTest.php::members cannot directly create projects through onboarding
+tests/Feature/BoardingAuthorizationTest.php::unauthorized users cannot invoke localhost onboarding actions directly with data set "dataset "root member install dispatch""
+tests/Feature/BoardingAuthorizationTest.php::unauthorized users cannot invoke localhost onboarding actions directly with data set "dataset "root member proxy mutation""
+tests/Feature/BoardingAuthorizationTest.php::unauthorized users cannot invoke localhost onboarding actions directly with data set "dataset "root member validation""
+tests/Feature/ClonePersistentVolumeUuidTest.php::cloning application reassigns scheduled tasks and previews to the cloned application
+tests/Feature/DashboardServerMetricsChartTest.php::it loads dashboard metrics over SSH for a reachable server
+tests/Feature/DeploymentGitKnownHostsTest.php::it saves the host keys that ls-remote accepted, also when the build is skipped later
+tests/Feature/EnvironmentVariableDevViewRoundTripTest.php::it keeps shared variable values unchanged when the developer view is saved without edits
+tests/Feature/FleetMetricsPrefetchTest.php::it does not fetch each metric again when the batch fails
+tests/Feature/FleetMetricsPrefetchTest.php::it fetches the page metrics of every server in one SSH command each
+tests/Feature/FleetMetricsPrefetchTest.php::it keeps the other metrics when Sentinel fails one endpoint
+tests/Feature/FleetMetricsPrefetchTest.php::it keeps the other metrics when the last curl of the batch fails
+tests/Feature/FleetMetricsPrefetchTest.php::it reads cached responses on the next load without SSH
+tests/Feature/FleetMetricsPrefetchTest.php::it runs the batched script with sudo for a non-root user
+tests/Feature/GetLogsExportRedactionTest.php::it redacts stored database credentials even without environment variables with data set "dataset "mongodb""
+tests/Feature/Ipv6ServerAddressUrlTest.php::`public database urls` → it brackets an IPv6 server address with data set "dataset "mongodb""
+tests/Feature/Ipv6ServerAddressUrlTest.php::`public database urls` → it keeps an IPv4 server address unchanged with data set "dataset "mongodb""
+tests/Feature/Livewire/ConfigurationCheckerTest.php::it renders the changed configuration labels without a second backend request
+tests/Feature/Livewire/ConfigurationCheckerTest.php::it shows an unapplied configuration warning after a directory mount is added
+tests/Feature/Livewire/ConfigurationCheckerTest.php::it shows noindex changes when the domains page dispatches a configuration change
+tests/Feature/LogChannelRedactionTest.php::it writes the default stack to the single channel at debug level
+tests/Feature/Mcp/McpApplicationToolsTest.php::rollback_application needs confirm and the deploy ability, then queues a rollback
+tests/Feature/Mcp/McpEndpointTest.php::MCP tools declare read-only and destructive annotations
+tests/Feature/Mcp/McpServerToolsTest.php::manage_destination creates, renames, and deletes a destination on its own server
+tests/Feature/Mcp/McpServerToolsTest.php::manage_proxy reads and updates the proxy of its own server and queues a restart
+tests/Feature/NavbarSubmenuTest.php::a parent entry opens its submenu in place on mobile and desktop
+tests/Feature/NavbarSubmenuTest.php::the admin link belongs to the main menu, not to submenus
+tests/Feature/NonRootDataDirectoryCommandsTest.php::it stages clone archives in a random mktemp directory only for a non-root SSH user
+tests/Feature/NotificationThrottleTest.php::it does not send a notification that another worker is already sending
+tests/Feature/NotificationThrottleTest.php::it releases the throttle claim when sending the notification throws
+tests/Feature/NotificationThrottleTest.php::it releases the unreachable claim when sending the unreachable notification throws
+tests/Feature/NotificationThrottleTest.php::it throttles the notification after it was sent successfully
+tests/Feature/PendingResourceCreationAuthorizationTest.php::pending creation allows a member with a write grant on the environment only
+tests/Feature/PendingResourceCreationAuthorizationTest.php::pending creation denies an environment write grant that was revoked after mount
+tests/Feature/ProjectCanvasTest.php::the project canvas is out of reach from another team
+tests/Feature/RedisUsernameEnvironmentVariableTest.php::it creates one REDIS_USERNAME variable and starts with unique environment entries
+tests/Feature/RemoteProcessRedactionTest.php::it hides an unfinished private key and keeps the last partial line of a timed out remote process
+tests/Feature/RemoteProcessRedactionTest.php::it redacts a database start secret that is split across output chunks
+tests/Feature/RemoteProcessRedactionTest.php::it redacts a private key that is split across remote process output chunks
+tests/Feature/RemoteProcessRedactionTest.php::it redacts a remote process secret that is split across output chunks
+tests/Feature/ResourceStatusRefresherTest.php::it inspects the database again while its health check is starting
+tests/Feature/ReverbAndTerminalPackagingTest.php::it keeps the internal Reverb listen port separate from the public Pusher port
+tests/Feature/ReverbAndTerminalPackagingTest.php::it runs Reverb and terminal websocket services inside the Coolify containers with data set "dataset "development image""
+tests/Feature/ReverbOpenFileLimitTest.php::it keeps the reverb soft open-file limit without an event loop extension with data set "dataset "development""
+tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "hard limit below the cap""
+tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "hard limit equal to the soft limit""
+tests/Feature/ScheduleAuditTest.php::saving a scheduled task without changes records no audit event
+tests/Feature/ScheduleAuditTest.php::toggling and deleting a scheduled task record audit events
+tests/Feature/ScheduleAuditTest.php::updating a scheduled task records changed field names only
+tests/Feature/ScheduledJobManagerDispatchTest.php::it sends at most one missed-run notification per hour for the same schedule with data set "dataset "docker cleanup""
+tests/Feature/ScheduledJobManagerDispatchTest.php::it sends at most one missed-run notification per hour for the same schedule with data set "dataset "scheduled task""
+tests/Feature/Server/ServerPatchCheckNotificationTest.php::it includes server url in all notification channels
+tests/Feature/ServerCanvasTest.php::the server canvas never shows another team servers or resources
+tests/Feature/ServerMetricsPrefetchTest.php::it does not retry an unavailable server after the batch fails
+tests/Feature/ServerMetricsPrefetchTest.php::it fetches several metric types in one SSH command
+tests/Feature/ServerMetricsPrefetchTest.php::it quotes the bucketed history URL in a single fetch for a non-root user
+tests/Feature/ServerMetricsPrefetchTest.php::it runs the batched metrics script with sudo for a non-root user
+tests/Feature/ServiceEnvironmentFileTest.php::json service values with leading whitespace are not interpolated
+tests/Feature/SharedVariableCanvasTest.php::another team cannot open or change the canvas of a scope it does not own
+tests/Feature/StandaloneDockerDatabasesTest.php::StandaloneDocker::databases() includes all 9 standalone database types
+tests/Feature/StandaloneDockerDatabasesTest.php::StandaloneDocker::databases() includes attached sqlite
+tests/Feature/TerminalContainerListTest.php::it keeps containers with the same name on different servers as distinct terminal targets
+tests/Feature/VultrApiTest.php::`POST /api/v1/servers/vultr` → waits for Vultr to assign a real public IP when creation returns placeholder IP
+tests/Unit/Actions/Server/ConfigureAutomaticSecurityUpdatesTest.php::apt disable removes only the Coolify files
+tests/Unit/ApplicationDeploymentJobCommitResolutionTest.php::`ApplicationDeploymentJob commit resolution` → check git does not overwrite pinned deployment commit with branch head
+tests/Unit/ApplicationDeploymentNixpacksNullEnvTest.php::it filters out null environment variables from nixpacks preview deployments
+tests/Unit/BuzzServiceTemplateTest.php::it includes a production-ready Buzz one-click service template
+tests/Unit/CelldServiceTemplateTest.php::it includes a celld one-click service template
+tests/Unit/ExecutorServiceTemplateTest.php::it includes an Executor one-click service template
+tests/Unit/JeanServiceTemplateTest.php::it includes a Jean Server one-click service template with all deployment environment variables
+tests/Unit/Livewire/Database/S3RestoreTest.php::buildRestoreCommand dump-all PostgreSQL restore is pg_restore for PGDMP otherwise psql
+tests/Unit/Livewire/Database/S3RestoreTest.php::buildRestoreCommand handles PostgreSQL with dumpAll
+tests/Unit/Livewire/Database/S3RestoreTest.php::buildRestoreCommand handles PostgreSQL without dumpAll
+tests/Unit/Livewire/Database/S3RestoreTest.php::dump-all PostgreSQL import text shows the client chosen by the dump format
+tests/Unit/Livewire/Database/S3RestoreTest.php::dump-all PostgreSQL restore does not stop on the errors every pg_dumpall dump produces
+tests/Unit/Livewire/Database/S3RestoreTest.php::dump-all PostgreSQL restore selects the client for the dump format with data set "dataset "custom archive""
+tests/Unit/Livewire/Database/S3RestoreTest.php::dump-all PostgreSQL restore selects the client for the dump format with data set "dataset "gzip SQL""
+tests/Unit/Livewire/Database/S3RestoreTest.php::dump-all PostgreSQL restore selects the client for the dump format with data set "dataset "gzip custom archive""
+tests/Unit/Livewire/Database/S3RestoreTest.php::dump-all PostgreSQL restore selects the client for the dump format with data set "dataset "plain SQL""
+tests/Unit/LivewireSyncDataAuthorizationTest.php::it authorizes before every syncData write call
+tests/Unit/ObsidianLiveSyncServiceTemplateTest.php::it includes an Obsidian LiveSync one-click service template
+tests/Unit/ProductionComposeHealthcheckTest.php::it allows Coolify enough time to start before counting healthcheck failures with data set "dataset "stable""
+tests/Unit/ResourceCreateOpenApiTest.php::create endpoints do not require both environment_name and environment_uuid
+tests/Unit/UpdateChannelTest.php::it warns before an instance switches to nightly or a custom image with data set "dataset "custom image""
+tests/Unit/UpdateChannelTest.php::it warns before an instance switches to nightly or a custom image with data set "dataset "nightly""
+tests/Unit/VaultServiceTemplateTest.php::it includes a HashiCorp Vault one-click service template

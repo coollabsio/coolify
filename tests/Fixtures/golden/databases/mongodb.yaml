@@ -1,0 +1,34 @@
+# Start a standalone MongoDB database (the Start button, or GET /api/v1/databases/{uuid}/start).
+operation: database.start
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+database:
+  type: mongodb
+  uuid: goldenmongodb00000000001
+  name: golden-mongodb
+  image: 'mongo:8.0'
+  mongo_initdb_root_username: root
+  mongo_initdb_root_password: fixture-mongo-password
+  mongo_initdb_database: golden
+variants:
+  ssl:
+    database: { enable_ssl: true }
+    server_replies:
+      # The certificate files are missing on the server, so Coolify writes them.
+      - { match: 'for path in "$@"', stdout: "1:missing\n2:missing" }
+      # The certificate paths stay inside the configuration directory of the database.
+      - { match: 'resolve() {', stdout: OK }
+  custom-conf:
+    database: { mongo_conf: "net:\n  maxIncomingConnections: 50" }
+  public:
+    database: { is_public: true, public_port: 27018 }
+  non-root:
+    server: { user: ubuntu }
+  ssl-non-root:
+    server: { user: ubuntu }
+    database: { enable_ssl: true }
+    server_replies:
+      - { match: 'for path in "$@"', stdout: "1:missing\n2:missing" }
+      - { match: 'resolve() {', stdout: OK }

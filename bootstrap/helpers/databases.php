@@ -1,5 +1,6 @@
 <?php
 
+use App\Helpers\SshMultiplexingHelper;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\EnvironmentVariable;
 use App\Models\S3Storage;
@@ -234,6 +235,10 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
     $foldersToCheck->each(fn ($folder) => deleteEmptyBackupFolder($folder, $server));
 }
 
+/**
+ * Streams a backup file from the server through the server's SSH connection: the same host key check, Cloudflare
+ * tunnel, and sudo rules as every other command on the server.
+ */
 function streamBackupFromServer(Server $server, string $filename, string $contentType): StreamedResponse
 {
     $privateKey = $server->privateKey;
@@ -241,35 +246,48 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
         throw new RuntimeException('Private key not found for this server.');
     }
 
-    $disk = Storage::build([
-        'driver' => 'sftp',
-        'host' => formatHostForUrl($server->ip),
-        'port' => (int) $server->port,
-        'username' => $server->user,
-        'privateKey' => $privateKey->getKeyLocation(),
-        'root' => '/',
-    ]);
-
-    if (! $disk->exists($filename)) {
+    $file = escapeshellarg($filename);
+    $size = instant_remote_process(["test -f {$file} && stat -c %s -- {$file}"], $server, throwError: false);
+    if (! is_string($size) || ! ctype_digit($size)) {
         throw new FileNotFoundException($filename);
     }
+    $readCommand = $server->isNonRoot() ? parseCommandsByLineForSudo(collect(["cat -- {$file}"]), $server)[0] : "cat -- {$file}";
+    // No timeout: a large backup can take longer than the command timeout to download.
+    $sshCommand = SshMultiplexingHelper::generateSshStdinCommand($server, $readCommand, commandTimeout: 0);
 
-    return new StreamedResponse(function () use ($disk, $filename) {
+    return new StreamedResponse(function () use ($sshCommand, $size, $filename) {
         if (ob_get_level()) {
             ob_end_clean();
         }
-        $stream = $disk->readStream($filename);
-        if ($stream === false || is_null($stream)) {
+        $stderr = tmpfile();
+        $process = proc_open($sshCommand, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => $stderr], $pipes);
+        if (! is_resource($process)) {
             abort(500, 'Failed to open stream for the requested file.');
         }
-        while (! feof($stream)) {
-            echo fread($stream, 2048);
+        $sentBytes = 0;
+        while (! feof($pipes[1])) {
+            $chunk = fread($pipes[1], 65536);
+            if ($chunk === false) {
+                break;
+            }
+            $sentBytes += strlen($chunk);
+            echo $chunk;
             flush();
         }
+        fclose($pipes[1]);
+        $exitCode = proc_close($process);
 
-        fclose($stream);
+        // The status line is sent already. A body shorter than the Content-Length makes the client mark the download
+        // as incomplete, so only report the failure: an error page here would become part of the file.
+        if ($exitCode !== 0 || $sentBytes !== (int) $size) {
+            rewind($stderr);
+            report(new RuntimeException("Backup download of {$filename} failed after {$sentBytes} of {$size} bytes (exit code {$exitCode}): ".trim((string) stream_get_contents($stderr))));
+        }
+        fclose($stderr);
     }, 200, [
         'Content-Type' => $contentType,
+        // A browser marks a download that ends early (lost connection, failed read) as incomplete.
+        'Content-Length' => $size,
         'Content-Disposition' => 'attachment; filename="'.basename($filename).'"',
     ]);
 }
