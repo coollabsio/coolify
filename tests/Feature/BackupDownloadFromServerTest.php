@@ -4,6 +4,7 @@ use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\File\Exception\FileNotFoundException;
@@ -79,6 +80,17 @@ it('reads the backup file with sudo for a non-root user', function () {
 
     expect(downloadedBackup($response))->toBe('backup contents')
         ->and(file_exists($this->stubDir.'/sudo-used'))->toBeTrue();
+});
+
+it('reports a download that fails after part of the file and sends no more than that part', function () {
+    Exceptions::fake();
+    $response = streamBackupFromServer(backupDownloadServer(), $this->backupFile, 'application/gzip');
+    // The connection drops after the first bytes of the file.
+    File::put($this->stubDir.'/bin/ssh', "#!/bin/bash\nprintf back; echo 'connection lost' >&2; exit 255\n");
+
+    expect(downloadedBackup($response))->toBe('back')
+        ->and($response->headers->get('content-length'))->toBe('15');
+    Exceptions::assertReported(fn (RuntimeException $e) => str_contains($e->getMessage(), 'after 4 of 15 bytes (exit code 255): connection lost'));
 });
 
 it('throws when the backup file does not exist on the server', function () {

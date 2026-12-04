@@ -255,20 +255,35 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
     // No timeout: a large backup can take longer than the command timeout to download.
     $sshCommand = SshMultiplexingHelper::generateSshStdinCommand($server, $readCommand, commandTimeout: 0);
 
-    return new StreamedResponse(function () use ($sshCommand) {
+    return new StreamedResponse(function () use ($sshCommand, $size, $filename) {
         if (ob_get_level()) {
             ob_end_clean();
         }
-        $process = proc_open($sshCommand, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $stderr = tmpfile();
+        $process = proc_open($sshCommand, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => $stderr], $pipes);
         if (! is_resource($process)) {
             abort(500, 'Failed to open stream for the requested file.');
         }
+        $sentBytes = 0;
         while (! feof($pipes[1])) {
-            echo fread($pipes[1], 65536);
+            $chunk = fread($pipes[1], 65536);
+            if ($chunk === false) {
+                break;
+            }
+            $sentBytes += strlen($chunk);
+            echo $chunk;
             flush();
         }
         fclose($pipes[1]);
-        proc_close($process);
+        $exitCode = proc_close($process);
+
+        // The status line is sent already. A body shorter than the Content-Length makes the client mark the download
+        // as incomplete, so only report the failure: an error page here would become part of the file.
+        if ($exitCode !== 0 || $sentBytes !== (int) $size) {
+            rewind($stderr);
+            report(new RuntimeException("Backup download of {$filename} failed after {$sentBytes} of {$size} bytes (exit code {$exitCode}): ".trim((string) stream_get_contents($stderr))));
+        }
+        fclose($stderr);
     }, 200, [
         'Content-Type' => $contentType,
         // A browser marks a download that ends early (lost connection, failed read) as incomplete.
