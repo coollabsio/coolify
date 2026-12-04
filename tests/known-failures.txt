@@ -100,6 +100,11 @@ tests/Feature/RemoteProcessRedactionTest.php::it redacts a database start secret
 tests/Feature/RemoteProcessRedactionTest.php::it redacts a private key that is split across remote process output chunks
 tests/Feature/RemoteProcessRedactionTest.php::it redacts a remote process secret that is split across output chunks
 tests/Feature/ResourceStatusRefresherTest.php::it inspects the database again while its health check is starting
+tests/Feature/ReverbAndTerminalPackagingTest.php::it keeps the internal Reverb listen port separate from the public Pusher port
+tests/Feature/ReverbAndTerminalPackagingTest.php::it runs Reverb and terminal websocket services inside the Coolify containers with data set "dataset "development image""
+tests/Feature/ReverbOpenFileLimitTest.php::it keeps the reverb soft open-file limit without an event loop extension with data set "dataset "development""
+tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "hard limit below the cap""
+tests/Feature/ReverbOpenFileLimitTest.php::it raises the reverb soft open-file limit up to the hard limit, at most 65536 with data set "dataset "development" / dataset "hard limit equal to the soft limit""
 tests/Feature/ScheduleAuditTest.php::saving a scheduled task without changes records no audit event
 tests/Feature/ScheduleAuditTest.php::toggling and deleting a scheduled task record audit events
 tests/Feature/ScheduleAuditTest.php::updating a scheduled task records changed field names only
