@@ -37,7 +37,7 @@ class StartService
         // Compose recreates the containers, so a status check can find them stopped for a moment.
         $service->applications()->get()->concat($service->databases()->get())
             ->each(fn (ServiceApplication|ServiceDatabase $part) => NotifyResourceStoppedJob::expectStop($part));
-        $service->saveComposeConfigs();
+        $service->saveComposeConfigs(forStart: true);
         $service->isConfigurationChanged(save: true);
         $service->applications()->get()->each->resetRestartLimit();
         $workdir = $service->workdir();

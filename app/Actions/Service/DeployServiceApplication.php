@@ -26,7 +26,7 @@ class DeployServiceApplication
 
         $service->parse();
         StartService::queueFileStorageSync($service);
-        $service->saveComposeConfigs();
+        $service->saveComposeConfigs(forStart: true);
         $service->isConfigurationChanged(save: true);
 
         $workdir = $service->workdir();

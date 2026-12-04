@@ -63,7 +63,7 @@
           mount_path: /etc/nginx/conf.d
           is_directory: true
         -
-          fs_path: /srv/web/default/logs
+          fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
           mount_path: /var/log/web
           is_directory: true
     worker:
@@ -262,7 +262,7 @@
           - 'referenceservice00000001_web-data:/usr/share/nginx/html'
           - '/data/coolify/services/referenceservice00000001/config:/etc/nginx/conf.d:ro'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/services/referenceservice00000001/web-init.sh
@@ -1121,7 +1121,7 @@
           mount_path: /etc/nginx/conf.d
           is_directory: true
         -
-          fs_path: /srv/web/default/logs
+          fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
           mount_path: /var/log/web
           is_directory: true
     worker:
@@ -1320,7 +1320,7 @@
           - 'referenceservice00000001_web-data:/usr/share/nginx/html'
           - '/data/coolify/services/referenceservice00000001/config:/etc/nginx/conf.d:ro'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/services/referenceservice00000001/web-init.sh
@@ -2182,7 +2182,7 @@
           mount_path: /etc/nginx/conf.d
           is_directory: true
         -
-          fs_path: /srv/web/default/logs
+          fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
           mount_path: /var/log/web
           is_directory: true
     worker:
@@ -2382,7 +2382,7 @@
           - 'referenceservice00000001_web-data:/usr/share/nginx/html'
           - '/data/coolify/services/referenceservice00000001/config:/etc/nginx/conf.d:ro'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/services/referenceservice00000001/web-init.sh
