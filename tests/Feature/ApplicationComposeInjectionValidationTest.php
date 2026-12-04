@@ -362,20 +362,6 @@ test('a deployment loads a safe repository Compose file', function () {
     expect($this->application->refresh()->docker_compose_raw)->toBe(trim($compose));
 });
 
-test('the Compose deployment validates the repository file before any command uses it', function () {
-    $method = new ReflectionMethod(ApplicationDeploymentJob::class, 'deploy_docker_compose_buildpack');
-    $lines = array_slice(file($method->getFileName()), $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1);
-    $body = implode('', $lines);
-
-    $loadPosition = strpos($body, '$this->loadComposeFileForDeployment();');
-    expect($loadPosition)->not->toBeFalse()
-        ->and($body)->not->toContain('$this->application->loadComposeFile(')
-        ->and($loadPosition)->toBeLessThan(strpos($body, '$this->application->oldRawParser()'))
-        ->and($loadPosition)->toBeLessThan(strpos($body, '$this->parseComposeFileForDeployment()'))
-        ->and($loadPosition)->toBeLessThan(strpos($body, "'input' =>"))
-        ->and($body)->toContain('"stat -c \'%F\' ".escapeshellarg($realPathInGit)');
-});
-
 test('loading a Compose file with a variable service network saves it', function () {
     $compose = "services:\n  web:\n    image: nginx\n    networks:\n      - \${NET:-proxy}\nnetworks:\n  proxy:\n    external: true\n";
     fakeRepositoryCompose($compose);

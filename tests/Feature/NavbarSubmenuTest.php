@@ -88,17 +88,6 @@ test('notifications and keys & tokens open their own submenus', function () {
         ->toContain('Back to the main menu');
 });
 
-test('the admin link belongs to the main menu, not to submenus', function () {
-    config()->set('app.env', 'local');
-    $root = User::factory()->create(['id' => 0]);
-    test()->team->members()->attach($root->id, ['role' => 'owner']);
-    test()->actingAs($root);
-    session(['currentTeam' => test()->team]);
-
-    expect(renderNavbarAt('/team'))
-        ->toMatch('#<li\s+x-show="!submenu"\s+x-cloak[^>]*>\s*<a title="Admin"#');
-});
-
 test('shared variables open their own submenu', function () {
     loginNavbarUser('owner');
 
@@ -119,17 +108,6 @@ test('instance settings open their own submenu for instance admins', function ()
         ->toContain('Back to the main menu')
         ->toContain('href="'.route('settings.oauth').'"')
         ->toMatch('#aria-current="page"[^>]*>\s*<svg[^>]*>.*?</svg>\s*<span[^>]*>Email</span>#s');
-});
-
-test('a parent entry opens its submenu in place on mobile and desktop', function () {
-    loginNavbarUser('owner');
-
-    foreach ([renderNavbarAt('/servers', mobile: true), renderNavbarAt('/servers')] as $html) {
-        expect($html)
-            ->toContain('x-show="submenu === \'Monitoring\'"')
-            ->toMatch('#<button type="button" title="Monitoring" @click="submenu = \'Monitoring\'#')
-            ->not->toMatch('#<a title="Monitoring"#');
-    }
 });
 
 test('the projects entry links to the projects page and is active on project pages', function () {

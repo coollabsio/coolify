@@ -232,7 +232,7 @@ test('the server canvas hides the built-in server variables and the references t
         ->and(collect($response->json('links'))->pluck('key')->all())->toBe(['REGION']);
 });
 
-test('another team cannot open or change the canvas of a scope it does not own', function () {
+test('another session team cannot read or change the canvas of a scope it does not own, and a direct link switches to the scope team', function () {
     $otherTeam = Team::factory()->create(['show_boarding' => false]);
     $otherTeam->members()->attach($this->admin->id, ['role' => 'owner']);
 
@@ -243,11 +243,13 @@ test('another team cannot open or change the canvas of a scope it does not own',
     sharedVariableCanvasAs($this, $this->admin, $otherTeam)
         ->postJson('/canvas/api/shared-variables/team/canvas/links', ['source' => 'variable:'.$this->token->id, 'target' => $this->storefront->uuid])
         ->assertStatus(422);
+    expect(sharedVariableCanvasEnvs($this->storefront)->exists())->toBeFalse();
+
+    // A direct link switches the session to the project team, because the user is a member of it (#12669).
     sharedVariableCanvasAs($this, $this->admin, $otherTeam)
         ->get(route('shared-variables.project.canvas', ['project_uuid' => $this->project->uuid]))
-        ->assertNotFound();
-
-    expect(sharedVariableCanvasEnvs($this->storefront)->exists())->toBeFalse();
+        ->assertOk();
+    expect(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
 });
 
 test('the canvas page opens for every scope', function () {

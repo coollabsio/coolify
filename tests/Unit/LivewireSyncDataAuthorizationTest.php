@@ -59,47 +59,54 @@ function livewireIsWriteSyncCall(MethodCall $call, string $syncMethod): bool
     return false;
 }
 
-/** @param list<Node\Stmt> $statements @param list<int> $unauthorizedLines */
-function livewireScanStatements(array $statements, string $syncMethod, bool $authorized, array &$unauthorizedLines): bool
+/**
+ * @param  list<Node\Stmt>  $statements
+ * @param  list<int>  $unauthorizedLines
+ * @param  list<string>  $delegates  private methods that write without their own check, so a call to one is a write
+ */
+function livewireScanStatements(array $statements, string $syncMethod, bool $authorized, array &$unauthorizedLines, array $delegates = []): bool
 {
     foreach ($statements as $statement) {
-        $authorized = livewireScanNode($statement, $syncMethod, $authorized, $unauthorizedLines);
+        $authorized = livewireScanNode($statement, $syncMethod, $authorized, $unauthorizedLines, $delegates);
     }
 
     return $authorized;
 }
 
-/** @param list<int> $unauthorizedLines */
-function livewireScanNode(mixed $node, string $syncMethod, bool $authorized, array &$unauthorizedLines): bool
+/**
+ * @param  list<int>  $unauthorizedLines
+ * @param  list<string>  $delegates
+ */
+function livewireScanNode(mixed $node, string $syncMethod, bool $authorized, array &$unauthorizedLines, array $delegates = []): bool
 {
     if (! $node instanceof Node && ! is_array($node)) {
         return $authorized;
     }
     if (is_array($node)) {
-        return livewireScanStatements($node, $syncMethod, $authorized, $unauthorizedLines);
+        return livewireScanStatements($node, $syncMethod, $authorized, $unauthorizedLines, $delegates);
     }
     if ($node instanceof TryCatch) {
-        $tryAuthorized = livewireScanStatements($node->stmts, $syncMethod, $authorized, $unauthorizedLines);
+        $tryAuthorized = livewireScanStatements($node->stmts, $syncMethod, $authorized, $unauthorizedLines, $delegates);
         $allCatchesTerminate = $node->catches !== [];
         foreach ($node->catches as $catch) {
-            livewireScanStatements($catch->stmts, $syncMethod, $authorized, $unauthorizedLines);
+            livewireScanStatements($catch->stmts, $syncMethod, $authorized, $unauthorizedLines, $delegates);
             $allCatchesTerminate = $allCatchesTerminate && collect($catch->stmts)->contains(fn (Node\Stmt $statement): bool => $statement instanceof Return_);
         }
         if ($node->finally !== null) {
-            livewireScanStatements($node->finally->stmts, $syncMethod, $authorized, $unauthorizedLines);
+            livewireScanStatements($node->finally->stmts, $syncMethod, $authorized, $unauthorizedLines, $delegates);
         }
 
         return $allCatchesTerminate ? $tryAuthorized : $authorized;
     }
     if ($node instanceof If_) {
-        livewireScanNode($node->cond, $syncMethod, $authorized, $unauthorizedLines);
-        livewireScanStatements($node->stmts, $syncMethod, $authorized, $unauthorizedLines);
+        livewireScanNode($node->cond, $syncMethod, $authorized, $unauthorizedLines, $delegates);
+        livewireScanStatements($node->stmts, $syncMethod, $authorized, $unauthorizedLines, $delegates);
         foreach ($node->elseifs as $elseif) {
-            livewireScanNode($elseif->cond, $syncMethod, $authorized, $unauthorizedLines);
-            livewireScanStatements($elseif->stmts, $syncMethod, $authorized, $unauthorizedLines);
+            livewireScanNode($elseif->cond, $syncMethod, $authorized, $unauthorizedLines, $delegates);
+            livewireScanStatements($elseif->stmts, $syncMethod, $authorized, $unauthorizedLines, $delegates);
         }
         if ($node->else !== null) {
-            livewireScanStatements($node->else->stmts, $syncMethod, $authorized, $unauthorizedLines);
+            livewireScanStatements($node->else->stmts, $syncMethod, $authorized, $unauthorizedLines, $delegates);
         }
 
         return $authorized;
@@ -109,24 +116,57 @@ function livewireScanNode(mixed $node, string $syncMethod, bool $authorized, arr
         if ($name === 'authorize') {
             return true;
         }
-        if (livewireIsWriteSyncCall($node, $syncMethod) && ! $authorized) {
+        if ((livewireIsWriteSyncCall($node, $syncMethod) || in_array($name, $delegates, true)) && ! $authorized) {
             $unauthorizedLines[] = $node->getStartLine();
         }
     }
     foreach ($node->getSubNodeNames() as $name) {
-        $authorized = livewireScanNode($node->{$name}, $syncMethod, $authorized, $unauthorizedLines);
+        $authorized = livewireScanNode($node->{$name}, $syncMethod, $authorized, $unauthorizedLines, $delegates);
     }
 
     return $authorized;
 }
 
-/** @return list<int> */
-function livewireUnauthorizedSyncWriteLines(ClassMethod $method, string $syncMethod): array
+/**
+ * @param  list<string>  $delegates
+ * @return list<int>
+ */
+function livewireUnauthorizedSyncWriteLines(ClassMethod $method, string $syncMethod, array $delegates = []): array
 {
     $lines = [];
-    livewireScanStatements($method->stmts ?? [], $syncMethod, false, $lines);
+    livewireScanStatements($method->stmts ?? [], $syncMethod, false, $lines, $delegates);
 
     return $lines;
+}
+
+/**
+ * The unauthorized write lines of each method of a class. A private method that writes without its own check
+ * is a delegate: the check moves to its callers, which must authorize before they call it.
+ *
+ * @param  list<ClassMethod>  $methods
+ * @return array<string, list<int>>
+ */
+function livewireUnauthorizedSyncWritesOfClass(array $methods, string $syncMethod): array
+{
+    $delegates = [];
+    do {
+        $violations = [];
+        foreach ($methods as $method) {
+            $lines = livewireUnauthorizedSyncWriteLines($method, $syncMethod, $delegates);
+            if ($lines !== []) {
+                $violations[$method->name->toString()] = $lines;
+            }
+        }
+        $newDelegates = collect($methods)
+            ->filter(fn (ClassMethod $method): bool => $method->isPrivate() && isset($violations[$method->name->toString()]) && $method->name->toString() !== $syncMethod)
+            ->map(fn (ClassMethod $method): string => $method->name->toString())
+            ->diff($delegates)
+            ->values()
+            ->all();
+        $delegates = [...$delegates, ...$newDelegates];
+    } while ($newDelegates !== []);
+
+    return array_diff_key($violations, array_flip($delegates));
 }
 
 function livewireMethodFromSource(string $source, string $method): ClassMethod
@@ -179,16 +219,44 @@ it('detects named write arguments and does not carry authorization into catch pa
     expect(livewireUnauthorizedSyncWriteLines($method, 'syncData'))->toHaveCount(1);
 });
 
+it('accepts a private save helper only when every caller authorizes first', function (string $secondCaller, int $violations) {
+    $nodes = (new ParserFactory)->createForNewestSupportedVersion()->parse(<<<PHP
+        <?php
+        class Example {
+            public function submit() {
+                \$this->authorize('update', \$this->server);
+                \$this->saveSettings();
+            }
+            public function instantSave() {
+                {$secondCaller}
+                \$this->saveSettings();
+            }
+            private function saveSettings(): void {
+                \$this->syncData(true);
+            }
+        }
+        PHP) ?? [];
+
+    $found = livewireUnauthorizedSyncWritesOfClass((new NodeFinder)->findInstanceOf($nodes, ClassMethod::class), 'syncData');
+
+    expect($found)->toHaveCount($violations)
+        ->and(array_keys($found))->not->toContain('saveSettings');
+})->with([
+    'every caller authorizes' => ["\$this->authorize('update', \$this->server);", 0],
+    'one caller does not' => ['', 1],
+]);
+
 it('authorizes before every syncData write call', function () {
     $violations = [];
     $root = dirname(__DIR__, 2);
     foreach (livewireSyncDataMethods($root.'/app/Livewire') as $syncMethod) {
         $contents = file_get_contents($syncMethod['path']);
         $nodes = (new ParserFactory)->createForNewestSupportedVersion()->parse($contents) ?? [];
-        foreach ((new NodeFinder)->findInstanceOf($nodes, ClassMethod::class) as $caller) {
-            foreach (livewireUnauthorizedSyncWriteLines($caller, $syncMethod['method']->name->toString()) as $line) {
+        $methods = (new NodeFinder)->findInstanceOf($nodes, ClassMethod::class);
+        foreach (livewireUnauthorizedSyncWritesOfClass($methods, $syncMethod['method']->name->toString()) as $caller => $lines) {
+            foreach ($lines as $line) {
                 $relative = str_replace($root.'/', '', $syncMethod['path']);
-                $violations[] = "{$relative}:{$line}::{$caller->name}() calls {$syncMethod['method']->name}(true) without prior authorization";
+                $violations[] = "{$relative}:{$line}::{$caller}() calls {$syncMethod['method']->name}(true) without prior authorization";
             }
         }
     }

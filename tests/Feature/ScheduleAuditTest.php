@@ -71,18 +71,6 @@ afterEach(function () {
     Event::forget(RouteMatched::class);
 });
 
-function bindScheduleAuditTaskRoute(Application $application, ScheduledTask $task): void
-{
-    $application->loadMissing('environment.project');
-
-    Event::listen(RouteMatched::class, function (RouteMatched $event) use ($application, $task): void {
-        $event->route->setParameter('task_uuid', $task->uuid);
-        $event->route->setParameter('project_uuid', $application->environment->project->uuid);
-        $event->route->setParameter('environment_uuid', $application->environment->uuid);
-        $event->route->setParameter('application_uuid', $application->uuid);
-    });
-}
-
 function createScheduleAuditTask(Team $team, Application $application): ScheduledTask
 {
     return ScheduledTask::factory()->create([
@@ -177,9 +165,7 @@ test('creating a scheduled task records an audit event without the command', fun
 
 test('updating a scheduled task records changed field names only', function () {
     $task = createScheduleAuditTask($this->team, $this->application);
-    bindScheduleAuditTaskRoute($this->application, $task);
-
-    Livewire::test(ShowScheduledTask::class)
+    Livewire::test(ShowScheduledTask::class, ['resource' => $this->application, 'task' => $task])
         ->set('command', 'echo token=super-secret')
         ->set('timeout', 600)
         ->call('submit');
@@ -193,9 +179,7 @@ test('updating a scheduled task records changed field names only', function () {
 
 test('saving a scheduled task without changes records no audit event', function () {
     $task = createScheduleAuditTask($this->team, $this->application);
-    bindScheduleAuditTaskRoute($this->application, $task);
-
-    Livewire::test(ShowScheduledTask::class)
+    Livewire::test(ShowScheduledTask::class, ['resource' => $this->application, 'task' => $task])
         ->call('submit')
         ->call('instantSave');
 
@@ -204,9 +188,7 @@ test('saving a scheduled task without changes records no audit event', function 
 
 test('toggling and deleting a scheduled task record audit events', function () {
     $task = createScheduleAuditTask($this->team, $this->application);
-    bindScheduleAuditTaskRoute($this->application, $task);
-
-    Livewire::test(ShowScheduledTask::class)
+    Livewire::test(ShowScheduledTask::class, ['resource' => $this->application, 'task' => $task])
         ->call('toggleEnabled')
         ->call('delete');
 
