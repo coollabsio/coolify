@@ -22,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Laravel\Ai\Concerns\HasConversations;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -49,7 +50,7 @@ use OpenApi\Attributes as OA;
 
 class Team extends Model implements SendsDiscord, SendsEmail, SendsNtfy, SendsPushover, SendsSlack
 {
-    use Auditable, HasFactory, HasNotificationSettings, HasSafeStringAttribute;
+    use Auditable, HasConversations, HasFactory, HasNotificationSettings, HasSafeStringAttribute;
     use Notifiable {
         notify as sendNotification;
     }
@@ -64,6 +65,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsNtfy, SendsPu
         'is_build_server_fallback_enabled',
         'is_two_factor_required',
         'scan_images_on_new_servers',
+        'is_ai_assistant_enabled',
         'is_terminal_api_enabled',
     ];
 
@@ -72,6 +74,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsNtfy, SendsPu
         'is_build_server_fallback_enabled' => true,
         'is_two_factor_required' => false,
         'scan_images_on_new_servers' => false,
+        'is_ai_assistant_enabled' => true,
         'is_terminal_api_enabled' => false,
     ];
 
@@ -81,6 +84,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsNtfy, SendsPu
         'is_build_server_fallback_enabled' => 'boolean',
         'is_two_factor_required' => 'boolean',
         'scan_images_on_new_servers' => 'boolean',
+        'is_ai_assistant_enabled' => 'boolean',
         'is_terminal_api_enabled' => 'boolean',
     ];
 
