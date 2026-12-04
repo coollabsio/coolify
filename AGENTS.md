@@ -84,6 +84,7 @@ A test states behavior that a user, an API client, or a server can observe. Cool
 | Authorization | The real route or action | Allowed for the permitted role, denied for a member, and not found for another team (see [Authorization](#authorization)) |
 | JavaScript logic | A `node:test` file next to the module in `resources/js/` | The return values and the calls to browser APIs |
 | Behavior that needs a real page | A browser test in `tests/v4/Browser` | What the user sees, found by role, label, or `name` attribute |
+| Behavior that another stack must keep (an API contract or a user journey) | A Playwright spec in `e2e/api/` or `e2e/ui/` against a running instance (`BASE_URL=... ROOT_USER_EMAIL=... ROOT_USER_PASSWORD=... npx playwright test` in `e2e/`) | The status and the body, which the `api` fixture checks against `openapi.yaml`, and the state read back through `/api/v1`. Or what the browser shows, found by role and label through the helper of the screen in `e2e/ui/pages/`. Create data through `/api/v1` with the `name()` prefix. No SQL, artisan, or PHP |
 | Pure function or validation rule | A Pest dataset | The output for each input |
 
 ### Do not write these tests
