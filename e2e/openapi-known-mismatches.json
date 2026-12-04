@@ -1,0 +1,7 @@
+[
+    {
+        "operation": "GET /servers",
+        "instancePath": "^/\\d+/settings/(logdrain_|(wildcard_domain|server_role|sentinel_token)$)",
+        "reason": "openapi.yaml on main documents these server settings as string, but their columns are nullable and an unset setting is null (a fresh install has no wildcard domain). Remove when T6 fixes the spec."
+    }
+]
