@@ -50,6 +50,13 @@ class SftpConnection
 
     private const FXP_ATTRS = 105;
 
+    private const FXP_EXTENDED = 200;
+
+    /**
+     * The OpenSSH extension for a rename that replaces the destination, as rename(2) does.
+     */
+    private const POSIX_RENAME = 'posix-rename@openssh.com';
+
     private const FXF_READ = 0x01;
 
     private const FXF_WRITE = 0x02;
@@ -71,6 +78,8 @@ class SftpConnection
     public const STATUS_EOF = 1;
 
     public const STATUS_NO_SUCH_FILE = 2;
+
+    private const STATUS_FAILURE = 4;
 
     private const STATUS_NAMES = [
         0 => 'SSH_FX_OK',
@@ -122,6 +131,15 @@ class SftpConnection
     private int $nextRequestId = 0;
 
     private ?string $presentedHostKey = null;
+
+    private bool $supportsPosixRename = false;
+
+    /**
+     * Requests that are sent and have no reply yet. A reply to another ID is a protocol error.
+     *
+     * @var array<int, true>
+     */
+    private array $pendingRequests = [];
 
     /**
      * Replies to requests that the caller does not wait for anymore. They are dropped when they arrive.
@@ -177,7 +195,7 @@ class SftpConnection
     }
 
     /**
-     * @return array{type: 'file'|'directory'|'other', size: int|null, modified: int|null}|null Null when the path does not exist.
+     * @return array{type: 'file'|'directory'|'other'|'unknown', size: int|null, modified: int|null}|null Null when the path does not exist.
      */
     public function stat(string $path): ?array
     {
@@ -191,7 +209,7 @@ class SftpConnection
     }
 
     /**
-     * @return array<string, array{type: 'file'|'directory'|'other', size: int|null, modified: int|null}> The entries by name, without "." and "..".
+     * @return array<string, array{type: 'file'|'directory'|'other'|'unknown', size: int|null, modified: int|null}> The entries by name, without "." and "..".
      */
     public function listDirectory(string $path): array
     {
@@ -290,9 +308,13 @@ class SftpConnection
                 $this->status($this->send(self::FXP_WRITE, self::string($handle).pack('J', $offset).self::string($chunk)));
                 $offset += strlen($chunk);
             }
-        } finally {
+        } catch (\Throwable $exception) {
             $this->closeHandle($handle);
+
+            throw $exception;
         }
+        // The server can write the data only on close, so a failed close is a failed upload.
+        $this->status($this->send(self::FXP_CLOSE, self::string($handle)));
     }
 
     public function remove(string $path): void
@@ -313,9 +335,31 @@ class SftpConnection
         $this->status($this->send(self::FXP_RMDIR, self::string($path)));
     }
 
+    /**
+     * Replaces a file at the destination, as Flysystem expects of a move. The rename of SFTP version 3 refuses an
+     * existing destination, so without the OpenSSH extension the file at the destination is removed first, and only
+     * after the server refused the rename for it.
+     */
     public function rename(string $source, string $destination): void
     {
-        $this->status($this->send(self::FXP_RENAME, self::string($source).self::string($destination)));
+        $this->connect();
+        if ($this->supportsPosixRename) {
+            $this->status($this->send(self::FXP_EXTENDED, self::string(self::POSIX_RENAME).self::string($source).self::string($destination)));
+
+            return;
+        }
+
+        try {
+            $this->status($this->send(self::FXP_RENAME, self::string($source).self::string($destination)));
+        } catch (SftpRequestFailed $exception) {
+            // SFTP version 3 servers return SSH_FX_FAILURE for an existing destination.
+            if ($exception->status !== self::STATUS_FAILURE || $source === $destination
+                || ($this->stat($source)['type'] ?? null) !== 'file' || ($this->stat($destination)['type'] ?? null) !== 'file') {
+                throw $exception;
+            }
+            $this->remove($destination);
+            $this->status($this->send(self::FXP_RENAME, self::string($source).self::string($destination)));
+        }
     }
 
     public function disconnect(): void
@@ -339,7 +383,7 @@ class SftpConnection
         }
         $this->input = $this->output = $this->process = null;
         $this->buffer = '';
-        $this->earlyReplies = $this->abandonedRequests = [];
+        $this->earlyReplies = $this->abandonedRequests = $this->pendingRequests = [];
         $this->removePrivateDirectory();
     }
 
@@ -422,10 +466,15 @@ class SftpConnection
 
         try {
             $this->write(pack('NCN', 5, self::FXP_INIT, 3));
-            [$type] = $this->packet();
+            [$type, $payload] = $this->packet();
             if ($type !== self::FXP_VERSION) {
                 throw new SftpConnectionFailed('The server did not start the SFTP subsystem.');
             }
+            $version = strlen($payload) >= 4 ? unpack('N', $payload)[1] : null;
+            if ($version !== 3) {
+                throw new SftpConnectionFailed('The SFTP server does not support SFTP version 3.');
+            }
+            $this->supportsPosixRename = self::extensions(substr($payload, 4))[self::POSIX_RENAME] ?? false;
         } catch (\Throwable $exception) {
             $this->disconnect();
 
@@ -461,6 +510,7 @@ class SftpConnection
         $this->connect();
         $id = $this->nextRequestId++ & 0xFFFFFFFF;
         $this->write(pack('NCN', strlen($payload) + 5, $type, $id).$payload);
+        $this->pendingRequests[$id] = true;
 
         return $id;
     }
@@ -484,13 +534,20 @@ class SftpConnection
                 throw new SftpConnectionFailed('The SFTP server sent a reply without a request ID.');
             }
             $replyId = unpack('N', $payload)[1];
+            if (! isset($this->pendingRequests[$replyId])) {
+                // Only replies to sent requests are kept, so a faulty server cannot fill the memory with replies.
+                $this->disconnect();
+
+                throw new SftpConnectionFailed('The SFTP server sent a reply to a request that Coolify did not send.');
+            }
+            unset($this->pendingRequests[$replyId]);
             $rest = substr($payload, 4);
             if ($replyId === $id) {
                 return [$type, $rest];
             }
             if (isset($this->abandonedRequests[$replyId])) {
                 unset($this->abandonedRequests[$replyId]);
-            } elseif ($replyId !== null) {
+            } else {
                 $this->earlyReplies[$replyId] = [$type, $rest];
             }
         }
@@ -562,13 +619,37 @@ class SftpConnection
         throw new SftpRequestFailed($code, $message === '' ? $name : "{$name}: {$message}");
     }
 
+    /**
+     * The extension pairs (name, data) that follow the version in the reply to the SFTP init.
+     *
+     * @return array<string, true>
+     */
+    private static function extensions(string $data): array
+    {
+        $reader = new SftpPacketReader($data);
+        $extensions = [];
+        try {
+            while ($reader->remaining() > 0) {
+                $name = $reader->string();
+                $reader->string();
+                $extensions[$name] = true;
+            }
+        } catch (SftpConnectionFailed) {
+            // A malformed list counts as no more extensions.
+        }
+
+        return $extensions;
+    }
+
     private static function statusCode(string $reply): ?int
     {
         return strlen($reply) >= 4 ? unpack('N', $reply)[1] : null;
     }
 
     /**
-     * @return array{type: 'file'|'directory'|'other', size: int|null, modified: int|null}
+     * The type is "unknown" when the server leaves out the permissions, which SFTP v3 allows.
+     *
+     * @return array{type: 'file'|'directory'|'other'|'unknown', size: int|null, modified: int|null}
      */
     private static function attributes(SftpPacketReader $reader): array
     {
@@ -591,6 +672,7 @@ class SftpConnection
             }
         }
         $type = match ($permissions === null ? null : $permissions & 0170000) {
+            null => 'unknown',
             0100000 => 'file',
             0040000 => 'directory',
             default => 'other',

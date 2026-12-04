@@ -66,3 +66,17 @@ it('starts a new connection after a packet with an invalid length', function () 
     $starts = array_filter(file($this->stubDir.'/log', FILE_IGNORE_NEW_LINES), fn (string $line) => $line === 'start');
     expect($starts)->toHaveCount(2);
 });
+
+it('fails on a reply to a request that Coolify did not send', function () {
+    // The handshake, then a status reply with request ID 99 to the STAT request with ID 0.
+    File::put($this->stubDir.'/bin/ssh', <<<'BASH'
+#!/bin/bash
+head -c 9 > /dev/null
+printf '\x00\x00\x00\x05\x02\x00\x00\x00\x03'
+head -c 14 > /dev/null
+printf '\x00\x00\x00\x09\x65\x00\x00\x00\x63\x00\x00\x00\x00'
+cat > /dev/null
+BASH);
+
+    expect(fn () => stubSftpConnection()->stat('x'))->toThrow(SftpConnectionFailed::class, 'request that Coolify did not send');
+});
