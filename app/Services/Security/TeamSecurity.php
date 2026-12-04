@@ -25,8 +25,8 @@ use Illuminate\Support\Collection;
  */
 final class TeamSecurity
 {
-    /** Key prefix of the findings for images to update now. The dashboard lists them through VulnerabilitiesCheck. */
-    public const UPDATE_NOW_KEY_PREFIX = 'resource-update-now-';
+    /** Key prefix of the findings for images to update now. */
+    private const UPDATE_NOW_KEY_PREFIX = 'resource-update-now-';
 
     /** A patch check older than this is out of date. */
     private const PATCH_CHECK_MAX_AGE_DAYS = 7;
@@ -41,7 +41,12 @@ final class TeamSecurity
      */
     private function __construct(public readonly Collection $findings) {}
 
-    public static function load(Team $team): self
+    /**
+     * @param  Collection<int, Model>|null  $updateNowResources  The resources of
+     *                                                           `TeamVulnerabilities::updateNowResourceModels()`, when
+     *                                                           the caller loaded them already.
+     */
+    public static function load(Team $team, ?Collection $updateNowResources = null): self
     {
         $servers = Server::query()
             ->where('team_id', $team->id)
@@ -57,7 +62,7 @@ final class TeamSecurity
             fn (): array => self::hostVulnerabilities($servers),
             fn (): array => self::sshHostKey($servers),
             fn (): array => self::imageScanningOff($servers),
-            fn (): array => self::imagesToUpdate($team),
+            fn (): array => self::imagesToUpdate($updateNowResources ?? TeamVulnerabilities::updateNowResourceModels($team->id)),
             fn (): array => self::publicDatabases($team),
             fn (): array => self::riskyApiTokens($team),
             fn (): array => self::membersWithoutTwoFactor($team),
@@ -70,6 +75,14 @@ final class TeamSecurity
             ->values();
 
         return new self($findings);
+    }
+
+    /** The findings without the images to update now. The dashboard lists them through VulnerabilitiesCheck. */
+    public function withoutImagesToUpdate(): self
+    {
+        return new self($this->findings
+            ->reject(fn (array $finding): bool => str_starts_with($finding['key'], self::UPDATE_NOW_KEY_PREFIX))
+            ->values());
     }
 
     /**
@@ -279,11 +292,12 @@ final class TeamSecurity
     /**
      * Resources with an image that has a fixed vulnerability with an exploit signal (status "Update now").
      *
+     * @param  Collection<int, Model>  $resources
      * @return list<SecurityFinding>
      */
-    private static function imagesToUpdate(Team $team): array
+    private static function imagesToUpdate(Collection $resources): array
     {
-        return TeamVulnerabilities::updateNowResourceModels($team->id)
+        return $resources
             ->map(fn (Model $resource): array => self::finding(
                 key: self::UPDATE_NOW_KEY_PREFIX.$resource->getAttribute('uuid'),
                 severity: SecurityFindingSeverity::High,
@@ -341,8 +355,8 @@ final class TeamSecurity
             key: 'resource-public-port-'.$database->getAttribute('uuid'),
             severity: SecurityFindingSeverity::Medium,
             category: 'resource',
-            title: 'The database is reachable from the internet',
-            detail: filled($port) ? "Port {$port} is open to the internet." : 'A public port is open.',
+            title: 'The database is configured with a public port',
+            detail: filled($port) ? "Port {$port} is published on the server. A firewall can still block it." : null,
             subject: $subject,
             subjectUrl: $url,
             actionLabel: 'Review',
@@ -351,8 +365,9 @@ final class TeamSecurity
     }
 
     /**
-     * API tokens of the team with the `root` ability or without an expiry date. Expired tokens are skipped. Only the
-     * owner sees a token on the API tokens page, so only the tokens of the user get a link.
+     * API tokens of the team with the `root` ability or without an expiry date. Expired tokens are skipped. A paused
+     * token stays in the list, because it gets its access again when it is resumed. Only the owner sees a token on the
+     * API tokens page, so only the tokens of the user get a link.
      *
      * @return list<SecurityFinding>
      */
@@ -362,7 +377,7 @@ final class TeamSecurity
             ->where('team_id', $team->id)
             ->where(fn (Builder $query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
             ->with('tokenable')
-            ->get(['id', 'tokenable_type', 'tokenable_id', 'name', 'abilities', 'expires_at'])
+            ->get(['id', 'tokenable_type', 'tokenable_id', 'name', 'abilities', 'expires_at', 'paused_at'])
             ->map(function (PersonalAccessToken $token): ?array {
                 $root = in_array('root', $token->abilities ?? [], true);
                 $noExpiry = $token->expires_at === null;
@@ -371,6 +386,7 @@ final class TeamSecurity
                 }
                 $owner = $token->tokenable instanceof User ? $token->tokenable : null;
                 $isOwn = $owner !== null && $owner->id === auth()->id();
+                $detail = trim(($token->isPaused() ? 'It is paused, and gets its access again when it is resumed. ' : '').($isOwn ? '' : 'Only its owner can change it.'));
 
                 return self::finding(
                     key: "team-token-{$token->id}",
@@ -381,7 +397,7 @@ final class TeamSecurity
                         $root => 'An API token has root access',
                         default => 'An API token never expires',
                     },
-                    detail: $isOwn ? null : 'Only its owner can change it.',
+                    detail: $detail === '' ? null : $detail,
                     subject: $token->name.' ('.($owner?->name ?? 'deleted user').')',
                     subjectUrl: null,
                     actionLabel: $isOwn ? 'Review' : null,

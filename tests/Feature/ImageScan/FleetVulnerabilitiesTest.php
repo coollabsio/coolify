@@ -631,6 +631,8 @@ describe('dashboard and search', function () {
         fleetScan(fleetApplication('now-app'), 'update_now');
 
         $now = Application::query()->where('name', 'now-app')->firstOrFail();
+        // CheckProviders is scoped to the request; a new render is a new request.
+        app()->forgetScopedInstances();
         Livewire::test(NeedsAttention::class)
             ->assertSee('An image needs a security update now')
             ->assertSee('now-app')

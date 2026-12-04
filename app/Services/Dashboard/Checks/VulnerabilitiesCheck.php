@@ -6,6 +6,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Dashboard\AttentionItem;
 use App\Services\Dashboard\CheckProvider;
+use App\Services\Dashboard\TeamData;
 use App\Services\ImageScan\TeamVulnerabilities;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -40,7 +41,7 @@ final class VulnerabilitiesCheck implements CheckProvider
 
     public function attention(Team $team): Collection
     {
-        return TeamVulnerabilities::updateNowResourceModels($team->id)
+        return app(TeamData::class)->updateNowResources($team->id)
             ->map(fn (Model $resource): AttentionItem => new AttentionItem(
                 key: 'vulnerabilities-'.$resource->getAttribute('uuid'),
                 urgency: 1,

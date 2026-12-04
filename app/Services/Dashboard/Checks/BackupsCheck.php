@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Backups\TeamBackups;
 use App\Services\Dashboard\AttentionItem;
 use App\Services\Dashboard\CheckProvider;
+use App\Services\Dashboard\TeamData;
 use Illuminate\Support\Collection;
 
 /**
@@ -36,10 +37,10 @@ final class BackupsCheck implements CheckProvider
         return true;
     }
 
-    /** Data that is not backed up now: failing, overdue, or without a schedule. */
+    /** Data that is not backed up now: failing, overdue, not uploaded to S3, or without a schedule. */
     public function attention(Team $team): Collection
     {
-        return TeamBackups::load($team->id)->rows
+        return app(TeamData::class)->backups($team->id)->rows
             ->filter(fn (array $row): bool => in_array($row['status'], BackupCoverageStatus::needsAttention(), true))
             ->map(fn (array $row): AttentionItem => new AttentionItem(
                 key: 'backups-'.$row['key'],

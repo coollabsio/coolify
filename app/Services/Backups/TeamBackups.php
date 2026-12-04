@@ -62,17 +62,20 @@ final class TeamBackups
             ->flatMap(fn (string $class) => $inTeam($class::query())
                 ->with(['environment.project', 'destination.server.settings', 'scheduledBackups'])
                 ->get())
-            ->values();
+            ->values()
+            ->each(fn (Model $database) => $database->scheduledBackups->each->setRelation('database', $database));
         $services = $inTeam(Service::query()->select(['id', 'uuid', 'name', 'service_type', 'environment_id', 'destination_type', 'destination_id', 'server_id']))
             ->with(['environment.project', 'destination.server.settings', 'server.settings', 'databases.scheduledBackups'])
             ->get()
-            ->keyBy('id');
+            ->keyBy('id')
+            ->each(fn (Service $service) => $service->databases->each(fn (ServiceDatabase $database) => $database->scheduledBackups->each->setRelation('database', $database)));
         $volumeSchedules = self::visibleVolumeSchedules($teamId, $databases, $services);
 
         $databaseRuns = self::runs(
             ScheduledDatabaseBackupExecution::class,
             'scheduled_database_backup_id',
             $databases->flatMap->scheduledBackups->merge($services->flatMap->databases->flatMap->scheduledBackups)->pluck('id'),
+            'database_name',
         );
         $volumeRuns = self::runs(ScheduledVolumeBackupExecution::class, 'scheduled_volume_backup_id', $volumeSchedules->pluck('schedule.id'));
 
@@ -137,7 +140,7 @@ final class TeamBackups
     /**
      * @param  'database'|'service-database'|'volume'  $kind
      * @param  Collection<int, ScheduledDatabaseBackup|ScheduledVolumeBackup>  $schedules
-     * @param  Collection<int, array{lastRunAt: ?Carbon, lastRunStatus: ?string, lastFinishedStatus: ?string, lastSuccessAt: ?Carbon}>  $runs  Keyed by schedule ID.
+     * @param  Collection<int, array{lastRunAt: ?Carbon, lastRunStatus: ?string, names: Collection<string, array{latestId: int, finishedId: ?int, finishedStatus: ?string, finishedS3Uploaded: ?bool, lastSuccessAt: ?Carbon}>}>  $runs  Keyed by schedule ID.
      * @return array{key: string, kind: 'database'|'service-database'|'volume', name: string, typeLabel: string, resource: Model, server: ?Server, project: ?Project, environment: ?Environment, schedules: int, enabledSchedules: int, lastSuccessAt: ?Carbon, lastRunAt: ?Carbon, lastRunStatus: ?string, s3: bool, status: BackupCoverageStatus, url: ?string}
      */
     private static function row(string $kind, Model $resource, string $name, string $typeLabel, ?Server $server, ?Environment $environment, Collection $schedules, Collection $runs, ?string $url, ?string $key = null): array
@@ -146,12 +149,15 @@ final class TeamBackups
         $scheduleRuns = $schedules->map(fn (Model $schedule): ?array => $runs->get($schedule->id))->filter();
         $lastRun = $scheduleRuns->sortByDesc(fn (array $run) => $run['lastRunAt']?->getTimestamp() ?? 0)->first();
         $s3 = ($enabled->isNotEmpty() ? $enabled : $schedules)->contains(fn (Model $schedule): bool => (bool) $schedule->save_s3);
+        $outcomes = $enabled->map(fn (Model $schedule): array => ['schedule' => $schedule, ...self::outcome($schedule, $runs->get($schedule->id))]);
 
         $status = match (true) {
             $schedules->isEmpty() => BackupCoverageStatus::NotCovered,
             $enabled->isEmpty() => BackupCoverageStatus::Disabled,
-            $enabled->contains(fn (Model $schedule): bool => ($runs->get($schedule->id)['lastFinishedStatus'] ?? null) === 'failed') => BackupCoverageStatus::Failing,
-            $enabled->contains(fn (Model $schedule): bool => self::isStale($schedule, $runs->get($schedule->id)['lastSuccessAt'] ?? null, $server)) => BackupCoverageStatus::Stale,
+            $outcomes->contains('failing', true) => BackupCoverageStatus::Failing,
+            $outcomes->contains(fn (array $outcome): bool => self::isStale($outcome['schedule'], $outcome['oldestLastSuccessAt'], $server)) => BackupCoverageStatus::Stale,
+            ! $outcomes->contains('succeeded', true) => BackupCoverageStatus::Pending,
+            $outcomes->contains(fn (array $outcome): bool => $outcome['schedule']->save_s3 && $outcome['uploadFailing']) => BackupCoverageStatus::UploadFailing,
             ! $enabled->contains(fn (Model $schedule): bool => (bool) $schedule->save_s3) => BackupCoverageStatus::LocalOnly,
             default => BackupCoverageStatus::Healthy,
         };
@@ -167,12 +173,50 @@ final class TeamBackups
             'environment' => $environment,
             'schedules' => $schedules->count(),
             'enabledSchedules' => $enabled->count(),
-            'lastSuccessAt' => $scheduleRuns->pluck('lastSuccessAt')->filter()->max(),
+            'lastSuccessAt' => $scheduleRuns->flatMap(fn (array $run) => $run['names']->pluck('lastSuccessAt'))->filter()->max(),
             'lastRunAt' => $lastRun['lastRunAt'] ?? null,
             'lastRunStatus' => $lastRun['lastRunStatus'] ?? null,
             's3' => $s3,
             'status' => $status,
             'url' => $url,
+        ];
+    }
+
+    /**
+     * The state of a schedule from the latest finished execution of each database that it backs up. A run writes one
+     * execution for each database, so a successful dump of one database does not hide a failed dump of another. An
+     * execution of a name that the schedule does not back up now (a failure of the complete run, or a database removed
+     * from the selection) counts for every database.
+     *
+     * @param  array{lastRunAt: ?Carbon, lastRunStatus: ?string, names: Collection<string, array{latestId: int, finishedId: ?int, finishedStatus: ?string, finishedS3Uploaded: ?bool, lastSuccessAt: ?Carbon}>}|null  $run
+     * @return array{failing: bool, uploadFailing: bool, succeeded: bool, oldestLastSuccessAt: ?Carbon} `oldestLastSuccessAt` is null when a database has no successful backup.
+     */
+    private static function outcome(Model $schedule, ?array $run): array
+    {
+        $names = $run['names'] ?? collect();
+        $active = $schedule instanceof ScheduledDatabaseBackup
+            ? $schedule->activeDatabaseNames(fn (): ?string => $names->except([''])->sortByDesc('latestId')->keys()->first())
+            : [];
+        $shared = $names->except($active)->values();
+        $perDatabase = $active === []
+            ? collect([$shared])
+            : collect($active)->map(fn (string $name): Collection => $names->has($name) ? $shared->concat([$names->get($name)]) : $shared);
+
+        $databases = $perDatabase->map(function (Collection $groups): array {
+            $finished = $groups->whereNotNull('finishedId')->sortByDesc('finishedId')->first();
+
+            return [
+                'finishedStatus' => $finished['finishedStatus'] ?? null,
+                'finishedS3Uploaded' => $finished['finishedS3Uploaded'] ?? null,
+                'lastSuccessAt' => $groups->pluck('lastSuccessAt')->filter()->max(),
+            ];
+        });
+
+        return [
+            'failing' => $databases->contains('finishedStatus', 'failed'),
+            'uploadFailing' => $databases->contains(fn (array $database): bool => $database['finishedS3Uploaded'] === false),
+            'succeeded' => $databases->contains(fn (array $database): bool => $database['lastSuccessAt'] !== null),
+            'oldestLastSuccessAt' => $databases->contains(fn (array $database): bool => $database['lastSuccessAt'] === null) ? null : $databases->pluck('lastSuccessAt')->min(),
         ];
     }
 
@@ -206,13 +250,16 @@ final class TeamBackups
     }
 
     /**
-     * The latest run, the latest finished run, and the latest successful run of each schedule, in two queries.
+     * The latest run of each schedule, and the latest, latest finished, and latest successful execution of each name in
+     * `$nameColumn` (the database of a database backup; one empty name without it), in two queries.
+     * `finishedS3Uploaded` is false when the latest finished execution did not upload to every S3 destination, and null
+     * when it had no S3 upload.
      *
      * @param  class-string<Model>  $executionClass
      * @param  Collection<int, int>  $scheduleIds
-     * @return Collection<int, array{lastRunAt: ?Carbon, lastRunStatus: ?string, lastFinishedStatus: ?string, lastSuccessAt: ?Carbon}> Keyed by schedule ID.
+     * @return Collection<int, array{lastRunAt: ?Carbon, lastRunStatus: ?string, names: Collection<string, array{latestId: int, finishedId: ?int, finishedStatus: ?string, finishedS3Uploaded: ?bool, lastSuccessAt: ?Carbon}>}> Keyed by schedule ID.
      */
-    private static function runs(string $executionClass, string $foreignKey, Collection $scheduleIds): Collection
+    private static function runs(string $executionClass, string $foreignKey, Collection $scheduleIds, ?string $nameColumn = null): Collection
     {
         $scheduleIds = $scheduleIds->filter()->unique()->values();
         if ($scheduleIds->isEmpty()) {
@@ -221,27 +268,37 @@ final class TeamBackups
 
         $aggregates = $executionClass::query()->toBase()
             ->whereIn($foreignKey, $scheduleIds)
-            ->groupBy($foreignKey)
-            ->select($foreignKey)
+            ->groupBy(array_filter([$foreignKey, $nameColumn]))
+            ->select(array_filter([$foreignKey, $nameColumn]))
             ->selectRaw('max(id) as latest_id')
             ->selectRaw("max(case when status in ('success', 'failed') then id end) as finished_id")
             ->selectRaw("max(case when status = 'success' then created_at end) as last_success_at")
             ->get();
         $executions = $executionClass::query()->toBase()
             ->whereIn('id', $aggregates->pluck('latest_id')->merge($aggregates->pluck('finished_id'))->filter()->unique()->values())
-            ->get(['id', 'status', 'created_at'])
+            ->get(['id', 'status', 's3_uploaded', 'created_at'])
             ->keyBy('id');
 
-        return $aggregates->mapWithKeys(function (object $aggregate) use ($foreignKey, $executions): array {
-            $latest = $executions->get($aggregate->latest_id);
+        return $aggregates->groupBy(fn (object $aggregate): int => (int) $aggregate->{$foreignKey})
+            ->map(function (Collection $groups) use ($nameColumn, $executions): array {
+                $latest = $executions->get($groups->max('latest_id'));
 
-            return [(int) $aggregate->{$foreignKey} => [
-                'lastRunAt' => $latest?->created_at ? Carbon::parse($latest->created_at) : null,
-                'lastRunStatus' => $latest?->status,
-                'lastFinishedStatus' => $executions->get($aggregate->finished_id)?->status,
-                'lastSuccessAt' => $aggregate->last_success_at ? Carbon::parse($aggregate->last_success_at) : null,
-            ]];
-        });
+                return [
+                    'lastRunAt' => $latest?->created_at ? Carbon::parse($latest->created_at) : null,
+                    'lastRunStatus' => $latest?->status,
+                    'names' => $groups->mapWithKeys(function (object $aggregate) use ($nameColumn, $executions): array {
+                        $finished = $executions->get($aggregate->finished_id);
+
+                        return [(string) ($nameColumn ? $aggregate->{$nameColumn} : '') => [
+                            'latestId' => (int) $aggregate->latest_id,
+                            'finishedId' => $finished ? (int) $finished->id : null,
+                            'finishedStatus' => $finished?->status,
+                            'finishedS3Uploaded' => $finished?->s3_uploaded === null ? null : (bool) $finished->s3_uploaded,
+                            'lastSuccessAt' => $aggregate->last_success_at ? Carbon::parse($aggregate->last_success_at) : null,
+                        ]];
+                    }),
+                ];
+            });
     }
 
     /**

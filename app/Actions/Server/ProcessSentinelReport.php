@@ -65,13 +65,16 @@ class ProcessSentinelReport
      * Stores the disk usage, the host summary, and the host usage of the last hour of every report for the dashboard.
      * PushServerUpdateJob runs only when the containers change, which is too seldom for these values. Older Sentinels
      * send no `summary` or `host_usage`, and Sentinel sends null when it could not read its store. Each value is stored
-     * on its own, and a malformed value must not fail the report.
+     * on its own, and a malformed value or a failed cache write must not fail the report.
      */
     private function rememberUsage(Server $server, array $data): void
     {
         $disk = data_get($data, 'filesystem_usage_root.used_percentage');
         if (is_numeric($disk)) {
-            ServerUsage::rememberDisk($server, $disk);
+            try {
+                ServerUsage::rememberDisk($server, $disk);
+            } catch (\Throwable) {
+            }
         }
 
         // The dashboard reads the server over SSH instead of a value that is missing or failed to parse.

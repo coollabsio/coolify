@@ -8,7 +8,7 @@ use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Dashboard\AttentionItem;
 use App\Services\Dashboard\CheckProvider;
-use App\Services\Security\TeamSecurity;
+use App\Services\Dashboard\TeamData;
 use Illuminate\Support\Collection;
 
 /**
@@ -39,10 +39,9 @@ final class SecurityCheck implements CheckProvider
 
     public function attention(Team $team): Collection
     {
-        return TeamSecurity::load($team)->findings
+        // VulnerabilitiesCheck lists the images to update now, also for members.
+        return app(TeamData::class)->security($team)->withoutImagesToUpdate()->findings
             ->filter(fn (array $finding): bool => in_array($finding['severity'], SecurityFindingSeverity::needsAttention(), true))
-            // VulnerabilitiesCheck lists them, also for members.
-            ->reject(fn (array $finding): bool => str_starts_with($finding['key'], TeamSecurity::UPDATE_NOW_KEY_PREFIX))
             ->map(fn (array $finding): AttentionItem => new AttentionItem(
                 key: 'security-'.$finding['key'],
                 urgency: $finding['severity'] === SecurityFindingSeverity::Critical ? 0 : 1,

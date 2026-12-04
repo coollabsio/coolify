@@ -47,24 +47,33 @@ final class UsageCheck implements CheckProvider
     }
 
     /**
-     * The attention items of one server. The Usage tab filters its servers with them.
+     * The attention items of one server. The Usage tab filters its servers with them and passes the disk percent and
+     * host usage that it read in the summary or over SSH. A null value uses the last Sentinel report.
      *
+     * @param  ?array{cpuAvg: ?float, cpuMax: ?float, memAvg: ?float, memMax: ?float}  $hostUsage
      * @return array<int, AttentionItem>
      */
-    public function serverItems(Server $server): array
-    {
-        $connection = $this->connectionItem($server);
-        if ($connection !== null) {
-            return [$connection];
-        }
-
-        return array_values(array_filter([$this->diskItem($server), ...$this->busyItems($server)]));
-    }
-
-    /** A disabled server or one without an IP is intended, so only a lost connection is reported. */
-    private function connectionItem(Server $server): ?AttentionItem
+    public function serverItems(Server $server, ?float $diskPercent = null, ?array $hostUsage = null): array
     {
         $state = ServerUsage::state($server);
+        if (! $state['connected']) {
+            return array_filter([$this->connectionItem($server, $state)]);
+        }
+
+        return array_values(array_filter([
+            $this->diskItem($server, $diskPercent),
+            ...$this->busyItems($server, $hostUsage ?? ServerUsage::hostUsage($server)),
+        ]));
+    }
+
+    /**
+     * A disabled server or one without an IP is intended, so only a lost connection is reported.
+     * The cached disk and CPU values of a server that is not connected are old, so they are not reported.
+     *
+     * @param  array{label: string, type: string, connected: bool}  $state
+     */
+    private function connectionItem(Server $server, array $state): ?AttentionItem
+    {
         if (! in_array($state['label'], ['Unreachable', 'Not ready'], true)) {
             return null;
         }
@@ -82,20 +91,28 @@ final class UsageCheck implements CheckProvider
         );
     }
 
-    private function diskItem(Server $server): ?AttentionItem
+    /**
+     * From the given disk percent, else only from a fresh report, like the CPU and memory items, so an old value
+     * does not show as current.
+     */
+    private function diskItem(Server $server, ?float $percent): ?AttentionItem
     {
-        $disk = ServerUsage::disk($server);
+        if ($percent === null) {
+            $disk = ServerUsage::disk($server);
+            $fresh = $disk !== null && ! $disk['at']->isBefore(now()->subSeconds($server->waitBeforeDoingSshCheck()));
+            $percent = $fresh ? $disk['percent'] : null;
+        }
         $threshold = ServerUsage::diskThreshold($server);
-        if ($disk === null || $disk['percent'] < $threshold) {
+        if ($percent === null || $percent < $threshold) {
             return null;
         }
 
         return new AttentionItem(
             key: 'usage-disk-'.$server->uuid,
             urgency: 1,
-            badgeType: $disk['percent'] >= 95 ? 'error' : 'warning',
+            badgeType: $percent >= 95 ? 'error' : 'warning',
             badgeLabel: 'Disk full',
-            title: 'Disk is '.round($disk['percent']).'% full',
+            title: 'Disk is '.round($percent).'% full',
             subtitle: $server->name.' · alert at '.$threshold.'%',
             url: route('server.docker-cleanup', ['server_uuid' => $server->uuid]),
             actionLabel: 'Clean up',
@@ -106,11 +123,11 @@ final class UsageCheck implements CheckProvider
     /**
      * CPU or memory whose average over the last hour is at 90% or more. Only from a fresh report with samples.
      *
+     * @param  ?array{cpuAvg: ?float, cpuMax: ?float, memAvg: ?float, memMax: ?float}  $usage
      * @return array<int, AttentionItem>
      */
-    private function busyItems(Server $server): array
+    private function busyItems(Server $server, ?array $usage): array
     {
-        $usage = ServerUsage::hostUsage($server);
         if ($usage === null) {
             return [];
         }

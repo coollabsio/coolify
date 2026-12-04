@@ -3,7 +3,7 @@
 namespace App\Livewire\Fleet;
 
 use App\Enums\BackupCoverageStatus;
-use App\Services\Backups\TeamBackups;
+use App\Services\Dashboard\TeamData;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -101,8 +101,10 @@ class Backups extends Component
 
     public function render(): View
     {
+        $team = currentTeam();
+        abort_if($team === null, 403);
         $this->normalizeFilters();
-        $backups = TeamBackups::load(currentTeam()->id);
+        $backups = app(TeamData::class)->backups($team->id);
         $rows = $backups->rows;
 
         $serverOptions = $rows->pluck('server')->filter()->unique('id')

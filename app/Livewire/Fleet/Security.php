@@ -3,6 +3,7 @@
 namespace App\Livewire\Fleet;
 
 use App\Enums\SecurityFindingSeverity;
+use App\Services\Dashboard\TeamData;
 use App\Services\Security\TeamSecurity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -42,7 +43,8 @@ class Security extends Component
      */
     public function boot(): void
     {
-        abort_unless(auth()->user()?->isAdminOfTeam(currentTeam()->id), 403);
+        $team = currentTeam();
+        abort_unless($team && auth()->user()->isAdminOfTeam($team->id), 403);
     }
 
     public function updated(string $property): void
@@ -99,7 +101,7 @@ class Security extends Component
     public function render(): View
     {
         $this->normalizeFilters();
-        $findings = TeamSecurity::load(currentTeam())->findings;
+        $findings = app(TeamData::class)->security(currentTeam())->findings;
 
         // The chips count the findings of the category and search filters, so they say what a click shows.
         $search = mb_strtolower(trim($this->search));

@@ -20,6 +20,9 @@ class SentinelMetricsClient
     /** @var array<string, ?string> url => response from prefetchConcurrently(); null when it failed */
     private array $prefetched = [];
 
+    /** @var array<string, string> range => history start, fixed at first use so a prefetch and its later reads build the same URLs */
+    private array $historyFrom = [];
+
     public function __construct(protected Server $server) {}
 
     /**
@@ -61,7 +64,16 @@ class SentinelMetricsClient
             if ($client::class !== self::class) {
                 continue;
             }
-            $urls = array_values(array_filter($urlsOf($client), fn (string $url) => ! Cache::has($client->cacheKey($url))));
+            $urls = [];
+            foreach ($urlsOf($client) as $url) {
+                // Keep a cached response on the client: the cache entry can expire while the batch waits for other servers.
+                $cached = Cache::get($client->cacheKey($url));
+                if (is_string($cached)) {
+                    $client->prefetched[$url] = $cached;
+                } else {
+                    $urls[] = $url;
+                }
+            }
             if ($urls === []) {
                 continue;
             }
@@ -191,17 +203,6 @@ class SentinelMetricsClient
             '30d' => 2 * 60 * 60_000,
             default => 5 * 60_000,
         };
-    }
-
-    /**
-     * Sentinel averages rows into `bucket_ms` windows. Older Sentinels ignore the param
-     * and return raw rows, which seriesRows() buckets the same way.
-     *
-     * @return array{from: string, bucket_ms: int}
-     */
-    private static function historyQuery(string $range): array
-    {
-        return ['from' => self::rangeFrom($range), 'bucket_ms' => self::bucketMs($range)];
     }
 
     /**
@@ -451,7 +452,12 @@ class SentinelMetricsClient
 
         // No `mount` filter for disk history: rootMountName() can pick a disk that is not in
         // ROOT_MOUNTS, and Sentinel reports only the few disks of its own mounts.
-        return $this->url($path, self::historyQuery($range));
+        // Sentinel averages rows into `bucket_ms` windows. Older Sentinels ignore the param
+        // and return raw rows, which seriesRows() buckets the same way.
+        return $this->url($path, [
+            'from' => $this->historyFrom[$range] ??= self::rangeFrom($range),
+            'bucket_ms' => self::bucketMs($range),
+        ]);
     }
 
     /**

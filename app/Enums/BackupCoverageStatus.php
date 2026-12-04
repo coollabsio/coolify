@@ -13,6 +13,9 @@ enum BackupCoverageStatus: string
     /** An enabled schedule has no successful run since the run before its last scheduled run. */
     case Stale = 'stale';
 
+    /** The last run of an enabled schedule saved the backup locally, but its upload to S3 failed. */
+    case UploadFailing = 'upload_failing';
+
     /** A database that Coolify can back up has no schedule. */
     case NotCovered = 'not_covered';
 
@@ -22,6 +25,9 @@ enum BackupCoverageStatus: string
     /** Healthy, but no enabled schedule saves to S3. */
     case LocalOnly = 'local_only';
 
+    /** An enabled schedule is not overdue yet, but no enabled schedule has a successful run. */
+    case Pending = 'pending';
+
     case Healthy = 'healthy';
 
     public function label(): string
@@ -29,9 +35,11 @@ enum BackupCoverageStatus: string
         return match ($this) {
             self::Failing => 'Failing',
             self::Stale => 'Overdue',
+            self::UploadFailing => 'Upload failed',
             self::NotCovered => 'No backup',
             self::Disabled => 'Disabled',
             self::LocalOnly => 'Local only',
+            self::Pending => 'Awaiting first backup',
             self::Healthy => 'Healthy',
         };
     }
@@ -45,8 +53,8 @@ enum BackupCoverageStatus: string
     {
         return match ($this) {
             self::Failing => 'error',
-            self::Stale, self::NotCovered => 'warning',
-            self::Disabled, self::LocalOnly => 'neutral',
+            self::Stale, self::UploadFailing, self::NotCovered => 'warning',
+            self::Disabled, self::LocalOnly, self::Pending => 'neutral',
             self::Healthy => 'success',
         };
     }
@@ -59,21 +67,23 @@ enum BackupCoverageStatus: string
         return match ($this) {
             self::Failing => 'The last backup failed',
             self::Stale => 'The backup is overdue',
+            self::UploadFailing => 'The upload of the backup to S3 failed',
             self::NotCovered => 'The database has no backup schedule',
             self::Disabled => 'All backup schedules are disabled',
             self::LocalOnly => 'The backups are not on S3',
+            self::Pending => 'The first backup has not run yet',
             self::Healthy => 'The backups work',
         };
     }
 
     /**
-     * The statuses the dashboard lists under "Needs attention": data that is not backed up now.
+     * The statuses the dashboard lists under "Needs attention": data that is not backed up now, or not to S3 as set.
      *
      * @return list<self>
      */
     public static function needsAttention(): array
     {
-        return [self::Failing, self::Stale, self::NotCovered];
+        return [self::Failing, self::Stale, self::UploadFailing, self::NotCovered];
     }
 
     /**

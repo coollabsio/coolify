@@ -14,8 +14,6 @@ final class ServerUsage
 {
     private const DISK_TTL_SECONDS = 86400;
 
-    private const SUMMARY_TTL_SECONDS = 3600;
-
     /** Called on every Sentinel push. A missing value (no push for a day) shows as unknown. */
     public static function rememberDisk(Server $server, int|float|string $percent): void
     {
@@ -46,7 +44,7 @@ final class ServerUsage
      */
     public static function rememberSummary(Server $server, array $parsed): void
     {
-        Cache::put(self::summaryKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], self::SUMMARY_TTL_SECONDS);
+        Cache::put(self::summaryKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], $server->waitBeforeDoingSshCheck());
     }
 
     /**
@@ -70,7 +68,7 @@ final class ServerUsage
      */
     public static function rememberHostUsage(Server $server, array $parsed): void
     {
-        Cache::put(self::hostUsageKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], self::SUMMARY_TTL_SECONDS);
+        Cache::put(self::hostUsageKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], $server->waitBeforeDoingSshCheck());
     }
 
     /**
@@ -84,6 +82,9 @@ final class ServerUsage
     }
 
     /**
+     * The cache entry lives as long as the freshness window of the server at write time. The read-time check still
+     * applies, so a later shorter push interval expires the entry earlier.
+     *
      * @return ?array<string, mixed>
      */
     private static function fresh(Server $server, string $key): ?array

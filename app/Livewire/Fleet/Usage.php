@@ -3,6 +3,7 @@
 namespace App\Livewire\Fleet;
 
 use App\Models\Server;
+use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Dashboard\Checks\UsageCheck;
 use App\Services\Dashboard\ServerUsage;
@@ -40,9 +41,9 @@ class Usage extends Component
     public $statuses = [];
 
     /**
-     * Values read over SSH, keyed by server UUID. A value is null when its read failed.
+     * Values read over SSH, keyed by server UUID, with the Unix time of the read. A value is null when its read failed.
      *
-     * @var array<string, array{summary: ?array<string, mixed>, hostUsage: ?array<string, mixed>}>
+     * @var array<string, array{summary: ?array<string, mixed>, hostUsage: ?array<string, mixed>, at: int}>
      */
     #[Locked]
     public array $live = [];
@@ -53,15 +54,16 @@ class Usage extends Component
     /** Runs on every request, so a user who lost access to the whole team, or switched teams, sees no servers. */
     public function boot(): void
     {
-        abort_unless(app(AccessResolver::class)->coversWholeTeam(auth()->user(), currentTeam()->id), 403);
+        $team = currentTeam();
+        abort_unless($team !== null && app(AccessResolver::class)->coversWholeTeam(auth()->user(), $team->id), 403);
     }
 
     public function updated(): void
     {
-        $this->statuses = array_values(array_intersect(
+        $this->statuses = array_values(array_unique(array_intersect(
             array_filter(is_array($this->statuses) ? $this->statuses : [], 'is_string'),
             array_keys(self::STATUSES),
-        ));
+        )));
     }
 
     public function toggleStatus(string $status): void
@@ -97,10 +99,12 @@ class Usage extends Component
         }
         $this->attempt(fn () => SentinelMetricsClient::prefetchUsage($clients));
 
+        $at = now()->getTimestamp();
         $this->live = collect($clients)
             ->map(fn (SentinelMetricsClient $client): array => [
                 'summary' => $this->attempt(fn () => $client->summary()),
                 'hostUsage' => $this->attempt(fn () => $client->hostUsage()),
+                'at' => $at,
             ])
             ->all();
         $this->liveLoaded = true;
@@ -112,57 +116,65 @@ class Usage extends Component
         $user = auth()->user();
         $check = app(UsageCheck::class);
         $search = mb_strtolower(trim($this->search));
-        $servers = $this->servers()->map(fn (Server $server): array => [
-            'server' => $server,
-            'status' => match (true) {
-                ! ServerUsage::state($server)['connected'] => 'unreachable',
-                $check->serverItems($server) !== [] => 'needs_attention',
-                default => 'healthy',
-            },
-        ]);
-        $inSearch = $servers->filter(fn (array $entry): bool => $search === ''
-            || str_contains(mb_strtolower($entry['server']->name), $search)
-            || str_contains(mb_strtolower((string) $entry['server']->ip), $search));
+        $rows = $this->servers()->map(fn (Server $server): array => $this->row($server, $user, $check));
+        $inSearch = $rows->filter(fn (array $row): bool => $search === ''
+            || str_contains(mb_strtolower($row['server']->name), $search)
+            || str_contains(mb_strtolower((string) $row['server']->ip), $search));
         $shown = $this->statuses === []
             ? $inSearch
-            : $inSearch->filter(fn (array $entry): bool => in_array($entry['status'], $this->statuses, true));
+            : $inSearch->filter(fn (array $row): bool => in_array($row['status'], $this->statuses, true));
 
         return view('livewire.fleet.usage', [
             'statusCounts' => $inSearch->countBy('status'),
-            'hasServers' => $servers->isNotEmpty(),
-            'rows' => $shown->values()->map(function (array $entry) use ($user): array {
-                $server = $entry['server'];
-                $metrics = $this->readsMetrics($server);
-                $pushedSummary = $metrics ? ServerUsage::summary($server) : null;
-                $pushedHostUsage = $metrics ? ServerUsage::hostUsage($server) : null;
-                $summary = $pushedSummary ?? $this->live[$server->uuid]['summary'] ?? null;
-                $hostUsage = $pushedHostUsage ?? $this->live[$server->uuid]['hostUsage'] ?? null;
-                $liveDisk = $summary['diskPercent'] ?? null;
-                $stored = ServerUsage::disk($server);
-                $source = fn (?array $pushed, ?array $read): ?string => match (true) {
-                    $pushed !== null => 'Reported by Sentinel '.$pushed['at']->diffForHumans(),
-                    $read !== null => 'Read now',
-                    default => null,
-                };
-
-                return [
-                    'server' => $server,
-                    'state' => ServerUsage::state($server),
-                    'threshold' => ServerUsage::diskThreshold($server),
-                    'metrics' => $metrics,
-                    'canEnableMetrics' => ! $server->isMetricsEnabled() && $server->isSentinelEnabled() && $user->can('update', $server),
-                    'summary' => $summary,
-                    'hostUsage' => $hostUsage,
-                    // Before loadLive() finishes, a value that is not stored yet is still loading.
-                    'pending' => $metrics && ! $this->liveLoaded,
-                    'summarySource' => $source($pushedSummary, $summary),
-                    'hostUsageSource' => $source($pushedHostUsage, $hostUsage),
-                    'diskPercent' => $liveDisk ?? $stored['percent'] ?? null,
-                    // Only the disk value of an older report is older than the page.
-                    'diskAt' => $liveDisk === null ? ($stored['at'] ?? null) : null,
-                ];
-            }),
+            'hasServers' => $rows->isNotEmpty(),
+            'rows' => $shown->values(),
         ]);
+    }
+
+    /**
+     * The values of one server row. The status uses the disk, CPU, and memory values that the row shows,
+     * except a disk value of an old report, which the row shows with its age.
+     *
+     * @return array<string, mixed>
+     */
+    private function row(Server $server, User $user, UsageCheck $check): array
+    {
+        $state = ServerUsage::state($server);
+        $metrics = $this->readsMetrics($server);
+        $pushedSummary = $metrics ? ServerUsage::summary($server) : null;
+        $pushedHostUsage = $metrics ? ServerUsage::hostUsage($server) : null;
+        $summary = $pushedSummary ?? $this->live[$server->uuid]['summary'] ?? null;
+        $hostUsage = $pushedHostUsage ?? $this->live[$server->uuid]['hostUsage'] ?? null;
+        $liveDisk = $summary['diskPercent'] ?? null;
+        $stored = ServerUsage::disk($server);
+        $diskPercent = $liveDisk ?? $stored['percent'] ?? null;
+        $source = fn (?array $pushed, ?array $read): ?string => match (true) {
+            $pushed !== null => 'Reported by Sentinel '.$pushed['at']->diffForHumans(),
+            $read !== null => 'Read now',
+            default => null,
+        };
+
+        return [
+            'server' => $server,
+            'status' => match (true) {
+                ! $state['connected'] => 'unreachable',
+                $check->serverItems($server, $liveDisk, $hostUsage) !== [] => 'needs_attention',
+                default => 'healthy',
+            },
+            'state' => $state,
+            'threshold' => ServerUsage::diskThreshold($server),
+            'metrics' => $metrics,
+            'canEnableMetrics' => ! $server->isMetricsEnabled() && $server->isSentinelEnabled() && $user->can('update', $server),
+            'summary' => $summary,
+            'hostUsage' => $hostUsage,
+            // Before loadLive() finishes, a value that is not stored yet is still loading.
+            'pending' => $metrics && ! $this->liveLoaded,
+            'summarySource' => $source($pushedSummary, $summary),
+            'hostUsageSource' => $source($pushedHostUsage, $hostUsage),
+            'diskPercent' => $diskPercent,
+            // Only the disk value of an older report is older than the page.
+            'diskAt' => $liveDisk === null ? ($stored['at'] ?? null) : null,
+        ];
     }
 
     /**
