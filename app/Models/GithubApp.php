@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\GithubRunnerStatus;
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Traits\Auditable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Support\Facades\DB;
@@ -91,7 +92,7 @@ class GithubApp extends BaseModel
     protected static function booted(): void
     {
         static::deleting(function (GithubApp $github_app) {
-            $applications_count = $github_app->applications()->count() + $github_app->nodeWorkloads()->count();
+            $applications_count = $github_app->applications()->count() + $github_app->nodeWorkloads()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() + $github_app->nodeStacks()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count();
             if ($applications_count > 0) {
                 throw new \Exception('You cannot delete this GitHub App because it is in use by '.$applications_count.' application(s). Delete them first.');
             }
@@ -143,6 +144,11 @@ class GithubApp extends BaseModel
     public function nodeWorkloads()
     {
         return $this->hasMany(NodeWorkload::class);
+    }
+
+    public function nodeStacks()
+    {
+        return $this->hasMany(NodeStack::class);
     }
 
     public function privateKey()

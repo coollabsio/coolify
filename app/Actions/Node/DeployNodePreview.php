@@ -4,6 +4,7 @@ namespace App\Actions\Node;
 
 use App\Actions\Node\Build\CancelNodeBuild;
 use App\Actions\Node\Build\StartNodeBuild;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Jobs\UpdateNodePreviewCommentJob;
 use App\Models\EnvironmentVariable;
@@ -39,7 +40,7 @@ class DeployNodePreview
     /** The values a preview takes from its parent at each deploy. */
     private const COPIED_COLUMNS = [
         'team_id', 'project_id', 'environment_id',
-        'source_type', 'git_repository', 'git_branch', 'github_app_id', 'private_key_id',
+        'source_type', 'git_repository', 'git_branch', ...NodeGitSourceKind::COLUMNS,
         'base_directory', 'publish_directory', 'dockerfile_location', 'build_target', 'registry_credential_id',
         'include_coolify_default_variables', 'redact_all_env_values_in_logs', 'is_env_sorting_enabled',
         'health_check_enabled', 'health_check_type', 'health_check_command', 'health_check_method',

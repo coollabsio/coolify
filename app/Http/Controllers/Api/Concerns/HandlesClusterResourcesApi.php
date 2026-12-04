@@ -135,7 +135,7 @@ trait HandlesClusterResourcesApi
      * The repository and the credential of a create request from Git. `github-app`: `git_repository`
      * is `owner/repository` of the GitHub App. `deploy-key`: a private key of the team.
      *
-     * @return array{0: string, 1: ?GithubApp, 2: ?PrivateKey}|JsonResponse
+     * @return array{0: string, 1: GithubApp|PrivateKey|null}|JsonResponse
      */
     protected function gitSource(Request $request, Project $project, string $source): array|JsonResponse
     {
@@ -146,7 +146,7 @@ trait HandlesClusterResourcesApi
                 return response()->json(['message' => 'GitHub App not found.'], 404);
             }
 
-            return [rtrim($githubApp->html_url, '/').'/'.$repository, $githubApp, null];
+            return [rtrim($githubApp->html_url, '/').'/'.$repository, $githubApp];
         }
         if ($source === 'deploy-key') {
             $privateKey = IssueNodeGitCredential::privateKeys($project->team_id)->where('uuid', (string) $request->input('private_key_uuid'))->first();
@@ -154,10 +154,10 @@ trait HandlesClusterResourcesApi
                 return response()->json(['message' => 'Private key not found.'], 404);
             }
 
-            return [ClusterGithubPrivateRepositoryDeployKey::sshUrl($repository), null, $privateKey];
+            return [ClusterGithubPrivateRepositoryDeployKey::sshUrl($repository), $privateKey];
         }
 
-        return [$repository, null, null];
+        return [$repository, null];
     }
 
     /** @return array<int, mixed> The rules of `git_repository` for a source. */

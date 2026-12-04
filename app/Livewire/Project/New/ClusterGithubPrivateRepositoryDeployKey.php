@@ -61,7 +61,7 @@ class ClusterGithubPrivateRepositoryDeployKey extends Component
             ...$this->clusterBuildRules(),
         ], [], ['repository_url' => 'Repository', 'branch' => 'Branch']);
 
-        return $this->createClusterGitApplication(self::sshUrl($this->repository_url), $this->branch, null, $this->privateKey(), 'repository_url');
+        return $this->createClusterGitApplication(self::sshUrl($this->repository_url), $this->branch, $this->privateKey(), 'repository_url');
     }
 
     /** Like v4, `https://host/owner/repo` becomes `git@host:owner/repo.git`; SSH URLs stay as they are. */

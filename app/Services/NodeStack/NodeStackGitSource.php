@@ -2,7 +2,9 @@
 
 namespace App\Services\NodeStack;
 
+use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\PrivateKey;
 use RuntimeException;
 
@@ -20,8 +22,7 @@ final readonly class NodeStackGitSource
         public string $baseDirectory,
         public string $composeLocation,
         public string $commitSha,
-        public ?GithubApp $githubApp = null,
-        public ?PrivateKey $privateKey = null,
+        public GithubApp|GitlabApp|GiteaApp|PrivateKey|null $credential = null,
     ) {}
 
     /** The directory of the Compose file in the repository, without leading or trailing `/`. */

@@ -12,6 +12,7 @@ use App\Models\NodeBuildLogLine;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\NodeImages;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
@@ -40,13 +41,17 @@ class RunImageBuild
 
     /**
      * @param  array{source_type: string, dockerfile_path?: string, dockerfile_content?: string}  $source
-     * @param  array{git_https_token?: string, git_ssh_private_key?: string}  $credential  Sent with this request only, never stored.
+     * @param  array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string}  $credential  Sent with this request only, never stored.
      * @return string The image digest, `sha256:...`.
      */
     public function handle(NodeBuild $build, Node $node, array $source, array $credential = []): string
     {
         foreach ($build->workload->buildCapabilities() as $capability) {
             $node->ensureReportedCapability($capability);
+        }
+        // Only a Sentinel with the capability knows the field. Gitea accepts any user name, so it builds without it.
+        if (isset($credential['git_https_username']) && $node->supportsCapability(NodeImages::GIT_HTTPS_USERNAME_CAPABILITY) !== true) {
+            unset($credential['git_https_username']);
         }
         $push = self::pushTarget($build);
         if ($push !== []) {
@@ -66,7 +71,7 @@ class RunImageBuild
             $node->ensureReportedCapability(NodeImages::EXTERNAL_IMAGE_CAPABILITY);
             $imageLogin = $cluster->imageStorageLogin($image);
         }
-        $secrets = array_values(array_filter([...array_values($credential), $push['push_password'] ?? null, $imageLogin['password'] ?? null, ...array_values($variables['secrets'])], fn (?string $value): bool => filled($value)));
+        $secrets = array_values(array_filter([...array_values(Arr::except($credential, 'git_https_username')), $push['push_password'] ?? null, $imageLogin['password'] ?? null, ...array_values($variables['secrets'])], fn (?string $value): bool => filled($value)));
         $build->update([
             'node_id' => $node->id,
             // BuildKit builds for the architecture of its Node (decision 0020).

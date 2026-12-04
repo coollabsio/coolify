@@ -232,7 +232,7 @@ class ClusterStacksController extends Controller
         if ($gitSource instanceof JsonResponse) {
             return $gitSource;
         }
-        [$repository, $githubApp, $privateKey] = $gitSource;
+        [$repository, $credential] = $gitSource;
 
         return $this->runClusterAction(fn (): JsonResponse => $this->stackCreated($request, CreateClusterGitApplication::run(
             $project,
@@ -243,8 +243,7 @@ class ClusterStacksController extends Controller
             $repository,
             trim((string) $request->input('git_branch')),
             $request->user(),
-            $githubApp,
-            $privateKey,
+            $credential,
             [
                 'name' => $request->input('name'),
                 'base_directory' => $request->input('base_directory'),

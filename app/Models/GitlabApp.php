@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Traits\Auditable;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -101,11 +102,24 @@ class GitlabApp extends BaseModel
     protected static function booted(): void
     {
         static::deleting(function (GitlabApp $gitlabApp) {
-            if ($gitlabApp->applications()->count() > 0) {
+            if ($gitlabApp->applications()->count() + $gitlabApp->nodeWorkloads()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() + $gitlabApp->nodeStacks()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() > 0) {
                 throw new \RuntimeException('This source is being used by an application. Please delete all applications first.');
             }
 
         });
+    }
+
+    /**
+     * The group name field limits the source to repositories in these groups and their subgroups. Empty allows all groups.
+     */
+    public function allowsRepositoryNamespace(?string $namespace): bool
+    {
+        $groups = collect(explode(',', (string) $this->group_name))
+            ->map(fn ($group) => strtolower(trim($group, " \t\n\r\0\x0B/")))
+            ->filter();
+        $namespace = strtolower((string) $namespace);
+
+        return $groups->isEmpty() || $groups->contains(fn ($group) => $namespace === $group || str_starts_with($namespace, $group.'/'));
     }
 
     public static function ownedByCurrentTeam()
@@ -133,6 +147,16 @@ class GitlabApp extends BaseModel
     public function applications()
     {
         return $this->morphMany(Application::class, 'source');
+    }
+
+    public function nodeWorkloads()
+    {
+        return $this->hasMany(NodeWorkload::class);
+    }
+
+    public function nodeStacks()
+    {
+        return $this->hasMany(NodeStack::class);
     }
 
     public function privateKey()

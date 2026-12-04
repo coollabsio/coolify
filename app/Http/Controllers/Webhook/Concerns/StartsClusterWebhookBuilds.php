@@ -2,17 +2,23 @@
 
 namespace App\Http\Controllers\Webhook\Concerns;
 
+use App\Actions\Node\Build\CreateClusterGitWorkload;
 use App\Actions\Node\Build\StartNodeBuild;
 use App\Actions\Node\DeployNodePreview;
 use App\Actions\Node\RemoveNodePreview;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Jobs\DeployNodeStackJob;
+use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Support\PullRequestWebhook;
 use App\Support\WatchPaths;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
@@ -44,9 +50,32 @@ trait StartsClusterWebhookBuilds
     {
         $changedFiles = $this->clusterPushChangedFiles($provider, $payload);
 
-        return $this->clusterWebhookWorkloads($fullName, $branch, null)->map(
+        return $this->clusterWebhookWorkloads($fullName, $branch)->map(
             fn (NodeWorkload $workload): array => $this->manualClusterWebhookSecretFailure($provider, $workload, $fullName, $secretMatches)
-                ?? $this->startClusterWebhookBuild($workload, $commit, $skipDeploy, $provider, 'manual', fn (): ?Collection => $changedFiles));
+                ?? $this->startClusterWebhookBuild($workload, $commit, $skipDeploy, $provider, 'manual', fn (): ?Collection => $changedFiles, $payload));
+    }
+
+    /**
+     * The head before the push and the time of the pushed commit, so a late or redelivered push of
+     * an older commit does not build (StartNodeBuild::isOlderCommit()). Null when the payload has none.
+     *
+     * @return array{0: ?string, 1: ?CarbonInterface}
+     */
+    private static function clusterPushOrder(mixed $payload, ?string $commit): array
+    {
+        $before = data_get($payload, 'before') ?? data_get($payload, 'push.changes.0.old.target.hash');
+        $before = is_string($before) && preg_match('/\A[0-9a-f]{7,64}\z/i', $before) === 1 && preg_match('/\A0+\z/', $before) !== 1 ? $before : null;
+        $commits = data_get($payload, 'commits');
+        $time = data_get($payload, 'head_commit.timestamp')
+            ?? (is_array($commits) ? data_get(collect($commits)->firstWhere('id', $commit), 'timestamp') : null)
+            ?? data_get($payload, 'push.changes.0.new.target.date');
+        try {
+            $time = is_string($time) && $time !== '' ? CarbonImmutable::parse($time) : null;
+        } catch (Throwable) {
+            $time = null;
+        }
+
+        return [$before, $time];
     }
 
     /**
@@ -86,7 +115,7 @@ trait StartsClusterWebhookBuilds
      */
     protected function startManualWebhookClusterPreviews(string $provider, string $fullName, PullRequestWebhook $pullRequest, Closure $secretMatches): Collection
     {
-        return $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch, null)->map(
+        return $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch)->map(
             fn (NodeWorkload $workload): array => $this->manualClusterWebhookSecretFailure($provider, $workload, $fullName, $secretMatches)
                 ?? $this->handleClusterPullRequest($workload, $pullRequest, $pullRequest->skipDeploy, $provider, 'manual', fn (): ?Collection => null));
     }
@@ -99,7 +128,7 @@ trait StartsClusterWebhookBuilds
      */
     protected function startGithubAppClusterPreviews(GithubApp $githubApp, string $fullName, PullRequestWebhook $pullRequest): Collection
     {
-        $workloads = $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch, $githubApp->id);
+        $workloads = $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch, ['github_app_id' => $githubApp->id]);
         $skipDeploy = $pullRequest->skipDeploy;
         if ($workloads->isNotEmpty() && ! $pullRequest->closes && ! $skipDeploy && $pullRequest->commitSha !== null) {
             [$owner, $repo] = explode('/', $fullName, 2);
@@ -135,8 +164,66 @@ trait StartsClusterWebhookBuilds
             return collect();
         }
 
-        return $this->clusterWebhookWorkloads($fullName, $branch, $githubApp->id)
-            ->map(fn (NodeWorkload $workload): array => $this->startClusterWebhookBuild($workload, $commit, $skipDeploy, 'github', 'app', $changedFiles));
+        return $this->clusterWebhookWorkloads($fullName, $branch, ['github_app_id' => $githubApp->id])
+            ->map(fn (NodeWorkload $workload): array => $this->startClusterWebhookBuild($workload, $commit, $skipDeploy, 'github', 'app', $changedFiles, request()->all()));
+    }
+
+    /**
+     * Builds the cluster applications that read the repository through this GitLab or Gitea App.
+     * The caller has verified the token or signature of the App.
+     *
+     * @param  ?Collection<int, string>  $changedFiles  Null when the payload does not list every changed file.
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function startSourceAppClusterBuilds(GitlabApp|GiteaApp $app, mixed $fullName, string $branch, ?string $commit, bool $skipDeploy, ?Collection $changedFiles): Collection
+    {
+        $fullName = $this->manualWebhookRepositoryFullName($fullName);
+        if ($fullName === null) {
+            return collect();
+        }
+        $kind = NodeGitSourceKind::ofSource($app);
+
+        return $this->clusterWebhookWorkloads($fullName, $branch, [$kind->column() => $app->id])
+            ->filter(fn (NodeWorkload $workload): bool => self::isSourceAppRepository($app, $workload, $fullName))
+            ->values()
+            ->map(fn (NodeWorkload $workload): array => $this->startClusterWebhookBuild($workload, $commit, $skipDeploy, self::sourceAppProvider($kind), 'app', fn (): ?Collection => $changedFiles, request()->all()));
+    }
+
+    /**
+     * Deploys or removes the previews of the cluster applications that read the repository through
+     * this GitLab or Gitea App. A deploy matches the base branch; a close matches each branch, as in v4.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function startSourceAppClusterPreviews(GitlabApp|GiteaApp $app, mixed $fullName, PullRequestWebhook $pullRequest): Collection
+    {
+        $fullName = $this->manualWebhookRepositoryFullName($fullName);
+        if ($fullName === null) {
+            return collect();
+        }
+        $kind = NodeGitSourceKind::ofSource($app);
+
+        return $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch, [$kind->column() => $app->id])
+            ->filter(fn (NodeWorkload $workload): bool => self::isSourceAppRepository($app, $workload, $fullName))
+            ->values()
+            ->map(fn (NodeWorkload $workload): array => $this->handleClusterPullRequest($workload, $pullRequest, $pullRequest->skipDeploy, self::sourceAppProvider($kind), 'app', fn (): ?Collection => null));
+    }
+
+    /**
+     * An App webhook names its repository relative to the source, so the repository URL of the
+     * application must be exactly that repository under the URL of the source.
+     */
+    private static function isSourceAppRepository(GitlabApp|GiteaApp $app, NodeWorkload $workload, string $fullName): bool
+    {
+        $path = CreateClusterGitWorkload::sourceRepositoryPath($app, (string) $workload->git_repository);
+
+        return $path !== null && mb_strtolower($path) === mb_strtolower($fullName);
+    }
+
+    /** @return 'gitlab'|'gitea' */
+    private static function sourceAppProvider(NodeGitSourceKind $kind): string
+    {
+        return $kind === NodeGitSourceKind::GITLAB_APP ? 'gitlab' : 'gitea';
     }
 
     /**
@@ -177,9 +264,10 @@ trait StartsClusterWebhookBuilds
     }
 
     /**
+     * @param  array<string, int>  $source  The credential column and ID of the App that signed the webhook, empty for a manual webhook.
      * @return Collection<int, NodeWorkload>
      */
-    private function clusterWebhookWorkloads(string $fullName, ?string $branch, ?int $githubAppId): Collection
+    private function clusterWebhookWorkloads(string $fullName, ?string $branch, array $source = []): Collection
     {
         // A webhook has no actor, so access grants do not apply. The secret or the App decides.
         $query = NodeWorkload::query()
@@ -190,8 +278,8 @@ trait StartsClusterWebhookBuilds
         if ($branch !== null) {
             $query->where('git_branch', $branch);
         }
-        if ($githubAppId !== null) {
-            $query->where('github_app_id', $githubAppId);
+        foreach ($source as $column => $id) {
+            $query->where($column, $id);
         }
 
         $workloads = $this->manualWebhookApplications($query, $fullName)
@@ -263,6 +351,11 @@ trait StartsClusterWebhookBuilds
         if ($skipReason !== null) {
             return [...$result, 'status' => 'skipped', 'message' => $skipReason];
         }
+        // A late or redelivered event of an older commit neither cancels nor follows the newer build.
+        $existing = $pullRequest->commitSha === null ? null : $parent->previews()->withoutGlobalScopes()->where('pull_request_id', $pullRequest->number)->first();
+        if ($existing !== null && StartNodeBuild::isOlderCommit($existing, $pullRequest->commitSha, $pullRequest->beforeSha)) {
+            return [...$result, 'status' => 'skipped', 'message' => StartNodeBuild::OLDER_COMMIT, 'preview_uuid' => $existing->uuid];
+        }
 
         try {
             ['preview' => $preview, 'build' => $build, 'domain_error' => $domainError] = DeployNodePreview::run(
@@ -282,9 +375,10 @@ trait StartsClusterWebhookBuilds
 
     /**
      * @param  Closure(): ?Collection<int, string>  $changedFiles
+     * @param  mixed  $payload  The push payload, for the order of pushes.
      * @return array<string, mixed>
      */
-    private function startClusterWebhookBuild(NodeWorkload $workload, ?string $commit, bool $skipDeploy, string $provider, string $mode, Closure $changedFiles): array
+    private function startClusterWebhookBuild(NodeWorkload $workload, ?string $commit, bool $skipDeploy, string $provider, string $mode, Closure $changedFiles, mixed $payload = null): array
     {
         $result = ['application_uuid' => $workload->uuid, 'application_name' => $workload->name];
         if ($skipDeploy) {
@@ -305,10 +399,11 @@ trait StartsClusterWebhookBuilds
             return [...$result, 'status' => 'skipped', 'message' => self::WATCH_PATHS_SKIPPED];
         }
 
+        [$beforeSha, $commitTime] = self::clusterPushOrder($payload, $commit);
         try {
-            $build = StartNodeBuild::run($workload, null, $commit, fromWebhook: true);
+            $build = StartNodeBuild::run($workload, null, $commit, fromWebhook: true, beforeSha: $beforeSha, commitTime: $commitTime);
         } catch (Throwable $exception) {
-            return [...$result, 'status' => 'failed', 'message' => $exception->getMessage()];
+            return [...$result, 'status' => $exception->getMessage() === StartNodeBuild::OLDER_COMMIT ? 'skipped' : 'failed', 'message' => $exception->getMessage()];
         }
         if (! $build->wasRecentlyCreated) {
             return [...$result, 'status' => 'skipped', 'message' => 'A build of this commit is already queued or running.', 'build_uuid' => $build->uuid];

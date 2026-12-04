@@ -58,6 +58,12 @@ final class NodeImages
      */
     public const GIT_OPTIONS_BUILD_CAPABILITY = 'image.build.git_options.v1';
 
+    /**
+     * `git_https_username` of `image.build`: the HTTPS user name of the token instead of
+     * `x-access-token`. A GitLab OAuth token needs the user name `oauth2`.
+     */
+    public const GIT_HTTPS_USERNAME_CAPABILITY = 'image.build.git_https_username.v1';
+
     public static function isLocalImage(?string $image): bool
     {
         return is_string($image) && str_starts_with($image, self::LOCAL_PREFIX);

@@ -2,7 +2,7 @@
     @if ($ownsSource)
         <form wire:submit="submit" class="flex flex-col gap-6">
             @can('update', $workload)
-                <x-unsaved-bar action="submit" targets="gitRepository,gitBranch,gitCommitSha,sourceKind,githubAppId,privateKeyId" />
+                <x-unsaved-bar action="submit" targets="gitRepository,gitBranch,gitCommitSha,sourceKind,githubAppId,gitlabAppId,giteaAppId,privateKeyId" />
             @endcan
 
             <x-application.settings-section id="cluster-application-git-repository" title="Repository"
@@ -11,7 +11,7 @@
                     <x-forms.input id="gitRepository" label="Repository" required
                         placeholder="https://github.com/coollabsio/coolify-example"
                         canGate="update" :canResource="$workload"
-                        helper="An https:// URL for a public repository or a GitHub App, an SSH URL (git@host:owner/repo.git) for a deploy key." />
+                        helper="An https:// URL for a public repository or an App source (on the host of the source), an SSH URL (git@host:owner/repo.git) for a deploy key." />
                     <x-forms.input id="gitBranch" label="Branch" placeholder="main" required
                         canGate="update" :canResource="$workload" />
                     <x-forms.input id="gitCommitSha" label="Commit SHA" placeholder="Latest commit of the branch"
@@ -21,22 +21,20 @@
             </x-application.settings-section>
 
             <x-application.settings-section id="cluster-application-git-credential" title="Source"
-                description="How the builder reads the repository. Saving reads the branch with this source first.">
+                description="How the builder reads the repository. Saving reads the branch with this source first. Cluster builds need an https:// source URL, so sources with an http:// URL are not listed.">
                 <div class="grid gap-4 lg:grid-cols-2">
                     <x-forms.listbox id="sourceKind" label="Source" required canGate="update" :canResource="$workload"
                         :options="[
                             ['value' => 'public', 'label' => 'Public repository', 'description' => 'No credential'],
-                            ['value' => 'github-app', 'label' => 'GitHub App', 'description' => 'A one-hour installation token for each build'],
-                            ['value' => 'deploy-key', 'label' => 'Deploy key', 'description' => 'A private key of the team, over SSH'],
+                            ...array_map(fn ($kind) => ['value' => $kind->value, 'label' => ucfirst($kind->label()), 'description' => $kind->description()], \App\Enums\NodeGitSourceKind::cases()),
                         ]" />
-                    <div x-cloak x-show="$wire.sourceKind === 'github-app'">
-                        <x-forms.listbox id="githubAppId" label="GitHub App" canGate="update" :canResource="$workload"
-                            :options="$githubAppOptions" emptyText="No GitHub App with an installation. Add one in Sources." />
-                    </div>
-                    <div x-cloak x-show="$wire.sourceKind === 'deploy-key'">
-                        <x-forms.listbox id="privateKeyId" label="Deploy key" canGate="update" :canResource="$workload"
-                            :options="$privateKeyOptions" emptyText="No private key. Add one in Keys & Tokens." />
-                    </div>
+                    @foreach (\App\Enums\NodeGitSourceKind::cases() as $kind)
+                        <div x-cloak x-show="$wire.sourceKind === '{{ $kind->value }}'" wire:key="git-source-{{ $kind->value }}">
+                            <x-forms.listbox :id="$sourceIdProperties[$kind->value]" :label="ucfirst($kind->label())" canGate="update" :canResource="$workload"
+                                :options="$sourceOptions[$kind->value]"
+                                :emptyText="$kind === \App\Enums\NodeGitSourceKind::DEPLOY_KEY ? 'No private key. Add one in Keys & Tokens.' : 'No connected '.$kind->label().'. Add one in Sources.'" />
+                        </div>
+                    @endforeach
                 </div>
             </x-application.settings-section>
         </form>

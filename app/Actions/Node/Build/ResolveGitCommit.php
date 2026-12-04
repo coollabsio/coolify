@@ -15,7 +15,7 @@ class ResolveGitCommit
 {
     use AsAction;
 
-    /** @param  array{git_https_token?: string, git_ssh_private_key?: string}  $credential */
+    /** @param  array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string}  $credential */
     public function handle(string $repository, string $branchOrRef, array $credential = []): string
     {
         $ref = str_starts_with($branchOrRef, 'refs/') ? $branchOrRef : 'refs/heads/'.$branchOrRef;

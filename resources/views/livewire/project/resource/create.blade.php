@@ -36,6 +36,10 @@
         <livewire:project.new.cluster-git-repository />
     @elseif ($type === 'cluster-private-gh-app')
         <livewire:project.new.cluster-github-private-repository />
+    @elseif ($type === 'cluster-private-gitlab-app')
+        <livewire:project.new.cluster-git-app-private-repository kind="gitlab-app" />
+    @elseif ($type === 'cluster-private-gitea-app')
+        <livewire:project.new.cluster-git-app-private-repository kind="gitea-app" />
     @elseif ($type === 'cluster-private-deploy-key')
         <livewire:project.new.cluster-github-private-repository-deploy-key />
     @elseif ($type === 'cluster-dockerfile')

@@ -6,7 +6,9 @@ use App\Actions\Node\Build\CreateClusterGitApplication;
 use App\Enums\NodeWorkloadSourceType;
 use App\Livewire\Project\New\DockerImage;
 use App\Models\Environment;
+use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\PrivateKey;
@@ -19,7 +21,7 @@ use Throwable;
 /**
  * The cluster part of the v4 private repository pages: the deployment target,
  * the build options, and the create step. The page supplies the repository
- * and its GitHub App or deploy key.
+ * and its Git source.
  */
 trait CreatesClusterGitApplication
 {
@@ -91,7 +93,7 @@ trait CreatesClusterGitApplication
      *
      * @param  string  $errorField  The field that shows a Git or create error.
      */
-    protected function createClusterGitApplication(string $repository, string $branch, ?GithubApp $githubApp, ?PrivateKey $privateKey, string $errorField)
+    protected function createClusterGitApplication(string $repository, string $branch, GithubApp|GitlabApp|GiteaApp|PrivateKey|null $credential, string $errorField)
     {
         $project = $this->clusterProject();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
@@ -100,7 +102,7 @@ trait CreatesClusterGitApplication
         [$cluster, $targetNode] = DockerImage::resolveClusterTarget($project, $targetType, $targetUuid);
 
         try {
-            $created = CreateClusterGitApplication::run($project, $environment, $cluster, $targetNode, $this->build_pack, $repository, $branch, auth()->user(), $githubApp, $privateKey, [
+            $created = CreateClusterGitApplication::run($project, $environment, $cluster, $targetNode, $this->build_pack, $repository, $branch, auth()->user(), $credential, [
                 'base_directory' => $this->base_directory,
                 'dockerfile_location' => $this->dockerfileLocation,
                 'publish_directory' => $this->publishDirectory,

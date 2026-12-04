@@ -183,7 +183,7 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
         $file = ReadGitComposeFile::run(
             (string) $stack->git_repository,
             (string) $stack->git_branch,
-            IssueNodeGitCredential::run(new NodeWorkload(['team_id' => $stack->team_id, 'github_app_id' => $stack->github_app_id, 'private_key_id' => $stack->private_key_id])),
+            IssueNodeGitCredential::run($stack),
             $stack->base_directory,
             $stack->compose_location,
         );

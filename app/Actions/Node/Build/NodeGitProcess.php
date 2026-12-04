@@ -5,6 +5,7 @@ namespace App\Actions\Node\Build;
 use App\Services\Security\SensitiveDataRedactor;
 use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Process;
 use RuntimeException;
 
@@ -19,7 +20,7 @@ final class NodeGitProcess
     /**
      * @template T
      *
-     * @param  array{git_https_token?: string, git_ssh_private_key?: string}  $credential
+     * @param  array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string}  $credential
      * @param  Closure(Closure(list<string> $arguments, string $path, int $timeout): ProcessResult): T  $steps  Gets a runner for `git <arguments>` in a directory.
      * @return T
      */
@@ -32,10 +33,11 @@ final class NodeGitProcess
             if (isset($credential['git_https_token'])) {
                 $origin = self::httpsOrigin($repository);
                 $env['COOLIFY_GIT_TOKEN'] = $credential['git_https_token'];
+                $env['COOLIFY_GIT_USERNAME'] = $credential['git_https_username'] ?? 'x-access-token';
                 // An empty helper first drops the helpers of the system and global config.
                 array_push($config,
                     '-c', "credential.{$origin}.helper=",
-                    '-c', "credential.{$origin}.helper=!f() { echo username=x-access-token; echo \"password=\$COOLIFY_GIT_TOKEN\"; }; f",
+                    '-c', "credential.{$origin}.helper=!f() { echo \"username=\$COOLIFY_GIT_USERNAME\"; echo \"password=\$COOLIFY_GIT_TOKEN\"; }; f",
                 );
             } elseif (isset($credential['git_ssh_private_key'])) {
                 $keyFile = tempnam(sys_get_temp_dir(), 'coolify-git-key-');
@@ -59,14 +61,14 @@ final class NodeGitProcess
     /**
      * The error of a failed read of the repository, with the credential and other secrets hidden.
      *
-     * @param  array{git_https_token?: string, git_ssh_private_key?: string}  $credential
+     * @param  array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string}  $credential
      */
     public static function readError(ProcessResult $result, array $credential): RuntimeException
     {
-        $reason = trim(mb_substr(app(SensitiveDataRedactor::class)->redactText($result->errorOutput(), lockedSecrets: array_values($credential)), 0, 500));
+        $reason = trim(mb_substr(app(SensitiveDataRedactor::class)->redactText($result->errorOutput(), lockedSecrets: array_values(Arr::except($credential, 'git_https_username'))), 0, 500));
         $hint = $credential === []
             ? 'Check that it is public and the URL is correct.'
-            : 'Check the URL and that the '.(isset($credential['git_https_token']) ? 'GitHub App can access the repository.' : 'deploy key is added to the repository.');
+            : 'Check the URL and that the '.(isset($credential['git_https_token']) ? 'Git source can access the repository.' : 'deploy key is added to the repository.');
 
         return new RuntimeException("Coolify cannot read the repository. {$hint}".($reason !== '' ? " Git said: {$reason}" : ''));
     }

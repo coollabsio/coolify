@@ -729,10 +729,10 @@ class ClusterApplicationsController extends Controller
         if ($source instanceof JsonResponse) {
             return $source;
         }
-        [$repository, $githubApp, $privateKey] = $source;
+        [$repository, $credential] = $source;
 
-        return $this->runClusterAction(function () use ($request, $project, $environment, $cluster, $node, $repository, $githubApp, $privateKey): JsonResponse {
-            $workload = CreateClusterGitApplication::run($project, $environment, $cluster, $node, (string) $request->input('build_pack'), $repository, trim((string) $request->input('git_branch')), $request->user(), $githubApp, $privateKey, [
+        return $this->runClusterAction(function () use ($request, $project, $environment, $cluster, $node, $repository, $credential): JsonResponse {
+            $workload = CreateClusterGitApplication::run($project, $environment, $cluster, $node, (string) $request->input('build_pack'), $repository, trim((string) $request->input('git_branch')), $request->user(), $credential, [
                 'name' => $request->input('name'),
                 'base_directory' => $request->input('base_directory'),
                 'dockerfile_location' => $request->input('dockerfile_location'),

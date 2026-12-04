@@ -13,6 +13,8 @@ use App\Models\NodeWorkload;
 use App\Models\User;
 use App\Services\NodeStack\NodeStackCompose;
 use App\Support\ContainerIsolation;
+use App\Support\NodeImages;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
 use RuntimeException;
@@ -27,15 +29,22 @@ use RuntimeException;
  * A push webhook (`$fromWebhook`) that comes while a build runs adds a waiting build, which starts
  * when the running build ends, like a queued v4 deployment. The v4 settings of the workload decide
  * which older webhook builds a newer push cancels. Manual, API, and rollback builds are never cancelled.
+ * A late or redelivered push of an older commit is refused with OLDER_COMMIT (see isOlderCommit()).
  */
 class StartNodeBuild
 {
     use AsAction;
 
-    public function handle(NodeWorkload $workload, ?User $user, ?string $commitSha = null, ?NodeBuild $rebuildOf = null, bool $skipDeploy = false, bool $fromWebhook = false, ?Node $failoverSource = null): NodeBuild
+    public const OLDER_COMMIT = 'This commit is older than the latest pushed commit of this application. It was not built.';
+
+    /**
+     * @param  ?string  $beforeSha  The head before the push, from the webhook payload.
+     * @param  ?CarbonInterface  $commitTime  The time of the pushed commit, from the webhook payload.
+     */
+    public function handle(NodeWorkload $workload, ?User $user, ?string $commitSha = null, ?NodeBuild $rebuildOf = null, bool $skipDeploy = false, bool $fromWebhook = false, ?Node $failoverSource = null, ?string $beforeSha = null, ?CarbonInterface $commitTime = null): NodeBuild
     {
         $superseded = collect();
-        $build = DB::transaction(function () use ($workload, $user, $commitSha, $rebuildOf, $skipDeploy, $fromWebhook, $failoverSource, &$superseded): NodeBuild {
+        $build = DB::transaction(function () use ($workload, $user, $commitSha, $rebuildOf, $skipDeploy, $fromWebhook, $failoverSource, $beforeSha, $commitTime, &$superseded): NodeBuild {
             $workload = NodeWorkload::query()->lockForUpdate()->findOrFail($workload->id);
             // The build deploys its revision; refuse before the build, not after it.
             if ($workload->mountsContainerSocket()) {
@@ -53,6 +62,9 @@ class StartNodeBuild
             }
             if ($user !== null) {
                 SelectBuilderNode::ensureMayBuild($workload, $user);
+            }
+            if ($workload->gitlab_app_id !== null) {
+                self::ensureBuildersSupport($workload, NodeImages::GIT_HTTPS_USERNAME_CAPABILITY);
             }
             $clusterId = collect($workload->clusterIds())->min();
             if ($rebuildOf !== null) {
@@ -87,6 +99,9 @@ class StartNodeBuild
             $sameCommit = $commitSha === null ? null : $active->firstWhere('commit_sha', $commitSha);
             if ($sameCommit !== null) {
                 return $sameCommit;
+            }
+            if ($fromWebhook && $commitSha !== null && self::isOlderCommit($workload, $commitSha, $beforeSha, $commitTime)) {
+                throw new RuntimeException(self::OLDER_COMMIT);
             }
             $superseded = $active->filter(fn (NodeBuild $build): bool => $build->is_webhook && (
                 $workload->is_auto_cancel_building_deployments_enabled
@@ -123,6 +138,35 @@ class StartNodeBuild
         }
 
         return $build;
+    }
+
+    /**
+     * True when a webhook of this commit comes after a webhook of a newer commit: the commit was
+     * built before the latest push build, or it was made before that build was queued. A push on
+     * top of the latest build (`$beforeSha` is its commit), like a forced push back to an older
+     * commit, is never older. A preview counts all its builds; an application its push builds.
+     */
+    public static function isOlderCommit(NodeWorkload $workload, string $commitSha, ?string $beforeSha, ?CarbonInterface $commitTime = null): bool
+    {
+        $builds = fn () => $workload->builds()->whereNotNull('commit_sha')->when(! $workload->isPreview(), fn ($query) => $query->where('is_webhook', true));
+        $latest = $builds()->latest('id')->first();
+        if ($latest === null || $latest->commit_sha === $commitSha || ($beforeSha !== null && $beforeSha === $latest->commit_sha)) {
+            return false;
+        }
+        if ($builds()->where('commit_sha', $commitSha)->where('id', '<', $latest->id)->exists()) {
+            return true;
+        }
+
+        return $commitTime !== null && $commitTime->lt($latest->created_at);
+    }
+
+    /** Refuses a build before it is queued when no builder server of the cluster reports the capability. */
+    private static function ensureBuildersSupport(NodeWorkload $workload, string $capability): void
+    {
+        $builders = Node::query()->whereIn('node_cluster_id', $workload->clusterIds())->get()->filter(fn (Node $node): bool => $node->canBuild());
+        if ($builders->isNotEmpty() && ! $builders->contains(fn (Node $node): bool => $node->supportsCapability($capability) === true)) {
+            throw new RuntimeException("The Sentinel on the builder servers is too old for this build: {$builders->pluck('name')->implode(', ')}. Upgrade Sentinel to a version that supports {$capability}.");
+        }
     }
 
     /**

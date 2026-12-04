@@ -699,7 +699,7 @@
     @if ($current_step === 'targets')
         <x-application.settings-section title="Select a deployment target"
             description="{{ match (true) {
-                in_array($type, ['public', 'private-gh-app', 'private-deploy-key'], true) => 'Build this Git repository on a cluster, or deploy it to a Docker server.',
+                in_array($type, ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key'], true) => 'Build this Git repository on a cluster, or deploy it to a Docker server.',
                 \App\Enums\NodeDatabaseType::tryFrom((string) $type) !== null => 'Run this database on a cluster server, or on a Docker server.',
                 str_starts_with((string) $type, 'one-click-service-') => 'Run this service as a stack on a cluster server, or on a Docker server.',
                 $type === 'docker-image' => 'Deploy this Docker image to a cluster or a Docker server.',

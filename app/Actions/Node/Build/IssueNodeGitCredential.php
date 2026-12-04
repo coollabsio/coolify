@@ -2,7 +2,11 @@
 
 namespace App\Actions\Node\Build;
 
+use App\Enums\NodeGitSourceKind;
+use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
+use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\PrivateKey;
 use App\Support\NodeImages;
@@ -13,7 +17,8 @@ use RuntimeException;
 /**
  * The Git credential of one build of a private repository, as the fields of
  * the `image.build` request: a new GitHub App installation token (valid for
- * one hour), or the deploy key. Empty for a public repository. It checks
+ * one hour), the refreshed OAuth token of a GitLab or Gitea source with its
+ * HTTPS user name, or the deploy key. Empty for a public repository. It checks
  * again that the source belongs to the team of the workload. Do not store
  * the result. Builder Nodes need {@see NodeImages::PRIVATE_GIT_BUILD_CAPABILITY}.
  */
@@ -21,26 +26,39 @@ class IssueNodeGitCredential
 {
     use AsAction;
 
-    /** @return array{git_https_token?: string, git_ssh_private_key?: string} */
-    public function handle(NodeWorkload $workload): array
+    /** The HTTPS user name of a GitLab OAuth token. Gitea accepts it too. */
+    public const OAUTH_USERNAME = 'oauth2';
+
+    /** @return array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string} */
+    public function handle(NodeWorkload|NodeStack $owner): array
     {
-        if ($workload->github_app_id !== null && $workload->private_key_id !== null) {
-            throw new RuntimeException('The application has both a GitHub App and a deploy key. Keep one.');
+        $kinds = array_values(array_filter(NodeGitSourceKind::cases(), fn (NodeGitSourceKind $kind): bool => $owner->{$kind->column()} !== null));
+        if (count($kinds) > 1) {
+            throw new RuntimeException('The resource has more than one Git source. Keep one.');
         }
-        if ($workload->github_app_id !== null) {
-            $githubApp = self::githubApps($workload->team_id)->find($workload->github_app_id)
-                ?? throw new RuntimeException('The GitHub App of this application is not available to its team anymore.');
-
-            return ['git_https_token' => $githubApp->installationToken()];
+        $kind = $kinds[0] ?? null;
+        if ($kind === null) {
+            return [];
         }
-        if ($workload->private_key_id !== null) {
-            $privateKey = self::privateKeys($workload->team_id)->find($workload->private_key_id)
-                ?? throw new RuntimeException('The deploy key of this application is not available to its team anymore.');
+        $source = $kind->query((int) $owner->team_id)->find($owner->{$kind->column()})
+            ?? throw new RuntimeException("The {$kind->label()} of this resource is not available to its team anymore.");
 
-            return ['git_ssh_private_key' => $privateKey->private_key];
-        }
+        return match ($kind) {
+            NodeGitSourceKind::GITHUB_APP => ['git_https_token' => $source->installationToken()],
+            NodeGitSourceKind::GITLAB_APP => ['git_https_token' => generateGitlabCloneToken($source), 'git_https_username' => self::OAUTH_USERNAME],
+            NodeGitSourceKind::GITEA_APP => ['git_https_token' => generateGiteaCloneToken($source), 'git_https_username' => self::OAUTH_USERNAME],
+            NodeGitSourceKind::DEPLOY_KEY => ['git_ssh_private_key' => $source->private_key],
+        };
+    }
 
-        return [];
+    /**
+     * The credential of a source before an application or stack uses it.
+     *
+     * @return array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string}
+     */
+    public static function forSource(int $teamId, GithubApp|GitlabApp|GiteaApp|PrivateKey|null $source): array
+    {
+        return self::run(new NodeWorkload(['team_id' => $teamId, ...NodeGitSourceKind::attributesFor($source)]));
     }
 
     /**
@@ -57,6 +75,32 @@ class IssueNodeGitCredential
             ->whereNotNull('app_id')
             ->whereNotNull('installation_id')
             ->whereNotNull('private_key_id');
+    }
+
+    /**
+     * The connected GitLab sources that a team can build with: its own and the system-wide ones, like v4.
+     *
+     * @return Builder<GitlabApp>
+     */
+    public static function gitlabApps(int $teamId): Builder
+    {
+        return GitlabApp::query()
+            ->where(fn (Builder $query) => $query->where('team_id', $teamId)->orWhere('is_system_wide', true))
+            ->where('is_public', false)
+            ->whereNotNull('access_token');
+    }
+
+    /**
+     * The connected Gitea / Forgejo sources that a team can build with: its own and the system-wide ones, like v4.
+     *
+     * @return Builder<GiteaApp>
+     */
+    public static function giteaApps(int $teamId): Builder
+    {
+        return GiteaApp::query()
+            ->where(fn (Builder $query) => $query->where('team_id', $teamId)->orWhere('is_system_wide', true))
+            ->where('is_public', false)
+            ->whereNotNull('access_token');
     }
 
     /**

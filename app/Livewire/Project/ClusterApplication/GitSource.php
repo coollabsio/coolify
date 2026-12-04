@@ -2,12 +2,11 @@
 
 namespace App\Livewire\Project\ClusterApplication;
 
-use App\Actions\Node\Build\IssueNodeGitCredential;
+use App\Actions\Node\Build\CreateClusterGitWorkload;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
+use App\Enums\NodeGitSourceKind;
 use App\Livewire\Project\Shared\ConfigurationChecker;
-use App\Models\GithubApp;
 use App\Models\NodeWorkload;
-use App\Models\PrivateKey;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
@@ -18,15 +17,21 @@ use Throwable;
 
 /**
  * The Git Source page of a Git cluster application, like the v4 Source page: the repository, the
- * branch, an optional commit to build, and the credential (public, a GitHub App, or a deploy key
- * of the workload's team). A preview and a stack service use the source of their parent, so the
- * page shows it read-only.
+ * branch, an optional commit to build, and the credential (public, or a GitHub App, GitLab or Gitea
+ * source, or deploy key of the workload's team). A preview and a stack service use the source of
+ * their parent, so the page shows it read-only.
  */
 class GitSource extends Component
 {
     use AuthorizesRequests;
 
-    private const SOURCE_KINDS = ['public', 'github-app', 'deploy-key'];
+    /** The property of the selected source of each kind. */
+    private const SOURCE_ID_PROPERTIES = [
+        'github-app' => 'githubAppId',
+        'gitlab-app' => 'gitlabAppId',
+        'gitea-app' => 'giteaAppId',
+        'deploy-key' => 'privateKeyId',
+    ];
 
     #[Locked]
     public NodeWorkload $workload;
@@ -37,10 +42,14 @@ class GitSource extends Component
 
     public string $gitCommitSha = '';
 
-    /** One of SOURCE_KINDS. */
+    /** `public` or a NodeGitSourceKind value. */
     public string $sourceKind = 'public';
 
     public ?int $githubAppId = null;
+
+    public ?int $gitlabAppId = null;
+
+    public ?int $giteaAppId = null;
 
     public ?int $privateKeyId = null;
 
@@ -57,18 +66,19 @@ class GitSource extends Component
         $this->resetErrorBag();
         try {
             $this->authorize('update', $this->workload);
-            if (! in_array($this->sourceKind, self::SOURCE_KINDS, true)) {
+            $kind = NodeGitSourceKind::tryFrom($this->sourceKind);
+            if ($kind === null && $this->sourceKind !== 'public') {
                 throw ValidationException::withMessages(['sourceKind' => 'Choose a source.']);
             }
             UpdateNodeWorkloadSettings::make()->gitSource($this->workload, [
                 'git_repository' => $this->gitRepository,
                 'git_branch' => $this->gitBranch,
                 'git_commit_sha' => $this->gitCommitSha,
-                'github_app_id' => $this->sourceKind === 'github-app' ? $this->githubAppId : null,
-                'private_key_id' => $this->sourceKind === 'deploy-key' ? $this->privateKeyId : null,
+                'source_kind' => $kind?->value,
+                'source_id' => $kind === null ? null : $this->{self::SOURCE_ID_PROPERTIES[$kind->value]},
             ], auth()->user());
         } catch (ValidationException $exception) {
-            $fields = ['git_repository' => 'gitRepository', 'git_branch' => 'gitBranch', 'git_commit_sha' => 'gitCommitSha', 'github_app_id' => 'githubAppId', 'private_key_id' => 'privateKeyId'];
+            $fields = ['git_repository' => 'gitRepository', 'git_branch' => 'gitBranch', 'git_commit_sha' => 'gitCommitSha', 'source_kind' => 'sourceKind', 'source_id' => self::SOURCE_ID_PROPERTIES[$this->sourceKind] ?? 'sourceKind'];
             foreach ($exception->errors() as $key => $messages) {
                 $this->addError($fields[$key] ?? $key, $messages[0]);
             }
@@ -89,7 +99,8 @@ class GitSource extends Component
     {
         return view('livewire.project.cluster-application.git-source', [
             'ownsSource' => $this->workload->canHavePreviews(),
-            ...$this->credentialOptions(),
+            'sourceIdProperties' => self::SOURCE_ID_PROPERTIES,
+            'sourceOptions' => $this->sourceOptions(),
         ]);
     }
 
@@ -98,35 +109,37 @@ class GitSource extends Component
         $this->gitRepository = (string) $this->workload->git_repository;
         $this->gitBranch = (string) $this->workload->git_branch;
         $this->gitCommitSha = (string) $this->workload->git_commit_sha;
-        $this->githubAppId = $this->workload->github_app_id;
-        $this->privateKeyId = $this->workload->private_key_id;
-        $this->sourceKind = match (true) {
-            $this->githubAppId !== null => 'github-app',
-            $this->privateKeyId !== null => 'deploy-key',
-            default => 'public',
-        };
+        foreach (NodeGitSourceKind::cases() as $kind) {
+            $this->{self::SOURCE_ID_PROPERTIES[$kind->value]} = $this->workload->{$kind->column()};
+        }
+        $this->sourceKind = NodeGitSourceKind::of($this->workload)?->value ?? 'public';
     }
 
     /**
-     * The GitHub Apps and deploy keys of the workload's team. A user without `useTeamCredentials`
-     * sees only the credential that the application uses now, like the v4 Source page.
+     * The sources of each kind of the workload's team. A user without `useTeamCredentials` sees
+     * only the credential that the application uses now, like the v4 Source page.
      *
-     * @return array{githubAppOptions: list<array{value: int, label: string}>, privateKeyOptions: list<array{value: int, label: string}>}
+     * @return array<string, list<array{value: int, label: string}>>
      */
-    private function credentialOptions(): array
+    private function sourceOptions(): array
     {
         $teamId = (int) $this->workload->team_id;
         $mayUseTeamCredentials = Gate::allows('useTeamCredentials', $this->workload);
-        $githubApps = IssueNodeGitCredential::githubApps($teamId)
-            ->when(! $mayUseTeamCredentials, fn ($query) => $query->whereKey($this->workload->github_app_id ?? 0))
-            ->orderBy('name')->get();
-        $privateKeys = IssueNodeGitCredential::privateKeys($teamId)
-            ->when(! $mayUseTeamCredentials, fn ($query) => $query->whereKey($this->workload->private_key_id ?? -1))
-            ->orderBy('name')->get();
+        $options = [];
+        foreach (NodeGitSourceKind::cases() as $kind) {
+            $options[$kind->value] = $kind->query($teamId)
+                ->when(! $mayUseTeamCredentials, fn ($query) => $query->whereKey($this->workload->{$kind->column()} ?? -1))
+                ->orderBy('name')
+                ->get()
+                // A cluster build reads a token source over https://, so an http:// source is left out unless it is the current one.
+                ->filter(fn ($source): bool => ! $kind->usesToken()
+                    || CreateClusterGitWorkload::sourceUsesHttps($source)
+                    || $source->id === $this->workload->{$kind->column()})
+                ->map(fn ($source): array => ['value' => $source->id, 'label' => $source->name])
+                ->values()
+                ->all();
+        }
 
-        return [
-            'githubAppOptions' => $githubApps->map(fn (GithubApp $app): array => ['value' => $app->id, 'label' => $app->name])->values()->all(),
-            'privateKeyOptions' => $privateKeys->map(fn (PrivateKey $key): array => ['value' => $key->id, 'label' => $key->name])->values()->all(),
-        ];
+        return $options;
     }
 }

@@ -17,8 +17,8 @@ use Livewire\Component;
 
 class Select extends Component
 {
-    /** The Git resource types that can target a cluster: a public repository, and the v4 GitHub App and deploy key sources. */
-    private const CLUSTER_GIT_TYPES = ['public', 'private-gh-app', 'private-deploy-key'];
+    /** The Git resource types that can target a cluster: a public repository, and the v4 GitHub App, GitLab, Gitea, and deploy key sources. */
+    private const CLUSTER_GIT_TYPES = ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key'];
 
     /** Built on a cluster like a Git type, from a pasted Dockerfile. */
     private const CLUSTER_BUILD_TYPES = [...self::CLUSTER_GIT_TYPES, 'dockerfile'];

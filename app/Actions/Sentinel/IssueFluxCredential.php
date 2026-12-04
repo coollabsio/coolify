@@ -91,6 +91,7 @@ class IssueFluxCredential
             'image.build.untrusted_source.v1',
             'image.build.concurrent.v1',
             'image.build.git_options.v1',
+            'image.build.git_https_username.v1',
             'workload.registry_auth.v1',
             'builder.reconcile.v1',
             'workload.exec.v1',

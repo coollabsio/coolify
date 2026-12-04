@@ -4,6 +4,7 @@ namespace App\Actions\Node;
 
 use App\Actions\Node\Build\CreateClusterGitWorkload;
 use App\Enums\AccessLevel;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeRole;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Enums\NodeWorkloadSourceType;
@@ -69,7 +70,7 @@ class CreateClusterStack
         }
         CreateClusterDockerImageWorkload::ensureMayCreate($requestedBy, $environment, $targetNode);
         if ($git !== null) {
-            CreateClusterGitWorkload::ensureSource($project, $git->repository, $git->githubApp, $git->privateKey);
+            CreateClusterGitWorkload::ensureSource($project, $git->repository, $git->credential);
         }
         if (! $cluster->acceptsNewResources()) {
             throw new RuntimeException('The cluster network is not ready.');
@@ -106,8 +107,7 @@ class CreateClusterStack
                 ...($git === null ? [] : [
                     'git_repository' => $git->repository,
                     'git_branch' => $git->branch,
-                    'github_app_id' => $git->githubApp?->id,
-                    'private_key_id' => $git->privateKey?->id,
+                    ...NodeGitSourceKind::attributesFor($git->credential),
                     'base_directory' => NodeStackGitSource::repositoryPath($git->baseDirectory),
                     'compose_location' => '/'.NodeStackGitSource::repositoryPath($git->composeLocation),
                     'commit_sha' => $git->commitSha,
@@ -275,8 +275,7 @@ class CreateClusterStack
                 'source_type' => NodeWorkloadSourceType::DOCKERFILE,
                 'git_repository' => $stack->git_repository,
                 'git_branch' => $stack->git_branch,
-                'github_app_id' => $stack->github_app_id,
-                'private_key_id' => $stack->private_key_id,
+                ...$stack->only(NodeGitSourceKind::COLUMNS),
                 'base_directory' => $build['context'] === '' ? null : $build['context'],
                 'dockerfile_location' => $build['dockerfile'],
                 'build_target' => $build['target'],

@@ -20,7 +20,7 @@ class ReadGitComposeFile
     use AsAction;
 
     /**
-     * @param  array{git_https_token?: string, git_ssh_private_key?: string}  $credential
+     * @param  array{git_https_token?: string, git_https_username?: string, git_ssh_private_key?: string}  $credential
      * @return array{commit_sha: string, content: string, path: string}
      */
     public function handle(string $repository, string $branch, array $credential, ?string $baseDirectory, ?string $composeLocation): array

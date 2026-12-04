@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Enums\NodeGitSourceKind;
 use App\Models\Environment;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
@@ -37,8 +38,7 @@ class CloneClusterStack
             (string) $source->base_directory,
             (string) $source->compose_location,
             (string) $source->commit_sha,
-            $source->githubApp,
-            $source->privateKey,
+            NodeGitSourceKind::sourceOf($source),
         ) : null;
 
         $clone = CreateClusterStack::run(

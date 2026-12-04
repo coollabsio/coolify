@@ -3,6 +3,7 @@
 namespace App\Services\NodeStack;
 
 use App\Actions\Node\UpdateNodeWorkloadDomains;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeWorkloadSourceType;
 use App\Models\EnvironmentVariable;
 use App\Models\NodePublishedPort;
@@ -203,7 +204,7 @@ final readonly class NodeStackComposeDiff
             $attributes = [
                 ...$attributes,
                 'source_type' => NodeWorkloadSourceType::IMAGE,
-                ...array_fill_keys(['git_repository', 'git_branch', 'github_app_id', 'private_key_id', 'base_directory', 'dockerfile_location', 'build_target'], null),
+                ...array_fill_keys(['git_repository', 'git_branch', ...NodeGitSourceKind::COLUMNS, 'base_directory', 'dockerfile_location', 'build_target'], null),
             ];
         } elseif ($builds) {
             $previousBuild = $buildFields($previous);
@@ -449,8 +450,7 @@ final readonly class NodeStackComposeDiff
         return [
             'git_repository' => $stack->git_repository,
             'git_branch' => $stack->git_branch,
-            'github_app_id' => $stack->github_app_id,
-            'private_key_id' => $stack->private_key_id,
+            ...$stack->only(NodeGitSourceKind::COLUMNS),
         ];
     }
 

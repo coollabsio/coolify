@@ -185,6 +185,16 @@ class NodeStack extends BaseModel
         return $this->belongsTo(GithubApp::class);
     }
 
+    public function gitlabApp(): BelongsTo
+    {
+        return $this->belongsTo(GitlabApp::class);
+    }
+
+    public function giteaApp(): BelongsTo
+    {
+        return $this->belongsTo(GiteaApp::class);
+    }
+
     public function privateKey(): BelongsTo
     {
         return $this->belongsTo(PrivateKey::class);

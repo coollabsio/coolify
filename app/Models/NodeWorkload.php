@@ -7,10 +7,12 @@ use App\Actions\Node\DetermineWorkloadState;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Enums\NodeContainerSlot;
 use App\Enums\NodeDatabaseType;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeOperationStatus;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Enums\NodeWorkloadSourceType;
 use App\Enums\NodeWorkloadState;
+use App\Services\NodeStack\NodeStackComposeMapper;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\HealthCheckCommand;
 use App\Support\NodeImages;
@@ -97,6 +99,8 @@ class NodeWorkload extends BaseModel
             'source_type' => NodeWorkloadSourceType::class,
             'database_type' => NodeDatabaseType::class,
             'github_app_id' => 'integer',
+            'gitlab_app_id' => 'integer',
+            'gitea_app_id' => 'integer',
             'private_key_id' => 'integer',
             'registry_credential_id' => 'integer',
             'domains' => 'array',
@@ -518,6 +522,16 @@ class NodeWorkload extends BaseModel
         return $this->belongsTo(GithubApp::class);
     }
 
+    public function gitlabApp(): BelongsTo
+    {
+        return $this->belongsTo(GitlabApp::class);
+    }
+
+    public function giteaApp(): BelongsTo
+    {
+        return $this->belongsTo(GiteaApp::class);
+    }
+
     /** The deploy key that reads a private repository over SSH (v4 `private_key_id`). */
     public function privateKey(): BelongsTo
     {
@@ -530,10 +544,10 @@ class NodeWorkload extends BaseModel
         return $this->belongsTo(RegistryCredential::class);
     }
 
-    /** Whether a build needs a Git credential: the workload has a GitHub App or a deploy key. */
+    /** Whether a build needs a Git credential: the workload has a GitHub App, a GitLab or Gitea source, or a deploy key. */
     public function usesPrivateGitSource(): bool
     {
-        return $this->github_app_id !== null || $this->private_key_id !== null;
+        return NodeGitSourceKind::of($this) !== null;
     }
 
     /**
@@ -553,6 +567,8 @@ class NodeWorkload extends BaseModel
             $this->source_type === NodeWorkloadSourceType::STATIC ? NodeImages::STATIC_BUILD_CAPABILITY : null,
             $this->buildsUntrustedSource() ? NodeImages::UNTRUSTED_SOURCE_BUILD_CAPABILITY : null,
             $this->gitOptionBuildFields() !== [] ? NodeImages::GIT_OPTIONS_BUILD_CAPABILITY : null,
+            // A GitLab OAuth token works only with the user name `oauth2`.
+            $this->gitlab_app_id !== null ? NodeImages::GIT_HTTPS_USERNAME_CAPABILITY : null,
         ]));
     }
 
@@ -630,14 +646,18 @@ class NodeWorkload extends BaseModel
      * Build-time variables, resolved like runtime variables (decision 0012). A secret is what logs
      * always hide: a locked variable, a reference to a locked shared variable, or a secret file. The
      * build reads it only through a BuildKit secret mount, so it is never a build arg and never in
-     * the image. Every other variable is a build arg, as in v4.
+     * the image. A build arg of a stack service with a generated secret
+     * (NodeStackComposeMapper::secretBuildArgKeys()) is also a secret. Every other variable is a
+     * build arg, as in v4.
      *
      * @return array{args: array<string, string>, secrets: array<string, string>}
      */
     public function buildVariables(): array
     {
+        $stack = $this->node_stack_id === null || $this->stack_service === null ? null : NodeStack::query()->withoutGlobalScopes()->find($this->node_stack_id);
+        $secretArgs = $stack === null ? [] : NodeStackComposeMapper::secretBuildArgKeys((array) ($stack->compose_parsed['services'][$this->stack_service] ?? []));
         [$secrets, $args] = $this->environment_variables()->where('is_buildtime', true)->get()
-            ->partition(fn (EnvironmentVariable $variable): bool => $variable->isLockedForLogs() || $variable->is_file_secret);
+            ->partition(fn (EnvironmentVariable $variable): bool => $variable->isLockedForLogs() || $variable->is_file_secret || in_array($variable->key, $secretArgs, true));
         $resolve = fn (Collection $variables): array => $variables
             ->mapWithKeys(fn (EnvironmentVariable $variable): array => [
                 $variable->key => (string) $variable->get_real_environment_variables_with_server($variable->value, $this),

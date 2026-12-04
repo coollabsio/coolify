@@ -122,15 +122,7 @@ function loadGitlabRepositories(GitlabApp $source, int $page = 1): array
     $rawCount = count($response->json());
     $hasMore = $rawCount === 100;
 
-    $groupName = $source->group_name;
-    if (! empty($groupName)) {
-        $groups = collect(explode(',', $groupName))->map(fn ($g) => strtolower(trim($g)))->filter();
-        $projects = $projects->filter(function ($project) use ($groups) {
-            $namespacePath = strtolower(data_get($project, 'namespace.full_path', ''));
-
-            return $groups->contains(fn ($group) => $namespacePath === $group || str_starts_with($namespacePath, $group.'/'));
-        });
-    }
+    $projects = $projects->filter(fn ($project) => $source->allowsRepositoryNamespace(data_get($project, 'namespace.full_path', '')));
 
     return [
         'total_count' => $projects->count(),

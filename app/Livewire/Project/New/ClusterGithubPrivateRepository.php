@@ -136,7 +136,7 @@ class ClusterGithubPrivateRepository extends Component
         $githubApp = $this->githubApp();
         $repository = rtrim($githubApp->html_url, '/').'/'.$this->selected_repository_owner.'/'.$this->selected_repository_repo;
 
-        return $this->createClusterGitApplication($repository, $this->selected_branch_name, $githubApp, null, 'selected_branch_name');
+        return $this->createClusterGitApplication($repository, $this->selected_branch_name, $githubApp, 'selected_branch_name');
     }
 
     public function render()
