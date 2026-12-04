@@ -93,7 +93,7 @@ it('runs Reverb and terminal websocket services inside the Coolify containers', 
         ->toContain('COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js')
         ->toContain('npm ci --prefix /terminal')
         ->and(file_get_contents(base_path(dirname($dockerfile).'/etc/s6-overlay/s6-rc.d/reverb/run')))
-        ->toContain('exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}')
+        ->toContain('php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}')
         ->not->toContain('PUSHER_ENABLED')
         ->not->toContain('Reverb is disabled')
         ->and(file_get_contents(base_path(dirname($dockerfile).'/etc/s6-overlay/s6-rc.d/terminal-server/run')))
@@ -143,7 +143,7 @@ it('keeps the internal Reverb listen port separate from the public Pusher port',
         ->and(file_get_contents(base_path('docker/production/etc/s6-overlay/s6-rc.d/reverb/run')))
         ->toContain('exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}')
         ->and(file_get_contents(base_path('docker/development/etc/s6-overlay/s6-rc.d/reverb/run')))
-        ->toContain('exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}');
+        ->toContain('exec s6-setuidgid www-data php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}');
 });
 
 it('uses the browser host and page TLS mode for development Reverb connections', function () {
