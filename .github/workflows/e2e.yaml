@@ -84,13 +84,19 @@ jobs:
 
       - name: Wait for the instance
         run: |
+          # The health check can answer before the configuration is ready, so the rate limit check retries too.
+          output='/api/health did not answer'
           for attempt in $(seq 1 60); do
             if curl -fsS "$BASE_URL/api/health"; then
-              sudo docker exec coolify php artisan config:show api.rate_limit | grep -q '1000' || { echo "::error::API_RATE_LIMIT is not 1000"; exit 1; }
-              exit 0
+              output=$(sudo docker exec coolify php artisan config:show api.rate_limit 2>&1) || true
+              if [ "$(awk '$1 == "api.rate_limit" { print $NF }' <<<"$output")" = 1000 ]; then
+                exit 0
+              fi
             fi
             sleep 10
           done
+          echo "::error::The instance is not ready, or API_RATE_LIMIT is not 1000"
+          echo "$output"
           sudo docker ps -a
           exit 1
 
