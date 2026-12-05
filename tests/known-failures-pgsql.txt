@@ -5,51 +5,13 @@
 # Flaky on PostgreSQL: failed in 1 of 2 CI runs, cause not found.
 [flaky] tests/Feature/ApplicationConfigurationChangedTest.php::it compares with the deployment snapshot once an application without one is deployed again
 tests/Feature/Api/DestinationsApiTest.php::`POST /api/v1/servers/{server_uuid}/destinations` → returns conflict when the database unique constraint wins a create race
-tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → filters preview conflict candidates in the database
 tests/Feature/AuditEventsTest.php::audit persistence failures do not fail the action
 tests/Feature/AuditEventsTest.php::auditable model mutations succeed when audit persistence fails
-tests/Feature/DatabaseBackupExecutionHistoryTest.php::it deletes the executions with their schedule and removes orphaned executions
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::a failed import task stops the remote restore and blocks the database until the restore is stopped
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::a lost import whose stop also fails stays blocking until the stale rule stops it again
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::a stale import queues the stop and cleanup with the stored data once
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::an import whose SSH command ends without the restore result stops the restore and blocks the database until it is stopped with data set "dataset "SSH connection lost (ssh exit 255)""
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::an import whose SSH command ends without the restore result stops the restore and blocks the database until it is stopped with data set "dataset "local SSH command timeout (timeout exit 124)""
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::an interrupted import queues the stop and cleanup with the stored data once, without SSH at boot
-tests/Feature/DatabaseImportInterruptedCleanupTest.php::stored cleanup data with unexpected keys or an invalid operation is not used
-tests/Feature/DeploymentEmailCommitDetailsTest.php::it keeps the email working when a commit message has invalid utf-8 bytes
-tests/Feature/DockerCleanupJobTest.php::it broadcasts DockerCleanupDone without the cleanup log so large logs fit the Reverb message size
-tests/Feature/EnvironmentVariableDuplicateKeyTest.php::saving the developer view again does not add rows
-tests/Feature/ImageScan/DeploymentGateTest.php::it blocks the deploy when the image has a problem that attackers are using
-tests/Feature/ImageScan/RefreshCandidatesTest.php::it looks for candidates for a fixable high known exploited finding
-tests/Feature/ImageScan/RefreshCandidatesTest.php::it recommends the newest tag of the line when it has fewer findings and lists what it fixes
-tests/Feature/ImageScan/ScanHostPackagesTest.php::it saves the relevant host findings, exploited and fixable ones first
-tests/Feature/Jobs/DatabaseBackupJobTest.php::failed method updates status when backup was not successful
 tests/Feature/Livewire/Fleet/MetricsDataTest.php::it keeps enabling metrics on the other servers when one server fails
-tests/Feature/ModelFillableCreationTest.php::it creates Server with all fillable attributes
-tests/Feature/Server/ServerCheckReachabilityTest.php::it dispatches ServerCheckJob for a deployment server when Sentinel is out of sync
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with application settings""
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact caddy labels""
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact traefik labels""
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with migrated services""
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "UDP before HTTP""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "UDP only discovery""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "custom collision""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "custom discovery""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "explicit magic port""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "real template""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "unrelated template child""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "UDP before HTTP""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "UDP only discovery""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "custom collision""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "custom discovery""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "explicit magic port""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "real template""
-tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "unrelated template child""
 tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::a team variable create that loses the race to another request gets 409
-tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::the migration can run again when the index exists already
 tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::the migration logs a failed index and keeps the renames instead of stopping later migrations
-tests/Feature/StartDatabaseImportS3CredentialsTest.php::s3 import activity stores the cleanup names and paths but no credential values
-tests/Unit/DatabaseReadWriteHostConfigTest.php::it falls back to db host when write host is empty
-tests/Unit/DatabaseReadWriteHostConfigTest.php::it falls back to the default host when write host and db host are empty
-tests/Unit/ServerTransfer/ServerTransferCoverageTest.php::every exported value arrives unchanged on the target
