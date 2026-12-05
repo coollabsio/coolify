@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Team;
+use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -20,7 +21,7 @@ class TeamFactory extends Factory
     public function definition(): array
     {
         return [
-            'name' => $this->faker->company().' Team',
+            'name' => preg_replace(ValidationPatterns::INVALID_NAME_CHARACTERS_PATTERN, '', $this->faker->company()).' Team',
             'description' => $this->faker->sentence(),
             'personal_team' => false,
             'show_boarding' => false,
@@ -35,7 +36,7 @@ class TeamFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'personal_team' => true,
-            'name' => $this->faker->firstName()."'s Team",
+            'name' => Team::personalTeamName($this->faker->firstName()),
         ]);
     }
 }

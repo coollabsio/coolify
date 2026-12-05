@@ -17,10 +17,10 @@ beforeEach(function () {
     $settings->save();
 });
 
-test('an owner can save the settings of the personal team that Coolify created', function () {
-    $user = User::factory()->create(['name' => 'Andras']);
+test('a new user can save the settings of the personal team that Coolify created', function (string $userName, string $teamName) {
+    $user = User::factory()->create(['name' => $userName]);
     $team = $user->teams()->where('personal_team', true)->firstOrFail();
-    expect($team->name)->toBe("Andras's Team");
+    expect($team->name)->toBe($teamName);
 
     $this->actingAs($user);
     session(['currentTeam' => $team]);
@@ -31,9 +31,15 @@ test('an owner can save the settings of the personal team that Coolify created',
         ->assertHasNoErrors();
 
     expect($team->fresh()->description)->toBe('Updated description');
-});
+})->with([
+    'plain name' => ['Andras', 'Andras Team'],
+    'apostrophe' => ["O'Brien", 'OBrien Team'],
+    'html tag' => ['<b>Bob</b>', 'Bob Team'],
+    'no allowed character' => ['🚀', 'Personal Team'],
+    'longest name' => [str_repeat('a', 255), str_repeat('a', 250).' Team'],
+]);
 
-test('a new team name is checked against the allowed characters', function (string $name, bool $isCreated) {
+test('a new team name may not contain an apostrophe or html', function (string $name, bool $isCreated) {
     $owner = User::factory()->create();
     $this->actingAs($owner);
     session(['currentTeam' => $owner->teams()->firstOrFail()]);
@@ -44,7 +50,22 @@ test('a new team name is checked against the allowed characters', function (stri
 
     expect(Team::query()->where('name', $name)->exists())->toBe($isCreated);
 })->with([
-    'apostrophe' => ["O'Brien's Team", true],
+    'allowed characters' => ['Platform Team', true],
+    'apostrophe' => ["O'Brien's Team", false],
     'html tag' => ['<b>Team</b>', false],
-    'quote' => ['Team "Ops"', false],
 ]);
+
+test('the upgrade renames personal teams that still have the old default name', function () {
+    $oldDefault = Team::factory()->create(['name' => "Andras's Team", 'personal_team' => true]);
+    $oldDefaultWithApostrophe = Team::factory()->create(['name' => "O'Brien's Team", 'personal_team' => true]);
+    $renamedPersonal = Team::factory()->create(['name' => 'Ops', 'personal_team' => true]);
+    $sharedTeam = Team::factory()->create(['name' => "Bob's Team", 'personal_team' => false]);
+
+    $migration = require database_path('migrations/2026_12_05_095534_rename_default_personal_team_names.php');
+    $migration->up();
+
+    expect($oldDefault->fresh()->name)->toBe('Andras Team')
+        ->and($oldDefaultWithApostrophe->fresh()->name)->toBe('OBrien Team')
+        ->and($renamedPersonal->fresh()->name)->toBe('Ops')
+        ->and($sharedTeam->fresh()->name)->toBe("Bob's Team");
+});

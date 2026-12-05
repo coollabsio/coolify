@@ -105,7 +105,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
 
         static::created(function (User $user) {
             $team = [
-                'name' => $user->name."'s Team",
+                'name' => Team::personalTeamName($user->name),
                 'personal_team' => true,
                 'show_boarding' => true,
             ];
@@ -285,7 +285,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         }
 
         $team = [
-            'name' => $this->name."'s Team",
+            'name' => Team::personalTeamName($this->name),
             'personal_team' => true,
             'show_boarding' => true,
         ];

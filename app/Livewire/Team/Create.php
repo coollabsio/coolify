@@ -15,14 +15,14 @@ class Create extends Component
     protected function rules(): array
     {
         return [
-            'name' => ValidationPatterns::nameRules(pattern: ValidationPatterns::TEAM_NAME_PATTERN),
+            'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
         ];
     }
 
     protected function messages(): array
     {
-        return array_merge(ValidationPatterns::combinedMessages(), ValidationPatterns::teamNameMessages());
+        return ValidationPatterns::combinedMessages();
     }
 
     public function submit()
