@@ -109,15 +109,26 @@ class DeleteNodeWorkloadJob implements ShouldBeUnique, ShouldQueue
         $this->deleteRecords($workload, $requestedBy);
     }
 
-    /** Whether a deploy or lifecycle action of the application or of one of its previews still runs. */
-    /** A deploy or a lifecycle action of the workload or of a preview is not finished. */
+    /**
+     * A deploy, lifecycle action, or move of the workload or of a preview is not finished, or a
+     * backup of one of their volumes runs: a backup with Stop during backup starts the container again.
+     */
     public static function hasActiveOperation(NodeWorkload $workload): bool
     {
-        return NodeOperation::query()
-            ->whereIn('node_workload_id', $workload->previews()->withoutGlobalScopes()->pluck('id')->push($workload->id))
-            ->whereIn('command_type', ['workload.deploy.v1', 'workload.lifecycle.v1'])
+        $ids = $workload->previews()->withoutGlobalScopes()->pluck('id')->push($workload->id);
+        $active = NodeOperation::query()
+            ->whereIn('node_workload_id', $ids)
+            ->whereIn('command_type', ['workload.deploy.v1', 'workload.lifecycle.v1', 'workload.move.v1'])
             ->whereIn('status', [NodeOperationStatus::QUEUED, NodeOperationStatus::DISPATCHED, NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING, NodeOperationStatus::UNCERTAIN])
             ->exists();
+        if ($active || NodeOperation::movingWorkloadIds($ids->all()) !== []) {
+            return true;
+        }
+        $volumeIds = NodeVolume::query()->whereIn('node_workload_id', $ids)->pluck('id')
+            ->concat($workload->stackVolumes()->pluck('node_volumes.id'))
+            ->unique()->values()->all();
+
+        return NodeVolume::idsWithRunningBackup($volumeIds) !== [];
     }
 
     /**

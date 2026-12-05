@@ -86,7 +86,11 @@ class CreateMoveOperation
             if ($recovery) {
                 self::ensureRecoverable($workloads, $source);
             } else {
-                self::volumesToTransfer($workloads, $source, $target);
+                $volumes = self::volumesToTransfer($workloads, $source, $target);
+                // A backup with Stop during backup starts the source container again after it reads the volume.
+                if (NodeVolume::idsWithRunningBackup($volumes->modelKeys()) !== []) {
+                    throw new RuntimeException('A backup of a volume of this '.$workload->kindLabel().' runs now. Move it after the backup finishes.');
+                }
             }
             $members = $group->slice(1)->map(fn (array $member): array => [
                 'workload_id' => $member['workload']->id,

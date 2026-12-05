@@ -173,11 +173,17 @@ class TerminalSessionService
                 ->where('team_id', data_get($session, 'team_id'))
                 ->where('uuid', data_get($session, 'server_uuid'))
                 ->first();
-            if (! nodesEnabled() || ! $node || ! $user->isAdminOfTeam($node->team_id) || ($node->team?->is_two_factor_required && blank($user->two_factor_confirmed_at)) || ! $node->is_reachable || ! $node->is_usable) {
+            if (! $node) {
                 throw new AccessDeniedHttpException('Terminal session is no longer authorized.');
             }
+            // A container session follows the rule of its start (write access to the application); the host shell needs a team admin.
             if (is_string(data_get($session, 'container'))) {
                 $this->clusterWorkload($user, $node, $session['container']);
+
+                return;
+            }
+            if (! nodesEnabled() || ! $user->isAdminOfTeam($node->team_id) || ($node->team?->is_two_factor_required && blank($user->two_factor_confirmed_at)) || ! $node->is_reachable || ! $node->is_usable) {
+                throw new AccessDeniedHttpException('Terminal session is no longer authorized.');
             }
 
             return;

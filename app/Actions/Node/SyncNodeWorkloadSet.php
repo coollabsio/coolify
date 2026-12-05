@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Jobs\SyncNodeWorkloadSetJob;
 use App\Models\Node;
@@ -11,6 +12,7 @@ use App\Models\NodePublishedPort;
 use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadSetEntry;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +34,12 @@ class SyncNodeWorkloadSet
     use AsAction;
 
     public const CAPABILITY = 'workload.reconcile.v1';
+
+    /** The columns of an entry that a deploy or a lifecycle operation changes. */
+    private const RESTORED_COLUMNS = ['node_workload_revision_id', 'node_operation_id', 'desired_state', 'container_slot', 'replaces_slot', 'network_revision', 'pull_policy', 'redeploy'];
+
+    /** Longer than two sends (each a 10 s connect and a 130 s response), so the lock holds for a whole sync. */
+    private const LOCK_SECONDS = 330;
 
     /**
      * Whether Sentinel converges this workload on this Node. The rest keeps the command path.
@@ -91,7 +99,7 @@ class SyncNodeWorkloadSet
      */
     public function handle(Node $node, ?array $workloadIds = null, array $prepared = [], bool $confirm = false): array
     {
-        return Cache::lock("node-workload-set:{$node->id}", 120)->block(60, function () use ($node, $workloadIds, $prepared, $confirm): array {
+        return Cache::lock("node-workload-set:{$node->id}", self::LOCK_SECONDS)->block(60, function () use ($node, $workloadIds, $prepared, $confirm): array {
             $node->refresh();
             $entries = $this->currentEntries($node);
             $hash = self::setHash($entries);
@@ -128,7 +136,7 @@ class SyncNodeWorkloadSet
     /** Stores the hash of the desired set from Postgres, without a message to Sentinel. */
     public function refreshHash(Node $node): string
     {
-        return Cache::lock("node-workload-set:{$node->id}", 120)->block(60, function () use ($node): string {
+        return Cache::lock("node-workload-set:{$node->id}", self::LOCK_SECONDS)->block(60, function () use ($node): string {
             $hash = self::setHash($this->currentEntries($node));
             $node->forceFill(['workload_set_hash' => $hash])->saveQuietly();
 
@@ -146,7 +154,7 @@ class SyncNodeWorkloadSet
         if ($entry === null) {
             return;
         }
-        Cache::lock("node-workload-set:{$node->id}", 120)->block(60, function () use ($node, $workload, $entry): void {
+        Cache::lock("node-workload-set:{$node->id}", self::LOCK_SECONDS)->block(60, function () use ($node, $workload, $entry): void {
             $entry->delete();
             $node->refresh();
             $entries = (new self)->currentEntries($node);
@@ -155,6 +163,54 @@ class SyncNodeWorkloadSet
             if ($node->supportsCapability(self::CAPABILITY) === true) {
                 rescue(fn () => (new self)->send($node, (int) $node->workload_set_generation + 1, $hash, false, [], [], [$workload->uuid]));
             }
+        });
+    }
+
+    /**
+     * Keeps the entry of the workload in the result of the operation before the operation changes it,
+     * so restoreEntry() can put it back. Only the first run keeps it: a replay finds its own change.
+     * A null `previous_set_entry` means that the workload had no entry.
+     */
+    public static function rememberEntry(NodeOperation $operation): void
+    {
+        $result = $operation->refresh()->result ?? [];
+        if (array_key_exists('previous_set_entry', $result)) {
+            return;
+        }
+        $entry = NodeWorkloadSetEntry::query()->where('node_id', $operation->node_id)->where('node_workload_id', $operation->node_workload_id)->first();
+        $operation->update(['result' => [...$result, 'previous_set_entry' => $entry === null ? null : Arr::only($entry->getAttributes(), self::RESTORED_COLUMNS)]]);
+    }
+
+    /**
+     * Puts back the entry that a failed or timed-out operation changed, so Sentinel does not apply the
+     * change later. An entry that a newer operation changed since stays as it is.
+     */
+    public static function restoreEntry(NodeOperation $operation): void
+    {
+        $result = $operation->result ?? [];
+        $workload = $operation->workload()->withoutGlobalScopes()->first();
+        if (! array_key_exists('previous_set_entry', $result) || $operation->node === null || $workload === null) {
+            return;
+        }
+        $previous = $result['previous_set_entry'];
+        $entry = NodeWorkloadSetEntry::query()->where('node_id', $operation->node_id)->where('node_workload_id', $workload->id)->first();
+        if ($entry !== null && $entry->node_operation_id !== $operation->id) {
+            return;
+        }
+        rescue(function () use ($operation, $workload, $entry, $previous): void {
+            if ($previous === null) {
+                // Coolify managed the workload with commands before: Sentinel forgets it and keeps its containers.
+                if ($entry !== null) {
+                    self::release($operation->node, $workload);
+                }
+
+                return;
+            }
+            if ($entry === null && data_get($operation->request, 'action') !== NodeWorkloadAction::REMOVE->value) {
+                return;
+            }
+            NodeWorkloadSetEntry::query()->updateOrCreate(['node_id' => $operation->node_id, 'node_workload_id' => $workload->id], $previous);
+            self::run($operation->node, [$workload->id]);
         });
     }
 

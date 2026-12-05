@@ -49,6 +49,9 @@ class FailOverNode
     /** How long the job waits before it looks at the moves again. */
     public const POLL_SECONDS = 15;
 
+    /** The longest a failover run lasts (FailOverNodeJob::retryUntil). A `running` state older than this is stale. */
+    public const RUN_LIMIT_SECONDS = 10800;
+
     /** Whether the health job should queue a failover run for the Node. Only cheap checks. */
     public static function isDue(Node $node): bool
     {
@@ -153,7 +156,7 @@ class FailOverNode
         }
         $witness = $this->witness($node);
         if ($witness === null) {
-            // No other Node answered: Coolify cannot tell a dead Node from its own isolation.
+            // Too few other Nodes answered: Coolify cannot tell a dead Node from its own isolation.
             return false;
         }
         if ($witness === true) {
@@ -174,7 +177,9 @@ class FailOverNode
 
     /**
      * Whether another online Node of the cluster saw a WireGuard handshake from the Node in the
-     * witness window: true (alive), false (no peer sees it), or null when no peer answered.
+     * witness window: true (one peer sees it), false (a majority of the peers answered and none
+     * sees it), or null when too few peers answered. A peer answers only when its own WireGuard
+     * interface is up, its configuration is current, and it lists the Node as a peer.
      */
     private function witness(Node $node): ?bool
     {
@@ -189,7 +194,7 @@ class FailOverNode
             ->get()
             ->filter(fn (Node $peer): bool => $peer->canReceiveNetworkCommands()
                 && $peer->supportsCapability('network.wireguard.inspect.v1') === true);
-        $answered = false;
+        $answered = 0;
         foreach ($peers as $peer) {
             try {
                 $result = InspectNodeClusterDrift::make()->runOperation($peer, 'network.wireguard.inspect.v1', [
@@ -200,8 +205,13 @@ class FailOverNode
             } catch (Throwable) {
                 continue;
             }
-            $answered = true;
-            $handshake = (int) data_get(collect(data_get($result, 'peers', []))->firstWhere('public_key', $node->wireguard_public_key), 'latest_handshake_unix_seconds', 0);
+            $entry = collect(data_get($result, 'peers', []))->firstWhere('public_key', $node->wireguard_public_key);
+            // A peer with a broken interface or a drifted configuration sees no handshake from a live Node either.
+            if (blank(data_get($result, 'public_key')) || data_get($result, 'drifted') !== false || $entry === null) {
+                continue;
+            }
+            $answered++;
+            $handshake = (int) data_get($entry, 'latest_handshake_unix_seconds', 0);
             // Both times come from the clock of the peer.
             $observed = intdiv((int) data_get($result, 'observed_at_unix_ms', 0), 1000);
             if ($handshake > 0 && $observed - $handshake < self::WITNESS_WINDOW_SECONDS) {
@@ -209,7 +219,7 @@ class FailOverNode
             }
         }
 
-        return $answered ? false : null;
+        return $answered > 0 && $answered * 2 > $peers->count() ? false : null;
     }
 
     private function step(Node $node): ?int

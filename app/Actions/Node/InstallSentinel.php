@@ -14,7 +14,7 @@ class InstallSentinel
 
     public function handle(Node $node, ?string $image = null, ?bool $metricsEnabled = null): ?string
     {
-        if (! nodesEnabled()) {
+        if (! nodesInUse()) {
             return null;
         }
 

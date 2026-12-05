@@ -55,6 +55,10 @@ class BackupNodeVolume
         if ($workload === null || $node === null) {
             throw new RuntimeException('The volume has no data yet. Deploy the application first.');
         }
+        // A move copies the volume and stops the source: a backup would read a volume that changes Node, and Stop during backup would start the source container again.
+        if ($volume->usedBy()->contains(fn (NodeWorkload $user): bool => $user->hasActiveMove())) {
+            throw new RuntimeException('The volume is moving to another server. The backup runs again at its next schedule after the move.');
+        }
         self::ensureNodeSupportsBackups($node);
         self::ensureCanStopDuringBackup($backup, $volume);
         $s3 = self::storage($backup, $workload);
@@ -161,7 +165,7 @@ class BackupNodeVolume
         }
     }
 
-    public const string SHARED_STOP_ERROR = 'This volume is shared by several services of the stack, so the backup cannot stop a container. Turn off Stop during backup: the backup is crash-consistent.';
+    public const string SHARED_STOP_ERROR = 'This volume is shared by several services of the stack, so the backup cannot stop a container. Turn off Stop during backup: the backup then reads the files while the services run, so files that change during the backup can be inconsistent.';
 
     public static function ensureNodeSupportsBackups(Node $node): void
     {

@@ -4,7 +4,9 @@ namespace App\Support;
 
 use App\Enums\NodeWorkloadDesiredState;
 use App\Models\Node;
+use App\Models\NodeOperation;
 use App\Models\NodeWorkload;
+use App\Models\NodeWorkloadRevision;
 use App\Services\Access\AccessResolver;
 use Illuminate\Support\Collection;
 
@@ -26,6 +28,7 @@ class NodePlacementMemory
     public static function scores(Collection $nodes): array
     {
         $scores = [];
+        $moves = self::activeMoves($nodes);
         foreach ($nodes as $node) {
             // Every workload on the Node claims memory, also those that the access grants of the user hide.
             $workloads = app(AccessResolver::class)->withoutVisibilityScope(fn () => $node->workloads()
@@ -33,6 +36,12 @@ class NodePlacementMemory
                 ->get());
             $unstarted = $workloads->filter(fn (NodeWorkload $workload): bool => $workload->desired_state === NodeWorkloadDesiredState::STOPPED);
             $claimed = (int) $unstarted->sum(fn (NodeWorkload $workload): int => self::claim(data_get($workload->revisions->first()?->configuration, 'resources')));
+            // A move to the Node claims memory before its target placement exists, so that the moves of one failover spread.
+            foreach ($moves[$node->uuid] ?? [] as $workloadId => $resources) {
+                if (! $workloads->contains('id', $workloadId)) {
+                    $claimed += self::claim($resources);
+                }
+            }
             $available = self::availableBytes($node);
             $scores[$node->id] = [
                 'free_bytes' => $available === null ? null : $available - $claimed,
@@ -75,6 +84,32 @@ class NodePlacementMemory
         }
 
         return self::UNSTARTED_WORKLOAD_BYTES;
+    }
+
+    /**
+     * The workloads that unfinished moves bring to the Nodes, with the `resources` of the revision that they deploy.
+     *
+     * @param  Collection<int, Node>  $nodes
+     * @return array<string, array<int, array<string, mixed>|null>> By target Node UUID, then by workload ID.
+     */
+    private static function activeMoves(Collection $nodes): array
+    {
+        $operations = NodeOperation::query()
+            ->where('command_type', 'workload.move.v1')
+            ->whereIn('status', NodeOperation::ACTIVE_MOVE_STATUSES)
+            ->get(['id', 'command_type', 'node_workload_id', 'node_workload_revision_id', 'request'])
+            ->filter(fn (NodeOperation $operation): bool => $nodes->contains('uuid', $operation->moveTargetUuid()));
+        $entries = $operations->flatMap(fn (NodeOperation $operation): array => [
+            [$operation->moveTargetUuid(), (int) $operation->node_workload_id, (int) $operation->node_workload_revision_id],
+            ...array_map(fn (array $member): array => [$operation->moveTargetUuid(), (int) ($member['workload_id'] ?? 0), (int) ($member['revision_id'] ?? 0)], (array) data_get($operation->request, 'group', [])),
+        ]);
+        $configurations = NodeWorkloadRevision::query()->whereKey($entries->pluck(2)->filter()->unique()->all())->pluck('configuration', 'id');
+        $moves = [];
+        foreach ($entries as [$target, $workloadId, $revisionId]) {
+            $moves[$target][$workloadId] = data_get($configurations->get($revisionId), 'resources');
+        }
+
+        return $moves;
     }
 
     private static function availableBytes(Node $node): ?int

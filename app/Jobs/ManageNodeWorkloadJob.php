@@ -13,6 +13,7 @@ use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Models\NodeOperation;
 use App\Models\NodeWorkloadSetEntry;
+use App\Support\NodeOperationHeartbeat;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
@@ -29,10 +30,15 @@ class ManageNodeWorkloadJob implements ShouldQueue
 
     public int $timeout = 300;
 
+    /** The dispatch attempts of the operation when this job was queued, so failed() leaves a newer replay alone. Null in a job of an older version. */
+    public ?int $queuedAttemptCount = null;
+
     public function __construct(public int $operationId)
     {
+        $operation = NodeOperation::query()->find($operationId);
+        $this->queuedAttemptCount = (int) $operation?->attempt_count;
         // A Compose `stop_grace_period` (decision 0028) can be up to 600 seconds: the stop waits for it.
-        $stopTimeout = data_get(NodeOperation::query()->find($operationId)?->request, 'stop_timeout_seconds');
+        $stopTimeout = data_get($operation?->request, 'stop_timeout_seconds');
         if (is_int($stopTimeout)) {
             $this->timeout = max($this->timeout, $stopTimeout + 150);
         }
@@ -44,6 +50,7 @@ class ManageNodeWorkloadJob implements ShouldQueue
         if ($operation->status->isFinal()) {
             return;
         }
+        NodeOperationHeartbeat::beat([$operation->id]);
 
         $entry = NodeWorkloadSetEntry::query()->where('node_id', $operation->node_id)->where('node_workload_id', $operation->node_workload_id)->first();
         $action = NodeWorkloadAction::tryFrom((string) data_get($operation->request, 'action'));
@@ -76,7 +83,16 @@ class ManageNodeWorkloadJob implements ShouldQueue
                 return;
             }
             $operation = TransitionOperation::run($operation, NodeOperationStatus::RUNNING);
-            $result = DispatchWorkloadLifecycle::run($operation);
+            try {
+                $result = DispatchWorkloadLifecycle::run($operation);
+            } catch (RequestException $exception) {
+                if (! DeployNodeWorkloadJob::wasInterrupted($exception)) {
+                    throw $exception;
+                }
+                // A replay of a command that Sentinel started and never finished: the inventory decides.
+                $result = ['command_interrupted' => true];
+            }
+            NodeOperationHeartbeat::beat([$operation->id]);
             $operation = TransitionOperation::run($operation, NodeOperationStatus::VERIFYING, result: $result);
             $verification = $this->verifyUntilConverged($operation);
             $result['verification'] = $verification;
@@ -88,13 +104,34 @@ class ManageNodeWorkloadJob implements ShouldQueue
 
             TransitionOperation::run($operation, NodeOperationStatus::SUCCEEDED, result: $result);
         } catch (ConnectionException) {
+            if ($operation->refresh()->status->isFinal()) {
+                // A Sentinel status event or recovery ended the operation first.
+                return;
+            }
             if ($operation->refresh()->status !== NodeOperationStatus::UNCERTAIN) {
                 TransitionOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The workload lifecycle result is unknown.');
             }
         } catch (RequestException $exception) {
+            if ($operation->refresh()->status->isFinal()) {
+                // A Sentinel status event or recovery ended the operation first.
+                return;
+            }
+            // 504: the command timed out or the connection closed, so it may have run. 409 "already running": it is still running. A 409 "not supported" stays a failure.
+            if ($exception->response->status() === 504
+                || ($exception->response->status() === 409 && str_contains($exception->response->body(), 'already running'))) {
+                if ($operation->refresh()->status !== NodeOperationStatus::UNCERTAIN) {
+                    TransitionOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The workload lifecycle result is unknown.');
+                }
+
+                return;
+            }
             $reason = trim(mb_substr($exception->response->body(), 0, 2000));
             TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'Flux rejected the workload lifecycle command with HTTP '.$exception->response->status().($reason === '' ? '.' : ": {$reason}"));
         } catch (Throwable $exception) {
+            if ($operation->refresh()->status->isFinal()) {
+                // A Sentinel status event or recovery ended the operation first.
+                return;
+            }
             TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: mb_substr($exception->getMessage(), 0, 2000));
         }
     }
@@ -110,6 +147,7 @@ class ManageNodeWorkloadJob implements ShouldQueue
             if (ClaimOperation::run($operation, NodeOperationStatus::DISPATCHED) === null) {
                 return;
             }
+            SyncNodeWorkloadSet::rememberEntry($operation);
             if ($action === NodeWorkloadAction::REMOVE) {
                 $entry->delete();
             } else {
@@ -134,16 +172,19 @@ class ManageNodeWorkloadJob implements ShouldQueue
             }
             $deadline = now()->addSeconds($this->timeout - 30);
             while (! $operation->refresh()->status->isFinal() && now()->lt($deadline)) {
+                NodeOperationHeartbeat::beat([$operation->id]);
                 Sleep::for(1)->seconds();
             }
         } catch (RequestException $exception) {
             $reason = trim(mb_substr($exception->response->body(), 0, 2000));
             if (! $operation->refresh()->status->isFinal()) {
-                TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'Flux rejected the desired set with HTTP '.$exception->response->status().($reason === '' ? '.' : ": {$reason}"));
+                $operation = TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'Flux rejected the desired set with HTTP '.$exception->response->status().($reason === '' ? '.' : ": {$reason}"));
+                SyncNodeWorkloadSet::restoreEntry($operation);
             }
         } catch (Throwable $exception) {
             if (! $operation->refresh()->status->isFinal()) {
-                TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: mb_substr($exception->getMessage(), 0, 2000));
+                $operation = TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: mb_substr($exception->getMessage(), 0, 2000));
+                SyncNodeWorkloadSet::restoreEntry($operation);
             }
         }
     }
@@ -179,11 +220,12 @@ class ManageNodeWorkloadJob implements ShouldQueue
     public function failed(?Throwable $exception): void
     {
         $operation = NodeOperation::query()->find($this->operationId);
-        if ($operation !== null && ! $operation->status->isFinal()) {
+        // This run dispatches at most once. A higher count is a newer replay, which keeps its own state.
+        if ($operation !== null && ! $operation->status->isFinal() && ($this->queuedAttemptCount === null || $operation->attempt_count <= $this->queuedAttemptCount + 1)) {
             if ($operation->status === NodeOperationStatus::QUEUED) {
-                TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'The lifecycle worker stopped before dispatch.');
+                ClaimOperation::run($operation, NodeOperationStatus::FAILED, error: 'The lifecycle worker stopped before dispatch.');
             } elseif ($operation->status !== NodeOperationStatus::UNCERTAIN) {
-                TransitionOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The lifecycle worker stopped before it received a result.');
+                ClaimOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The lifecycle worker stopped before it received a result.');
             }
         }
     }

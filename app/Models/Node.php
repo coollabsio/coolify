@@ -158,7 +158,7 @@ class Node extends BaseModel
             return false;
         }
         try {
-            if (Carbon::parse($metadata['collected_at'] ?? '')->isBefore(now()->subMinutes($cluster->resource_stale_after_minutes))) {
+            if (Carbon::parse($metadata['received_at'] ?? $metadata['collected_at'] ?? '')->isBefore(now()->subMinutes($cluster->resource_stale_after_minutes))) {
                 return false;
             }
         } catch (\Throwable) {

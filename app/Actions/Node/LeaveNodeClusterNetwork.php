@@ -71,6 +71,10 @@ class LeaveNodeClusterNetwork
         if (! is_array($node->network_pending_leave)) {
             return true;
         }
+        if ($node->node_cluster_id !== null) {
+            // The Node joined a cluster again: the old leave could tear down the network of the new one.
+            return true;
+        }
         if (! $node->canReceiveNetworkCommands()) {
             return false;
         }
@@ -82,7 +86,7 @@ class LeaveNodeClusterNetwork
 
         try {
             $node->refresh();
-            if (! is_array($node->network_pending_leave)) {
+            if (! is_array($node->network_pending_leave) || $node->node_cluster_id !== null) {
                 return true;
             }
             static::run($node, $node->network_pending_leave);

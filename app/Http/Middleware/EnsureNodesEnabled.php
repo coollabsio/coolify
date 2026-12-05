@@ -7,16 +7,19 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Cluster routes do not exist while Nodes are off in Settings > Advanced, like the cluster pages.
+ * Cluster routes do not exist while Nodes are off in Settings > Advanced and no Node exists, like
+ * the cluster pages. When Nodes exist, the routes stay so that owners can stop and delete them
+ * (nodesInUse()). The `create` mode (`nodes.enabled:create`) needs Nodes on: it guards the routes
+ * that add clusters or Nodes.
  */
 class EnsureNodesEnabled
 {
     /**
      * @param  Closure(Request): (Response)  $next
      */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, ?string $mode = null): Response
     {
-        abort_unless(nodesEnabled(), 404);
+        abort_unless($mode === 'create' ? nodesEnabled() : nodesInUse(), 404);
 
         return $next($request);
     }

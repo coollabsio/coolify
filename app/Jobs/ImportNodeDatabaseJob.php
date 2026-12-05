@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Actions\Node\BackupNodeVolume;
 use App\Actions\Node\ImportNodeDatabase;
+use App\Actions\Node\RestoreNodeDatabase;
 use App\Models\NodeWorkload;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -25,7 +26,8 @@ class ImportNodeDatabaseJob implements ShouldQueue
     /** @return list<object> */
     public function middleware(): array
     {
-        return [(new WithoutOverlapping('node-database-import-'.$this->workloadId))->dontRelease()->expireAfter($this->timeout)];
+        // Shared: without it, Laravel adds the job class to the key, and a restore would not block an import.
+        return [(new WithoutOverlapping(RestoreNodeDatabase::lockKey($this->workloadId)))->shared()->dontRelease()->expireAfter($this->timeout)];
     }
 
     public function handle(): void

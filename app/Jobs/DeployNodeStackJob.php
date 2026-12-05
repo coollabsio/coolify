@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Actions\Node\Build\CancelNodeBuild;
 use App\Actions\Node\Build\FetchNodeImage;
 use App\Actions\Node\Build\IssueNodeGitCredential;
 use App\Actions\Node\Build\ReadGitComposeFile;
@@ -20,11 +21,14 @@ use App\Models\NodeStackDeployment;
 use App\Models\NodeWorkload;
 use App\Models\User;
 use App\Services\NodeStack\NodeStackCompose;
+use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Sleep;
 use RuntimeException;
 use Throwable;
@@ -211,8 +215,17 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
         if ($this->deploymentId === null) {
             // A running build of a service is reused: the service has at most one active build.
             $built->each(function (NodeWorkload $workload) use ($requestedBy, $commit, $deployment): void {
+                // An active build at another commit would deploy the wrong code: cancel it, waiting builds
+                // first, so the cancel of a running build does not start a waiting one.
+                $workload->builds()->active()->where(fn ($query) => $query->whereNull('commit_sha')->orWhere('commit_sha', '!=', $commit))
+                    ->orderByDesc('is_waiting')->get()
+                    ->each(fn (NodeBuild $other) => CancelNodeBuild::run($other, 'Cancelled by a stack deploy of another commit.'));
                 $build = StartNodeBuild::run($workload, $requestedBy, $commit, skipDeploy: true);
-                NodeBuild::query()->whereKey($build->id)->whereNull('node_stack_deployment_id')->update(['node_stack_deployment_id' => $deployment->id]);
+                // A build of an earlier deploy that ended is linked to this deploy, so this deploy waits for it.
+                NodeBuild::query()->whereKey($build->id)
+                    ->where(fn ($query) => $query->whereNull('node_stack_deployment_id')
+                        ->orWhereIn('node_stack_deployment_id', NodeStackDeployment::query()->where('status', '!=', NodeStackDeployment::DEPLOYING)->select('id')))
+                    ->update(['node_stack_deployment_id' => $deployment->id]);
             });
         }
         $builds = NodeBuild::query()->where('node_stack_deployment_id', $deployment->id)->with('workload')->get()
@@ -261,6 +274,48 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
             ->where('updated_at', '<', now()->subMinute())
             ->get()
             ->each(fn (NodeStackDeployment $deployment) => self::dispatch($deployment->node_stack_id, $deployment->requested_by_id, $deployment->is_push ? $deployment->commit_sha : null, $deployment->id));
+    }
+
+    /**
+     * Queues a new deploy of the stack. False when the unique lock dropped it, because a deploy of
+     * the stack is queued or running already.
+     */
+    public static function dispatchUnique(int $stackId, ?int $requestedById = null, ?string $commitSha = null): bool
+    {
+        $job = new self($stackId, $requestedById, $commitSha);
+        if (! (new UniqueLock(Cache::store()))->acquire($job)) {
+            return false;
+        }
+        app(Dispatcher::class)->dispatch($job);
+
+        return true;
+    }
+
+    /**
+     * Fails the stacks that stay `queued` or `deploying` without a job (a killed worker, a lost
+     * dispatch), so a webhook or a user can deploy them again. A deploy whose builds wait for a
+     * builder, or whose job holds the unique lock, is not stale.
+     */
+    public static function failStale(): void
+    {
+        NodeStack::query()->withoutGlobalScopes()
+            ->whereIn('deploy_status', ['queued', 'deploying'])
+            ->where('updated_at', '<', now()->subSeconds(self::MAX_TIMEOUT + 60 + 300))
+            ->whereDoesntHave('deployments', fn ($query) => $query->where('status', NodeStackDeployment::DEPLOYING)
+                ->whereHas('builds', fn ($builds) => $builds->active()))
+            ->pluck('id')
+            ->each(function (int $stackId): void {
+                $job = new self($stackId);
+                $lock = Cache::lock(UniqueLock::getKey($job), 60);
+                if (! $lock->get()) {
+                    return;
+                }
+                try {
+                    $job->failed(new RuntimeException('it did not end. Deploy the stack again.'));
+                } finally {
+                    $lock->release();
+                }
+            });
     }
 
     /**

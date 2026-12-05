@@ -19,6 +19,7 @@ use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Models\NodeOperation;
 use App\Models\NodeWorkloadSetEntry;
+use App\Support\NodeOperationHeartbeat;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
@@ -45,8 +46,20 @@ class DeployNodeWorkloadJob implements ShouldQueue
     /** The image copy from a peer, the pre-deployment command, the Flux deploy request (620 s), the health wait, and the network revision of published ports. */
     public int $timeout = FetchNodeImage::MAX_SECONDS + UpdateNodeWorkloadRuntimeOptions::MAX_COMMAND_TIMEOUT + RunNodeDeploymentCommand::LOCK_MARGIN_SECONDS + 1020 + ApplyNodeClusterNetworkRevision::WAIT_SECONDS;
 
-    /** @param  Carbon|null  $waitUntil  A move that runs the job inline ends the health wait at its own deadline. */
-    public function __construct(public int $operationId, public ?Carbon $waitUntil = null) {}
+    /** The `-clear` removal of a leftover container (a stop of up to 600 s) and the Flux deploy request (620 s). */
+    private const DISPATCH_BUSY_SECONDS = 1320;
+
+    /** The dispatch attempts of the operation when this job was queued, so failed() leaves a newer replay alone. Null in a job of an older version. */
+    public ?int $queuedAttemptCount = null;
+
+    /**
+     * @param  Carbon|null  $waitUntil  A move that runs the job inline ends the health wait at its own deadline.
+     * @param  int|null  $parentOperationId  The move that runs the job inline: it stays fresh for stale operation recovery.
+     */
+    public function __construct(public int $operationId, public ?Carbon $waitUntil = null, public ?int $parentOperationId = null)
+    {
+        $this->queuedAttemptCount = (int) NodeOperation::query()->whereKey($operationId)->value('attempt_count');
+    }
 
     public function handle(): void
     {
@@ -54,10 +67,12 @@ class DeployNodeWorkloadJob implements ShouldQueue
         if ($operation->status->isFinal()) {
             return;
         }
+        $this->heartbeat();
         $fetched = $this->fetchImage($operation);
         if ($fetched === null) {
             return;
         }
+        $this->heartbeat();
         // Before any container changes: a failed command leaves the old containers serving (decision 0032).
         try {
             $fetched = [...$fetched, ...RunNodeDeploymentCommand::pre($operation->refresh())];
@@ -68,6 +83,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
 
             return;
         }
+        $this->heartbeat();
         $operation->refresh();
 
         if (SyncNodeWorkloadSet::converges($operation->node, $operation->workload)) {
@@ -100,7 +116,17 @@ class DeployNodeWorkloadJob implements ShouldQueue
                 return;
             }
             $operation = TransitionOperation::run($operation, NodeOperationStatus::RUNNING);
-            $result = [...$fetched, ...DispatchWorkloadDeployment::run($operation)];
+            $this->heartbeat(self::DISPATCH_BUSY_SECONDS);
+            try {
+                $result = [...$fetched, ...DispatchWorkloadDeployment::run($operation)];
+            } catch (RequestException $exception) {
+                if (! self::wasInterrupted($exception)) {
+                    throw $exception;
+                }
+                // A replay of a command that Sentinel started and never finished: the inventory decides.
+                $result = [...$fetched, 'command_interrupted' => true];
+            }
+            $this->heartbeat();
             $operation = TransitionOperation::run($operation, NodeOperationStatus::VERIFYING, result: $result);
             $verification = $this->verifyUntilHealthy($operation);
             $result['verification'] = $verification;
@@ -112,16 +138,49 @@ class DeployNodeWorkloadJob implements ShouldQueue
 
             TransitionOperation::run($operation, NodeOperationStatus::SUCCEEDED, result: [...$result, ...$this->retireReplaced($operation)]);
         } catch (ConnectionException) {
+            if ($operation->refresh()->status->isFinal()) {
+                // A Sentinel status event or recovery ended the operation first.
+                return;
+            }
             if ($operation->refresh()->status !== NodeOperationStatus::UNCERTAIN) {
                 TransitionOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The deployment result is unknown.');
             }
         } catch (RequestException $exception) {
+            if ($operation->refresh()->status->isFinal()) {
+                // A Sentinel status event or recovery ended the operation first.
+                return;
+            }
+            // 504: the command timed out or the connection closed, so it may have run. 409 "already running": it is still running. A 409 "not supported" stays a failure.
+            if ($exception->response->status() === 504
+                || ($exception->response->status() === 409 && str_contains($exception->response->body(), 'already running'))) {
+                if ($operation->refresh()->status !== NodeOperationStatus::UNCERTAIN) {
+                    TransitionOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The deployment result is unknown.');
+                }
+
+                return;
+            }
             $reason = trim(mb_substr($exception->response->body(), 0, 2000));
             $message = 'Flux rejected the deployment with HTTP '.$exception->response->status().($reason === '' ? '.' : ": {$reason}");
             TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: $message.$this->discardNew($operation));
         } catch (Throwable $exception) {
+            if ($operation->refresh()->status->isFinal()) {
+                // A Sentinel status event or recovery ended the operation first.
+                return;
+            }
             TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: mb_substr($exception->getMessage(), 0, 2000).$this->discardNew($operation));
         }
+    }
+
+    /** Sentinel answers a replayed command that it started before a restart with this error, and does not run it again. */
+    public static function wasInterrupted(RequestException $exception): bool
+    {
+        return $exception->response->status() === 502 && str_contains($exception->response->body(), 'interrupted and was not repeated');
+    }
+
+    /** @see NodeOperationHeartbeat */
+    private function heartbeat(int $busySeconds = 0): void
+    {
+        NodeOperationHeartbeat::beat([$this->operationId, $this->parentOperationId], $busySeconds);
     }
 
     /**
@@ -172,6 +231,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
                 return;
             }
             $prepared = DispatchWorkloadDeployment::make()->prepare($operation);
+            SyncNodeWorkloadSet::rememberEntry($operation);
             NodeWorkloadSetEntry::query()->updateOrCreate(
                 ['node_id' => $operation->node_id, 'node_workload_id' => $operation->node_workload_id],
                 [
@@ -203,12 +263,14 @@ class DeployNodeWorkloadJob implements ShouldQueue
             $reason = trim(mb_substr($exception->response->body(), 0, 2000));
             $operation->refresh();
             if (! $operation->status->isFinal()) {
-                TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'Flux rejected the desired set with HTTP '.$exception->response->status().($reason === '' ? '.' : ": {$reason}"));
+                $operation = TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'Flux rejected the desired set with HTTP '.$exception->response->status().($reason === '' ? '.' : ": {$reason}"));
+                SyncNodeWorkloadSet::restoreEntry($operation);
             }
         } catch (Throwable $exception) {
             $operation->refresh();
             if (! $operation->status->isFinal()) {
-                TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: mb_substr($exception->getMessage(), 0, 2000));
+                $operation = TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: mb_substr($exception->getMessage(), 0, 2000));
+                SyncNodeWorkloadSet::restoreEntry($operation);
             }
         }
     }
@@ -220,12 +282,13 @@ class DeployNodeWorkloadJob implements ShouldQueue
             $deadline = $this->waitUntil;
         }
         while (! $operation->refresh()->status->isFinal() && now()->lt($deadline)) {
+            $this->heartbeat();
             Sleep::for(self::POLL_SECONDS)->seconds();
         }
     }
 
     /** @return array{slot: NodeContainerSlot, replaces: NodeContainerSlot}|null */
-    private function rollingPlan(NodeOperation $operation): ?array
+    private static function rollingPlan(NodeOperation $operation): ?array
     {
         $plan = data_get($operation->refresh()->request, 'container');
         $replaces = NodeContainerSlot::tryFrom((string) data_get($plan, 'replaces'));
@@ -237,13 +300,13 @@ class DeployNodeWorkloadJob implements ShouldQueue
      * Removes the container that a rolling deploy replaced, after the new one is healthy. Sentinel
      * drains its endpoint first. A failure leaves it running: the next rolling deploy replaces it.
      * A published port forwards to one container (decision 0016), so the Nodes forward it to the
-     * new container first.
+     * new container first. Stale operation recovery runs it too when it confirms a deploy.
      *
      * @return array<string, mixed>
      */
-    private function retireReplaced(NodeOperation $operation): array
+    public static function retireReplaced(NodeOperation $operation): array
     {
-        $plan = $this->rollingPlan($operation);
+        $plan = self::rollingPlan($operation);
         if ($plan === null) {
             return [];
         }
@@ -263,7 +326,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
             report($exception);
             $retired = ['replaced_container' => $name, 'replaced_container_error' => mb_substr($exception->getMessage(), 0, 2000)];
         }
-        $this->refreshInventory($operation);
+        self::refreshInventory($operation);
 
         return $retired;
     }
@@ -285,7 +348,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
         return ' The previous version keeps running.';
     }
 
-    private function refreshInventory(NodeOperation $operation): void
+    private static function refreshInventory(NodeOperation $operation): void
     {
         try {
             FetchContainers::run($operation->node);
@@ -334,6 +397,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
                 || now()->gte($deadline)) {
                 return $verification;
             }
+            $this->heartbeat();
             Sleep::for(self::POLL_SECONDS)->seconds();
         }
     }
@@ -370,11 +434,12 @@ class DeployNodeWorkloadJob implements ShouldQueue
     public function failed(?Throwable $exception): void
     {
         $operation = NodeOperation::query()->find($this->operationId);
-        if ($operation !== null && ! $operation->status->isFinal()) {
+        // This run dispatches at most once. A higher count is a newer replay, which keeps its own state.
+        if ($operation !== null && ! $operation->status->isFinal() && ($this->queuedAttemptCount === null || $operation->attempt_count <= $this->queuedAttemptCount + 1)) {
             if ($operation->status === NodeOperationStatus::QUEUED) {
-                TransitionOperation::run($operation, NodeOperationStatus::FAILED, error: 'The deployment worker stopped before dispatch.');
+                ClaimOperation::run($operation, NodeOperationStatus::FAILED, error: 'The deployment worker stopped before dispatch.');
             } elseif ($operation->status !== NodeOperationStatus::UNCERTAIN) {
-                TransitionOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The deployment worker stopped before it received a result.');
+                ClaimOperation::run($operation, NodeOperationStatus::UNCERTAIN, error: 'The deployment worker stopped before it received a result.');
             }
         }
     }

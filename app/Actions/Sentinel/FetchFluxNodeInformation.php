@@ -121,6 +121,8 @@ class FetchFluxNodeInformation
                 'runtime_events' => $information['runtime_events'] === 'unavailable' ? 'unavailable' : 'watching',
             ] : []),
             'collected_at' => $observedAt->toIso8601String(),
+            // The Coolify clock: staleness checks compare with now(), and the clock of the Node can be wrong.
+            'received_at' => now()->toIso8601String(),
             'source' => 'flux',
             ...($certificates === [] ? [] : [
                 'ingress_certificates' => $certificates,

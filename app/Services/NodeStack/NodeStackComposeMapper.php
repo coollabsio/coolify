@@ -6,6 +6,7 @@ use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Node\CreateNodeVolume;
 use App\Models\NodeVolume;
 use App\Support\ContainerIsolation;
+use App\Support\NodeRuntimeOptions;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -40,6 +41,12 @@ class NodeStackComposeMapper
      */
     public const RUNTIME_OPTION_KEYS = ['shm_size', 'ulimits', 'tmpfs', 'stop_grace_period', 'tty', 'stdin_open'];
 
+    /** Service keys of `workload.runtime_options.v2` (decision 0032) that a stack maps. */
+    public const RUNTIME_OPTION_V2_KEYS = ['read_only', 'pids_limit'];
+
+    /** Service keys that a workload cannot express and that the mapper drops with a note on the service. */
+    private const NOTED_IGNORED_KEYS = ['memswap_limit', 'ipc', 'userns_mode', 'working_dir', 'env_file', 'secrets', 'configs'];
+
     /** Sentinel limits of `workload.runtime_options.v1`: memory sizes, ulimits, tmpfs mounts, and the stop timeout. */
     public const MAX_RUNTIME_MEMORY_BYTES = 16 * 1024 * 1024 * 1024;
 
@@ -54,8 +61,10 @@ class NodeStackComposeMapper
      * `deploy.resources` (decision 0028). Before it, the services of a file got no resources.
      * Version 3 maps `cap_drop`, which version 2 ignored, and the host paths of decision 0036.
      * Version 4 has no container port in the value of `SERVICE_URL_<NAME>_<PORT>`.
+     * Version 5 maps `cpus`, `mem_limit`, `mem_reservation`, `read_only`, and `pids_limit`, which
+     * version 4 dropped, and notes the other dropped service keys.
      */
-    public const MAPPING_VERSION = 4;
+    public const MAPPING_VERSION = 5;
 
     public const ULIMIT_NAMES = ['nofile', 'nproc', 'memlock', 'core', 'stack', 'msgqueue', 'sigpending', 'rtprio'];
 
@@ -167,6 +176,12 @@ class NodeStackComposeMapper
                 continue;
             }
             ['resources' => $resources, 'notes' => $notes] = self::deployResources($name, $service['deploy'] ?? null, $variables);
+            $resources = self::serviceResources($name, $service, $resources, $variables);
+            $ignoredKeys = array_values(array_filter(self::NOTED_IGNORED_KEYS, fn (string $key): bool => filled($service[$key] ?? null)));
+            if ($ignoredKeys !== []) {
+                $notes[] = implode(', ', $ignoredKeys).' '.(count($ignoredKeys) === 1 ? 'is' : 'are').' ignored on Nodes.'
+                    .(array_intersect($ignoredKeys, ['env_file', 'secrets', 'configs']) !== [] ? ' Set the values in the environment or as file mounts of the service.' : '');
+            }
             $entrypoint = self::words($service['entrypoint'] ?? null, $variables);
             $command = self::words($service['command'] ?? null, $variables);
             if ($entrypoint !== []) {
@@ -192,6 +207,7 @@ class NodeStackComposeMapper
             } catch (RuntimeException $exception) {
                 throw new RuntimeException("The service {$name} {$exception->getMessage()}.");
             }
+            $runtimeOptions += self::runtimeOptionsV2($name, $service, $variables);
             $adminValues = ContainerIsolation::adminTierValues($runtimeOptions);
             if ($adminValues !== []) {
                 $notes[] = implode(', ', $adminValues).(count($adminValues) === 1 ? ' needs' : ' need').' a team admin or owner to create, change, or deploy this service.';
@@ -365,6 +381,45 @@ class NodeStackComposeMapper
     }
 
     /**
+     * The service keys `cpus`, `mem_limit`, and `mem_reservation` of the Compose file format, as
+     * the same fields as `deploy.resources`. A value of `deploy.resources` has priority.
+     *
+     * @param  array<string, mixed>  $service
+     * @param  array<string, int|float>  $resources  The fields of deployResources().
+     * @param  array<string, string>  $variables
+     * @return array<string, int|float>
+     *
+     * @throws RuntimeException When a value is not a number of CPUs or a byte size.
+     */
+    private static function serviceResources(string $serviceName, array $service, array $resources, array $variables): array
+    {
+        $cpus = $service['cpus'] ?? null;
+        if (filled($cpus) && ! isset($resources['cpu_limit'])) {
+            $cpus = is_string($cpus) ? self::interpolate($cpus, $variables) : $cpus;
+            if (! is_numeric($cpus) || (float) $cpus < 0.01 || (float) $cpus > 1024) {
+                throw new RuntimeException("The service {$serviceName} sets cpus to a value that is not 0.01 to 1024 CPUs.");
+            }
+            $resources['cpu_limit'] = (float) $cpus;
+        }
+        foreach (['mem_limit' => 'memory_limit_bytes', 'mem_reservation' => 'memory_reservation_bytes'] as $key => $field) {
+            $memory = $service[$key] ?? null;
+            if (! filled($memory) || isset($resources[$field])) {
+                continue;
+            }
+            $bytes = self::bytes(is_string($memory) ? self::interpolate($memory, $variables) : $memory);
+            if ($bytes === null || $bytes < 4 * 1024 * 1024) {
+                throw new RuntimeException("The service {$serviceName} sets {$key} to a value that is not a size of at least 4 MiB, for example 512m.");
+            }
+            $resources[$field] = $bytes;
+        }
+        if (isset($resources['memory_limit_bytes'], $resources['memory_reservation_bytes']) && $resources['memory_reservation_bytes'] > $resources['memory_limit_bytes']) {
+            throw new RuntimeException("The service {$serviceName} reserves more memory than its limit.");
+        }
+
+        return $resources;
+    }
+
+    /**
      * The runtime options of a service (`workload.runtime_options.v1`, decision 0028) with the
      * rules of Sentinel. A key that is not set is left out, so the container keeps the Podman
      * default.
@@ -488,6 +543,38 @@ class NodeStackComposeMapper
     }
 
     /**
+     * The service keys `read_only` and `pids_limit` as the fields of `workload.runtime_options.v2`.
+     * A key that is not set, or `read_only: false`, is left out.
+     *
+     * @param  array<string, mixed>  $service
+     * @param  array<string, string>  $variables
+     * @return array{read_only?: true, pids_limit?: int}
+     *
+     * @throws RuntimeException When a value breaks a rule of Sentinel.
+     */
+    public static function runtimeOptionsV2(string $serviceName, array $service, array $variables): array
+    {
+        $value = fn (mixed $value): mixed => is_string($value) ? trim(self::interpolate($value, $variables)) : $value;
+        $options = [];
+        $readOnly = $value($service['read_only'] ?? null);
+        if ($readOnly === true || $readOnly === 'true') {
+            $options['read_only'] = true;
+        } elseif ($readOnly !== null && $readOnly !== false && $readOnly !== 'false' && $readOnly !== '') {
+            throw new RuntimeException("The service {$serviceName} sets read_only: to a value that is not true or false.");
+        }
+        $pids = $value($service['pids_limit'] ?? null);
+        if ($pids !== null && $pids !== '') {
+            $limit = is_int($pids) || (is_string($pids) && preg_match('/\A-?\d{1,8}\z/', $pids) === 1) ? (int) $pids : null;
+            if ($limit === null || ($limit !== -1 && ($limit < 1 || $limit > NodeRuntimeOptions::MAX_PIDS_LIMIT))) {
+                throw new RuntimeException("The service {$serviceName} sets pids_limit: to a value that is not -1 or 1 to ".NodeRuntimeOptions::MAX_PIDS_LIMIT.'.');
+            }
+            $options['pids_limit'] = $limit;
+        }
+
+        return $options;
+    }
+
+    /**
      * The isolation options of a service (decision 0036): `cap_add`, `cap_drop`, `security_opt`
      * (only no-new-privileges), and `sysctls`, with the allow list of ContainerIsolation.
      *
@@ -558,6 +645,27 @@ class NodeStackComposeMapper
         }
 
         return $variables;
+    }
+
+    /**
+     * The `build.args` of a Compose service whose value is a generated secret (`SERVICE_PASSWORD_*`,
+     * `SERVICE_BASE64_*`, `SERVICE_REALBASE64_*`, `SERVICE_HEX_*`, `SERVICE_USER_*`). The build gets
+     * them as BuildKit secrets, not as build args, so they are not in the image history.
+     *
+     * @param  array<string, mixed>  $service  One service of the parsed Compose file.
+     * @return list<string>
+     */
+    public static function secretBuildArgKeys(array $service): array
+    {
+        $args = is_array($service['build'] ?? null) ? ($service['build']['args'] ?? []) : [];
+        $keys = [];
+        foreach (self::environment(['environment' => $args]) as $key => $value) {
+            if (preg_match('/SERVICE_(?:PASSWORD|BASE64|REALBASE64|HEX|USER)/', $value ?? (string) $key) === 1) {
+                $keys[] = (string) $key;
+            }
+        }
+
+        return $keys;
     }
 
     /**

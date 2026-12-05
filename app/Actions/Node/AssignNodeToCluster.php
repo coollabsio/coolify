@@ -33,6 +33,12 @@ class AssignNodeToCluster
             if ($node->node_cluster_id !== null && $node->node_cluster_id !== $cluster->id) {
                 throw new DomainException('The server already belongs to another cluster. Remove it before assigning it again.');
             }
+            // A deferred leave of the previous cluster must not run after this cluster's network is applied.
+            // The network of this cluster replaces an interface of the same name; another one must be removed first.
+            $pendingInterface = data_get($node->network_pending_leave, 'interface');
+            if (is_array($node->network_pending_leave) && $pendingInterface !== $cluster->wireguard_interface) {
+                throw new DomainException("The server has not removed the network interface {$pendingInterface} of its previous cluster yet. Bring the server online so Coolify can finish the cleanup, then assign it again.");
+            }
             // Coolify sends the proxy options only when every Node has the capability (decision 0031).
             if ($node->node_cluster_id === null
                 && $node->supportsCapability(NodeCluster::INGRESS_ROUTE_OPTIONS_CAPABILITY) !== true
@@ -69,7 +75,7 @@ class AssignNodeToCluster
             $isIngress = $node->is_ingress || ($node->node_cluster_id === null
                 && $node->supportsCapability(ReconcileNodeClusterNetwork::INGRESS_CAPABILITY) !== false
                 && ! $cluster->nodes()->where('is_ingress', true)->exists());
-            $node->update(['node_cluster_id' => $cluster->id, 'wireguard_ip' => $ip, 'workload_cidr' => $workloadCidr, 'is_ingress' => $isIngress, 'network_applied_revision' => null]);
+            $node->update(['node_cluster_id' => $cluster->id, 'wireguard_ip' => $ip, 'workload_cidr' => $workloadCidr, 'is_ingress' => $isIngress, 'network_applied_revision' => null, 'network_pending_leave' => null]);
             $cluster->increment('desired_revision');
 
             return $node;

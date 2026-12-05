@@ -136,4 +136,34 @@ class NodeVolume extends BaseModel
     {
         return $this->morphMany(ScheduledVolumeBackup::class, 'backupable');
     }
+
+    /**
+     * The volumes of `$volumeIds` with a backup that runs now. A backup with Stop during backup
+     * starts its container again after `tar`, so a move or a delete waits for it. A running row
+     * older than the timeout of its schedule is from a worker that died, and does not count.
+     *
+     * @param  list<int>  $volumeIds
+     * @return list<int>
+     */
+    public static function idsWithRunningBackup(array $volumeIds): array
+    {
+        if ($volumeIds === []) {
+            return [];
+        }
+
+        return ScheduledVolumeBackupExecution::query()
+            ->where('status', 'running')
+            ->whereHas('scheduledVolumeBackup', fn ($backups) => $backups
+                ->where('backupable_type', (new self)->getMorphClass())
+                ->whereIn('backupable_id', $volumeIds))
+            ->with('scheduledVolumeBackup:id,backupable_id,timeout')
+            ->get()
+            ->filter(fn (ScheduledVolumeBackupExecution $execution): bool => $execution->created_at?->gt(
+                now()->subSeconds(($execution->scheduledVolumeBackup->timeout ?? ScheduledVolumeBackup::DEFAULT_TIMEOUT) + 120)
+            ) ?? false)
+            ->map(fn (ScheduledVolumeBackupExecution $execution): int => (int) $execution->scheduledVolumeBackup->backupable_id)
+            ->unique()
+            ->values()
+            ->all();
+    }
 }

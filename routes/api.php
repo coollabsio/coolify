@@ -174,7 +174,7 @@ Route::group([
     Route::get('/deployments/{uuid}', [DeployController::class, 'deployment_by_uuid'])->middleware(['api.ability:read']);
     Route::post('/deployments/{uuid}/cancel', [DeployController::class, 'cancel_deployment'])->middleware(['api.ability:deploy']);
     Route::get('/deployments/applications/{uuid}', [DeployController::class, 'get_application_deployments'])->middleware(['api.ability:read']);
-    // Cluster resources (decision 0029). They do not exist while Nodes are off.
+    // Cluster resources (decision 0029). They do not exist while Nodes are off and no Node exists.
     Route::middleware('nodes.enabled')->group(function () {
         Route::get('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'index'])->middleware(['api.ability:read']);
         Route::post('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'deploy'])->middleware(['api.ability:deploy']);
@@ -296,10 +296,10 @@ Route::group([
         Route::post('/cluster-stacks/{uuid}/restart', [ClusterStacksController::class, 'restart'])->middleware(['api.ability:deploy']);
         Route::get('/clusters', [ClustersController::class, 'index'])->middleware(['api.ability:read']);
         Route::get('/clusters/{uuid}', [ClustersController::class, 'show'])->middleware(['api.ability:read']);
-        Route::post('/clusters', [ClustersController::class, 'store'])->middleware(['api.ability:write']);
+        Route::post('/clusters', [ClustersController::class, 'store'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::patch('/clusters/{uuid}', [ClustersController::class, 'update'])->middleware(['api.ability:write']);
         Route::delete('/clusters/{uuid}', [ClustersController::class, 'destroy'])->middleware(['api.ability:delete']);
-        Route::post('/clusters/{uuid}/servers', [ClustersController::class, 'addServer'])->middleware(['api.ability:write']);
+        Route::post('/clusters/{uuid}/servers', [ClustersController::class, 'addServer'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::delete('/clusters/{uuid}/servers/{server_uuid}', [ClustersController::class, 'removeServer'])->middleware(['api.ability:delete']);
         Route::get('/clusters/{uuid}/firewall-rules', [ClustersController::class, 'firewallRules'])->middleware(['api.ability:read']);
         Route::post('/clusters/{uuid}/firewall-rules', [ClustersController::class, 'addFirewallRule'])->middleware(['api.ability:write']);

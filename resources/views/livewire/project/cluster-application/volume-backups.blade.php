@@ -146,7 +146,10 @@
                 </div>
 
                 <x-callout type="warning" title="File-level consistency">
-                    A backup of a running application is crash-consistent: data that the application writes during the backup can be inconsistent. Stopping the container during the backup is safer, but briefly interrupts the application.
+                    A backup of a running application reads the files one after another, so it is not a snapshot of one point in time. Files that the application changes during the backup can be inconsistent with each other. Stopping the container during the backup is safer, but briefly interrupts the application.
+                    @if ($workload->isDatabase())
+                        <span class="mt-2 block">For a database, use database backups on the Backups page: a dump is the safe backup of a running database.</span>
+                    @endif
                     <div class="mt-4">
                         <x-forms.listbox id="stopDuringBackup" label="Archive behavior" live onChange="instantSave"
                             canGate="update" :canResource="$workload" :options="[

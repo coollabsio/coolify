@@ -26,8 +26,14 @@ class DeployNodeStack
         if ($stack->deploy_status === 'deploying') {
             throw new RuntimeException('This stack is deploying. Wait until the deployment finishes.');
         }
+        $previous = ['deploy_status' => $stack->deploy_status, 'deploy_error' => $stack->deploy_error];
         $stack->update(['deploy_status' => 'queued', 'deploy_error' => null]);
-        DeployNodeStackJob::dispatch($stack->id, $user->id);
+        if (! DeployNodeStackJob::dispatchUnique($stack->id, $user->id)) {
+            // The queued or running deploy sets the status itself.
+            $stack->update($previous);
+
+            throw new RuntimeException('A deployment of this stack is already queued or running.');
+        }
 
         return $stack;
     }

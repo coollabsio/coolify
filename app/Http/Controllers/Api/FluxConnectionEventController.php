@@ -101,9 +101,27 @@ class FluxConnectionEventController extends Controller
             return response()->noContent();
         }
 
-        if ($data['event'] === 'heartbeat' && data_get($current, 'connection_id') !== $data['connection_id']) {
-            return response()->noContent();
+        $adoptsConnection = false;
+        if ($data['event'] === 'heartbeat') {
+            $cachedConnectionId = data_get($current, 'connection_id');
+            if ($cachedConnectionId === $data['connection_id']) {
+                if (data_get($current, 'status') === 'reconnecting') {
+                    // Flux reported this stream as closed, so a late heartbeat of it must not revive it.
+                    return response()->noContent();
+                }
+            } else {
+                // The `connected` event of this stream got lost: adopt the stream, unless the heartbeat
+                // is older than the last event of the cached connection.
+                $heartbeatObservedAt = $data['observed_at_unix_ms'] ?? null;
+                $cachedObservedAt = data_get($current, 'last_event_at_unix_ms');
+                if ($cachedConnectionId !== null
+                    && ($heartbeatObservedAt === null || ($cachedObservedAt !== null && $heartbeatObservedAt <= $cachedObservedAt))) {
+                    return response()->noContent();
+                }
+                $adoptsConnection = true;
+            }
         }
+        $newConnection = $data['event'] === 'connected' || $adoptsConnection;
 
         $fluxUrl = $resolveFluxPublicUrl->resolve();
         $observedAt = now()->toIso8601String();
@@ -112,12 +130,14 @@ class FluxConnectionEventController extends Controller
             'connection_id' => $data['connection_id'],
             'sentinel_version' => $data['sentinel_version'] ?? data_get($current, 'sentinel_version'),
             'protocol_version' => $data['protocol_version'] ?? data_get($current, 'protocol_version'),
-            'connected_at' => $data['event'] === 'connected' && data_get($current, 'status') !== 'reconnecting'
+            'connected_at' => $newConnection && data_get($current, 'status') !== 'reconnecting'
                 ? now()->toIso8601String()
                 : data_get($current, 'connected_at'),
             // connected_at survives a quick reconnect; this marks every new Sentinel connection.
-            'last_connected_at' => $data['event'] === 'connected' ? now()->toIso8601String() : data_get($current, 'last_connected_at'),
+            'last_connected_at' => $newConnection ? now()->toIso8601String() : data_get($current, 'last_connected_at'),
             'last_heartbeat_at' => $observedAt,
+            // Orders the events of different streams, so a late heartbeat of an old stream is not adopted.
+            'last_event_at_unix_ms' => $data['observed_at_unix_ms'] ?? now()->getTimestampMs(),
             'trust_bundle_version' => $data['trust_bundle_version'] ?? data_get($current, 'trust_bundle_version'),
             'transport' => $data['transport'] ?? data_get($current, 'transport'),
             'endpoint' => $fluxUrl,
@@ -126,7 +146,7 @@ class FluxConnectionEventController extends Controller
             'workload_generation' => $data['workload_generation'] ?? null,
             'workload_set_hash' => $data['workload_set_hash'] ?? null,
         ], fn ($value) => $value !== null), now()->addMinutes(5));
-        $reconnected = $data['event'] === 'connected' || ! $node->is_reachable;
+        $reconnected = $newConnection || ! $node->is_reachable;
         if (! $node->is_reachable) {
             $node->update(['is_reachable' => true]);
         }
@@ -158,11 +178,11 @@ class FluxConnectionEventController extends Controller
         if (array_key_exists('workload_generation', $data) && $data['workload_generation'] !== null) {
             $matches = (int) $data['workload_generation'] === (int) $node->workload_set_generation
                 && (string) ($data['workload_set_hash'] ?? '') === (string) $node->workload_set_hash;
-            if ($data['event'] === 'connected' || ! $matches) {
+            if ($newConnection || ! $matches) {
                 // A later Hello or heartbeat carries the state after an earlier change: check again
                 // after a short delay instead of sending the full set for a change in flight.
-                rescue(fn () => SyncNodeWorkloadSetJob::dispatch($node->id, $data['event'] === 'connected')
-                    ->delay($data['event'] === 'connected' ? 0 : 15));
+                rescue(fn () => SyncNodeWorkloadSetJob::dispatch($node->id, $newConnection)
+                    ->delay($newConnection ? 0 : 15));
             }
         }
 

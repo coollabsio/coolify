@@ -88,13 +88,15 @@ class RuntimeOptions extends Component
     private function loadOptions(): void
     {
         $workload = $this->workload;
-        $this->customDockerRunOptions = (string) $workload->custom_docker_run_options;
-        $this->customLabels = (string) $workload->custom_labels;
+        // Livewire sends public properties to the browser, and options, labels, and commands can contain secrets.
+        $sensitive = auth()->user()?->can('viewSensitive', $workload) === true;
+        $this->customDockerRunOptions = $sensitive ? (string) $workload->custom_docker_run_options : '';
+        $this->customLabels = $sensitive ? (string) $workload->custom_labels : '';
         $this->gpuEnabled = (bool) $workload->is_gpu_enabled;
         $this->gpuCount = (string) $workload->gpu_count;
         $this->gpuDeviceIds = (string) $workload->gpu_device_ids;
-        $this->preDeploymentCommand = (string) $workload->pre_deployment_command;
-        $this->postDeploymentCommand = (string) $workload->post_deployment_command;
+        $this->preDeploymentCommand = $sensitive ? (string) $workload->pre_deployment_command : '';
+        $this->postDeploymentCommand = $sensitive ? (string) $workload->post_deployment_command : '';
         $this->deploymentCommandTimeout = (int) ($workload->deployment_command_timeout ?: 300);
     }
 

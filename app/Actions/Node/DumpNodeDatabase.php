@@ -47,10 +47,24 @@ class DumpNodeDatabase
         return $workload;
     }
 
+    /**
+     * The Node that holds the data of the database: the Node of its volume. A move attaches the
+     * target before the data is there, so the first attached Node is only the fallback for a
+     * database without volume data.
+     */
+    public static function dataNode(NodeWorkload $workload): ?Node
+    {
+        $volumeNodeId = $workload->volumes()->whereNotNull('node_id')->orderBy('id')->value('node_id');
+
+        return $volumeNodeId !== null
+            ? $workload->nodes()->whereKey($volumeNodeId)->first()
+            : $workload->nodes()->orderBy('nodes.id')->first();
+    }
+
     /** The Node of the database, which must report the dump capabilities. */
     public static function node(NodeWorkload $workload): Node
     {
-        $node = $workload->nodes()->orderBy('nodes.id')->first();
+        $node = self::dataNode($workload);
         if ($node === null) {
             throw new RuntimeException('The database has no server. Deploy it first.');
         }

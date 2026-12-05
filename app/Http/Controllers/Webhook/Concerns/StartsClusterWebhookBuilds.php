@@ -441,7 +441,13 @@ trait StartsClusterWebhookBuilds
         if ($queued === 0) {
             return [...$result, 'status' => 'skipped', 'message' => 'A deployment of this stack is already queued or running.'];
         }
-        DeployNodeStackJob::dispatch($stack->id, null, $commit);
+        if (! DeployNodeStackJob::dispatchUnique($stack->id, null, $commit)) {
+            // The queued or running deploy sets the status itself.
+            NodeStack::query()->withoutGlobalScopes()->whereKey($stack->id)->where('deploy_status', 'queued')
+                ->update(['deploy_status' => $stack->deploy_status, 'deploy_error' => $stack->deploy_error]);
+
+            return [...$result, 'status' => 'skipped', 'message' => 'A deployment of this stack is already queued or running.'];
+        }
         auditLog('webhook.stack_deploy.queued', [
             'provider' => $provider,
             'mode' => $mode,

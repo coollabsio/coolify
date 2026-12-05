@@ -66,7 +66,7 @@ class ImportNodeDatabase
     /** The Node of the database, which must report `database.import.v1`. */
     public static function node(NodeWorkload $workload): Node
     {
-        $node = $workload->nodes()->orderBy('nodes.id')->first();
+        $node = DumpNodeDatabase::dataNode($workload);
         if ($node === null) {
             throw new RuntimeException('The database has no server. Deploy it first.');
         }
@@ -77,7 +77,7 @@ class ImportNodeDatabase
 
     public static function nodeSupportsImport(NodeWorkload $workload): bool
     {
-        return $workload->nodes()->orderBy('nodes.id')->first()?->supportsCapability(self::CAPABILITY) === true;
+        return DumpNodeDatabase::dataNode($workload)?->supportsCapability(self::CAPABILITY) === true;
     }
 
     /** The staging directory of the uploads of a database, relative to the local disk. */
@@ -240,8 +240,12 @@ class ImportNodeDatabase
             throw new RuntimeException('Imports are not available for this database type.');
         }
         self::node($workload);
+        RestoreNodeDatabase::ensureNotMoving($workload);
         if (self::isActive($workload)) {
             throw new RuntimeException('An import of this database is already running.');
+        }
+        if (RestoreNodeDatabase::isActive($workload)) {
+            throw new RuntimeException('A restore of this database is running. Import after it finishes.');
         }
         $label = match ($source['type']) {
             'upload' => self::stagedUpload($workload, (string) ($source['upload_id'] ?? ''))['filename']
@@ -295,6 +299,7 @@ class ImportNodeDatabase
     /** @param  array<string, mixed>  $source */
     public function handle(NodeWorkload $workload, array $source, Carbon $deadline): void
     {
+        RestoreNodeDatabase::ensureNotMoving($workload);
         $node = self::node($workload);
         $lock = Cache::lock(StartDatabaseImport::lockKey($workload->uuid), self::TIMEOUT_SECONDS + 300);
         if (! $lock->get()) {

@@ -55,27 +55,39 @@ class DispatchWorkloadDeployment
     /** @return array{command_id: string, observed_at_unix_ms: int, runtime_id: string, name: string, image: string} */
     public function handle(NodeOperation $operation): array
     {
-        $prepared = $this->prepare($operation);
-        $plan = $prepared['plan'];
-        $name = $prepared['name'];
         $url = config('constants.flux.internal_url');
         $token = config('constants.flux.internal_token');
         if (! is_string($url) || $url === '' || ! is_string($token) || $token === '') {
             throw new RuntimeException('Flux internal API configuration is incomplete.');
         }
-        if ($plan['replaces'] !== null && $operation->node->containers()->where('node_workload_id', $operation->workload->id)->where('name', $name)->exists()) {
-            // A leftover of an earlier deploy can still get traffic. Podman would stop it without the drain.
-            DispatchWorkloadLifecycle::send($operation->node, "{$operation->uuid}-clear", $name, NodeWorkloadAction::REMOVE, $operation->revision->stopTimeoutSecondsFor($operation->node));
+        // The command journal of Sentinel refuses a command ID with another request, so a replay sends the stored body.
+        $body = $operation->sent_request;
+        if (is_string($body)) {
+            if (! $operation->node->workloads()->whereKey($operation->workload->id)->exists()) {
+                throw new RuntimeException('The workload is no longer assigned to this server.');
+            }
+            $name = (string) data_get(json_decode($body, true), 'name');
+        } else {
+            $prepared = $this->prepare($operation);
+            $name = $prepared['name'];
+            $body = json_encode([
+                'server_id' => $operation->node->uuid,
+                'command_id' => $operation->uuid,
+                ...$prepared['payload'],
+            ], JSON_THROW_ON_ERROR);
+            // Only before the first send: on a replay, the container of that name can be the one that this deploy started.
+            if ($prepared['plan']['replaces'] !== null && $operation->node->containers()->where('node_workload_id', $operation->workload->id)->where('name', $name)->exists()) {
+                // A leftover of an earlier deploy can still get traffic. Podman would stop it without the drain.
+                DispatchWorkloadLifecycle::send($operation->node, "{$operation->uuid}-clear", $name, NodeWorkloadAction::REMOVE, $operation->revision->stopTimeoutSecondsFor($operation->node));
+            }
+            $operation->update(['sent_request' => $body]);
         }
         $response = Http::withToken($token)
             ->acceptJson()
             ->connectTimeout(10)
             ->timeout(620)
-            ->post(rtrim($url, '/').'/v1/commands/workload.deploy', [
-                'server_id' => $operation->node->uuid,
-                'command_id' => $operation->uuid,
-                ...$prepared['payload'],
-            ]);
+            ->withBody($body, 'application/json')
+            ->post(rtrim($url, '/').'/v1/commands/workload.deploy');
         $response->throw();
 
         $validator = Validator::make($response->json(), [

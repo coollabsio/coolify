@@ -33,6 +33,9 @@ class StartQueuedNodeBuilds
 
     public const QUEUE_FULL = 'The build queue of this cluster is full. Wait for a build to end, or cancel a waiting build.';
 
+    /** A build waits this long for a builder that is disconnected or not running yet, then fails with the reason. */
+    public const UNAVAILABLE_WAIT_MINUTES = 30;
+
     /**
      * @param  ?NodeBuild  $enqueue  A build whose job is ready to build: it joins the queue in the same transaction.
      * @return ?Node The builder Node that `$enqueue` claimed. Null when it waits; its job then ends.
@@ -68,7 +71,11 @@ class StartQueuedNodeBuilds
                 try {
                     $builder = SelectBuilderNode::run($build->workload, $build->requestedBy);
                 } catch (RuntimeException $exception) {
-                    if ($exception->getMessage() !== NodeBuild::BUILDERS_BUSY) {
+                    // A disconnected or starting builder passes, so the build waits for it up to UNAVAILABLE_WAIT_MINUTES.
+                    $waits = $exception->getMessage() === NodeBuild::BUILDERS_BUSY
+                        || ($exception->getCode() === SelectBuilderNode::BUILDERS_UNAVAILABLE
+                            && $build->builder_queued_at?->gt(now()->subMinutes(self::UNAVAILABLE_WAIT_MINUTES)) !== false);
+                    if (! $waits) {
                         $failed->push([$build, $exception->getMessage()]);
                     }
 

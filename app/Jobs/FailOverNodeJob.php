@@ -19,7 +19,7 @@ class FailOverNodeJob implements ShouldBeUnique, ShouldQueue
 
     public int $timeout = 300;
 
-    public int $uniqueFor = 3600;
+    public int $uniqueFor = FailOverNode::RUN_LIMIT_SECONDS;
 
     public function __construct(public int $nodeId) {}
 
@@ -31,7 +31,14 @@ class FailOverNodeJob implements ShouldBeUnique, ShouldQueue
     /** A rebuild and its move can take long; the run ends after three hours. */
     public function retryUntil(): Carbon
     {
-        return now()->addHours(3);
+        return now()->addSeconds(FailOverNode::RUN_LIMIT_SECONDS);
+    }
+
+    /** A run that ends without FailOverNode::finish() must not leave `running`, or the next outage skips the witness and the delay. */
+    public function failed(): void
+    {
+        Node::query()->whereKey($this->nodeId)->where('failover_state', FailOverNode::STATE_RUNNING)
+            ->update(['failover_state' => FailOverNode::STATE_DONE]);
     }
 
     public function handle(): void

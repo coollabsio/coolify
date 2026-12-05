@@ -82,6 +82,9 @@ class MoveNodeWorkloadJob implements ShouldQueue
     /** Attempts of one copy pass. A Sentinel restart fails a running pass; the next attempt sends only what is missing. */
     public const TRANSFER_PASS_ATTEMPTS = 3;
 
+    /** The final copy and the checksum verify after the source stops, as a multiple of the duration of the warm copy. */
+    public const FINAL_AND_VERIFY_FACTOR = 1.5;
+
     public const RETAIN_SOURCE_DAYS = 7;
 
     /** How long the source may take for a clean shutdown before the final copy. Databases flush their data on stop. */
@@ -181,7 +184,8 @@ class MoveNodeWorkloadJob implements ShouldQueue
                 }
                 if ($deployment['created']) {
                     // The deployment waits until the target is healthy, so the source serves until then.
-                    (new DeployNodeWorkloadJob($deployment['operation']->id, $deadline))->handle();
+                    // It keeps the move fresh, so stale operation recovery does not roll back a running move.
+                    (new DeployNodeWorkloadJob($deployment['operation']->id, $deadline, $operation->id))->handle();
                 }
                 $deploymentOperation = $this->waitForDeployment($deployment['operation'], $deadline);
                 $deployments[$workload->id] = $deploymentOperation;
@@ -284,11 +288,31 @@ class MoveNodeWorkloadJob implements ShouldQueue
         $service = ServeNodeVolumes::run($source, $operation->uuid, $names, (string) $target->wireguard_ip, $secret, now()->addSeconds($this->timeout));
 
         $required = array_sum(array_column($service['volumes'], 'used_bytes'));
+        // Recorded before the check, so other moves into the same server reserve this size too.
+        self::checkpoint($operation, ['transfer_bytes' => $required]);
         $available = data_get($target->fresh()?->metadata, 'disk_available_bytes');
-        // 10% headroom: the reported free disk is from the last inventory, and the copy adds metadata.
-        if (is_numeric($available) && (int) $available < (int) ceil($required * 1.1)) {
-            throw new RuntimeException("Server {$target->name} has ".formatBytes((int) $available).' of free disk, but the volumes use '
-                .formatBytes($required).'. The source remains active.');
+        if (! is_numeric($available)) {
+            logger()->warning('Volume move skipped the free disk check: the target server reported no free disk.', [
+                'operation' => $operation->uuid,
+                'target' => $target->uuid,
+                'required_bytes' => $required,
+            ]);
+        } else {
+            // The reported free disk is from the last inventory: other moves into the same server
+            // that copy now do not show in it yet.
+            $reserved = NodeOperation::query()
+                ->where('command_type', 'workload.move.v1')
+                ->whereIn('status', NodeOperation::ACTIVE_MOVE_STATUSES)
+                ->whereKeyNot($operation->id)
+                ->get(['id', 'request', 'result'])
+                ->filter(fn (NodeOperation $other): bool => data_get($other->request, 'target_node_uuid') === $target->uuid)
+                ->sum(fn (NodeOperation $other): int => (int) data_get($other->result, 'transfer_bytes', 0));
+            $free = (int) $available - $reserved;
+            // 10% headroom: the copy adds metadata.
+            if ($free < (int) ceil($required * 1.1)) {
+                throw new RuntimeException("Server {$target->name} has ".formatBytes(max(0, $free)).' of free disk'
+                    .($reserved > 0 ? ' after other moves to it' : '').', but the volumes use '.formatBytes($required).'. The source remains active.');
+            }
         }
 
         // Recorded before the first pass writes to the target, so cleanup deletes the partial data.
@@ -302,7 +326,15 @@ class MoveNodeWorkloadJob implements ShouldQueue
             }
             self::checkpoint($operation, ['receive_started' => true]);
         });
+        $warmStartedAt = now();
         $this->runPass($operation, $target, 'warm', $service, $secret, $names, $deadline);
+        // The verify pass reads every byte on both servers, at about the speed of the warm copy, and
+        // the final pass copies the changes since. Fail now, while the source still runs, when they cannot fit.
+        $warmSeconds = (int) ceil($warmStartedAt->diffInSeconds(now(), true));
+        $neededSeconds = (int) ceil($warmSeconds * self::FINAL_AND_VERIFY_FACTOR) + 60;
+        if (now()->addSeconds($neededSeconds)->gt($deadline)) {
+            throw new RuntimeException('The warm copy of the volumes took '.$warmSeconds.' seconds, so the final copy and the check would not finish before the timeout of the move. The source remains active.');
+        }
 
         // Downtime starts. A fresh inventory decides whether a container runs; a stale one could miss writes.
         // Every service of a volume group stops, so nothing writes a shared volume during the final pass.

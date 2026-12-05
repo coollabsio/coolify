@@ -39,9 +39,12 @@ class RestoreNodeDatabase
     public static function queue(NodeWorkload $workload, ScheduledDatabaseBackupExecution $execution, User $requestedBy): void
     {
         self::check($workload, $execution);
-        $state = self::state($workload);
-        if (in_array($state['state'] ?? null, ['queued', 'running'], true)) {
+        self::ensureNotMoving($workload);
+        if (self::isActive($workload)) {
             throw new RuntimeException('A restore of this database is already running.');
+        }
+        if (ImportNodeDatabase::isActive($workload)) {
+            throw new RuntimeException('An import of this database is running. Restore after it finishes.');
         }
         self::record($workload, [
             'state' => 'queued',
@@ -58,6 +61,7 @@ class RestoreNodeDatabase
     public function handle(NodeWorkload $workload, ScheduledDatabaseBackupExecution $execution, Carbon $deadline): void
     {
         $backup = self::check($workload, $execution);
+        self::ensureNotMoving($workload);
         $node = DumpNodeDatabase::node($workload);
         $s3 = self::storage($execution, $workload);
         self::ensureRestorableStartCommand($workload, $node, $deadline);
@@ -179,6 +183,25 @@ class RestoreNodeDatabase
     public static function state(NodeWorkload $workload): array
     {
         return Cache::get(self::cacheKey($workload), []);
+    }
+
+    public static function isActive(NodeWorkload $workload): bool
+    {
+        return in_array(self::state($workload)['state'] ?? null, ['queued', 'running'], true);
+    }
+
+    /** One overlap lock for the restores and the imports of a database: both write into it. */
+    public static function lockKey(int $workloadId): string
+    {
+        return 'node-database-restore-'.$workloadId;
+    }
+
+    /** A move stops the database and copies its volume: a restore or an import would write into a copy that is left behind. */
+    public static function ensureNotMoving(NodeWorkload $workload): void
+    {
+        if ($workload->hasActiveMove()) {
+            throw new RuntimeException('The database is moving to another server. Wait until the move finishes.');
+        }
     }
 
     /** @param  array<string, mixed>  $values */

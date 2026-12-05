@@ -2,7 +2,9 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\Node\RotateSentinelToken;
 use App\Models\GitlabApp;
+use App\Models\Node;
 use App\Models\OauthSetting;
 use App\Models\ServerSetting;
 use Illuminate\Console\Command;
@@ -15,6 +17,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use ReflectionClass;
 use Symfony\Component\Finder\Finder;
+use Throwable;
 
 class ReencryptWithAppKey extends Command
 {
@@ -64,6 +67,8 @@ class ReencryptWithAppKey extends Command
             }
         }
         $sentinelTokens = $this->regenerateSentinelTokens($dryRun);
+        [$nodeSentinelTokens, $failedNodeSentinelTokens] = $this->rotateNodeSentinelTokens($dryRun);
+        $sentinelTokens += $nodeSentinelTokens;
 
         if ($rows !== []) {
             $this->table(['Model', 'Column', $dryRun ? 'Uses an old key' : 'Re-encrypted', 'Undecryptable'], $rows);
@@ -76,9 +81,17 @@ class ReencryptWithAppKey extends Command
             $this->info("Regenerated {$sentinelTokens} Sentinel tokens. Sentinel restarts on the servers where it is enabled.");
         }
 
+        if ($failedNodeSentinelTokens > 0) {
+            $this->error("{$failedNodeSentinelTokens} Sentinel tokens of Nodes could not be rotated. Rotate them on the server page before you remove APP_PREVIOUS_KEYS.");
+        }
+
         if ($undecryptable > 0) {
             $this->error("{$undecryptable} values cannot be decrypted with APP_KEY or APP_PREVIOUS_KEYS. Do not remove APP_PREVIOUS_KEYS until you fix them.");
 
+            return self::FAILURE;
+        }
+
+        if ($failedNodeSentinelTokens > 0) {
             return self::FAILURE;
         }
 
@@ -192,6 +205,47 @@ class ReencryptWithAppKey extends Command
         });
 
         return $count;
+    }
+
+    /**
+     * A Node Sentinel token is an encrypted payload too. RotateSentinelToken reinstalls Sentinel
+     * on the Node with a new token and revokes its Flux credential.
+     *
+     * @return array{int, int} The rotated (in a dry run: found) and the failed token counts.
+     */
+    private function rotateNodeSentinelTokens(bool $dryRun): array
+    {
+        $count = 0;
+        $failed = 0;
+        Node::query()->chunkById(100, function (Collection $nodes) use ($dryRun, &$count, &$failed) {
+            foreach ($nodes as $node) {
+                try {
+                    $token = $node->sentinel_token;
+                } catch (DecryptException) {
+                    continue;
+                }
+
+                if (! $this->usesOldKey($token)) {
+                    continue;
+                }
+
+                if ($dryRun) {
+                    $count++;
+
+                    continue;
+                }
+
+                try {
+                    RotateSentinelToken::run($node);
+                    $count++;
+                } catch (Throwable $exception) {
+                    $failed++;
+                    $this->error("Could not rotate the Sentinel token of {$node->name}: {$exception->getMessage()}");
+                }
+            }
+        });
+
+        return [$count, $failed];
     }
 
     private function usesOldKey(mixed $value): bool

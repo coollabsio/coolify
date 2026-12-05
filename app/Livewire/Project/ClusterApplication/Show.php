@@ -210,7 +210,7 @@ class Show extends Component
 
     public function mount(string $project_uuid, string $environment_uuid, string $workload_uuid, ?string $deployment_uuid = null, ?string $build_uuid = null): void
     {
-        abort_unless(nodesEnabled(), 404);
+        abort_unless(nodesInUse(), 404);
         $this->project = Project::query()->where('team_id', currentTeam()->id)->where('uuid', $project_uuid)->firstOrFail();
         $this->environment = $this->project->environments()->where('uuid', $environment_uuid)->firstOrFail();
         $this->workload = NodeWorkload::query()->where('team_id', currentTeam()->id)
@@ -654,7 +654,7 @@ class Show extends Component
     public function deleteVolumeData(string $volumeUuid): void
     {
         try {
-            $this->authorize('update', $this->workload);
+            $this->authorize('delete', $this->workload);
             DeleteNodeVolumeData::run($this->findVolume($volumeUuid));
             $this->dispatch('success', 'Volume data deleted.');
         } catch (Throwable $exception) {
@@ -665,7 +665,7 @@ class Show extends Component
     public function deleteVolumeCopy(string $copyUuid): void
     {
         try {
-            $this->authorize('update', $this->workload);
+            $this->authorize('delete', $this->workload);
             $copy = NodeVolumeCopy::query()
                 ->where('uuid', $copyUuid)
                 ->where('state', NodeVolumeCopyState::RETAINED)
@@ -1911,16 +1911,19 @@ class Show extends Component
         $this->isGitSubmodulesEnabled = (bool) $this->workload->is_git_submodules_enabled;
         $this->isGitLfsEnabled = (bool) $this->workload->is_git_lfs_enabled;
         $this->isGitShallowCloneEnabled = (bool) $this->workload->is_git_shallow_clone_enabled;
-        $this->dockerfile = (string) $this->workload->dockerfile;
+        $this->dockerfile = auth()->user()?->can('viewSensitive', $this->workload) ? (string) $this->workload->dockerfile : '';
         $this->buildPack = (string) $this->workload->source_type?->value;
         $revision = $this->workload->revisions->first();
         $configuration = $revision?->configuration ?? [];
         $image = (new DockerImageParser)->parse($revision?->image ?? '');
         $this->imageName = $image->getFullImageNameWithoutTag();
         $this->imageTag = $image->getTag();
-        $this->startCommand = collect($configuration['command'] ?? [])
-            ->map(fn (string $argument): string => preg_match('/[\s"]/', $argument) === 1 ? '"'.str_replace('"', '""', $argument).'"' : $argument)
-            ->implode(' ');
+        // Livewire sends public properties to the browser, and a command can contain secrets (a stack command has generated passwords).
+        $this->startCommand = auth()->user()?->can('viewSensitive', $this->workload)
+            ? collect($configuration['command'] ?? [])
+                ->map(fn (string $argument): string => preg_match('/[\s"]/', $argument) === 1 ? '"'.str_replace('"', '""', $argument).'"' : $argument)
+                ->implode(' ')
+            : '';
     }
 
     /** Shows the errors of UpdateNodeWorkloadSettings on the fields of this page. */

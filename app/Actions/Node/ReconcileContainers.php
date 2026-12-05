@@ -47,7 +47,9 @@ class ReconcileContainers
             if ($snapshotObservedAt !== null) {
                 $locked = Node::query()->lockForUpdate()->findOrFail($node->id);
                 $storedObservedAt = data_get($locked->metadata, 'container_inventory_observed_at');
-                if (is_string($storedObservedAt) && Carbon::parse($storedObservedAt)->greaterThan($snapshotObservedAt)) {
+                // The times come from the Node clock. A stored time after the time of Coolify means that the
+                // clock of the Node stepped back, so the stored time cannot order the snapshots any more.
+                if (is_string($storedObservedAt) && Carbon::parse($storedObservedAt)->greaterThan($snapshotObservedAt) && ! Carbon::parse($storedObservedAt)->isFuture()) {
                     return false;
                 }
             }

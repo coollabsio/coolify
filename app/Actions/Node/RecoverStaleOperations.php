@@ -8,7 +8,9 @@ use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MoveNodeWorkloadJob;
 use App\Models\NodeCluster;
 use App\Models\NodeOperation;
+use App\Support\NodeOperationHeartbeat;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -64,6 +66,10 @@ class RecoverStaleOperations
             ->with(['node', 'revision'])
             ->chunkById(100, function ($operations) use (&$recovered): void {
                 foreach ($operations as $operation) {
+                    // The worker blocks on a long call and promised its next heartbeat.
+                    if (NodeOperationHeartbeat::isBusy($operation->id)) {
+                        continue;
+                    }
                     if ($this->recover($operation)) {
                         $recovered++;
                     }
@@ -98,11 +104,30 @@ class RecoverStaleOperations
             return false;
         }
 
-        return ClaimOperation::run(
+        $claimed = ClaimOperation::run(
             $operation,
             NodeOperationStatus::SUCCEEDED,
             result: [...($operation->result ?? []), 'verification' => $verification],
-        ) !== null;
+        );
+        if ($claimed !== null) {
+            $this->retireReplaced($claimed);
+        }
+
+        return $claimed !== null;
+    }
+
+    /** A rolling deploy of the command path removes the container that it replaced only after its job saw it healthy. */
+    private function retireReplaced(NodeOperation $operation): void
+    {
+        if ($operation->command_type !== 'workload.deploy.v1'
+            || data_get($operation->result, 'converged_by') === 'sentinel'
+            || data_get($operation->result, 'replaced_container') !== null) {
+            return;
+        }
+        $retired = rescue(fn (): array => DeployNodeWorkloadJob::retireReplaced($operation), []);
+        if ($retired !== []) {
+            $operation->update(['result' => [...($operation->refresh()->result ?? []), ...$retired]]);
+        }
     }
 
     private function recover(NodeOperation $operation): bool
@@ -112,6 +137,7 @@ class RecoverStaleOperations
             in_array($operation->command_type, self::NETWORK_COMMANDS, true) => $this->close($operation, 'The network step stopped before completion. Reconcile the cluster network again.'),
             in_array($operation->command_type, self::WORKLOAD_COMMANDS, true) => $this->recoverWorkload($operation),
             $operation->command_type === 'workload.move.v1' => $this->recoverMove($operation),
+            $operation->command_type === UpgradeSentinel::COMMAND_TYPE => $this->recoverSentinelUpgrade($operation),
             default => ClaimOperation::run(
                 $operation,
                 NodeOperationStatus::FAILED,
@@ -160,7 +186,10 @@ class RecoverStaleOperations
             result: $result,
         );
         if ($claimed?->status === NodeOperationStatus::VERIFYING) {
-            TransitionOperation::run($claimed, NodeOperationStatus::SUCCEEDED, result: $result);
+            $claimed = TransitionOperation::run($claimed, NodeOperationStatus::SUCCEEDED, result: $result);
+        }
+        if ($claimed !== null) {
+            $this->retireReplaced($claimed);
         }
 
         return $claimed !== null;
@@ -216,8 +245,34 @@ class RecoverStaleOperations
         $status = $operation->status === NodeOperationStatus::QUEUED
             ? NodeOperationStatus::CANCELLED
             : NodeOperationStatus::TIMED_OUT;
+        $claimed = ClaimOperation::run($operation, $status, error: $error);
+        if ($claimed !== null && in_array($claimed->command_type, self::WORKLOAD_COMMANDS, true)) {
+            // Sentinel must not apply the change of the desired set later.
+            SyncNodeWorkloadSet::restoreEntry($claimed);
+        }
 
-        return ClaimOperation::run($operation, $status, error: $error) !== null;
+        return $claimed !== null;
+    }
+
+    /**
+     * An upgrade that stopped after the install left the new binary in place. When the Node is not
+     * connected and does not report the new version, the new Sentinel does not run, so the previous
+     * one comes back. Before the install (`running`), the previous files are of an older upgrade.
+     */
+    private function recoverSentinelUpgrade(NodeOperation $operation): bool
+    {
+        $claimed = ClaimOperation::run($operation, NodeOperationStatus::FAILED, error: self::COORDINATED_ERRORS['sentinel.upgrade.v1']);
+        if ($claimed === null || $operation->status !== NodeOperationStatus::VERIFYING || $claimed->node === null) {
+            return $claimed !== null;
+        }
+        $connection = Cache::get($claimed->node->cacheKey());
+        $version = data_get($connection, 'sentinel_version') ?? $claimed->node->sentinel_version;
+        if (data_get($connection, 'status') !== 'connected' && $version !== data_get($claimed->request, 'version')) {
+            RollbackSentinel::dispatch($claimed->node);
+            $claimed->update(['error' => $claimed->error.' Coolify restores the previous Sentinel version.']);
+        }
+
+        return true;
     }
 
     /** A reconcile job sets `reconciling` and always finishes within the stale limit, so an older state means the job stopped. */

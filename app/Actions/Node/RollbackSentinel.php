@@ -15,7 +15,7 @@ class RollbackSentinel
 
     public function handle(Node $node): ?string
     {
-        if (! nodesEnabled()) {
+        if (! nodesInUse()) {
             return null;
         }
 

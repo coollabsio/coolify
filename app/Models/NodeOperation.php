@@ -81,6 +81,9 @@ class NodeOperation extends BaseModel
 
     protected $guarded = [];
 
+    /** The request body of a deploy has the environment and the registry login. */
+    protected $hidden = ['sent_request'];
+
     /**
      * The workloads of `$workloadIds` that an unfinished move moves: the workload of the move, and
      * the other services of its volume group (decision 0024), which the move lists in `group`.
@@ -122,6 +125,7 @@ class NodeOperation extends BaseModel
             'dispatched_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'sent_request' => 'encrypted',
         ];
     }
 

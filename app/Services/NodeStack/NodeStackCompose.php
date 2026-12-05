@@ -28,7 +28,7 @@ class NodeStackCompose
     ];
 
     /** Part of the cache key of templateUnavailableReasons(). Change it when the rules change, so a cached result of older rules is not used. */
-    private const AVAILABILITY_VERSION = 4;
+    private const AVAILABILITY_VERSION = 5;
 
     /** The isolation keys of decision 0036. Sentinel sets them with `workload.runtime_options.v2`. */
     public const ISOLATION_KEYS = ['cap_add', 'cap_drop', 'security_opt', 'sysctls'];
@@ -440,6 +440,10 @@ class NodeStackCompose
             }
         }
         $isolation = array_values(array_filter(self::ISOLATION_KEYS, fn (string $key): bool => filled($service[$key] ?? null)));
+        $runtimeV2 = array_values(array_filter(NodeStackComposeMapper::RUNTIME_OPTION_V2_KEYS, fn (string $key): bool => ! in_array($service[$key] ?? null, [null, false, 'false', ''], true)));
+        if ($runtimeV2 !== [] && ! $isolationOptions) {
+            return 'sets '.implode(', ', $runtimeV2).', which '.(count($runtimeV2) === 1 ? 'needs' : 'need').' Sentinel with workload.runtime_options.v2 on every server of the cluster';
+        }
         if ($isolation !== []) {
             if (! $isolationOptions) {
                 return 'sets '.implode(', ', $isolation).', which '.(count($isolation) === 1 ? 'needs' : 'need').' Sentinel with workload.runtime_options.v2 on every server of the cluster';

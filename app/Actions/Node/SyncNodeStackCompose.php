@@ -7,6 +7,7 @@ use App\Exceptions\NodePlacementDeniedException;
 use App\Jobs\DeleteNodeWorkloadJob;
 use App\Models\Node;
 use App\Models\NodeCluster;
+use App\Models\NodeOperation;
 use App\Models\NodeStack;
 use App\Models\NodeVolumeMount;
 use App\Models\NodeWorkload;
@@ -153,6 +154,10 @@ class SyncNodeStackCompose
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('stack_service');
+            // A service that the new file adds or changes could mount a stack volume that a move copies now.
+            if (NodeOperation::movingWorkloadIds($workloads->pluck('id')->all()) !== []) {
+                throw new RuntimeException('A service of this stack is moving to another server. Wait until the move finishes, then apply the Compose file again.');
+            }
             $diff = NodeStackComposeDiff::between($stack, $previous, $next, $workloads);
             $portConflict = CreateClusterStack::portConflict($cluster, $diff->publishedPorts($workloads), $workloads->pluck('id')->all());
             if ($portConflict !== null) {

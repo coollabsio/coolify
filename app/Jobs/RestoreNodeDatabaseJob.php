@@ -29,7 +29,8 @@ class RestoreNodeDatabaseJob implements ShouldQueue
     /** @return list<object> */
     public function middleware(): array
     {
-        return [(new WithoutOverlapping('node-database-restore-'.$this->workloadId))->dontRelease()->expireAfter($this->timeout)];
+        // Shared: without it, Laravel adds the job class to the key, and an import would not block a restore.
+        return [(new WithoutOverlapping(RestoreNodeDatabase::lockKey($this->workloadId)))->shared()->dontRelease()->expireAfter($this->timeout)];
     }
 
     public function handle(): void

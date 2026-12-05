@@ -2,6 +2,7 @@
 
 namespace App\Actions\Team;
 
+use App\Actions\Sentinel\RevokeFluxCredentials;
 use App\Actions\Service\DeleteService;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -22,6 +23,8 @@ use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
+use App\Models\Node;
+use App\Models\NodeCluster;
 use App\Models\Project;
 use App\Models\PushoverNotificationSettings;
 use App\Models\ScheduledDatabaseBackup;
@@ -186,6 +189,16 @@ class DeleteTeamData
             foreach ([CloudProviderToken::class, CloudInitScript::class, SharedEnvironmentVariable::class, TeamInvitation::class, Subscription::class, ...self::NOTIFICATION_SETTINGS_MODELS] as $model) {
                 $model::query()->where('team_id', $team->id)->delete();
             }
+            // Nodes reference the private keys that deleteOwnedRecords() removes. As with a deleted Node,
+            // Sentinel and its data stay on the server; Flux refuses the credentials of the Node afterwards.
+            $nodeUuids = Node::query()->where('team_id', $team->id)->pluck('uuid');
+            Node::query()->where('team_id', $team->id)->delete();
+            NodeCluster::query()->where('team_id', $team->id)->delete();
+            DB::afterCommit(function () use ($nodeUuids): void {
+                foreach ($nodeUuids as $nodeUuid) {
+                    rescue(fn () => RevokeFluxCredentials::run($nodeUuid), report: false);
+                }
+            });
             $team->deleteOwnedRecords();
             $team->createDefaultNotificationSettings();
 

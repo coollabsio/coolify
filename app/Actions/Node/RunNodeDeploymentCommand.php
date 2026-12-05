@@ -8,6 +8,7 @@ use App\Enums\NodeOperationStatus;
 use App\Models\Node;
 use App\Models\NodeOperation;
 use App\Models\NodeWorkload;
+use App\Support\NodeOperationHeartbeat;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use Throwable;
@@ -45,6 +46,8 @@ class RunNodeDeploymentCommand
         if (! is_array($recorded)) {
             $timeout = self::timeout($workload);
             $key = 'node-pre-deployment:'.$operation->notification_group;
+            // The wait for another server of the deploy and the command itself can outlast the stale operation limit.
+            NodeOperationHeartbeat::beat([$operation->id], busySeconds: 2 * ($timeout + self::LOCK_MARGIN_SECONDS));
             $recorded = Cache::lock("{$key}:lock", $timeout + self::LOCK_MARGIN_SECONDS)
                 ->block($timeout + self::LOCK_MARGIN_SECONDS, function () use ($key, $workload, $command, $timeout): array {
                     $stored = Cache::get($key);
@@ -61,6 +64,7 @@ class RunNodeDeploymentCommand
                     return [...$stored, 'ran_here' => true];
                 });
             $operation->update(['result' => [...($operation->refresh()->result ?? []), 'pre_deployment_command' => $recorded]]);
+            NodeOperationHeartbeat::beat([$operation->id]);
         }
         if (($recorded['status'] ?? null) === 'failed') {
             throw new RuntimeException(self::failure('pre-deployment', $recorded).' The deploy stopped, and the old containers keep running.');

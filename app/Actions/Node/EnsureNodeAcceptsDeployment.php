@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Actions\Sentinel\FetchFluxNodeInformation;
 use App\Models\Node;
 use App\Models\NodeWorkloadRevision;
 use App\Services\Access\AccessResolver;
@@ -30,16 +31,16 @@ class EnsureNodeAcceptsDeployment
             throw new DomainException("Server {$node->name} does not belong to a cluster.");
         }
 
-        $metadata = is_array($node->metadata) ? $node->metadata : [];
         $maximumAge = $cluster->resource_stale_after_minutes;
-        try {
-            $collectedAt = Carbon::parse($metadata['collected_at'] ?? '');
-        } catch (\Throwable) {
-            throw new DomainException("Server {$node->name} resource data is unavailable.");
+        if (! $this->hasFreshResources($node, $maximumAge) && $node->canReceiveNetworkCommands()) {
+            // A Node that just reconnected (a waiting build starts at once) has the data of before its outage.
+            rescue(fn () => FetchFluxNodeInformation::run($node), report: false);
+            $node->refresh();
         }
-        if ($collectedAt->isBefore(now()->subMinutes($maximumAge))) {
+        if (! $this->hasFreshResources($node, $maximumAge)) {
             throw new DomainException("Server {$node->name} resource data is older than {$maximumAge} minutes.");
         }
+        $metadata = is_array($node->metadata) ? $node->metadata : [];
 
         $cpu = $this->number($metadata, 'cpu_usage_percent');
         $memoryTotal = $this->positiveNumber($metadata, 'memory_bytes');
@@ -114,6 +115,16 @@ class EnsureNodeAcceptsDeployment
         $availableMemoryReservation = $memoryTotal * ($node->cluster->memory_pressure_threshold / 100);
         if ($memoryReservation > $availableMemoryReservation) {
             throw new DomainException("Server {$node->name} does not have enough memory reservation capacity.");
+        }
+    }
+
+    private function hasFreshResources(Node $node, int $maximumAge): bool
+    {
+        $metadata = is_array($node->metadata) ? $node->metadata : [];
+        try {
+            return Carbon::parse($metadata['received_at'] ?? $metadata['collected_at'] ?? '')->isAfter(now()->subMinutes($maximumAge));
+        } catch (\Throwable) {
+            return false;
         }
     }
 }
