@@ -19,6 +19,9 @@ class RefreshConnectedNodesJob implements ShouldBeUnique, ShouldQueue
 
     public int $timeout = 60;
 
+    /** The timeout and a margin, so the lock of a killed worker expires. */
+    public int $uniqueFor = 120;
+
     public function handle(): void
     {
         Node::query()

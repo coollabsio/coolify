@@ -15,6 +15,9 @@ class RecoverStaleNodeOperationsJob implements ShouldBeUnique, ShouldQueue
 
     public int $timeout = 300;
 
+    /** The timeout and a margin, so the lock of a killed worker expires. */
+    public int $uniqueFor = 360;
+
     public function handle(): void
     {
         RecoverStaleOperations::run();
