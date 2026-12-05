@@ -53,5 +53,10 @@
         "operation": "GET /deployments/applications/{uuid}",
         "instancePath": "^/deployments/\\d+/(git_type|current_process_id|commit_message)$",
         "reason": "openapi.yaml on main documents these deployment fields as string, but their columns are nullable and a deployment returns null until the field is set (no commit message for a Docker image, no process before the build starts). Remove when T6 fixes the spec."
+    },
+    {
+        "operation": "GET /teams/{id}/members",
+        "instancePath": "^/\\d+/two_factor_confirmed_at$",
+        "reason": "openapi.yaml on main documents two_factor_confirmed_at of a user as string, but a user without two-factor authentication returns null. GET /teams/current/members is not documented and is checked against this schema. Remove when T6 fixes the spec."
     }
 ]

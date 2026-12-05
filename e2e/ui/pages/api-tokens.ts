@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, modal } from './modal.js';
+import { choose, confirmInModal, modal } from './modal.js';
 
 export type TokenPermission = 'root' | 'read' | 'read:sensitive' | 'write' | 'delete' | 'deploy' | 'terminal';
 
@@ -105,4 +105,22 @@ export async function createApiToken(page: Page, token: NewToken): Promise<strin
     const secret = await value.inputValue();
     await issued.getByRole('button', { name: 'Done' }).click();
     return secret;
+}
+
+/** Security > API tokens, filtered to the tokens whose description contains `description`. */
+export async function findApiTokens(page: Page, description: string): Promise<void> {
+    await page.goto('/security/api-tokens');
+    await page.getByLabel('Search tokens', { exact: true }).fill(description);
+}
+
+/** Revokes the one token whose description is `description`. */
+export async function revokeApiToken(page: Page, description: string): Promise<void> {
+    await page.goto('/security/api-tokens');
+    await page.getByRole('button', { name: `Actions for ${description}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Revoke' }).filter({ visible: true }).click();
+    await confirmInModal(page, 'Confirm API Token Revocation?', {
+        text: { label: 'Token description', value: description },
+        button: 'Revoke token',
+    });
+    await expect(page.getByText(description, { exact: true })).toBeHidden();
 }
