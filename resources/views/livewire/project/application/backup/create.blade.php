@@ -12,7 +12,7 @@
             </x-callout>
         @endif
         <div class="grid gap-4 sm:grid-cols-2">
-            <x-forms.listbox id="targetKey" label="Backup target" required :options="$targets->map(fn ($target) => [
+            <x-forms.listbox id="targetKey" htmlId="{{ $this->getId() }}-targetKey" label="Backup target" required :options="$targets->map(fn ($target) => [
                 'value' => $target['key'],
                 'label' => $target['type'] . ': ' . $target['name'],
             ])->all()" x-bind:disabled="{{ $targetLocked ? 'true' : 'false' }}" />

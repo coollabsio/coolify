@@ -9,9 +9,9 @@
             <div x-show="modalOpen" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div class="absolute inset-0 bg-black/50 backdrop-blur-[2px]" @click="modalOpen = false; $wire.closeDnsProviderModal()"></div>
                 <div class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-configure-dns-title"
                         class="application-settings-form application-settings-section relative flex w-full max-w-2xl flex-col overflow-hidden">
-                        <header class="flex-nowrap!"><h3 class="min-w-0 flex-1 truncate">Configure DNS</h3>
+                        <header class="flex-nowrap!"><h3 id="{{ $this->getId() }}-configure-dns-title" class="min-w-0 flex-1 truncate">Configure DNS</h3>
                             <button type="button" wire:click="closeDnsProviderModal" class="icon-button" aria-label="Close"><x-reicon name="x" class="size-4" /></button>
                         </header>
                         <div class="application-settings-section-body flex flex-col gap-3">

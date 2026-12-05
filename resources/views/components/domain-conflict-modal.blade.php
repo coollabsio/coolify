@@ -12,7 +12,8 @@
             <div x-show="modalOpen"
                 class="fixed inset-0 z-99 flex min-h-full items-center justify-center overflow-y-auto p-4" x-cloak>
                 <div x-show="modalOpen" class="absolute inset-0 bg-black/50 backdrop-blur-[2px]"></div>
-                <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" x-transition:enter="ease-out duration-100"
+                <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true"
+                    aria-labelledby="domain-conflict-modal-title" x-transition:enter="ease-out duration-100"
                     x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                     x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
                     x-transition:leave="ease-in duration-100"
@@ -21,8 +22,8 @@
                     class="application-settings-form application-settings-section relative w-full lg:min-w-[36rem] lg:max-w-2xl"
                     style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                     <header>
-                        <h3>Domain already in use</h3>
-                        <button @click="modalOpen = false; $wire.set('showDomainConflictModal', false)"
+                        <h3 id="domain-conflict-modal-title">Domain already in use</h3>
+                        <button @click="modalOpen = false; $wire.set('showDomainConflictModal', false)" aria-label="Close"
                             class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
                             <x-reicon name="x" class="size-4" />
                         </button>
