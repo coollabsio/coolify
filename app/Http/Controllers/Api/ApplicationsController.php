@@ -1656,7 +1656,7 @@ class ApplicationsController extends Controller
         if ($type !== 'public' && $request->hasAny(['git_https_username', 'git_https_password'])) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['git_https_password' => 'HTTPS credentials can only be used with a public or custom Git host repository (POST /applications/public).'],
+                'errors' => ['git_https_password' => ['HTTPS credentials can only be used with a public or custom Git host repository (POST /applications/public).']],
             ], 422);
         }
 
@@ -1670,7 +1670,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => $e->getMessage(),
+                        'docker_compose_raw' => [$e->getMessage()],
                     ],
                 ], 422);
             }
@@ -1718,7 +1718,7 @@ class ApplicationsController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
-                    'is_raw_compose_deployment_enabled' => 'Raw compose deployment can only be enabled for Docker Compose applications.',
+                    'is_raw_compose_deployment_enabled' => ['Raw compose deployment can only be enabled for Docker Compose applications.'],
                 ],
             ], 422);
         }
@@ -1728,7 +1728,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'custom_nginx_configuration' => 'The custom_nginx_configuration should be base64 encoded.',
+                        'custom_nginx_configuration' => ['The custom_nginx_configuration should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -1737,7 +1737,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'custom_nginx_configuration' => 'The custom_nginx_configuration should be base64 encoded.',
+                        'custom_nginx_configuration' => ['The custom_nginx_configuration should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -1786,7 +1786,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'destination_uuid' => 'Provided destination_uuid does not belong to the specified server.',
+                        'destination_uuid' => ['Provided destination_uuid does not belong to the specified server.'],
                     ],
                 ], 422);
             }
@@ -1831,7 +1831,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'domains' => 'The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.',
+                        'domains' => ['The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.'],
                     ],
                 ], 422);
             }
@@ -1894,7 +1894,7 @@ class ApplicationsController extends Controller
                     if (isset($result['error'])) {
                         return response()->json([
                             'message' => 'Validation failed.',
-                            'errors' => ['docker_compose_domains' => $result['error']],
+                            'errors' => ['docker_compose_domains' => [$result['error']]],
                         ], 422);
                     }
 
@@ -1934,14 +1934,14 @@ class ApplicationsController extends Controller
                 if ($git_host === 'github.com') {
                     return response()->json([
                         'message' => 'Validation failed.',
-                        'errors' => ['git_https_password' => 'HTTPS credentials are not used for github.com. Use a GitHub App (POST /applications/private-github-app) for a private GitHub repository.'],
+                        'errors' => ['git_https_password' => ['HTTPS credentials are not used for github.com. Use a GitHub App (POST /applications/private-github-app) for a private GitHub repository.']],
                     ], 422);
                 }
                 $application->git_https_password = $request->input('git_https_password');
             } elseif ($request->filled('git_https_username')) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['git_https_password' => 'The git_https_password is required with git_https_username.'],
+                    'errors' => ['git_https_password' => ['The git_https_password is required with git_https_username.']],
                 ], 422);
             }
             if ($git_host === 'github.com') {
@@ -2079,7 +2079,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'domains' => 'The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.',
+                        'domains' => ['The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.'],
                     ],
                 ], 422);
             }
@@ -2156,7 +2156,7 @@ class ApplicationsController extends Controller
                     if (isset($result['error'])) {
                         return response()->json([
                             'message' => 'Validation failed.',
-                            'errors' => ['docker_compose_domains' => $result['error']],
+                            'errors' => ['docker_compose_domains' => [$result['error']]],
                         ], 422);
                     }
 
@@ -2321,7 +2321,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'domains' => 'The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.',
+                        'domains' => ['The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.'],
                     ],
                 ], 422);
             }
@@ -2394,7 +2394,7 @@ class ApplicationsController extends Controller
                     if (isset($result['error'])) {
                         return response()->json([
                             'message' => 'Validation failed.',
-                            'errors' => ['docker_compose_domains' => $result['error']],
+                            'errors' => ['docker_compose_domains' => [$result['error']]],
                         ], 422);
                     }
 
@@ -2546,7 +2546,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'dockerfile' => 'The dockerfile should be base64 encoded.',
+                        'dockerfile' => ['The dockerfile should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -2555,7 +2555,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'dockerfile' => 'The dockerfile should be base64 encoded.',
+                        'dockerfile' => ['The dockerfile should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -3159,7 +3159,7 @@ class ApplicationsController extends Controller
             } catch (\Throwable) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['docker_compose_domains' => 'The Docker Compose configuration could not be parsed.'],
+                    'errors' => ['docker_compose_domains' => ['The Docker Compose configuration could not be parsed.']],
                 ], 422);
             }
 
@@ -3167,7 +3167,7 @@ class ApplicationsController extends Controller
             if (! is_array($services) || $services === []) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['docker_compose_domains' => 'The Docker Compose configuration must define at least one service.'],
+                    'errors' => ['docker_compose_domains' => ['The Docker Compose configuration must define at least one service.']],
                 ], 422);
             }
 
@@ -3180,7 +3180,7 @@ class ApplicationsController extends Controller
             if ($requestedServices->diff($composeServices)->isNotEmpty()) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['docker_compose_domains' => 'One or more Docker Compose services are invalid.'],
+                    'errors' => ['docker_compose_domains' => ['One or more Docker Compose services are invalid.']],
                 ], 422);
             }
 
@@ -3220,7 +3220,7 @@ class ApplicationsController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
-                    $isCompose ? 'docker_compose_domains' : 'domains' => 'The same domain cannot be configured more than once.',
+                    $isCompose ? 'docker_compose_domains' : 'domains' => ['The same domain cannot be configured more than once.'],
                 ],
             ], 422);
         }
@@ -3243,7 +3243,7 @@ class ApplicationsController extends Controller
         if (isset($conflicts['error'])) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => [$isCompose ? 'docker_compose_domains' : 'domains' => $conflicts['error']],
+                'errors' => [$isCompose ? 'docker_compose_domains' : 'domains' => [$conflicts['error']]],
             ], 422);
         }
         if ($conflicts['hasConflicts'] && ! $request->boolean('force_domain_override')) {
@@ -3390,7 +3390,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -3649,7 +3649,7 @@ class ApplicationsController extends Controller
         $application = Application::ownedByCurrentTeamAPI($teamId)->where('uuid', $request->route('uuid'))->first();
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -3712,7 +3712,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'custom_nginx_configuration' => 'The custom_nginx_configuration should be base64 encoded.',
+                        'custom_nginx_configuration' => ['The custom_nginx_configuration should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -3721,7 +3721,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'custom_nginx_configuration' => 'The custom_nginx_configuration should be base64 encoded.',
+                        'custom_nginx_configuration' => ['The custom_nginx_configuration should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -3734,7 +3734,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'dockerfile' => 'The dockerfile can only be updated for applications created from a Dockerfile.',
+                        'dockerfile' => ['The dockerfile can only be updated for applications created from a Dockerfile.'],
                     ],
                 ], 422);
             }
@@ -3743,7 +3743,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'dockerfile' => 'The dockerfile should be base64 encoded.',
+                        'dockerfile' => ['The dockerfile should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -3773,7 +3773,7 @@ class ApplicationsController extends Controller
         if ($request->has('github_app_uuid') && $request->has('gitea_app_uuid')) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['gitea_app_uuid' => 'Send only one of github_app_uuid or gitea_app_uuid.'],
+                'errors' => ['gitea_app_uuid' => ['Send only one of github_app_uuid or gitea_app_uuid.']],
             ], 422);
         }
         foreach (['github_app_uuid' => GithubApp::class, 'gitea_app_uuid' => GiteaApp::class] as $sourceUuidField => $sourceClass) {
@@ -3784,7 +3784,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        $sourceUuidField => "The {$sourceUuidField} can only be changed for applications deployed from a Git source or public repository.",
+                        $sourceUuidField => ["The {$sourceUuidField} can only be changed for applications deployed from a Git source or public repository."],
                     ],
                 ], 422);
             }
@@ -3809,13 +3809,13 @@ class ApplicationsController extends Controller
             if ($application->deploymentType() !== 'other') {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['git_https_password' => 'HTTPS credentials can only be used by applications that clone a repository without a Git source or deploy key.'],
+                    'errors' => ['git_https_password' => ['HTTPS credentials can only be used by applications that clone a repository without a Git source or deploy key.']],
                 ], 422);
             }
             if ($request->filled('git_https_username') && ! $request->filled('git_https_password') && blank($application->git_https_password)) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['git_https_password' => 'The git_https_password is required with git_https_username.'],
+                    'errors' => ['git_https_password' => ['The git_https_password is required with git_https_username.']],
                 ], 422);
             }
         }
@@ -3836,7 +3836,7 @@ class ApplicationsController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
-                    'is_raw_compose_deployment_enabled' => 'Raw compose deployment can only be enabled for Docker Compose applications.',
+                    'is_raw_compose_deployment_enabled' => ['Raw compose deployment can only be enabled for Docker Compose applications.'],
                 ],
             ], 422);
         }
@@ -3875,7 +3875,7 @@ class ApplicationsController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
-                    'domains' => 'The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.',
+                    'domains' => ['The domains field cannot be used for dockercompose applications. Use docker_compose_domains instead to set domains for individual services.'],
                 ],
             ], 422);
         }
@@ -3900,7 +3900,7 @@ class ApplicationsController extends Controller
             if (isset($result['error'])) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['domains' => $result['error']],
+                    'errors' => ['domains' => [$result['error']]],
                 ], 422);
             }
 
@@ -3920,7 +3920,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_domains' => 'Cannot set docker_compose_domains without docker_compose_raw. Reload the compose file from the git repository first.',
+                        'docker_compose_domains' => ['Cannot set docker_compose_domains without docker_compose_raw. Reload the compose file from the git repository first.'],
                     ],
                 ], 422);
             }
@@ -3970,7 +3970,7 @@ class ApplicationsController extends Controller
                 if (isset($result['error'])) {
                     return response()->json([
                         'message' => 'Validation failed.',
-                        'errors' => ['docker_compose_domains' => $result['error']],
+                        'errors' => ['docker_compose_domains' => [$result['error']]],
                     ], 422);
                 }
 
@@ -4204,7 +4204,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -4316,7 +4316,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -4477,7 +4477,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -4646,7 +4646,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -5356,7 +5356,7 @@ class ApplicationsController extends Controller
         if ($repositoryPath === null) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['git_repository' => 'The git_repository must be owner/name or a repository URL on the Gitea instance of the source.'],
+                'errors' => ['git_repository' => ['The git_repository must be owner/name or a repository URL on the Gitea instance of the source.']],
             ], 422);
         }
 
@@ -5412,7 +5412,7 @@ class ApplicationsController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
-                    'http_basic_auth_hash_algorithm' => 'Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.',
+                    'http_basic_auth_hash_algorithm' => ['Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.'],
                 ],
             ], 422);
         }
@@ -5431,7 +5431,7 @@ class ApplicationsController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'ports_mappings' => 'Each host IP, port, and protocol can only be used once.',
+                            'ports_mappings' => ['Each host IP, port, and protocol can only be used once.'],
                         ],
                     ], 422);
                 }
@@ -5444,7 +5444,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'custom_labels' => 'The custom_labels should be base64 encoded.',
+                        'custom_labels' => ['The custom_labels should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -5453,7 +5453,7 @@ class ApplicationsController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'custom_labels' => 'The custom_labels should be base64 encoded.',
+                        'custom_labels' => ['The custom_labels should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -5476,7 +5476,7 @@ class ApplicationsController extends Controller
             if (isset($result['error'])) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['domains' => $result['error']],
+                    'errors' => ['domains' => [$result['error']]],
                 ], 422);
             }
 
@@ -5546,7 +5546,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -5650,7 +5650,7 @@ class ApplicationsController extends Controller
 
         if (! $application) {
             return response()->json([
-                'message' => 'Application not found',
+                'message' => 'Application not found.',
             ], 404);
         }
 
@@ -5688,7 +5688,7 @@ class ApplicationsController extends Controller
         if (! $storageUuid && ! $storageId) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['uuid' => 'Either uuid or id is required.'],
+                'errors' => ['uuid' => ['Either uuid or id is required.']],
             ], 422);
         }
 
@@ -5750,7 +5750,7 @@ class ApplicationsController extends Controller
                     if ($storage->hasDuplicateName()) {
                         return response()->json([
                             'message' => 'Validation failed.',
-                            'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                            'errors' => ['name' => ['The name is in use by another storage of this resource.']],
                         ], 422);
                     }
                 }
@@ -5886,7 +5886,7 @@ class ApplicationsController extends Controller
             if (! $request->name) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['name' => 'The name field is required for persistent storages.'],
+                    'errors' => ['name' => ['The name field is required for persistent storages.']],
                 ], 422);
             }
 
@@ -5912,7 +5912,7 @@ class ApplicationsController extends Controller
             if ($storage->hasDuplicateName()) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                    'errors' => ['name' => ['The name is in use by another storage of this resource.']],
                 ], 422);
             }
             $storage->save();
@@ -5936,7 +5936,7 @@ class ApplicationsController extends Controller
         if ($isDirectory && $isHostFile) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['is_host_file' => 'Host file mounts cannot also be directory mounts.'],
+                'errors' => ['is_host_file' => ['Host file mounts cannot also be directory mounts.']],
             ], 422);
         }
 
@@ -5944,7 +5944,7 @@ class ApplicationsController extends Controller
             if (! $request->fs_path) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => 'The fs_path field is required for directory mounts.'],
+                    'errors' => ['fs_path' => ['The fs_path field is required for directory mounts.']],
                 ], 422);
             }
 
@@ -5964,7 +5964,7 @@ class ApplicationsController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => $e->getMessage()],
+                    'errors' => ['fs_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -5979,14 +5979,14 @@ class ApplicationsController extends Controller
             if (! $request->fs_path) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => 'The fs_path field is required for host file mounts.'],
+                    'errors' => ['fs_path' => ['The fs_path field is required for host file mounts.']],
                 ], 422);
             }
 
             if ($request->filled('content')) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['content' => 'Content is not valid for host file mounts.'],
+                    'errors' => ['content' => ['Content is not valid for host file mounts.']],
                 ], 422);
             }
 
@@ -5996,7 +5996,7 @@ class ApplicationsController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['mount_path' => $e->getMessage()],
+                    'errors' => ['mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -6015,7 +6015,7 @@ class ApplicationsController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['mount_path' => $e->getMessage()],
+                    'errors' => ['mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -6037,7 +6037,7 @@ class ApplicationsController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => [$request->filled('fs_path') ? 'fs_path' : 'mount_path' => $e->getMessage()],
+                    'errors' => [$request->filled('fs_path') ? 'fs_path' : 'mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
