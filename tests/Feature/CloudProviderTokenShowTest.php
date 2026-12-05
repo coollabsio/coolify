@@ -95,6 +95,13 @@ describe('after the user switches the session team', function () {
         expect($this->server->fresh()->cloud_provider_token_id)->toBeNull();
     });
 
+    test('rejects a token UUID in place of the token ID', function () {
+        $this->component->call('setCloudProviderToken', $this->sameTeamToken->uuid)
+            ->assertDispatched('error', 'You are not allowed to use this token.');
+
+        expect($this->server->fresh()->cloud_provider_token_id)->toBeNull();
+    });
+
     test('accepts a token of the server team and audits it for the server team', function () {
         $this->component->call('setCloudProviderToken', $this->sameTeamToken->id)
             ->assertDispatched('success');
