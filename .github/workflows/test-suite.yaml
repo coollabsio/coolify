@@ -59,14 +59,14 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
 
-      - name: Run the Feature and Unit tests and check them against the known failures
+      - name: Run the Feature, Unit, and Golden tests and check them against the known failures
         env:
           JUNIT: ${{ runner.temp }}/junit.xml
         run: |
           status=0
           # The Reverb open-file limit tests need a hard limit above 65536, which only root can raise.
           sudo prlimit --pid $$ --nofile=:1048576
-          php artisan test --compact --parallel --testsuite=Feature,Unit --log-junit "$JUNIT" || status=$?
+          php artisan test --compact --parallel --testsuite=Feature,Unit,Golden --log-junit "$JUNIT" || status=$?
           scripts/test-ratchet --junit "$JUNIT" --exit-code "$status"
 
       - name: Upload the JUnit report

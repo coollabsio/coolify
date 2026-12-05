@@ -17,7 +17,8 @@ namespace Tests\Golden\Support;
  *   via: local   a process on the Coolify host
  *
  * File writes become `files['<host>:<path>']` (last content wins). In the script, the content is
- * replaced with `<file <path>>`, so the order of writes stays visible.
+ * replaced with `<file <path>>`, so the order of writes stays visible. A write through `docker exec`
+ * (into the deployment helper container) becomes `files['helper:<path>']`.
  */
 final class GoldenDecoder
 {
@@ -29,6 +30,15 @@ final class GoldenDecoder
 
     /** `echo '<text>' | [sudo] tee [-a] <path>` (multi-line text in single quotes) */
     private const TEXT_WRITE = "/echo '((?:[^']|'\\\\'')*)' \\| ((?:sudo )?tee (?:-a )?)('(?:[^']|'\\\\'')*'|[^\\s;|&>]+)/";
+
+    /** One script line that runs a shell in a container: `[sudo] docker exec [-i] <container> bash -c '<script>'`. */
+    private const CONTAINER_SHELL_LINE = "/^(?:sudo )?docker exec (?:-i )?\\S+ (?:bash|sh) -c '.*$/m";
+
+    /** `echo '<base64>' | base64 -d | tee <path>` inside a single-quoted script, where each quote is `'\''`. */
+    private const QUOTED_BASE64_WRITE = "/echo '\\\\''([A-Za-z0-9+\\/=]*)'\\\\'' \\| ((?:sudo )?base64 -d \\| (?:sudo )?tee (?:-a )?)([^\\s;|&>']+)/";
+
+    /** A stdin command that writes its input to a file in a container: `[sudo] docker exec -i <container> tee <path>`. */
+    private const CONTAINER_STDIN_WRITE = '/^(?:sudo )?docker exec -i \\S+ tee (\\S+)(?: > \\/dev\\/null)?$/';
 
     /** A whole stdin command that writes its input to a file: `[sudo] tee <path> > /dev/null`. */
     private const STDIN_WRITE = "/^(?:sudo )?tee ('(?:[^']|'\\\\'')*'|\\S+)(?: > \\/dev\\/null)?$/";
@@ -84,6 +94,12 @@ final class GoldenDecoder
             return ['via' => 'batch', 'host' => $host, 'script' => self::decodeScript(rtrim((string) $input, "\n"), $host, $files)];
         }
 
+        if ($input !== null && preg_match(self::CONTAINER_STDIN_WRITE, $remoteCommand, $match)) {
+            $files["helper:{$match[1]}"] = $input;
+
+            return ['via' => 'stdin', 'host' => $host, 'command' => $remoteCommand, 'input' => "<file {$match[1]}>"];
+        }
+
         if ($input !== null && preg_match(self::STDIN_WRITE, $remoteCommand, $match)) {
             $path = self::unquote($match[1]);
             $files["{$host}:{$path}"] = $input;
@@ -101,6 +117,14 @@ final class GoldenDecoder
      */
     public static function decodeScript(string $script, string $host, array &$files): string
     {
+        $script = preg_replace_callback(self::CONTAINER_SHELL_LINE, function (array $line) use (&$files) {
+            return preg_replace_callback(self::QUOTED_BASE64_WRITE, function (array $match) use (&$files) {
+                $files["helper:{$match[3]}"] = (string) base64_decode($match[1], true);
+
+                return "echo '\\''<file {$match[3]}>'\\'' | {$match[2]}{$match[3]}";
+            }, $line[0]);
+        }, $script);
+
         $script = preg_replace_callback(self::BASE64_WRITE, function (array $match) use ($host, &$files) {
             $path = self::unquote($match[3]);
             $files["{$host}:{$path}"] = (string) base64_decode($match[1], true);

@@ -1,8 +1,8 @@
 <?php
 
 /**
- * The decoder and normalizer paths that the database fixtures do not reach: stdin writes, scp uploads,
- * quoted paths, local processes, salted hashes and generated ids.
+ * The decoder and normalizer paths that the database and application fixtures do not reach: stdin writes,
+ * scp uploads, quoted paths, local processes, writes into a container, salted hashes and generated ids.
  */
 
 use Tests\Golden\Support\GoldenDecoder;
@@ -38,6 +38,28 @@ it('decodes each transport into calls and files', function () {
     ]);
 });
 
+it('decodes writes into the deployment helper container as helper files', function () {
+    $ssh = "timeout 30 ssh -i /key -- 'ubuntu'@'10.0.0.1'";
+    $batchShell = escapeshellarg('sh -c "if command -v bash >/dev/null 2>&1; then exec bash -se; else exec sh -se; fi"');
+    $script = "sudo docker exec dep1 bash -c 'rm -f /artifacts/dep1/.env && echo '\\''".base64_encode("PORT=80\n")."'\\'' | base64 -d | tee /artifacts/dep1/.env > /dev/null'";
+
+    $transcript = GoldenDecoder::decode([
+        ['command' => "{$ssh} {$batchShell}", 'input' => $script],
+        ['command' => "{$ssh} ".escapeshellarg('sudo docker exec -i dep1 tee /artifacts/dep1/docker-compose.yaml > /dev/null'), 'input' => "services: {}\n"],
+    ], ['10.0.0.1' => 'golden-server']);
+
+    expect($transcript)->toBe([
+        'calls' => [
+            ['via' => 'batch', 'host' => 'golden-server', 'script' => "sudo docker exec dep1 bash -c 'rm -f /artifacts/dep1/.env && echo '\\''<file /artifacts/dep1/.env>'\\'' | base64 -d | tee /artifacts/dep1/.env > /dev/null'"],
+            ['via' => 'stdin', 'host' => 'golden-server', 'command' => 'sudo docker exec -i dep1 tee /artifacts/dep1/docker-compose.yaml > /dev/null', 'input' => '<file /artifacts/dep1/docker-compose.yaml>'],
+        ],
+        'files' => [
+            'helper:/artifacts/dep1/.env' => "PORT=80\n",
+            'helper:/artifacts/dep1/docker-compose.yaml' => "services: {}\n",
+        ],
+    ]);
+});
+
 it('replaces generated ids, certificates and salted hashes by first appearance', function () {
     $pem = fn (string $body) => "-----BEGIN CERTIFICATE-----\n{$body}\n-----END CERTIFICATE-----";
     $bcrypt = '$2y$10$'.str_repeat('a', 53);
@@ -48,12 +70,14 @@ it('replaces generated ids, certificates and salted hashes by first appearance',
             'h:/data/zzz/b.crt' => $pem('second'),
             'h:/data/a.crt' => $pem('first')."\n".$pem('second'),
             'h:/data/auth' => "user:{$bcrypt}",
+            'h:/artifacts/build.sh' => "docker build --build-arg 'COOLIFY_BUILD_SECRETS_HASH=".str_repeat('0f', 32)."' .",
         ],
     ], ['yyy', 'zzz']);
 
     expect($normalized)->toBe([
         'calls' => [['via' => 'batch', 'host' => 'h', 'script' => 'docker network create net-<cuid:1> && echo net-<cuid:2>']],
         'files' => [
+            'h:/artifacts/build.sh' => "docker build --build-arg 'COOLIFY_BUILD_SECRETS_HASH=<hash>' .",
             'h:/data/<cuid:1>/b.crt' => '<pem:CERTIFICATE:1>',
             'h:/data/a.crt' => "<pem:CERTIFICATE:2>\n<pem:CERTIFICATE:1>",
             'h:/data/auth' => 'user:<bcrypt>',

@@ -3,7 +3,11 @@
 namespace Tests\Golden\Support;
 
 use App\Actions\Database\StartDatabase;
+use App\Enums\ApplicationDeploymentStatus;
 use App\Helpers\SslHelper;
+use App\Jobs\ApplicationDeploymentJob;
+use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
@@ -27,8 +31,11 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
@@ -45,9 +52,9 @@ use Throwable;
  * GoldenNormalizer and GoldenComparator are pure and can be ported line by line.
  *
  * Fixture (tests/Fixtures/golden/<area>/<case>.yaml):
- *   operation       registry key, for example database.start (see operation())
+ *   operation       registry key: database.start, application.deploy (see operation())
  *   now             the fixed time of the run
- *   versions        coolify, helper
+ *   versions        coolify, helper (also the helper version that the instance fetched)
  *   team            name (default Golden Team)
  *   server          uuid, name, ip, user (root or a non-root user), port, proxy, settings (server setting fields)
  *   destination     network (default coolify)
@@ -55,6 +62,10 @@ use Throwable;
  *   database        type (postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly, clickhouse), uuid, and
  *                   the fields of the database API (name, image, passwords, *_conf, enable_ssl, is_public,
  *                   public_port, limits_*), plus environment_variables: [{key, value}]
+ *   application     uuid, name, and the fields of the application API (build_pack, git_repository, git_branch,
+ *                   domains, ports_exposes, docker_registry_image_name, docker_registry_image_tag,
+ *                   dockerfile_location, limits_*, health_check_*, ...)
+ *   deployment      uuid, commit (default HEAD): the queued deployment that application.deploy runs
  *   server_replies  [{match, stdout, stderr, exit_code}]: the first reply whose match is a substring of the
  *                   command or its stdin answers; other calls succeed with no output
  *   http_replies    [{match, status, body}]: match is a substring of "<METHOD> <url>"
@@ -65,9 +76,11 @@ use Throwable;
  * Expected output (tests/Fixtures/golden/<area>/expected/<case>.yaml):
  *   calls   in order: {via: batch, host, script} | {via: stdin, host, command, input} | {via: scp, host, upload}
  *           | {via: local, command, input}. A written file is <file <path>> in the script.
- *   files   '<host>:<path>' => the last content written
+ *   files   '<host>:<path>' => the last content written; 'helper:<path>' is a file in the deployment helper
+ *           container (written through docker exec)
  *   http    [{method, url, body}]
- *   error   null, the error that the user sees, or the exception class and message
+ *   error   null, the error that the user sees, or the exception class and message. For application.deploy:
+ *           null when the deployment finished, else '<status>: <last log line>'
  */
 final class GoldenHarness
 {
@@ -194,7 +207,11 @@ final class GoldenHarness
         test()->travelTo(CarbonImmutable::parse($this->fixture['now']));
 
         $server = $this->createServer();
-        $resource = isset($this->fixture['database']) ? $this->createDatabase($server) : null;
+        $resource = match (true) {
+            isset($this->fixture['database']) => $this->createDatabase($server),
+            isset($this->fixture['application']) => $this->createApplicationDeployment($server),
+            default => null,
+        };
         $operation = $this->operation($this->fixture['operation'], $resource);
 
         $error = null;
@@ -230,13 +247,14 @@ final class GoldenHarness
     {
         return match ($key) {
             'database.start' => fn () => StartDatabase::run($resource->fresh()),
+            'application.deploy' => fn () => $this->deployApplication($resource),
             default => throw new \InvalidArgumentException("Unknown golden operation {$key}"),
         };
     }
 
     private function createServer(): Server
     {
-        InstanceSettings::forceCreate(['id' => 0]);
+        InstanceSettings::forceCreate(['id' => 0, 'helper_version' => $this->fixture['versions']['helper'] ?? '1.0.0-golden']);
         $fixture = $this->fixture['server'];
 
         $team = Team::forceCreate(['name' => $this->fixture['team']['name'] ?? 'Golden Team', 'personal_team' => false]);
@@ -272,14 +290,83 @@ final class GoldenHarness
         return $server->fresh();
     }
 
-    private function createDatabase(Server $server): Model
+    private function createEnvironment(Server $server): Environment
     {
         $projectFixture = $this->fixture['project'];
         $project = new Project;
         $project->forceFill(['uuid' => $projectFixture['uuid'], 'name' => $projectFixture['name'], 'team_id' => $server->team_id])->save();
         $environmentName = $projectFixture['environment'] ?? 'production';
-        $environment = Environment::query()->where('project_id', $project->id)->where('name', $environmentName)->first()
+
+        return Environment::query()->where('project_id', $project->id)->where('name', $environmentName)->first()
             ?? Environment::forceCreate(['name' => $environmentName, 'project_id' => $project->id]);
+    }
+
+    /**
+     * The application and its queued deployment, as the Deploy button or POST /api/v1/deploy leaves them.
+     */
+    private function createApplicationDeployment(Server $server): ApplicationDeploymentQueue
+    {
+        $environment = $this->createEnvironment($server);
+        $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
+
+        $attributes = $this->fixture['application'];
+        // The API field `domains` is the fqdn column.
+        if (array_key_exists('domains', $attributes)) {
+            $attributes['fqdn'] = $attributes['domains'];
+            unset($attributes['domains']);
+        }
+
+        $application = new Application;
+        $application->forceFill([
+            'git_repository' => '',
+            'git_branch' => '',
+            ...$attributes,
+            'environment_id' => $environment->id,
+            'destination_id' => $destination->id,
+            'destination_type' => $destination->getMorphClass(),
+        ])->save();
+
+        return ApplicationDeploymentQueue::create([
+            'application_id' => $application->id,
+            'deployment_uuid' => $this->fixture['deployment']['uuid'],
+            'commit' => $this->fixture['deployment']['commit'] ?? 'HEAD',
+            'pull_request_id' => 0,
+            'status' => ApplicationDeploymentStatus::QUEUED->value,
+            'server_id' => $server->id,
+            'destination_id' => $destination->id,
+        ]);
+    }
+
+    /**
+     * Runs the deployment job as the queue worker does: handle(), and failed() when it throws.
+     * Jobs and notifications that the deployment dispatches are not run.
+     */
+    private function deployApplication(ApplicationDeploymentQueue $deployment): ?string
+    {
+        Queue::fake();
+        Notification::fake();
+        Sleep::fake();
+
+        $job = new ApplicationDeploymentJob($deployment->id);
+        try {
+            $job->handle();
+        } catch (Throwable $e) {
+            $job->failed($e);
+        }
+
+        $deployment->refresh();
+        if ($deployment->status === ApplicationDeploymentStatus::FINISHED->value) {
+            return null;
+        }
+        // The last line that the user sees in the deployment log.
+        $lastLine = collect(json_decode((string) $deployment->logs, true) ?: [])->where('hidden', false)->last();
+
+        return $deployment->status.': '.trim((string) data_get($lastLine, 'output'));
+    }
+
+    private function createDatabase(Server $server): Model
+    {
+        $environment = $this->createEnvironment($server);
         $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
 
         $attributes = $this->fixture['database'];

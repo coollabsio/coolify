@@ -10,6 +10,7 @@ namespace Tests\Golden\Support;
  * - ids that model hooks generated (passed in by the adapter): <cuid:N>, N by first appearance
  * - PEM blocks (generated certificates and keys): <pem:TYPE:N>, N by first appearance per type
  * - salted password hashes: <bcrypt>, <argon2>
+ * - the build secrets hash (an HMAC with the key of the instance): COOLIFY_BUILD_SECRETS_HASH=<hash>
  * - random temporary names: /tmp/coolify-upload-<tmp>
  */
 final class GoldenNormalizer
@@ -20,6 +21,7 @@ final class GoldenNormalizer
         '/\$2[aby]\$\d\d\$[.\/A-Za-z0-9]{53}/' => '<bcrypt>',
         '/\$argon2(?:id|i|d)\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+\/]+\$[A-Za-z0-9+\/]+/' => '<argon2>',
         '/\/tmp\/coolify-upload-[A-Za-z0-9]+/' => '/tmp/coolify-upload-<tmp>',
+        '/COOLIFY_BUILD_SECRETS_HASH=[0-9a-f]{64}/' => 'COOLIFY_BUILD_SECRETS_HASH=<hash>',
     ];
 
     /**
