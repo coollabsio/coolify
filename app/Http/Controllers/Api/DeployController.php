@@ -38,7 +38,7 @@ class DeployController extends Controller
 {
     private function removeSensitiveData($deployment)
     {
-        if (request()->attributes->get('can_read_sensitive', false) === false) {
+        if (! canReadResourceSecretsFromApi($deployment->application)) {
             $deployment->makeHidden([
                 'logs',
             ]);
@@ -279,7 +279,7 @@ class DeployController extends Controller
             // Mark deployment as cancelled
             $updated = ApplicationDeploymentQueue::whereKey($deployment->getKey())
                 ->whereIn('status', $cancellableStatuses)
-                ->update(['status' => ApplicationDeploymentStatus::CANCELLED_BY_USER->value]);
+                ->update(['status' => ApplicationDeploymentStatus::CANCELLED_BY_USER->value, 'finished_at' => now()]);
 
             if ($updated !== 1) {
                 $deployment->refresh();
@@ -371,7 +371,8 @@ class DeployController extends Controller
                                         properties: [
                                             'message' => ['type' => 'string'],
                                             'resource_uuid' => ['type' => 'string'],
-                                            'deployment_uuid' => ['type' => 'string'],
+                                            'deployment_uuid' => ['type' => 'string', 'description' => 'Application deployment. Poll it with GET /deployments/{uuid}.'],
+                                            'activity_id' => ['type' => 'integer', 'description' => 'Service start. Poll it with GET /services/{uuid}/activities/{activity_id}.', 'example' => 1234],
                                         ]
                                     ),
                                 ),
@@ -491,12 +492,12 @@ class DeployController extends Controller
                 if (isset($result['status']) && $result['status'] === 429) {
                     return response()->json(['message' => $result['message']], 429)->header('Retry-After', 60);
                 }
-                ['message' => $return_message, 'deployment_uuid' => $deployment_uuid] = $result;
-                if ($deployment_uuid) {
-                    $deployments->push(['message' => $return_message, 'resource_uuid' => $uuid, 'deployment_uuid' => $deployment_uuid]);
-                } else {
-                    $deployments->push(['message' => $return_message, 'resource_uuid' => $uuid]);
-                }
+                $deployments->push(array_filter([
+                    'message' => $result['message'],
+                    'resource_uuid' => $uuid,
+                    'deployment_uuid' => $result['deployment_uuid'],
+                    'activity_id' => $result['activity_id'] ?? null,
+                ], fn ($value) => $value !== null));
             }
         }
         if ($deployments->count() > 0) {
@@ -545,8 +546,11 @@ class DeployController extends Controller
                 $message = $message->merge($return_message);
             }
             foreach ($services as $resource) {
-                ['message' => $return_message] = $this->deploy_resource($resource, $force);
-                $message = $message->merge($return_message);
+                $result = $this->deploy_resource($resource, $force);
+                if ($result['activity_id'] ?? null) {
+                    $deployments->push(['resource_uuid' => $resource->uuid, 'activity_id' => $result['activity_id']]);
+                }
+                $message = $message->merge($result['message']);
             }
             foreach ($clusterWorkloads as $workload) {
                 $result = $this->deployClusterWorkload($workload, 0, null);
@@ -642,6 +646,7 @@ class DeployController extends Controller
                     return ['message' => $result['message'], 'deployment_uuid' => null, 'status' => 429];
                 } elseif ($result['status'] === 'skipped') {
                     $message = $result['message'];
+                    $deployment_uuid = $result['deployment_uuid'];
                 } else {
                     $message = "Application {$resource->name} deployment queued.";
                     auditLog('api.deployment.triggered', [
@@ -661,13 +666,21 @@ class DeployController extends Controller
                 } catch (AuthorizationException $e) {
                     return ['message' => 'Unauthorized to deploy this service.', 'deployment_uuid' => null];
                 }
-                StartService::run($resource);
-                $message = "Service {$resource->name} started. It could take a while, be patient.";
+                if ($resource->isStarting()) {
+                    return ['message' => 'There is a deployment in progress.', 'deployment_uuid' => null];
+                }
+                $activity = StartService::run($resource, pullLatestImages: true);
                 auditLog('api.service.deployed', [
                     'service_uuid' => $resource->uuid,
                     'service_name' => $resource->name,
+                    'activity_id' => $activity->id,
                 ]);
-                break;
+
+                return [
+                    'message' => "Service {$resource->name} started. It could take a while, be patient.",
+                    'deployment_uuid' => null,
+                    'activity_id' => $activity->id,
+                ];
             default:
                 // Database resource - check authorization
                 try {
@@ -855,11 +868,14 @@ class DeployController extends Controller
                     type: 'string',
                 )
             ),
+            new OA\Parameter(name: 'page', in: 'query', description: 'Page number. page and per_page take precedence over skip and take.', required: false, schema: new OA\Schema(type: 'integer', default: 1, minimum: 1)),
+            new OA\Parameter(name: 'per_page', in: 'query', description: 'Items per page.', required: false, schema: new OA\Schema(type: 'integer', default: 10, minimum: 1, maximum: 100)),
             new OA\Parameter(
                 name: 'skip',
                 in: 'query',
-                description: 'Number of records to skip.',
+                description: 'Number of records to skip. Deprecated: use page and per_page.',
                 required: false,
+                deprecated: true,
                 schema: new OA\Schema(
                     type: 'integer',
                     minimum: 0,
@@ -869,8 +885,9 @@ class DeployController extends Controller
             new OA\Parameter(
                 name: 'take',
                 in: 'query',
-                description: 'Number of records to take.',
+                description: 'Number of records to take. Deprecated: use page and per_page.',
                 required: false,
+                deprecated: true,
                 schema: new OA\Schema(
                     type: 'integer',
                     minimum: 1,
@@ -883,12 +900,18 @@ class DeployController extends Controller
                 response: 200,
                 description: 'List application deployments by using the app uuid.',
                 content: [
-
                     new OA\MediaType(
                         mediaType: 'application/json',
                         schema: new OA\Schema(
-                            type: 'array',
-                            items: new OA\Items(ref: '#/components/schemas/Application'),
+                            type: 'object',
+                            properties: [
+                                new OA\Property(property: 'count', type: 'integer', description: 'Total number of deployments of the application.'),
+                                new OA\Property(
+                                    property: 'deployments',
+                                    type: 'array',
+                                    items: new OA\Items(ref: '#/components/schemas/ApplicationDeploymentQueue'),
+                                ),
+                            ],
                         )
                     ),
                 ]),
@@ -900,18 +923,29 @@ class DeployController extends Controller
                 response: 400,
                 ref: '#/components/responses/400',
             ),
+            new OA\Response(
+                response: 404,
+                ref: '#/components/responses/404',
+            ),
         ]
     )]
     public function get_application_deployments(Request $request)
     {
-        $request->validate([
+        // page and per_page take precedence, so skip and take are validated only when neither is given.
+        $usesPages = $request->filled('page') || $request->filled('per_page');
+        $request->validate($usesPages ? apiPaginationRules() : [
             'skip' => ['nullable', 'integer', 'min:0'],
             'take' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $app_uuid = $request->route('uuid', null);
-        $skip = $request->get('skip', 0);
-        $take = $request->get('take', 10);
+        if ($usesPages) {
+            $take = (int) ($request->query('per_page') ?: 10);
+            $skip = ((int) ($request->query('page') ?: 1) - 1) * $take;
+        } else {
+            $skip = (int) ($request->query('skip') ?: 0);
+            $take = (int) ($request->query('take') ?: 10);
+        }
 
         $teamId = getTeamIdFromToken();
         if (is_null($teamId)) {
@@ -931,7 +965,7 @@ class DeployController extends Controller
         $this->authorize('view', $application);
 
         $deployments = $application->deployments($skip, $take);
-        if ($request->attributes->get('can_read_sensitive', false) === true) {
+        if (canReadResourceSecretsFromApi($application)) {
             $deployments['deployments']->each->makeVisible(['logs']);
         }
 

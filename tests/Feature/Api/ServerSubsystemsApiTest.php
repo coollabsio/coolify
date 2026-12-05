@@ -242,7 +242,7 @@ describe('Log drains API', function () {
 
     test('PATCH lets a write and deploy token enable the custom log drain with its saved config', function () {
         Queue::fake();
-        $this->server->settings->update(['logdrain_config' => ['custom' => ['config' => "[OUTPUT]\n    Name stdout"]]]);
+        $this->server->settings->update(['logdrain_config' => ['custom' => ['config' => "[INPUT]\n    Name forward\n[OUTPUT]\n    Name stdout"]]]);
         $deployToken = $this->user->createToken('server-subsystems-deploy', ['write', 'deploy'])->plainTextToken;
 
         $this->withHeaders([
@@ -251,7 +251,7 @@ describe('Log drains API', function () {
         ])
             ->patchJson("/api/v1/servers/{$this->server->uuid}/log-drains", [
                 'is_logdrain_custom_enabled' => true,
-                'logdrain_custom_config' => "[OUTPUT]\n    Name stdout",
+                'logdrain_custom_config' => "[INPUT]\n    Name forward\n[OUTPUT]\n    Name stdout",
             ])
             ->assertOk();
 
@@ -267,11 +267,11 @@ describe('Log drains API', function () {
             'Accept' => 'application/json',
         ])
             ->patchJson("/api/v1/servers/{$this->server->uuid}/log-drains", [
-                'logdrain_custom_config' => "[OUTPUT]\n    Name stdout",
+                'logdrain_custom_config' => "[INPUT]\n    Name forward\n[OUTPUT]\n    Name stdout",
             ])
             ->assertOk();
 
-        expect($this->server->settings->fresh()->logDrainConfig(LogDrainType::Custom)['config'])->toBe("[OUTPUT]\n    Name stdout");
+        expect($this->server->settings->fresh()->logDrainConfig(LogDrainType::Custom)['config'])->toBe("[INPUT]\n    Name forward\n[OUTPUT]\n    Name stdout");
     });
 
     test('PATCH enables the Amazon CloudWatch Logs drain', function () {
@@ -431,6 +431,32 @@ describe('Sentinel API', function () {
             ->toHaveCount(1);
     })->with(['anonymized', 'off']);
 
+    test('PATCH turns on Sentinel pull mode and restarts Sentinel', function () {
+        Queue::fake();
+
+        $this->withHeaders(serverSubsystemsHeaders())
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", [
+                'is_sentinel_pull_enabled' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('is_sentinel_pull_enabled', true);
+
+        expect($this->server->settings->fresh()->is_sentinel_pull_enabled)->toBeTrue();
+        expect(Queue::pushed(JobDecorator::class, fn (JobDecorator $job): bool => $job->getAction() instanceof StartSentinel))
+            ->toHaveCount(1);
+    });
+
+    test('PATCH rejects a pull mode that is not a boolean', function () {
+        $this->withHeaders(serverSubsystemsHeaders())
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", [
+                'is_sentinel_pull_enabled' => 'sometimes',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('is_sentinel_pull_enabled');
+
+        expect($this->server->settings->fresh()->is_sentinel_pull_enabled)->toBeFalse();
+    });
+
     test('PATCH rejects an unknown client IP mode', function () {
         $this->withHeaders(serverSubsystemsHeaders())
             ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", [
@@ -441,6 +467,46 @@ describe('Sentinel API', function () {
 
         expect($this->server->settings->fresh()->traffic_ip_mode->value)->toBe('full');
     });
+
+    test('PATCH updates the container log archive settings and restarts Sentinel', function () {
+        Queue::fake();
+
+        $this->withHeaders(serverSubsystemsHeaders())
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", [
+                'is_container_log_archive_enabled' => true,
+                'log_archive_max_file_mb' => 20,
+                'log_archive_max_total_mb' => 2048,
+                'log_archive_retention_days' => 14,
+            ])
+            ->assertOk()
+            ->assertJsonPath('is_container_log_archive_enabled', true)
+            ->assertJsonPath('log_archive_max_file_mb', 20)
+            ->assertJsonPath('log_archive_max_total_mb', 2048)
+            ->assertJsonPath('log_archive_retention_days', 14);
+
+        expect(StartSentinel::sentinelLogArchiveEnvironment($this->server->fresh()))->toBe([
+            'LOG_ARCHIVE_ENABLED' => 'true',
+            'LOG_ARCHIVE_MAX_FILE_MB' => '20',
+            'LOG_ARCHIVE_MAX_TOTAL_MB' => '2048',
+            'LOG_ARCHIVE_RETENTION_DAYS' => '14',
+        ]);
+        expect(Queue::pushed(JobDecorator::class, fn (JobDecorator $job): bool => $job->getAction() instanceof StartSentinel))
+            ->toHaveCount(1);
+    });
+
+    test('PATCH rejects container log archive limits out of range', function (string $field, int $value) {
+        $this->withHeaders(serverSubsystemsHeaders())
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", [$field => $value])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors($field);
+    })->with([
+        ['log_archive_max_file_mb', 0],
+        ['log_archive_max_file_mb', 1025],
+        ['log_archive_max_total_mb', 0],
+        ['log_archive_max_total_mb', 102401],
+        ['log_archive_retention_days', 0],
+        ['log_archive_retention_days', 366],
+    ]);
 
     test('PATCH rejects disabling mandatory Sentinel', function () {
         $this->withHeaders(serverSubsystemsHeaders())

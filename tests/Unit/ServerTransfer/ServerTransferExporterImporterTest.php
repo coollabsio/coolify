@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\LoadBalancerStrategy;
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
@@ -42,6 +43,7 @@ use App\Services\ServerTransfer\ServerTransferImporter;
 use App\Services\ServerTransfer\TransferFinishChecklist;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -383,6 +385,37 @@ test('an imported Compose app keeps the image overrides of its security updates'
     expect(Application::where('uuid', $applicationUuid)->firstOrFail()->docker_compose_image_overrides)->toBe($overrides);
 });
 
+test('an imported application keeps its replicas', function () {
+    $this->application->forceFill(['replicas' => 3])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    $applicationUuid = $this->application->uuid;
+    removeTransferSourceResources($this);
+
+    $this->importer->import($bundle, teamId: Team::factory()->create()->id);
+
+    expect(Application::where('uuid', $applicationUuid)->firstOrFail()->replicas)->toBe(3);
+});
+
+test('an imported application keeps its load balancer', function () {
+    $this->application->forceFill([
+        'load_balancer_strategy' => LoadBalancerStrategy::LeastConnections,
+        'is_sticky_session_enabled' => true,
+        'sticky_session_cookie_name' => 'app_replica',
+        'sticky_session_max_age' => 86400,
+    ])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    $applicationUuid = $this->application->uuid;
+    removeTransferSourceResources($this);
+
+    $this->importer->import($bundle, teamId: Team::factory()->create()->id);
+
+    $application = Application::where('uuid', $applicationUuid)->firstOrFail();
+    expect($application->load_balancer_strategy)->toBe(LoadBalancerStrategy::LeastConnections)
+        ->and($application->is_sticky_session_enabled)->toBeTrue()
+        ->and($application->sticky_session_cookie_name)->toBe('app_replica')
+        ->and($application->sticky_session_max_age)->toBe(86400);
+});
+
 test('a static application keeps the port that the user set after turning on static', function () {
     $this->application->settings->forceFill(['is_static' => true])->save();
     $this->application->refresh()->forceFill(['ports_exposes' => '8080'])->saveQuietly();
@@ -414,6 +447,19 @@ test('a swarm server gets only the destinations of the bundle', function () {
     $server = Server::where('uuid', $serverUuid)->firstOrFail();
     expect($server->standaloneDockers()->count())->toBe(0)
         ->and($server->swarmDockers()->pluck('network')->all())->toBe(['swarm-overlay']);
+});
+
+test('the public IPs of the server move with it', function () {
+    $this->server->settings->forceFill(['public_ipv4' => '95.217.1.10', 'public_ipv6' => '2a01:4f8::10'])->saveQuietly();
+    $bundle = $this->exporter->export($this->server->fresh());
+    $serverUuid = $this->server->uuid;
+    removeTransferSourceResources($this);
+
+    $this->importer->import($bundle, teamId: Team::factory()->create()->id);
+
+    expect(Server::where('uuid', $serverUuid)->firstOrFail()->settings)
+        ->public_ipv4->toBe('95.217.1.10')
+        ->public_ipv6->toBe('2a01:4f8::10');
 });
 
 test('variables with a legacy key that new variables cannot use move unchanged', function () {
@@ -685,6 +731,7 @@ test('system-wide github apps are not exported and re-link on import by uuid', f
         'team_id' => $this->team->id,
         'app_id' => 12345,
         'installation_id' => 67890,
+        'installation_account' => 'acme-installation',
         'client_id' => 'Iv1.test',
         'client_secret' => 'secret',
         'webhook_secret' => 'hook',
@@ -758,6 +805,7 @@ test('system-wide github apps are not exported and re-link on import by uuid', f
         ->and($importedSystem->source_id)->toBe($targetSystemWide->id)
         ->and($importedTeam->source_id)->toBe($importedGhTeam->id)
         ->and($importedGhTeam->is_system_wide)->toBeFalse()
+        ->and($importedGhTeam->installation_account)->toBe('acme-installation')
         ->and(GithubApp::where('is_system_wide', true)->where('uuid', 'system-github-public')->count())->toBe(1);
 });
 
@@ -769,6 +817,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         'human_name' => 'Whoami',
         'description' => 'demo nested app',
         'fqdn' => 'https://whoami.example.com',
+        'domain_endpoints' => ['https://whoami.example.com' => 'web'],
         'ports' => '80:80',
         'exposes' => '80',
         'image' => 'traefik/whoami:latest',
@@ -814,6 +863,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
             'mount_path' => '/app/config.json',
             'content' => '{"nested":true}',
             'is_directory' => false,
+            'compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
             'resource_type' => $serviceApp->getMorphClass(),
             'resource_id' => $serviceApp->id,
         ]);
@@ -990,6 +1040,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
     $importedSvcApp = ServiceApplication::where('uuid', 'svc-app-whoami')->first();
     expect($importedSvcApp)->not->toBeNull()
         ->and($importedSvcApp->ports)->toBe('80:80')
+        ->and($importedSvcApp->domain_endpoints)->toBe(['https://whoami.example.com' => 'web'])
         ->and($importedSvcApp->exposes)->toBe('80')
         ->and((bool) $importedSvcApp->is_gzip_enabled)->toBeFalse()
         ->and((bool) $importedSvcApp->is_stripprefix_enabled)->toBeFalse()
@@ -997,7 +1048,8 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($importedSvcApp->environment_variables()->where('key', 'WHOAMI_NAME')->first()?->value)->toBe('nested-secret')
         ->and($importedSvcApp->persistentStorages)->toHaveCount(1)
         ->and($importedSvcApp->fileStorages)->toHaveCount(1)
-        ->and($importedSvcApp->fileStorages->first()->content)->toBe('{"nested":true}');
+        ->and($importedSvcApp->fileStorages->first()->content)->toBe('{"nested":true}')
+        ->and($importedSvcApp->fileStorages->first()->compose_status)->toBe(LocalFileVolume::COMPOSE_STATUS_DETACHED);
 
     $importedSvcDb = ServiceDatabase::where('uuid', 'svc-db-postgres')->first();
     expect($importedSvcDb)->not->toBeNull()
@@ -1231,6 +1283,35 @@ test('transfer keeps the legacy escaping flag and treats old exports as legacy',
         ->and($this->application->environment_variables()->where('key', 'OLD_EXPORT_VAR')->first()->uses_legacy_escaping)->toBeTrue();
 });
 
+test('transfer keeps the expected healthcheck response text only from a bundle that checks it', function (bool $exportedFlag, ?string $expected) {
+    $this->application->forceFill(['health_check_response_text' => 'OK'])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    $app = &$bundle['projects'][0]['environments'][0]['applications'][0];
+    expect($app['checks_health_check_response_text'])->toBeTrue();
+    if (! $exportedFlag) {
+        // A bundle from a Coolify version whose healthcheck did not check the text.
+        unset($app['checks_health_check_response_text']);
+    }
+    unset($app);
+    $originalAppUuid = $this->application->uuid;
+
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+    Tag::query()->delete();
+    ScheduledDatabaseBackup::query()->delete();
+    ScheduledTask::query()->delete();
+    $this->privateKey->delete();
+
+    $this->importer->import($bundle, teamId: $this->team->id, dryRun: false, preserveUuids: true, adoptMode: true);
+
+    expect(Application::where('uuid', $originalAppUuid)->sole()->health_check_response_text)->toBe($expected);
+})->with([
+    'current bundle' => [true, 'OK'],
+    'bundle without the flag' => [false, null],
+]);
+
 test('transfer keeps whether a volume ignores the Compose driver options', function (?bool $exported, bool $expected) {
     LocalPersistentVolume::query()->update(['ignores_compose_driver_options' => (bool) $exported]);
     $bundle = $this->exporter->export($this->server);
@@ -1261,10 +1342,29 @@ test('transfer keeps whether a volume ignores the Compose driver options', funct
     'bundle without the flag' => [null, true],
 ]);
 
+test('transfer keeps whether a volume is an existing Docker volume', function () {
+    LocalPersistentVolume::query()->where('resource_id', $this->application->id)->update(['is_external' => true]);
+    $bundle = $this->exporter->export($this->server);
+    $originalAppUuid = $this->application->uuid;
+
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+    Tag::query()->delete();
+    ScheduledDatabaseBackup::query()->delete();
+    ScheduledTask::query()->delete();
+    $this->privateKey->delete();
+
+    $this->importer->import($bundle, teamId: $this->team->id, dryRun: false, preserveUuids: true, adoptMode: true);
+
+    expect(Application::where('uuid', $originalAppUuid)->sole()->persistentStorages()->sole()->is_external)->toBeTrue();
+});
+
 test('transfer keeps the link between an application volume and its sqlite database', function () {
     $sqlite = StandaloneSqlite::create([
         'name' => 'app-sqlite',
-        'image' => 'peakimages/sqlite:3.54.1-v0.2.0',
+        'image' => 'peakimages/sqlite:3.54.1-v0.4.0',
         'environment_id' => $this->environment->id,
         'destination_id' => $this->destination->id,
         'destination_type' => $this->destination->getMorphClass(),
@@ -1301,7 +1401,7 @@ test('transfer keeps the link between an application volume and its sqlite datab
         ->and($importedSqlite->persistentStorages()->sole()->isSharedWithAnotherResource())->toBeTrue();
 });
 
-test('secret manager links of applications and databases move with their integration token', function () {
+test('all named secret manager links of applications and databases move with their integration token', function () {
     $token = IntegrationToken::factory()->create([
         'team_id' => $this->team->id,
         'provider' => 'vault',
@@ -1309,6 +1409,7 @@ test('secret manager links of applications and databases move with their integra
         'capabilities' => ['secrets'],
     ]);
     $this->application->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['mount' => 'secret', 'path' => 'app']]);
+    $this->application->secretManagerLinks()->create(['name' => 'urls', 'integration_token_id' => $token->id, 'settings' => ['mount' => 'secret', 'path' => 'urls']]);
     $this->database->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['mount' => 'kv', 'path' => 'db']]);
 
     $bundle = $this->exporter->export($this->server);
@@ -1316,7 +1417,8 @@ test('secret manager links of applications and databases move with their integra
     expect(collect($bundle['warnings'])->filter(fn (string $warning) => str_contains($warning, 'secret manager')))->toBeEmpty()
         ->and($bundle['integration_tokens'])->toHaveCount(1)
         ->and($bundle['integration_tokens'][0]['token'])->toBe('vault-root-token')
-        ->and(data_get($bundle, 'projects.0.environments.0.databases.0.secret_manager_link.integration_token_uuid'))->toBe($token->uuid);
+        ->and(data_get($bundle, 'projects.0.environments.0.databases.0.secret_manager_links.0.integration_token_uuid'))->toBe($token->uuid)
+        ->and(data_get($bundle, 'projects.0.environments.0.applications.0.secret_manager_links.*.name'))->toBe(['default', 'urls']);
 
     $this->service->forceDelete();
     $this->application->forceDelete();
@@ -1328,6 +1430,11 @@ test('secret manager links of applications and databases move with their integra
     $this->privateKey->delete();
     $token->delete();
 
+    // Bundles of older instances have one `secret_manager_link` per resource.
+    $databaseLinks = data_get($bundle, 'projects.0.environments.0.databases.0.secret_manager_links');
+    data_set($bundle, 'projects.0.environments.0.databases.0.secret_manager_link', Arr::except($databaseLinks[0], 'name'));
+    Arr::forget($bundle, 'projects.0.environments.0.databases.0.secret_manager_links');
+
     $this->importer->import($bundle, teamId: $this->team->id, dryRun: false, preserveUuids: true, adoptMode: true);
 
     $imported = IntegrationToken::where('uuid', $token->uuid)->where('team_id', $this->team->id)->firstOrFail();
@@ -1336,6 +1443,9 @@ test('secret manager links of applications and databases move with their integra
     expect($imported->token)->toBe('vault-root-token')
         ->and($application->secretManagerLink->integration_token_id)->toBe($imported->id)
         ->and($application->secretManagerLink->settings)->toBe(['mount' => 'secret', 'path' => 'app'])
+        ->and($application->secretManagerLinkNamed('urls')->first()?->integration_token_id)->toBe($imported->id)
+        ->and($application->secretManagerLinkNamed('urls')->first()?->settings)->toBe(['mount' => 'secret', 'path' => 'urls'])
+        ->and($application->secretManagerLinks()->count())->toBe(2)
         ->and($database->secretManagerLink->integration_token_id)->toBe($imported->id)
         ->and($database->secretManagerLink->settings)->toBe(['mount' => 'kv', 'path' => 'db']);
 });
@@ -1376,6 +1486,21 @@ test('transfer keeps the Traefik certificate resolver of applications and servic
 
     expect(Application::where('uuid', $originalAppUuid)->firstOrFail()->settings->traefik_certificate_resolver)->toBe('none')
         ->and(ServiceApplication::where('uuid', 'svc-app-resolver')->firstOrFail()->traefik_certificate_resolver)->toBe('cloudflare');
+});
+
+test('transfer keeps the build secrets setting and the dismissed recommendations of an application', function () {
+    $this->application->settings->update([
+        'use_build_secrets' => false,
+        'dismissed_recommendations' => ['use-build-secrets'],
+    ]);
+    $bundle = $this->exporter->export($this->server->fresh());
+
+    removeTransferSourceResources($this);
+    $this->importer->import($bundle, teamId: Team::factory()->create()->id);
+
+    $settings = Application::where('uuid', $this->application->uuid)->sole()->settings;
+    expect($settings->use_build_secrets)->toBeFalse()
+        ->and($settings->dismissed_recommendations)->toBe(['use-build-secrets']);
 });
 
 test('transfer keeps the cloud provider instance id of the server', function () {
@@ -1455,7 +1580,7 @@ test('export refuses credentials of another team', function () {
         ->toThrow(RuntimeException::class, 'does not belong to the server team');
 });
 
-test('transfer keeps maintenance mode, the server error page and swarm cluster, environment variable flags, the Coolify default variables switch, and the production values in previews switch and copies', function () {
+test('transfer keeps maintenance mode, the server error page and swarm cluster, environment variable flags and Compose service scope, the Coolify default variables switch, and the production values in previews switch and copies', function () {
     $this->application->forceFill(['is_maintenance_enabled' => true, 'maintenance_page' => '<h1>App down</h1>'])->saveQuietly();
     $this->service->forceFill(['is_maintenance_enabled' => true, 'maintenance_page' => '<h1>Service down</h1>', 'include_coolify_default_variables' => false])->saveQuietly();
     $this->application->settings->forceFill(['include_coolify_default_variables' => false, 'use_production_values_in_previews' => false])->saveQuietly();
@@ -1467,6 +1592,7 @@ test('transfer keeps maintenance mode, the server error page and swarm cluster, 
             'key' => 'COMPOSE_NULL',
             'value' => null,
             'preserve_compose_null' => true,
+            'compose_services' => ['web', 'worker'],
             'version' => '4.0.0-beta.400',
             'resourceable_type' => Application::class,
             'resourceable_id' => $this->application->id,
@@ -1510,6 +1636,7 @@ test('transfer keeps maintenance mode, the server error page and swarm cluster, 
         ->and($server->proxy_error_page)->toBe('<h1>Proxy error</h1>')
         ->and((int) $server->swarm_cluster)->toBe(7)
         ->and($variable->preserve_compose_null)->toBeTrue()
+        ->and($variable->compose_services)->toBe(['web', 'worker'])
         ->and($variable->value)->toBeNull()
         ->and($variable->version)->toBe('4.0.0-beta.400')
         ->and($application->environment_variables_preview()->where('key', 'COPIED_SECRET')->sole()->is_production_value_copy)->toBeTrue()
@@ -2001,6 +2128,14 @@ test('the checklist asks to move manual webhooks of git applications without a p
         ->toContain('{target_url}/webhooks/source/gitea/events/manual');
 });
 
+test('the checklist asks to link the environment again when only a database or service is managed by coolify.json', function () {
+    $this->service->forceFill(['config_key' => 'cache'])->saveQuietly();
+
+    $checklist = implode("\n", $this->exporter->export($this->server)['post_transfer_checklist']);
+
+    expect($checklist)->toContain('Some resources were managed by coolify.json.');
+});
+
 test('the checklist does not ask about manual webhooks for an application that deploys through a private GitHub App', function () {
     $githubApp = GithubApp::create([
         'name' => 'private-app', 'api_url' => 'https://api.github.com', 'html_url' => 'https://github.com',
@@ -2427,6 +2562,7 @@ test('the image scanner limits move with the server', function () {
         'image_scan_grype_timeout' => 1200,
         'image_scan_cpus' => 2.0,
         'image_scan_memory_mb' => 4096,
+        'image_rescan_days' => 14,
     ])->saveQuietly();
 
     $bundle = $this->exporter->export($this->server);
@@ -2441,5 +2577,63 @@ test('the image scanner limits move with the server', function () {
     expect($settings->image_scan_syft_timeout)->toBe(1800)
         ->and($settings->image_scan_grype_timeout)->toBe(1200)
         ->and($settings->image_scan_cpus)->toBe(2.0)
-        ->and($settings->image_scan_memory_mb)->toBe(4096);
+        ->and($settings->image_scan_memory_mb)->toBe(4096)
+        ->and($settings->image_rescan_days)->toBe(14);
 });
+
+test('transfer keeps the fork pull request approval state of previews and the approval setting', function () {
+    $this->application->settings->forceFill(['is_pr_deployments_public_approval_required' => false])->save();
+
+    $preview = new ApplicationPreview;
+    $preview->forceFill([
+        'application_id' => $this->application->id,
+        'pull_request_id' => 9,
+        'pull_request_html_url' => 'https://github.com/example/app/pull/9',
+        'fqdn' => 'https://pr-9.app.example.com',
+        'is_fork_pull_request' => true,
+        'pending_approval_commit' => 'b2c3d4e5f6',
+        'approved_commit' => 'a1b2c3d4e5',
+        'approved_at' => '2031-02-03 04:05:06',
+    ]);
+    $preview->uuid = 'preview-pr-9';
+    $preview->saveQuietly();
+
+    $bundle = $this->exporter->export($this->server);
+
+    ApplicationPreview::withoutEvents(fn () => ApplicationPreview::withTrashed()->get()->each->forceDelete());
+    DB::table('scheduled_volume_backups')->delete();
+    DB::table('scheduled_database_backups')->delete();
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+
+    $this->importer->import($bundle, teamId: $this->team->id, preserveUuids: false, adoptMode: false);
+
+    $application = Application::where('name', 'my-app')->sole();
+    $importedPreview = $application->previews()->sole();
+    expect($application->settings->is_pr_deployments_public_approval_required)->toBeFalse()
+        ->and($importedPreview->is_fork_pull_request)->toBeTrue()
+        ->and($importedPreview->pending_approval_commit)->toBe('b2c3d4e5f6')
+        ->and($importedPreview->approved_commit)->toBe('a1b2c3d4e5')
+        ->and($importedPreview->approved_at->toDateTimeString())->toBe('2031-02-03 04:05:06');
+});
+
+test('an imported server keeps the status for unknown hosts, and a bundle without it gets the legacy status', function (?array $proxy, int $expected) {
+    $bundle = $this->exporter->export($this->server);
+    $bundle['server']['proxy'] = $proxy;
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+
+    $result = $this->importer->import($bundle, teamId: $this->team->id);
+
+    expect(Server::where('uuid', $result['server_uuid'])->first()->proxy->get('unknown_host_status'))->toBe($expected);
+})->with([
+    'no proxy' => [null, Server::LEGACY_UNKNOWN_HOST_STATUS],
+    'empty proxy' => [[], Server::LEGACY_UNKNOWN_HOST_STATUS],
+    'proxy without the status' => [['type' => 'TRAEFIK'], Server::LEGACY_UNKNOWN_HOST_STATUS],
+    'explicit 404' => [['type' => 'TRAEFIK', 'unknown_host_status' => 404], 404],
+    'explicit 503' => [['type' => 'TRAEFIK', 'unknown_host_status' => 503], 503],
+]);

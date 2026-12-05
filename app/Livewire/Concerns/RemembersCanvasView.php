@@ -13,7 +13,7 @@ use Livewire\Attributes\Renderless;
  */
 trait RemembersCanvasView
 {
-    private const array CANVAS_VIEW_PAGES = ['servers', 'server_resources', 'projects', 'project', 'environment', 'tags', 'team_variables', 'project_variables', 'environment_variables', 'server_variables', 'dashboard', 'dashboard_projects', 'dashboard_servers'];
+    private const array CANVAS_VIEW_PAGES = ['servers', 'server_resources', 'projects', 'project', 'environment', 'tags', 'team_variables', 'project_variables', 'environment_variables', 'server_variables', 'dashboard', 'dashboard_servers'];
 
     private const array LIST_VIEWS = ['table', 'grid', 'list'];
 

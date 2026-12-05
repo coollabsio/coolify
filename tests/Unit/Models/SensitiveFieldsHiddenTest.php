@@ -9,6 +9,7 @@ use App\Models\EmailNotificationSettings;
 use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
 use App\Models\LocalFileVolume;
+use App\Models\NtfyNotificationSettings;
 use App\Models\OauthSetting;
 use App\Models\PrivateKey;
 use App\Models\PushoverNotificationSettings;
@@ -20,6 +21,7 @@ use App\Models\SlackNotificationSettings;
 use App\Models\SslCertificate;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -163,6 +165,12 @@ describe('Sensitive model fields are hidden by default', function () {
         expect($hidden)->toContain('pushover_user_key', 'pushover_api_token');
     });
 
+    test('NtfyNotificationSettings hides server, topic, and credentials', function () {
+        $hidden = (new NtfyNotificationSettings)->getHidden();
+
+        expect($hidden)->toContain('ntfy_url', 'ntfy_topic', 'ntfy_token', 'ntfy_username', 'ntfy_password');
+    });
+
     test('TelegramNotificationSettings hides bot, chat, and thread identifiers', function () {
         $hidden = (new TelegramNotificationSettings)->getHidden();
 
@@ -254,6 +262,17 @@ describe('Sensitive model fields are hidden by default', function () {
 
         expect($hidden)->toContain(
             'clickhouse_admin_password',
+            'internal_db_url',
+            'external_db_url',
+        );
+    });
+
+    test('StandaloneInfluxdb hides password, admin token, and db urls', function () {
+        $hidden = (new StandaloneInfluxdb)->getHidden();
+
+        expect($hidden)->toContain(
+            'influxdb_admin_password',
+            'influxdb_admin_token',
             'internal_db_url',
             'external_db_url',
         );

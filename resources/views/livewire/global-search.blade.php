@@ -286,7 +286,7 @@
                 'new private github', 'new private gh', 'new private deploy', 'new deploy key',
                 'new dockerfile', 'new docker compose', 'new compose', 'new docker image', 'new image',
                 'new postgresql', 'new postgres', 'new mysql', 'new mariadb',
-                'new redis', 'new valkey', 'new keydb', 'new dragonfly', 'new mongodb', 'new mongo', 'new clickhouse', 'new sqlite'
+                'new redis', 'new valkey', 'new keydb', 'new dragonfly', 'new mongodb', 'new mongo', 'new clickhouse', 'new influxdb', 'new influx', 'new sqlite'
             ];
             if (this.scope === 'global' && exactMatchCommands.includes(trimmed)) {
                 const matchingItem = this.creatableItems.find(item => {
@@ -798,6 +798,12 @@
                                                         <span class="command-palette-arch-badge"
                                                             title="This service only supports ARM64/aarch64 architecture">
                                                             ARM only
+                                                        </span>
+                                                    </template>
+                                                    <template x-if="item.outdated">
+                                                        <span class="command-palette-arch-badge"
+                                                            title="The image of this service has not been updated in the last 2 months">
+                                                            Outdated
                                                         </span>
                                                     </template>
                                                     <span class="command-palette-quickcommand"

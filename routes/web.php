@@ -36,11 +36,15 @@ use App\Livewire\Boarding\Index as BoardingIndex;
 use App\Livewire\Dashboard;
 use App\Livewire\Dashboard\Canvas as DashboardCanvas;
 use App\Livewire\DeployCanvas;
+use App\Livewire\Deployments\Index as DeploymentsIndex;
 use App\Livewire\Destination\Index as DestinationIndex;
 use App\Livewire\Destination\Resources as DestinationResources;
 use App\Livewire\Destination\Show as DestinationShow;
 use App\Livewire\Dev\LivewireRequestFailurePreview;
+use App\Livewire\Fleet\Backups as FleetBackups;
 use App\Livewire\Fleet\Metrics as FleetMetrics;
+use App\Livewire\Fleet\Security as FleetSecurity;
+use App\Livewire\Fleet\Usage as FleetUsage;
 use App\Livewire\ForcePasswordReset;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Livewire\ImageScan\InstanceImageScanning;
@@ -55,6 +59,7 @@ use App\Livewire\Node\Show as NodeShow;
 use App\Livewire\NodeCluster\Show as NodeClusterShow;
 use App\Livewire\Notifications\Discord as NotificationDiscord;
 use App\Livewire\Notifications\Email as NotificationEmail;
+use App\Livewire\Notifications\Ntfy as NotificationNtfy;
 use App\Livewire\Notifications\Pushover as NotificationPushover;
 use App\Livewire\Notifications\Slack as NotificationSlack;
 use App\Livewire\Notifications\Telegram as NotificationTelegram;
@@ -69,11 +74,11 @@ use App\Livewire\Project\Application\Deployment\Show as DeploymentShow;
 use App\Livewire\Project\CloneMe as ProjectCloneMe;
 use App\Livewire\Project\ClusterApplication\Show as ClusterApplicationShow;
 use App\Livewire\Project\ClusterStack\Show as ClusterStackShow;
-use App\Livewire\Project\Database\Backup\Execution as DatabaseBackupExecution;
 use App\Livewire\Project\Database\Backup\Index as DatabaseBackupIndex;
 use App\Livewire\Project\Database\Configuration as DatabaseConfiguration;
 use App\Livewire\Project\Edit as ProjectEdit;
 use App\Livewire\Project\EnvironmentCanvas;
+use App\Livewire\Project\EnvironmentConfiguration;
 use App\Livewire\Project\EnvironmentEdit;
 use App\Livewire\Project\Index as ProjectIndex;
 use App\Livewire\Project\ProjectCanvas;
@@ -175,8 +180,11 @@ Route::post('/forgot-password', [Controller::class, 'forgot_password'])->name('p
 Route::get('/realtime', [Controller::class, 'realtime_test'])->middleware('auth');
 Route::get('/verify', [Controller::class, 'verify'])->middleware('auth')->name('verify.email');
 Route::get('/email/verify/{id}/{hash}', [Controller::class, 'email_verify'])->middleware(['auth'])->name('verify.verify');
-Route::get('/auth/link', [Controller::class, 'link'])->name('auth.link');
-Route::post('/auth/link', [Controller::class, 'acceptLink'])->middleware('throttle:magic-link')->name('auth.link.accept');
+// The invitation link acts for the invited user, so the state of a logged-in user must not redirect it.
+Route::withoutMiddleware([CheckForcePasswordReset::class, DecideWhatToDoWithUser::class, RequireTeamTwoFactor::class])->group(function () {
+    Route::get('/auth/link', [Controller::class, 'link'])->name('auth.link');
+    Route::post('/auth/link', [Controller::class, 'acceptLink'])->middleware('throttle:magic-link')->name('auth.link.accept');
+});
 
 Route::get('/auth/{provider}/redirect', [OauthController::class, 'redirect'])->name('auth.redirect');
 Route::get('/auth/{provider}/callback', [OauthController::class, 'callback'])->name('auth.callback');
@@ -230,12 +238,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('two-factor.required.switch-team');
 
     Route::get('/', Dashboard::class)->name('dashboard');
-    // Members limited to some projects see the resources they have access to.
-    Route::get('/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    // The tabs of the dashboard (App\Services\Dashboard\CheckProviders). Members limited to some projects see the
+    // resources they have access to.
+    Route::get('/dashboard/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    Route::get('/dashboard/backups', FleetBackups::class)->name('backups');
+    // The tabs were top-level pages before. Route::redirect() drops the query string, which holds the filters.
+    foreach (['security', 'vulnerabilities', 'backups'] as $dashboardTab) {
+        Route::get("/{$dashboardTab}", fn (Request $request) => redirect()->to(
+            '/dashboard/'.$dashboardTab.($request->getQueryString() ? '?'.$request->getQueryString() : ''),
+            301,
+        ));
+    }
     Route::middleware('access.team-wide')->group(function () {
         Route::get('/dashboard/canvas', DashboardCanvas::class)->name('dashboard.canvas');
         Route::get('/analytics', Analytics::class)->name('analytics');
+        Route::get('/deployments', DeploymentsIndex::class)->name('deployments.index');
         Route::get('/metrics', FleetMetrics::class)->name('metrics');
+        Route::get('/dashboard/usage', FleetUsage::class)->name('usage');
+        // Admins and owners only; the page checks the role.
+        Route::get('/dashboard/security', FleetSecurity::class)->name('security');
         Route::get('/canvas', DeployCanvas::class)->name('deploy-canvas');
         Route::get('/canvas/tags', TagsCanvas::class)->name('tags.canvas');
     });
@@ -291,6 +312,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/databases/mongodb', [DatabasesController::class, 'create_database_mongodb'])->middleware(['api.ability:write']);
         Route::post('/databases/redis', [DatabasesController::class, 'create_database_redis'])->middleware(['api.ability:write']);
         Route::post('/databases/clickhouse', [DatabasesController::class, 'create_database_clickhouse'])->middleware(['api.ability:write']);
+        Route::post('/databases/influxdb', [DatabasesController::class, 'create_database_influxdb'])->middleware(['api.ability:write']);
         Route::post('/databases/dragonfly', [DatabasesController::class, 'create_database_dragonfly'])->middleware(['api.ability:write']);
         Route::post('/databases/keydb', [DatabasesController::class, 'create_database_keydb'])->middleware(['api.ability:write']);
         Route::post('/deploy', [DeployController::class, 'deploy'])->middleware(['api.ability:deploy']);
@@ -336,6 +358,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/slack', NotificationSlack::class)->name('notifications.slack');
         Route::get('/pushover', NotificationPushover::class)->name('notifications.pushover');
         Route::get('/webhook', NotificationWebhook::class)->name('notifications.webhook');
+        Route::get('/ntfy', NotificationNtfy::class)->name('notifications.ntfy');
     });
 
     Route::prefix('storages')->middleware('access.team-wide')->group(function () {
@@ -489,6 +512,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/clone', ProjectCloneMe::class)->name('project.clone-me')->middleware('can.create.resources');
         Route::get('/new', ResourceCreate::class)->name('project.resource.create')->middleware('can.create.resources');
         Route::get('/edit', EnvironmentEdit::class)->name('project.environment.edit')->middleware('can.update.resource');
+        Route::get('/configuration', EnvironmentConfiguration::class)->name('project.environment.configuration');
         Route::get('/canvas', EnvironmentCanvas::class)->name('project.environment.canvas');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}')->group(function () {
@@ -507,7 +531,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/backups/{backup_uuid}/executions', ApplicationBackupShow::class)->name('project.application.backup.executions');
         Route::get('/backups/{backup_uuid}/danger', ApplicationBackupShow::class)->name('project.application.backup.danger');
         Route::get('/source', ApplicationConfiguration::class)->name('project.application.source');
-        Route::get('/servers', ApplicationConfiguration::class)->name('project.application.servers');
+        Route::get('/scaling', ApplicationConfiguration::class)->name('project.application.scaling');
+        Route::redirect('/servers', '/project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}/scaling');
         Route::get('/scheduled-tasks', ApplicationConfiguration::class)->name('project.application.scheduled-tasks.show');
         Route::get('/webhooks', ApplicationConfiguration::class)->name('project.application.webhooks');
         Route::get('/preview-deployments', ApplicationConfiguration::class)->name('project.application.preview-deployments');
@@ -551,12 +576,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/terminal', ExecuteContainerCommand::class)->name('project.database.command')->middleware('can.access.terminal');
         Route::get('/files', FileBrowser::class)->name('project.database.files')->middleware('can.access.terminal');
         Route::get('/backups', DatabaseBackupIndex::class)->name('project.database.backup.index');
-        Route::get('/backups/{backup_uuid}', DatabaseBackupExecution::class)->name('project.database.backup.execution');
-        // S3 and retention settings moved into the general page; keep old links working.
-        Route::redirect('/backups/{backup_uuid}/s3', '/project/{project_uuid}/environment/{environment_uuid}/database/{database_uuid}/backups/{backup_uuid}');
-        Route::redirect('/backups/{backup_uuid}/retention', '/project/{project_uuid}/environment/{environment_uuid}/database/{database_uuid}/backups/{backup_uuid}');
-        Route::get('/backups/{backup_uuid}/executions', DatabaseBackupExecution::class)->name('project.database.backup.executions');
-        Route::get('/backups/{backup_uuid}/danger', DatabaseBackupExecution::class)->name('project.database.backup.danger');
+        // A schedule opens in a modal on the backups page; keep old links to its pages working.
+        Route::get('/backups/{backup_uuid}/{section?}', fn (Request $request) => redirect()->route('project.database.backup.index', [
+            ...collect($request->route()->parameters())->only(['project_uuid', 'environment_uuid', 'database_uuid'])->all(),
+            'schedule' => $request->route('backup_uuid'),
+        ]))->whereIn('section', ['executions', 'danger', 's3', 'retention']);
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}')->group(function () {
         Route::get('/', ServiceConfiguration::class)->name('project.service.configuration');
@@ -583,6 +607,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/resource-operations', ServiceConfiguration::class)->name('project.service.resource-operations');
         Route::get('/tags', ServiceConfiguration::class)->name('project.service.tags');
         Route::get('/danger', ServiceConfiguration::class)->name('project.service.danger');
+        Route::get('/template', ServiceConfiguration::class)->name('project.service.template');
         Route::get('/terminal', ExecuteContainerCommand::class)->name('project.service.command')->middleware('can.access.terminal');
         Route::get('/files', FileBrowser::class)->name('project.service.files')->middleware('can.access.terminal');
         Route::get('/{stack_service_uuid}/backups', ServiceDatabaseBackups::class)->name('project.service.database.backups');
@@ -687,7 +712,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/destination/{destination_uuid}/danger', DestinationShow::class)->name('destination.danger');
         Route::get('/destination/{destination_uuid}/resources', DestinationResources::class)->name('destination.resources');
 
-        // Route::get('/security', fn () => view('security.index'))->name('security.index');
         Route::get('/security/private-key', SecurityPrivateKeyIndex::class)->name('security.private-key.index');
         // The key page was merged into the list; keep old bookmarks working.
         Route::get('/security/private-key/{private_key_uuid}', fn () => redirect()->route('security.private-key.index'))
@@ -738,6 +762,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
     Route::post('/upload/cluster-database/{workloadUuid}', [NodeDatabaseUploadController::class, 'upload'])->name('upload.cluster-database')->middleware('nodes.enabled');
+    Route::post('/upload/static-archive', [UploadController::class, 'uploadStaticArchive'])->name('upload.static-archive');
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');
@@ -746,8 +771,8 @@ Route::middleware(['auth'])->group(function () {
             if (is_null($execution_team_id)) {
                 return response()->json(['message' => 'Team not found.'], 404);
             }
-            if (! auth()->user()->isAdminOfTeam($execution_team_id)) {
-                return response()->json(['message' => 'Only team admins/owners can download backups.'], 403);
+            if (! auth()->user()->can('manageBackups', $execution->scheduledDatabaseBackup->database)) {
+                return response()->json(['message' => 'You need write access on this database to download its backups.'], 403);
             }
             $filename = data_get($execution, 'filename');
             if (! $execution->local_storage_deleted && filled($filename)) {
@@ -791,8 +816,9 @@ Route::middleware(['auth'])->group(function () {
             if (is_null($execution_team_id)) {
                 return response()->json(['message' => 'Team not found.'], 404);
             }
-            if (! auth()->user()->isAdminOfTeam($execution_team_id)) {
-                return response()->json(['message' => 'Only team admins/owners can download backups.'], 403);
+            $resource = $execution->scheduledVolumeBackup->targetResource();
+            if (is_null($resource) || ! auth()->user()->can('update', $resource)) {
+                return response()->json(['message' => 'You need write access on this resource to download its backups.'], 403);
             }
             if (blank($execution->filename)) {
                 return response()->json(['message' => 'Backup not found locally on the server.'], 404);

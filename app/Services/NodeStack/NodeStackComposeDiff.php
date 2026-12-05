@@ -261,7 +261,7 @@ final readonly class NodeStackComposeDiff
      */
     private static function variables(NodeWorkload $workload, ?array $previous, array $next): array
     {
-        $stored = fn (array $variables): array => array_map(fn (array $variable): array => [...$variable, 'value' => EnvironmentVariable::withoutEdgeWhitespace($variable['value'])], $variables);
+        $stored = fn (array $variables): array => array_map(fn (array $variable): array => [...$variable, 'value' => EnvironmentVariable::withoutEdgeLineBreaks($variable['value'])], $variables);
         $previousVariables = $previous === null ? null : $stored(NodeStackComposeMapper::environmentVariables($previous));
         $nextVariables = $stored(NodeStackComposeMapper::environmentVariables($next));
         $current = $workload->environment_variables()->get()->keyBy('key')->map(fn (EnvironmentVariable $variable): array => [

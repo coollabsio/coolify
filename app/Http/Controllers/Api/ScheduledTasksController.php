@@ -29,17 +29,21 @@ class ScheduledTasksController extends Controller
             'service_id',
             'node_workload_id',
         ]);
-        if (! $this->canReadSensitive()) {
+        if (! $this->canReadSensitive($task)) {
             $task->makeHidden(['command']);
         }
 
         return serializeApiResponse($task);
     }
 
-    private function canReadSensitive(): bool
+    private function canReadSensitive(ScheduledTask $task): bool
     {
-        return request()->attributes->get('can_read_sensitive', false) === true
-            && ($this->clusterResource === null || Gate::allows('viewSensitive', $this->clusterResource));
+        if ($this->clusterResource !== null) {
+            return request()->attributes->get('can_read_sensitive', false) === true
+                && Gate::allows('viewSensitive', $this->clusterResource);
+        }
+
+        return canReadResourceSecretsFromApi($task->application ?? $task->service);
     }
 
     /** The cluster workload of the current request, for canReadSensitive(). */
@@ -278,16 +282,18 @@ class ScheduledTasksController extends Controller
             return response()->json(['message' => 'Scheduled task not found.'], 404);
         }
 
-        $executions = $task->executions()->get()->map(function ($execution) {
+        $request->validate(apiPaginationRules());
+        [$executions, $headers] = apiPaginate($task->executions()->orderBy('id', 'desc'), $request);
+        $executions = $executions->map(function ($execution) use ($task) {
             $execution->makeHidden(['id', 'scheduled_task_id']);
-            if (! $this->canReadSensitive()) {
+            if (! $this->canReadSensitive($task)) {
                 $execution->makeHidden(['message']);
             }
 
             return serializeApiResponse($execution);
         });
 
-        return response()->json($executions);
+        return response()->json($executions, 200, $headers);
     }
 
     private function executeTask(Request $request, Application|Service|NodeWorkload $resource): JsonResponse
@@ -645,10 +651,13 @@ class ScheduledTasksController extends Controller
                     type: 'string',
                 )
             ),
+            new OA\Parameter(ref: '#/components/parameters/Page'),
+            new OA\Parameter(ref: '#/components/parameters/PerPage'),
         ],
         responses: [
             new OA\Response(
                 response: 200,
+                headers: [new OA\Header(header: 'X-Total-Count', ref: '#/components/headers/X-Total-Count')],
                 description: 'Get all executions for a scheduled task.',
                 content: [
                     new OA\MediaType(
@@ -668,6 +677,7 @@ class ScheduledTasksController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
     )]
     public function executions_by_application_uuid(Request $request): JsonResponse
@@ -1018,10 +1028,13 @@ class ScheduledTasksController extends Controller
                     type: 'string',
                 )
             ),
+            new OA\Parameter(ref: '#/components/parameters/Page'),
+            new OA\Parameter(ref: '#/components/parameters/PerPage'),
         ],
         responses: [
             new OA\Response(
                 response: 200,
+                headers: [new OA\Header(header: 'X-Total-Count', ref: '#/components/headers/X-Total-Count')],
                 description: 'Get all executions for a scheduled task.',
                 content: [
                     new OA\MediaType(
@@ -1041,6 +1054,7 @@ class ScheduledTasksController extends Controller
                 response: 404,
                 ref: '#/components/responses/404',
             ),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
         ]
     )]
     public function executions_by_service_uuid(Request $request): JsonResponse

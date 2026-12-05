@@ -828,7 +828,7 @@ class SafeWebhookUrl implements ValidationRule
         Log::warning('Webhook URL points to blocked host', [
             'attribute' => $attribute,
             'host' => $host,
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'user_id' => auth()->id(),
         ]);
     }
@@ -839,7 +839,7 @@ class SafeWebhookUrl implements ValidationRule
             'attribute' => $attribute,
             'host' => $host,
             'resolved_ip' => $blockedIp,
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'user_id' => auth()->id(),
         ]);
     }

@@ -561,6 +561,30 @@ describe('POST /api/v1/databases/{uuid}/storages', function () {
     });
 });
 
+describe('GET /api/v1/services/{uuid}/storages', function () {
+    test('lists file storages of service resources with their content', function () {
+        [$service, $serviceApplication] = createTestServiceApplication($this);
+
+        LocalFileVolume::create([
+            'fs_path' => service_configuration_dir().'/'.$service->uuid.'/nginx.conf',
+            'mount_path' => '/etc/nginx/nginx.conf',
+            'content' => 'server {}',
+            'is_directory' => false,
+            'resource_id' => $serviceApplication->id,
+            'resource_type' => $serviceApplication->getMorphClass(),
+        ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => 'Bearer '.$this->bearerToken,
+        ])->getJson("/api/v1/services/{$service->uuid}/storages");
+
+        $response->assertOk()
+            ->assertJsonPath('file_storages.0.resource_uuid', $serviceApplication->uuid)
+            ->assertJsonPath('file_storages.0.resource_type', 'application')
+            ->assertJsonPath('file_storages.0.content', 'server {}');
+    });
+});
+
 describe('POST /api/v1/services/{uuid}/storages', function () {
     test('creates a file storage for a service resource under the service configuration root', function () {
         [$service, $serviceApplication] = createTestServiceApplication($this);
@@ -793,3 +817,47 @@ test('rejects host paths when updating persistent storage through the API', func
 
     expect($storage->refresh()->host_path)->toBeNull();
 })->with(['application', 'database', 'service']);
+
+describe('file storage that the Compose file does not mount anymore', function () {
+    beforeEach(function () {
+        $this->application = createTestApplication($this);
+        $this->detached = LocalFileVolume::create([
+            'fs_path' => $this->application->workdir().'/old.conf',
+            'mount_path' => '/app/old.conf',
+            'content' => 'old',
+            'is_directory' => false,
+            'compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
+            'resource_id' => $this->application->id,
+            'resource_type' => $this->application->getMorphClass(),
+        ]);
+    });
+
+    test('delete removes only the row and keeps the file on the server', function () {
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->bearerToken])
+            ->deleteJson("/api/v1/applications/{$this->application->uuid}/storages/{$this->detached->uuid}")
+            ->assertOk();
+
+        expect(LocalFileVolume::find($this->detached->id))->toBeNull();
+        Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'old.conf'));
+    });
+
+    test('update is rejected', function () {
+        $this->withHeaders(['Authorization' => 'Bearer '.$this->bearerToken])
+            ->patchJson("/api/v1/applications/{$this->application->uuid}/storages", [
+                'uuid' => $this->detached->uuid,
+                'type' => 'file',
+                'content' => 'new',
+            ])
+            ->assertUnprocessable();
+
+        expect($this->detached->fresh()->content)->toBe('old');
+    });
+
+    test('the server writes and deletes skip it', function () {
+        $this->detached->saveStorageOnServer($this->server);
+        $this->detached->deleteStorageOnServer($this->server);
+        getFilesystemVolumesFromServer($this->application->fresh());
+
+        Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'old.conf'));
+    });
+});

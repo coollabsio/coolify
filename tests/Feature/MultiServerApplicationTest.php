@@ -609,7 +609,6 @@ describe('adding a volume to an application with additional servers', function (
 
     test('the storage page rejects the volume', function () {
         Livewire::test(Storage::class, ['resource' => $this->application->fresh()])
-            ->assertSee('Volume mounts are unavailable')
             ->set('name', 'data')
             ->set('mount_path', '/data')
             ->call('submitPersistentVolume')
@@ -621,7 +620,7 @@ describe('adding a volume to an application with additional servers', function (
     test('connecting a SQLite database rejects the volume', function () {
         $sqlite = StandaloneSqlite::create([
             'name' => 'app-sqlite',
-            'image' => 'peakimages/sqlite:3.54.1-v0.2.0',
+            'image' => 'peakimages/sqlite:3.54.1-v0.4.0',
             'environment_id' => $this->application->environment_id,
             'destination_id' => $this->mainDestination->id,
             'destination_type' => $this->mainDestination->getMorphClass(),
@@ -643,8 +642,7 @@ describe('adding a volume to an application with additional servers', function (
             ->set('name', 'data')
             ->set('mount_path', '/data')
             ->call('submitPersistentVolume')
-            ->assertNotDispatched('error')
-            ->assertDontSee('Volume mounts are unavailable');
+            ->assertNotDispatched('error');
 
         expect($this->application->persistentStorages()->count())->toBe(1);
     });

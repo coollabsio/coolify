@@ -558,7 +558,7 @@ compact divided list, not legacy green check SVGs or fixed-width status rows.
 >   requirements in `AGENTS.md`.
 > - Validate Blade with `./scripts/dev exec php artisan view:cache`, then clear
 >   it with `./scripts/dev exec php artisan view:clear`.
-> - Build frontend assets with `npm run build`.
+> - Build frontend assets with `aube run build`.
 > - Use existing components before adding another styling abstraction.
 
 ---
@@ -876,6 +876,14 @@ lanes right of the column, nested rules on inner lanes. Lines never cross a
 card they do not connect and open a details popover with an Edit rules link. Below `sm` the map becomes a
 stacked list without pan, zoom, or traffic lines. Never show IP addresses on
 the map.
+
+Fleet-wide topics (Security, Vulnerabilities, Backups) are tabs of the
+dashboard under `/dashboard/<topic>`, not sidebar items. Every tab page, the
+Overview, and the dashboard canvas start with `<livewire:dashboard.tabs>`: an
+in-flow segmented row of `app-tab` pills with the number of urgent items after
+each label. Each topic is a check provider in
+`App\Services\Dashboard\CheckProviders`. The Overview merges the urgent items
+of all providers into one "Needs attention" list, one row shape for all.
 
 ### Top-level dashboard destinations
 
@@ -1365,6 +1373,10 @@ A lone “1–2 of 2” bar with disabled controls adds noise and is unnecessary
 Use `x-status-badge` for resource and execution state. It is a small neutral
 pill with a semantic dot, not a full colored rectangle.
 
+Mark a feature that is not stable yet with `<x-experimental-badge />` in the top
+right of its page, and its sidebar item with `<x-experimental-icon />`. Do not
+use any other badge or icon for it.
+
 Relevant classes:
 
 - `.data-table`
@@ -1841,5 +1853,5 @@ oversized 200px status numbers.
 15. Sweep every sibling route for legacy controls and shells.
 16. Run `git diff --check`.
 17. Compile Blade views with `./scripts/dev exec php artisan view:cache`.
-18. Build assets with `npm run build`.
+18. Build assets with `aube run build`.
 19. Hard-refresh and inspect the family routes in both themes.

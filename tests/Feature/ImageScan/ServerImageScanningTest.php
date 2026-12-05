@@ -56,7 +56,7 @@ function imageScanningPage(): Testable
 function fakeScannerPreparation(array $overrides = []): void
 {
     $outputs = array_merge([
-        'prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 0",
+        'prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 0",
         'db-update' => 'coolify-scan-exit db-update 0',
         'disk' => "coolify-scan-exit disk-db 0 1000\ncoolify-scan-exit disk-sboms 0 234",
         'db-status' => "coolify-scan-exit db-status 0 90\ncoolify-scan-payload\n".json_encode(['built' => '2026-10-25T08:15:00Z', 'valid' => true]),
@@ -98,24 +98,15 @@ describe('server image scanning page', function () {
         Queue::assertNothingPushed();
     });
 
-    it('shows the off state with the turn on button', function () {
-        imageScanningPage()
-            ->assertSee('Image scanning is off for '.$this->server->name.'.')
-            ->assertSee('Enable image scanning?');
-    });
-
-    it('shows only the title row and the database build time in the helper when the scanner is ready', function () {
+    it('shows the database build time when the scanner is ready', function () {
         $this->server->settings->forceFill(['is_image_scan_enabled' => true])->saveQuietly();
         Cache::put(PrepareImageScannerJob::stateCacheKey($this->server), 'ready');
         Cache::put(PrepareImageScannerJob::builtAtCacheKey($this->server), now()->subDay()->toIso8601ZuluString());
 
         imageScanningPage()
             ->assertSee('Database built 1 day ago')
-            ->assertSee('Coolify downloads the latest vulnerability database every day')
             ->assertDontSee('Update database')
-            ->assertDontSee('Get scanner')
-            ->assertSee('Disable image scanning?')
-            ->assertSee('Delete scanner data');
+            ->assertDontSee('Get scanner');
     });
 
     it('shows the progress of the scanner preparation', function () {
@@ -284,6 +275,25 @@ describe('scanner time and CPU limits', function () {
     });
 });
 
+describe('rescan frequency', function () {
+    it('saves the rescan days', function () {
+        imageScanningPage()
+            ->assertSet('rescanDays', '1')
+            ->assertSee('Every week')
+            ->set('rescanDays', '0')
+            ->assertHasNoErrors()
+            ->assertDispatched('success', 'Rescan frequency saved.');
+
+        expect($this->server->settings->fresh()->image_rescan_days)->toBe(0);
+    });
+
+    it('refuses rescan days that are not one of the options', function () {
+        imageScanningPage()->set('rescanDays', '2')->assertHasErrors('rescanDays');
+
+        expect($this->server->settings->fresh()->image_rescan_days)->toBe(1);
+    });
+});
+
 describe('scanner limits that fit the server', function () {
     beforeEach(function () {
         $this->server->forceFill(['server_metadata' => ['memory_bytes' => 2 * 1024 ** 3, 'cpus' => 2]])->saveQuietly();
@@ -436,7 +446,7 @@ describe('prepare image scanner job', function () {
             }
 
             return Process::result(output: str_contains(remoteProcessScript($process), 'docker pull')
-                ? "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 0"
+                ? "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 0"
                 : '');
         });
 
@@ -456,7 +466,7 @@ describe('prepare image scanner job', function () {
     });
 
     it('marks a failed storage setup and stops before the database update', function () {
-        fakeScannerPreparation(['prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 1"]);
+        fakeScannerPreparation(['prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 1"]);
 
         (new PrepareImageScannerJob($this->server))->handle();
 

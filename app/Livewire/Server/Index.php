@@ -6,6 +6,7 @@ use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Server;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 
 /**
@@ -27,6 +28,22 @@ class Index extends Component
         }
 
         $this->servers = Server::ownedByCurrentTeamCached();
+    }
+
+    /**
+     * Load one server address on demand, so the list never puts addresses in the page source.
+     */
+    #[Renderless]
+    public function loadServerAddress(string $uuid): ?string
+    {
+        $server = Server::whereTeamId(currentTeam()->id)->where('uuid', $uuid)->first(['id', 'team_id', 'ip']);
+        if ($server === null) {
+            return null;
+        }
+
+        $this->authorize('view', $server);
+
+        return $server->ip;
     }
 
     public function render(): View

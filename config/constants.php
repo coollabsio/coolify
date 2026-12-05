@@ -9,8 +9,7 @@ $sshCommandTimeout = (int) env('SSH_COMMAND_TIMEOUT', 3600);
 return [
     'coolify' => [
         'version' => env('COOLIFY_VERSION') ?: $release['stable']['coolify'],
-        'helper_version' => $upstream['helper']['version'],
-        'railpack_version' => '0.43.0',
+        'helper_version' => current($upstream['helper'])['version'],
         'self_hosted' => env('SELF_HOSTED', true),
         'autoupdate' => env('AUTOUPDATE'),
         'base_config_path' => env('BASE_CONFIG_PATH', '/data/coolify'),
@@ -79,6 +78,7 @@ return [
 
     'seeder' => [
         'is_seeder_enabled' => env('SEEDER_ENABLED', true),
+        'is_root_user_predefined' => env('ROOT_USER_EMAIL') && env('ROOT_USER_PASSWORD'),
     ],
 
     'horizon' => [
@@ -91,13 +91,15 @@ return [
         'stop_timeout_flag_since' => '28.0.0',
     ],
 
-    // Scanner images run on managed servers, pinned by digest. Change them only with a Coolify release.
+    // Scanner images run on managed servers, pinned by digest. Change them only with a Coolify release, and run
+    // scripts/verify-scanner-images.sh after a change: `digest` must be what the vendor's `tag` gives on each registry.
+    // `ghcr`: the image is on ghcr.io with the same repo and digest, so it follows the Docker registry setting.
     'image_scan' => [
         'images' => [
-            'syft' => ['repo' => 'anchore/syft', 'version' => '1.55.0', 'digest' => 'sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'],
-            'grype' => ['repo' => 'anchore/grype', 'version' => '0.121.0', 'digest' => 'sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea'],
-            'regctl' => ['repo' => 'regclient/regctl', 'version' => '0.11.7', 'digest' => 'sha256:45b57933c2b67bb1e280b4baaa220ef1ab212c81268ab19589fa1e83719c7c82'],
-            'init' => ['repo' => 'alpine', 'version' => '3.22.7', 'digest' => 'sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f'],
+            'syft' => ['repo' => 'anchore/syft', 'version' => '1.55.0', 'tag' => 'v1.55.0', 'digest' => 'sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a', 'ghcr' => true],
+            'grype' => ['repo' => 'anchore/grype', 'version' => '0.121.0', 'tag' => 'v0.121.0', 'digest' => 'sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea', 'ghcr' => true],
+            // The Alpine variant (`v0.11.7-alpine`) has a shell, so it also sets up the database volume.
+            'regctl' => ['repo' => 'regclient/regctl', 'version' => '0.11.7', 'tag' => 'v0.11.7-alpine', 'digest' => 'sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5', 'ghcr' => true],
         ],
     ],
 
@@ -114,6 +116,8 @@ return [
         'server_interval' => 20,
         'command_timeout' => $sshCommandTimeout > 0 ? $sshCommandTimeout : 3600,
         'max_retries' => env('SSH_MAX_RETRIES', 3),
+        // Attempts in total when sshd closes the connection before the key exchange (kex_exchange_identification). With the default delays, about 30s.
+        'handshake_max_retries' => env('SSH_HANDSHAKE_MAX_RETRIES', 5),
         'retry_base_delay' => env('SSH_RETRY_BASE_DELAY', 2), // seconds
         'retry_max_delay' => env('SSH_RETRY_MAX_DELAY', 30), // seconds
         'retry_multiplier' => env('SSH_RETRY_MULTIPLIER', 2),

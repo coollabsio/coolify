@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Exceptions\ComposeRejectedException;
 use App\Services\ContainerStatusAggregator;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ResourceStartActivity;
+use App\Support\ServiceEndpoint;
+use App\Support\ServiceEndpoints;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -14,7 +17,9 @@ use App\Traits\HasSafeStringAttribute;
 use App\Traits\HasSecretManager;
 use App\Traits\HasStars;
 use App\Traits\ScopedByAccessGrants;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -60,6 +65,8 @@ class Service extends BaseModel
         'docker_compose',
         'connect_to_docker_network',
         'service_type',
+        'template_reference_hash',
+        'template_dismissed_hash',
         'config_hash',
         'compose_parsing_version',
         'is_container_label_escape_enabled',
@@ -72,9 +79,22 @@ class Service extends BaseModel
 
     protected $appends = ['server_status', 'status'];
 
+    /**
+     * The status that admitted the service to a status-filtered listing (see pageByStatus()).
+     */
+    private ?string $listedStatus = null;
+
     protected $casts = [
         'include_coolify_default_variables' => 'boolean',
         'redact_all_env_values_in_logs' => 'boolean',
+    ];
+
+    /**
+     * Compose files that can embed credentials. Only `read:sensitive` or `root` tokens may read them.
+     */
+    public const COMPOSE_ATTRIBUTES = [
+        'docker_compose_raw',
+        'docker_compose',
     ];
 
     /**
@@ -83,14 +103,12 @@ class Service extends BaseModel
      * `read:sensitive` or `root` token ability. Internal compose generators
      * must makeVisible explicitly before toArray().
      */
-    protected $hidden = [
-        'docker_compose',
-        'docker_compose_raw',
-    ];
+    protected $hidden = self::COMPOSE_ATTRIBUTES;
 
     protected function casts(): array
     {
         return [
+            'config_meta' => 'array',
             'is_maintenance_enabled' => 'boolean',
         ];
     }
@@ -134,6 +152,12 @@ class Service extends BaseModel
 
         $newConfigHash = $images.$domains.$images.$storages.$noindexDomains.json_encode($domainPortOverrides);
         $newConfigHash .= json_encode($this->environment_variables()->get('value')->makeVisible('value')->sort());
+        // Only added when a variable is scoped, so the hash of an unscoped service stays the same.
+        $scopes = composeEnvironmentVariableScopes($this->environment_variables()->whereNotNull('compose_services')->get());
+        if ($scopes !== []) {
+            ksort($scopes);
+            $newConfigHash .= json_encode($scopes);
+        }
         $newConfigHash = md5($newConfigHash);
         $oldConfigHash = data_get($this, 'config_hash');
         if ($oldConfigHash === null) {
@@ -160,7 +184,7 @@ class Service extends BaseModel
     {
         return Attribute::make(
             get: function () {
-                return $this->server->isFunctional();
+                return $this->server?->isFunctional() ?? false;
             }
         );
     }
@@ -208,6 +232,108 @@ class Service extends BaseModel
      * Get query builder for services owned by current team.
      * If you need all services without further query chaining, use ownedByCurrentTeamCached() instead.
      */
+    /**
+     * Filter the services of a team (API and MCP listings).
+     * A project, environment, or server UUID that the team does not own matches no service.
+     * The name is a case-insensitive substring match. Status is computed, so use pageByStatus() for it.
+     *
+     * @param  array{project_uuid?: ?string, environment_uuid?: ?string, server_uuid?: ?string, name?: ?string}  $filters
+     */
+    public function scopeApplyListFilters(Builder $query, int $teamId, array $filters): Builder
+    {
+        $projectUuid = $filters['project_uuid'] ?? null;
+        $environmentUuid = $filters['environment_uuid'] ?? null;
+        $serverUuid = $filters['server_uuid'] ?? null;
+        $name = $filters['name'] ?? null;
+
+        return $query
+            ->when($projectUuid !== null, function (Builder $query) use ($projectUuid, $teamId) {
+                $project = Project::where('team_id', $teamId)->where('uuid', $projectUuid)->first();
+                if (! $project) {
+                    $query->whereRaw('1 = 0');
+
+                    return;
+                }
+                $query->whereHas('environment', fn (Builder $q) => $q->where('project_id', $project->id));
+            })
+            ->when($environmentUuid !== null, function (Builder $query) use ($environmentUuid, $teamId) {
+                $environment = Environment::ownedByCurrentTeamAPI($teamId)->where('uuid', $environmentUuid)->first();
+                if (! $environment) {
+                    $query->whereRaw('1 = 0');
+
+                    return;
+                }
+                $query->where('environment_id', $environment->id);
+            })
+            ->when($serverUuid !== null, function (Builder $query) use ($serverUuid, $teamId) {
+                $server = Server::whereTeamId($teamId)->where('uuid', $serverUuid)->first();
+                if (! $server) {
+                    $query->whereRaw('1 = 0');
+
+                    return;
+                }
+                $standaloneDockerIds = $server->standaloneDockers()->pluck('id');
+                $swarmDockerIds = $server->swarmDockers()->pluck('id');
+                $query->where(function (Builder $q) use ($server, $standaloneDockerIds, $swarmDockerIds) {
+                    $q->where('server_id', $server->id)
+                        ->orWhere(fn (Builder $inner) => $inner->where('destination_type', StandaloneDocker::class)->whereIn('destination_id', $standaloneDockerIds))
+                        ->orWhere(fn (Builder $inner) => $inner->where('destination_type', SwarmDocker::class)->whereIn('destination_id', $swarmDockerIds));
+                });
+            })
+            ->when($name !== null, fn (Builder $query) => apiWhereContains($query, 'name', $name));
+    }
+
+    /**
+     * Filter services by their computed status (case-insensitive substring), ordered by name and id.
+     * Reads the ordered ids in one query, so a rename or a new service during the scan cannot shift the set.
+     * Then loads the services in chunks of these ids, so large teams never hydrate every service at once.
+     * Each returned service keeps the status that admitted it, so a start activity that ends
+     * during the request cannot change the status in the response.
+     *
+     * @return array{0: int, 1: EloquentCollection<int, Service>} total matches and the services of the page
+     */
+    public static function pageByStatus(Builder $query, string $status, int $offset = 0, ?int $limit = null): array
+    {
+        $statusNeedle = strtolower(trim($status));
+        $matched = new EloquentCollection;
+        $total = 0;
+
+        $orderedIds = (clone $query)->reorder()->orderBy('name')->orderBy('id')->pluck('id');
+
+        foreach ($orderedIds->chunk(100) as $idChunk) {
+            $services = (clone $query)
+                ->with([
+                    'applications:id,service_id,status,exclude_from_status,is_removed_from_compose',
+                    'databases:id,service_id,status,exclude_from_status,is_removed_from_compose',
+                ])
+                ->whereIn('id', $idChunk)
+                ->get()
+                ->keyBy('id');
+            $startingUuids = ResourceStartActivity::runningTypeUuids($services->pluck('uuid')->all());
+
+            foreach ($idChunk as $id) {
+                $service = $services->get($id);
+                $serviceStatus = match (true) {
+                    $service === null => null,
+                    in_array($service->uuid, $startingUuids, true) => 'starting:unhealthy',
+                    default => $service->containerStatus(),
+                };
+                if (! $service || ! str_contains(strtolower((string) $serviceStatus), $statusNeedle)) {
+                    continue;
+                }
+
+                if ($total >= $offset && ($limit === null || $total < $offset + $limit)) {
+                    $service->listedStatus = $serviceStatus;
+                    $matched->push($service);
+                }
+
+                $total++;
+            }
+        }
+
+        return [$total, $matched->values()];
+    }
+
     public static function ownedByCurrentTeam()
     {
         return Service::whereRelation('environment.project.team', 'id', currentTeam()->id)->orderBy('name');
@@ -256,6 +382,10 @@ class Service extends BaseModel
      */
     public function getStatusAttribute()
     {
+        if ($this->listedStatus !== null) {
+            return $this->listedStatus;
+        }
+
         if ($this->isStarting()) {
             return 'starting:unhealthy';
         }
@@ -314,8 +444,8 @@ class Service extends BaseModel
      * This helper method consolidates status aggregation logic using ContainerStatusAggregator.
      * It processes container status strings stored in the database (not live Docker data).
      *
-     * @param  \Illuminate\Database\Eloquent\Collection  $applications  Collection of Application models
-     * @param  \Illuminate\Database\Eloquent\Collection  $databases  Collection of Database models
+     * @param  EloquentCollection  $applications  Collection of Application models
+     * @param  EloquentCollection  $databases  Collection of Database models
      * @param  bool  $excludedOnly  If true, only process excluded containers; if false, only process non-excluded
      * @return array{0: string|null, 1: string|null, 2?: bool} [status, health, hasNonExcluded (only when excludedOnly=false)]
      */
@@ -628,30 +758,6 @@ class Service extends BaseModel
                     }
                     $fields->put('Tolgee', $data->toArray());
                     break;
-                case $image->contains('logto'):
-                    $data = collect([]);
-                    $logto_endpoint = $this->environment_variables()->where('key', 'LOGTO_ENDPOINT')->first();
-                    $logto_admin_endpoint = $this->environment_variables()->where('key', 'LOGTO_ADMIN_ENDPOINT')->first();
-                    if ($logto_endpoint) {
-                        $data = $data->merge([
-                            'Endpoint' => [
-                                'key' => data_get($logto_endpoint, 'key'),
-                                'value' => data_get($logto_endpoint, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($logto_admin_endpoint) {
-                        $data = $data->merge([
-                            'Admin Endpoint' => [
-                                'key' => data_get($logto_admin_endpoint, 'key'),
-                                'value' => data_get($logto_admin_endpoint, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    $fields->put('Logto', $data->toArray());
-                    break;
                 case $image->contains('unleash-server'):
                     $data = collect([]);
                     $admin_password = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_UNLEASH')->first();
@@ -713,6 +819,21 @@ class Service extends BaseModel
                     }
                     $fields->put('Elasticsearch', $data->toArray());
                     break;
+                case $image->contains('opensearch'):
+                    $data = collect([]);
+                    $opensearch_password = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_OPENSEARCH')->first();
+                    if ($opensearch_password) {
+                        $data = $data->merge([
+                            'Password (default user: admin)' => [
+                                'key' => data_get($opensearch_password, 'key'),
+                                'value' => data_get($opensearch_password, 'value'),
+                                'rules' => 'required',
+                                'isPassword' => true,
+                            ],
+                        ]);
+                    }
+                    $fields->put('OpenSearch', $data->toArray());
+                    break;
                 case $image->contains('directus'):
                     $data = collect([]);
                     $admin_email = $this->environment_variables()->where('key', 'ADMIN_EMAIL')->first();
@@ -765,8 +886,6 @@ class Service extends BaseModel
                     $fields->put('Supabase', $data->toArray());
                 case $image->contains(['minio', 'pgsty/silo']):
                     $data = collect([]);
-                    $console_url = $this->environment_variables()->where('key', 'MINIO_BROWSER_REDIRECT_URL')->first();
-                    $s3_api_url = $this->environment_variables()->where('key', 'MINIO_SERVER_URL')->first();
                     $admin_user = $this->environment_variables()->where('key', 'SERVICE_USER_MINIO')->first();
                     if (is_null($admin_user)) {
                         $admin_user = $this->environment_variables()->where('key', 'MINIO_ROOT_USER')->first();
@@ -776,24 +895,6 @@ class Service extends BaseModel
                         $admin_password = $this->environment_variables()->where('key', 'MINIO_ROOT_PASSWORD')->first();
                     }
 
-                    if ($console_url) {
-                        $data = $data->merge([
-                            'Console URL' => [
-                                'key' => data_get($console_url, 'key'),
-                                'value' => data_get($console_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($s3_api_url) {
-                        $data = $data->merge([
-                            'S3 API URL' => [
-                                'key' => data_get($s3_api_url, 'key'),
-                                'value' => data_get($s3_api_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
                     if ($admin_user) {
                         $data = $data->merge([
                             'Admin User' => [
@@ -818,9 +919,6 @@ class Service extends BaseModel
                     break;
                 case $image->contains('garage'):
                     $data = collect([]);
-                    $s3_api_url = $this->environment_variables()->where('key', 'GARAGE_S3_API_URL')->first();
-                    $web_url = $this->environment_variables()->where('key', 'GARAGE_WEB_URL')->first();
-                    $admin_url = $this->environment_variables()->where('key', 'GARAGE_ADMIN_URL')->first();
                     $admin_token = $this->environment_variables()->where('key', 'GARAGE_ADMIN_TOKEN')->first();
                     if (is_null($admin_token)) {
                         $admin_token = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_GARAGE')->first();
@@ -835,33 +933,6 @@ class Service extends BaseModel
                         $metrics_token = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_GARAGEMETRICS')->first();
                     }
 
-                    if ($s3_api_url) {
-                        $data = $data->merge([
-                            'S3 API URL' => [
-                                'key' => data_get($s3_api_url, 'key'),
-                                'value' => data_get($s3_api_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($web_url) {
-                        $data = $data->merge([
-                            'Web URL' => [
-                                'key' => data_get($web_url, 'key'),
-                                'value' => data_get($web_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($admin_url) {
-                        $data = $data->merge([
-                            'Admin URL' => [
-                                'key' => data_get($admin_url, 'key'),
-                                'value' => data_get($admin_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
                     if ($admin_token) {
                         $data = $data->merge([
                             'Admin Token' => [
@@ -1546,6 +1617,24 @@ class Service extends BaseModel
         return $this->getRequiredPort() !== null;
     }
 
+    /**
+     * Environment variables that the Domains page writes for the endpoints of Garage, MinIO and Logto.
+     *
+     * @return list<string>
+     */
+    public function endpointVariableKeys(): array
+    {
+        return $this->applications
+            ->reject(fn (ServiceApplication $application): bool => ServiceEndpoints::for($application) === [])
+            ->flatMap(fn (ServiceApplication $application): array => array_map(
+                fn (ServiceEndpoint $endpoint): string => $endpoint->envKey,
+                $application->serviceEndpoints(),
+            ))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function applications()
     {
         return $this->hasMany(ServiceApplication::class);
@@ -1558,7 +1647,7 @@ class Service extends BaseModel
      */
     public function maintenanceDomains(): Collection
     {
-        return $this->applications()->get()
+        return $this->applications
             ->flatMap(fn (ServiceApplication $application) => collect($application->fqdns)
                 ->map(fn ($url) => trim((string) $url))
                 ->filter()
@@ -1635,6 +1724,12 @@ class Service extends BaseModel
         return $this->redact_all_env_values_in_logs ?? true;
     }
 
+    /** Composes before a template change, newest first. */
+    public function templateRevisions(): HasMany
+    {
+        return $this->hasMany(ServiceTemplateRevision::class)->latest('id');
+    }
+
     public function environment_variables()
     {
         return $this->morphMany(EnvironmentVariable::class, 'resourceable');
@@ -1643,6 +1738,32 @@ class Service extends BaseModel
     public function workdir()
     {
         return service_configuration_dir()."/{$this->uuid}";
+    }
+
+    /**
+     * Docker Compose must accept the generated file, or the next deployment fails with the old containers still running.
+     * Call it after parse(), in the transaction that saves the Compose file. The check is best effort: it is skipped
+     * when the server is not reachable or the SSH connection fails, so the file can still be edited.
+     *
+     * @throws ComposeRejectedException If `docker compose config` on the server rejects the generated file
+     */
+    public function ensureDockerComposeAccepted(): void
+    {
+        $server = $this->server;
+        if (! $server?->isFunctional()) {
+            return;
+        }
+        try {
+            checkComposeFileOnServer((string) $this->docker_compose, $server, $this->workdir());
+        } catch (\Throwable $e) {
+            // Only an exit code of the remote command is a rejection: 255 is an SSH failure, 124 a timeout.
+            $exitCode = $e->getCode();
+            if (! $e instanceof \RuntimeException || ! is_int($exitCode) || in_array($exitCode, [0, 124, 255], true)) {
+                return;
+            }
+
+            throw new ComposeRejectedException("Docker Compose rejected the file, so Coolify did not save it.\n{$e->getMessage()}", previous: $e);
+        }
     }
 
     public function saveComposeConfigs()
@@ -1662,11 +1783,12 @@ class Service extends BaseModel
         $envs = collect([]);
 
         // Generate SERVICE_NAME_* environment variables from docker-compose services
+        $composeServiceNames = [];
         if ($this->docker_compose) {
             try {
                 $dockerCompose = parseDockerComposeYaml($this->docker_compose);
-                $services = data_get($dockerCompose, 'services', []);
-                foreach ($services as $serviceName => $_) {
+                $composeServiceNames = array_map('strval', array_keys(data_get($dockerCompose, 'services', [])));
+                foreach ($composeServiceNames as $serviceName) {
                     $envs->push('SERVICE_NAME_'.str($serviceName)->replace('-', '_')->replace('.', '_')->upper().'='.$serviceName);
                 }
             } catch (\Exception $e) {
@@ -1674,6 +1796,10 @@ class Service extends BaseModel
         }
 
         $envs_from_coolify = $this->environment_variables()->get();
+        // So that Docker Compose can resolve ${COOLIFY_RESOURCE_UUID} in the compose file
+        if ($envs_from_coolify->where('key', 'COOLIFY_RESOURCE_UUID')->isEmpty()) {
+            $envs->push("COOLIFY_RESOURCE_UUID={$this->uuid}");
+        }
         $sorted = $envs_from_coolify->sortBy(function ($env) {
             if (str($env->key)->startsWith('SERVICE_')) {
                 return 1;
@@ -1691,7 +1817,15 @@ class Service extends BaseModel
             $envs->push($this->composeEnvironmentFileLine($env));
         }
         instant_remote_write_file($this->server, $environmentFile, $envs->implode("\n"));
-        instant_remote_process(["mv {$environmentFile} $workdir/.env"], $this->server);
+        $moves = ["mv {$environmentFile} $workdir/.env"];
+
+        $scopes = composeEnvironmentVariableScopes($envs_from_coolify);
+        foreach ($composeServiceNames as $serviceName) {
+            $serviceEnvironmentFile = "$workdir/".new_public_id().'.env.tmp';
+            instant_remote_write_file($this->server, $serviceEnvironmentFile, composeEnvironmentLinesForService($envs, $scopes, $serviceName)->implode("\n"));
+            $moves[] = 'mv '.escapeshellarg($serviceEnvironmentFile).' '.escapeshellarg("$workdir/".composeServiceEnvironmentFile($serviceName));
+        }
+        instant_remote_process($moves, $this->server);
     }
 
     /**
@@ -1717,6 +1851,31 @@ class Service extends BaseModel
     public function networks()
     {
         return getTopLevelNetworks($this);
+    }
+
+    /**
+     * The networks of this service that the proxy needs: the stack network and the external networks.
+     * Docker Compose creates the internal networks itself, with the project name as prefix.
+     *
+     * @return Collection<int, string>
+     */
+    public function proxyNetworks(): Collection
+    {
+        if ($this->networks()->isEmpty()) {
+            return collect();
+        }
+        try {
+            $topLevelNetworks = data_get(parseDockerComposeYaml($this->docker_compose_raw), 'networks', []);
+        } catch (\Exception) {
+            $topLevelNetworks = [];
+        }
+
+        return collect(is_array($topLevelNetworks) ? $topLevelNetworks : [])
+            ->filter(fn ($network) => is_array($network) && filter_var(data_get($network, 'external'), FILTER_VALIDATE_BOOLEAN))
+            ->map(fn ($network, $key) => (string) data_get($network, 'name', $key))
+            ->prepend($this->uuid)
+            ->unique()
+            ->values();
     }
 
     protected function isDeployable(): Attribute

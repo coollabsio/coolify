@@ -44,6 +44,8 @@
         <livewire:project.new.cluster-github-private-repository-deploy-key />
     @elseif ($type === 'cluster-dockerfile')
         <livewire:project.new.cluster-dockerfile />
+    @elseif ($type === 'static-archive')
+        <livewire:project.new.static-archive />
     @else
         <livewire:project.new.select />
     @endif

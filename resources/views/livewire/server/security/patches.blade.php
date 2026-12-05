@@ -61,7 +61,7 @@
                     @endif
                 </x-slot:badges>
                 <x-slot:actions>
-                    <x-beta-badge />
+                    <x-experimental-badge />
                     @can('update', $server)
                         <x-split-action id="server-patching-actions">
                             <x-slot:main @click="open = ! open" aria-haspopup="menu">
@@ -130,6 +130,17 @@
                             @endif
                         </span>
                     </div>
+
+                    @if (filled($newerRelease = data_get($result, 'newer_release')))
+                        <x-callout type="info" title="Amazon Linux {{ $newerRelease }} is available">
+                            Amazon Linux keeps the server on its installed release, so the updates on this page and the
+                            automatic security updates come only from that release. Newer fixes come with a new
+                            release. To upgrade, run <code>dnf upgrade --releasever={{ $newerRelease }}</code> on the
+                            server, after you read the
+                            <a class="underline" target="_blank" rel="noopener noreferrer"
+                                href="https://docs.aws.amazon.com/linux/al2023/release-notes/relnotes-{{ $newerRelease }}.html">release notes</a>.
+                        </x-callout>
+                    @endif
 
                     @php
                         $autoUpdatesSupported = \App\Actions\Server\ConfigureAutomaticSecurityUpdates::supportFor($packageManager);
@@ -212,6 +223,20 @@
                                 helper="Daily start time (24-hour HH:MM) in the time zone of the server. Updates that need a reboot are installed, but the server is not rebooted." />
                         @endif
                     </div>
+
+                    @if ($autoUpdatesSupported)
+                        <div class="flex flex-col gap-2">
+                            <div class="flex items-center gap-2">
+                                <x-forms.button type="button" wire:click="loadAutomaticUpdatesLog">
+                                    {{ $automaticUpdatesLog === null ? 'Show update log' : 'Reload update log' }}
+                                </x-forms.button>
+                                <x-helper helper="Shows the last and the next run of the automatic updates, and the log of the last runs on the server. Use it to check that security updates are installed." />
+                            </div>
+                            @if ($automaticUpdatesLog !== null)
+                                <pre class="max-h-96 overflow-auto rounded-lg bg-white p-4 font-mono text-xs leading-5 text-neutral-700 ring-1 ring-neutral-200 dark:bg-neutral-950 dark:text-neutral-300 dark:ring-white/[0.08]">{{ $automaticUpdatesLog }}</pre>
+                            @endif
+                        </div>
+                    @endif
 
                     <x-callout type="info" title="Supported package managers">
                         Automated package discovery currently supports apk, apt, dnf, pacman, and zypper. Automatic

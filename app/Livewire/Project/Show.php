@@ -6,6 +6,7 @@ use App\Livewire\Concerns\CreatesEnvironments;
 use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Environment;
 use App\Models\Project;
+use App\Services\ProjectConfig\ConfigSyncStatus;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -33,6 +34,7 @@ class Show extends Component
                             'keydbs',
                             'dragonflies',
                             'clickhouses',
+                            'influxdbs',
                             'mongodbs',
                             'mysqls',
                             'mariadbs',
@@ -42,6 +44,7 @@ class Show extends Component
                             'nodeStacks',
                         ])
                         ->orderBy('created_at'),
+                    'environments.configLink',
                 ])
                 ->firstOrFail();
 
@@ -61,6 +64,40 @@ class Show extends Component
         ]);
     }
 
+    /**
+     * @return array{label: string, title: string, dotClass: string, href: string}|null
+     */
+    private function configSyncSummary(Environment $environment): ?array
+    {
+        $status = ConfigSyncStatus::forEnvironment($environment);
+        if ($status === null) {
+            return null;
+        }
+
+        return [
+            'label' => match ($status['state']) {
+                'synced' => 'Synced',
+                'applying' => 'Applying',
+                'waiting' => 'Needs approval',
+                'failed' => 'Sync failed',
+                'paused' => 'Sync paused',
+                default => 'Not synced yet',
+            },
+            'title' => "coolify.json: {$status['label']}",
+            'href' => route('project.environment.configuration', [
+                'project_uuid' => $this->project->uuid,
+                'environment_uuid' => $environment->uuid,
+            ]),
+            'dotClass' => match ($status['tone']) {
+                'success' => 'bg-emerald-500',
+                'warning' => 'bg-warning',
+                'error' => 'bg-red-500',
+                'progress' => 'bg-coollabs dark:bg-brand-light animate-pulse',
+                default => 'bg-neutral-400 dark:bg-neutral-500',
+            },
+        ];
+    }
+
     public function render(): View
     {
         $user = auth()->user();
@@ -75,6 +112,7 @@ class Show extends Component
                     $environment->keydbs_count,
                     $environment->dragonflies_count,
                     $environment->clickhouses_count,
+                    $environment->influxdbs_count,
                     $environment->mongodbs_count,
                     $environment->mysqls_count,
                     $environment->mariadbs_count,
@@ -88,6 +126,7 @@ class Show extends Component
                     'name' => $environment->name,
                     'description' => $environment->description,
                     'resourceCount' => $resourceCount,
+                    'config' => $this->configSyncSummary($environment),
                     'href' => route('project.resource.index', [
                         'project_uuid' => $this->project->uuid,
                         'environment_uuid' => $environment->uuid,

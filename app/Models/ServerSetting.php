@@ -6,6 +6,7 @@ use App\Enums\LogDrainType;
 use App\Enums\ServerRole;
 use App\Enums\TrafficIpMode;
 use App\Helpers\SshMultiplexingHelper;
+use App\Jobs\RefreshImageScanSummariesJob;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -39,7 +40,12 @@ use OpenApi\Attributes as OA;
         'is_geoip_enabled' => ['type' => 'boolean'],
         'geoip_refresh_days' => ['type' => 'integer'],
         'traffic_ip_mode' => ['type' => 'string', 'enum' => ['full', 'anonymized', 'off']],
+        'log_archive_max_file_mb' => ['type' => 'integer'],
+        'log_archive_max_total_mb' => ['type' => 'integer'],
+        'log_archive_retention_days' => ['type' => 'integer'],
         'traefik_certificate_resolver' => ['type' => 'string', 'nullable' => true, 'description' => 'Traefik certificate resolver for generated HTTPS routers. Null when the proxy uses its own certificates.'],
+        'public_ipv4' => ['type' => 'string', 'nullable' => true, 'description' => 'Public IPv4 address that DNS records of resources on this server point to. Null uses the server IP.'],
+        'public_ipv6' => ['type' => 'string', 'nullable' => true, 'description' => 'Public IPv6 address that DNS records of resources on this server point to. Null uses the server IP.'],
         'is_reachable' => ['type' => 'boolean'],
         'ssh_host_key' => ['type' => 'string', 'nullable' => true, 'description' => 'Pinned SSH host key(s) of the server, one "type base64" line per key.'],
         'ssh_host_key_source' => ['type' => 'string', 'nullable' => true, 'enum' => ['tofu', 'upgrade', 'transfer', 'manual']],
@@ -50,9 +56,11 @@ use OpenApi\Attributes as OA;
         'ssh_host_key_fingerprints' => ['type' => 'array', 'items' => ['type' => 'string'], 'readOnly' => true, 'description' => 'SHA256 fingerprints of the pinned host keys, as `ssh-keygen -lf` shows them.'],
         'ssh_host_key_pending_fingerprints' => ['type' => 'array', 'items' => ['type' => 'string'], 'readOnly' => true, 'description' => 'SHA256 fingerprints of the host key that did not match.'],
         'is_sentinel_enabled' => ['type' => 'boolean'],
+        'is_sentinel_pull_enabled' => ['type' => 'boolean', 'description' => 'Coolify reads Sentinel reports over SSH instead of Sentinel pushing them.'],
         'is_swarm_manager' => ['type' => 'boolean'],
         'is_swarm_worker' => ['type' => 'boolean'],
         'is_terminal_enabled' => ['type' => 'boolean'],
+        'is_container_log_archive_enabled' => ['type' => 'boolean', 'description' => 'Sentinel keeps the logs of containers after they are removed.'],
         'is_usable' => ['type' => 'boolean'],
         'logdrain_type' => ['type' => 'string', 'nullable' => true, 'enum' => ['newrelic', 'axiom', 'cloudwatch', 'custom'], 'description' => 'The active log drain, or null when no log drain is enabled.'],
         'is_logdrain_newrelic_enabled' => ['type' => 'boolean', 'deprecated' => true, 'readOnly' => true, 'description' => 'Deprecated: use logdrain_type and the /servers/{uuid}/log-drains endpoint instead.'],
@@ -123,15 +131,24 @@ class ServerSetting extends Model
     /** @var list<float> */
     public const array IMAGE_SCAN_CPU_OPTIONS = [0.5, 1.0, 2.0, 4.0];
 
+    /** Days between two rescans of the running images. 0: only deployments and manual scans scan images. */
+    public const int DEFAULT_IMAGE_RESCAN_DAYS = 1;
+
+    /** @var list<int> */
+    public const array IMAGE_RESCAN_DAYS_OPTIONS = [1, 3, 7, 14, 30, 0];
+
     protected $fillable = [
         'server_id',
         'is_image_scan_enabled',
         'image_scan_memory_mb',
+        'public_ipv4',
+        'public_ipv6',
         'image_candidate_scans_today',
         'image_candidate_scans_date',
         'image_scan_syft_timeout',
         'image_scan_grype_timeout',
         'image_scan_cpus',
+        'image_rescan_days',
         'is_swarm_manager',
         'is_jump_server',
         'is_build_server',
@@ -163,8 +180,10 @@ class ServerSetting extends Model
         'sentinel_metrics_history_days',
         'sentinel_push_interval_seconds',
         'sentinel_custom_url',
+        'is_sentinel_pull_enabled',
         'server_disk_usage_notification_threshold',
         'is_sentinel_debug_enabled',
+        'is_container_log_archive_enabled',
         'server_disk_usage_check_frequency',
         'server_disk_usage_notification_interval_hours',
         'is_terminal_enabled',
@@ -181,6 +200,9 @@ class ServerSetting extends Model
         'geoip_refresh_days',
         'geoip_maxmind_license_key',
         'traffic_ip_mode',
+        'log_archive_max_file_mb',
+        'log_archive_max_total_mb',
+        'log_archive_retention_days',
         'traefik_certificate_resolver',
         'docker_version',
         'docker_version_checked_at',
@@ -203,12 +225,14 @@ class ServerSetting extends Model
      */
     protected $attributes = [
         'is_traffic_analytics_enabled' => false,
+        'is_sentinel_pull_enabled' => false,
         'is_image_scan_enabled' => false,
         'image_scan_memory_mb' => self::DEFAULT_IMAGE_SCAN_MEMORY_MB,
         'image_candidate_scans_today' => 0,
         'image_scan_syft_timeout' => self::DEFAULT_IMAGE_SCAN_TIMEOUT_SECONDS,
         'image_scan_grype_timeout' => self::DEFAULT_IMAGE_SCAN_TIMEOUT_SECONDS,
         'image_scan_cpus' => self::DEFAULT_IMAGE_SCAN_CPUS,
+        'image_rescan_days' => self::DEFAULT_IMAGE_RESCAN_DAYS,
     ];
 
     protected $casts = [
@@ -216,14 +240,17 @@ class ServerSetting extends Model
         'image_scan_syft_timeout' => 'integer',
         'image_scan_grype_timeout' => 'integer',
         'image_scan_cpus' => 'float',
+        'image_rescan_days' => 'integer',
         'force_docker_cleanup' => 'boolean',
         'docker_cleanup_threshold' => 'integer',
         'sentinel_token' => 'encrypted',
+        'is_sentinel_pull_enabled' => 'boolean',
         'is_reachable' => 'boolean',
         'is_usable' => 'boolean',
         'is_build_server' => 'boolean',
         'server_role' => ServerRole::class,
         'is_terminal_enabled' => 'boolean',
+        'is_container_log_archive_enabled' => 'boolean',
         'disable_application_image_retention' => 'boolean',
         'connection_timeout' => 'integer',
         'is_traffic_analytics_enabled' => 'boolean',
@@ -237,6 +264,9 @@ class ServerSetting extends Model
         'logdrain_type' => LogDrainType::class,
         'logdrain_config' => 'encrypted:array',
         'traffic_ip_mode' => TrafficIpMode::class,
+        'log_archive_max_file_mb' => 'integer',
+        'log_archive_max_total_mb' => 'integer',
+        'log_archive_retention_days' => 'integer',
         'docker_version_checked_at' => 'datetime',
         'compose_version_checked_at' => 'datetime',
         'backup_compression_cpu_percentage' => 'integer',
@@ -292,11 +322,17 @@ class ServerSetting extends Model
             if ($settings->wasChanged('ssh_host_key') && $settings->server) {
                 SshMultiplexingHelper::deleteStaleKnownHostsFiles($settings->server->uuid, $settings->ssh_host_key);
             }
+            // The stored security statuses mark a result stale by the rescan days of its server.
+            if ($settings->wasChanged('image_rescan_days') && $settings->server) {
+                RefreshImageScanSummariesJob::dispatch((int) $settings->server->team_id, (int) $settings->server->id);
+            }
             if (
                 $settings->wasChanged('sentinel_token') ||
                 $settings->wasChanged('sentinel_custom_url') ||
+                $settings->wasChanged('is_sentinel_pull_enabled') ||
                 $settings->wasChanged('is_metrics_enabled') ||
                 $settings->wasChanged('is_sentinel_debug_enabled') ||
+                $settings->wasChanged('is_container_log_archive_enabled') ||
                 $settings->wasChanged('sentinel_metrics_refresh_rate_seconds') ||
                 $settings->wasChanged('sentinel_metrics_history_days') ||
                 $settings->wasChanged('sentinel_push_interval_seconds') ||
@@ -307,7 +343,10 @@ class ServerSetting extends Model
                 $settings->wasChanged('is_geoip_enabled') ||
                 $settings->wasChanged('geoip_refresh_days') ||
                 $settings->wasChanged('geoip_maxmind_license_key') ||
-                $settings->wasChanged('traffic_ip_mode')
+                $settings->wasChanged('traffic_ip_mode') ||
+                $settings->wasChanged('log_archive_max_file_mb') ||
+                $settings->wasChanged('log_archive_max_total_mb') ||
+                $settings->wasChanged('log_archive_retention_days')
             ) {
                 // Only recreate Sentinel when it is already enabled. Otherwise a change to a
                 // traffic/geoip tuning knob would turn Sentinel on as a side effect, because
@@ -513,6 +552,16 @@ class ServerSetting extends Model
     public function server()
     {
         return $this->belongsTo(Server::class);
+    }
+
+    protected function publicIpv4(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): ?string => filled($value) ? normalizeIpAddress($value) : null);
+    }
+
+    protected function publicIpv6(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): ?string => filled($value) ? normalizeIpAddress($value) : null);
     }
 
     public function dockerCleanupFrequency(): Attribute

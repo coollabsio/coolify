@@ -7,11 +7,16 @@
             'application_uuid' => $application->uuid,
         ];
 
+        $openRecommendations = \App\Enums\ApplicationRecommendation::openFor($application);
+        $hasRecommendationsSection = $openRecommendations->isNotEmpty()
+            || \App\Enums\ApplicationRecommendation::dismissedFor($application)->isNotEmpty();
+
         $configurationMenuItems = [
             [
                 'label' => 'General',
                 'route' => 'project.application.configuration',
                 'active' => $currentRoute === 'project.application.configuration',
+                'recommendations' => $openRecommendations,
             ],
             [
                 'label' => 'Domains',
@@ -27,7 +32,7 @@
                 'label' => 'Swarm',
                 'route' => 'project.application.swarm',
                 'active' => $currentRoute === 'project.application.swarm',
-                'visible' => $application->destination->server->isSwarm(),
+                'visible' => $application->destination?->server?->isSwarm(),
             ],
             [
                 'label' => 'Environment Variables',
@@ -49,13 +54,13 @@
                 'route' => 'project.application.command',
                 'active' => $currentRoute === 'project.application.command',
                 'navigate' => false,
-                'visible' => ! $application->destination->server->isSwarm() && auth()->user()?->can('canAccessTerminal'),
+                'visible' => ! $application->destination?->server?->isSwarm() && auth()->user()?->can('canAccessTerminal'),
             ],
             [
                 'label' => 'Files',
                 'route' => 'project.application.files',
                 'active' => $currentRoute === 'project.application.files',
-                'visible' => ! $application->destination->server->isSwarm() && auth()->user()?->can('canAccessTerminal'),
+                'visible' => ! $application->destination?->server?->isSwarm() && auth()->user()?->can('canAccessTerminal'),
             ],
             [
                 'label' => 'Deployment Logs',
@@ -74,9 +79,9 @@
                 'visible' => $application->git_based(),
             ],
             [
-                'label' => 'Servers',
-                'route' => 'project.application.servers',
-                'active' => $currentRoute === 'project.application.servers',
+                'label' => 'Scaling',
+                'route' => 'project.application.scaling',
+                'active' => $currentRoute === 'project.application.scaling',
                 'badge' => true,
             ],
             [
@@ -152,7 +157,7 @@
 
         $configurationMenuItems = array_values(array_filter(
             $configurationMenuItems,
-            fn (array $item): bool => $item['visible'] ?? true,
+            fn (array $item): bool => ($item['visible'] ?? true) && $application->hasConfigurationPage($item['route']),
         ));
 
         // Icons follow the main sidebar's reicon set
@@ -169,7 +174,7 @@
             'Deployment Logs' => 'time-back',
             'Runtime Logs' => 'unordered-list',
             'Git Source' => 'sources',
-            'Servers' => 'servers',
+            'Scaling' => 'servers',
             'Scheduled Tasks' => 'calendar',
             'Webhooks' => 'webhook',
             'Preview Deployments' => 'eye',
@@ -189,7 +194,7 @@
         $menuGroups = [
             'Settings' => ['General', 'Domains', 'Environment Variables', 'Persistent Storage', 'Advanced', 'Swarm', 'Healthcheck'],
             'Observe & troubleshoot' => ['Runtime Logs', 'Deployment Logs', 'Terminal', 'Files', 'Metrics', 'Analytics', 'Security'],
-            'Deploy' => ['Git Source', 'Servers', 'Preview Deployments'],
+            'Deploy' => ['Git Source', 'Scaling', 'Preview Deployments'],
             'Automation' => ['Scheduled Tasks', 'Webhooks', 'Backups'],
             'Operations' => ['Resource Operations', 'Maintenance Mode', 'Resource Limits', 'Rollback', 'Tags'],
             'Danger Zone' => ['Danger Zone'],
@@ -205,6 +210,7 @@
         $isComposeApp = $application->build_pack === 'dockercompose';
         $pageSections = [
             'project.application.configuration' => array_values(array_filter([
+                $hasRecommendationsSection ? ['id' => 'recommendations-section', 'label' => 'Recommendations'] : null,
                 ['id' => 'application-details-section', 'label' => 'Application details'],
                 ['id' => 'access-section', 'label' => 'Access'],
                 ['id' => 'build-pipeline-section', 'label' => 'Build & deploy'],
@@ -286,7 +292,10 @@
                                     <x-reicon :name="$menuIcons[$menuItem['label']] ?? 'settings'" class="menu-item-icon" />
                                     <span class="menu-item-label">{{ $menuItem['label'] }}</span>
                                     @if ($menuItem['label'] === 'Files')
-                                        <x-beta-badge class="ml-auto shrink-0" />
+                                        <x-experimental-icon class="ml-auto shrink-0" />
+                                    @endif
+                                    @if (filled($menuItem['recommendations'] ?? null))
+                                        <x-attention-mark :label="$menuItem['recommendations']->count().' '.str('recommendation')->plural($menuItem['recommendations']->count())" />
                                     @endif
                                     <x-image-scan.security-dot :status="$menuItem['security'] ?? null" />
                                     @if ($menuItem['badge'] ?? false)

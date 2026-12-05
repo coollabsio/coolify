@@ -1,7 +1,6 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import http from 'http';
 import pty from 'node-pty';
-import 'dotenv/config';
 import {
     TERMINAL_CLOSE_CODES,
     TERMINAL_IDLE_TIMEOUT_SECONDS,
@@ -119,7 +118,7 @@ const server = http.createServer((req, res) => {
 });
 
 const verifyClient = async (req) => {
-    const authHeaderCandidates = getTerminalAuthHeaders(req.headers.cookie);
+    const authHeaderCandidates = getTerminalAuthHeaders(req.headers.cookie, req.headers.origin);
     const requestContext = {
         remoteAddress: req.socket?.remoteAddress,
         origin: req.headers.origin,

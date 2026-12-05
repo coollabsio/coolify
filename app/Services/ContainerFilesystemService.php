@@ -280,9 +280,10 @@ class ContainerFilesystemService
         }
         $escapedContainer = escapeshellarg($this->container);
         $workingDir = instant_remote_process(
-            ["docker inspect --format '{{.Config.WorkingDir}}' {$escapedContainer}"],
+            [remoteCommandWithTimeout("docker inspect --format '{{.Config.WorkingDir}}' {$escapedContainer}", 30)],
             $this->server,
             throwError: false,
+            timeout: 45,
         );
 
         $workingDir = trim((string) $workingDir);
@@ -525,7 +526,8 @@ class ContainerFilesystemService
     protected function run(string $command): string
     {
         if ($this->server instanceof Server) {
-            return (string) instant_remote_process([$command], $this->server);
+            // Bounded, so a hung dockerd does not leave the command running on the server.
+            return (string) instant_remote_process([remoteCommandWithTimeout($command, 30)], $this->server, timeout: 45);
         }
 
         $result = RunNodeWorkloadCommand::run($this->server, $this->container, ['sh', '-c', $command], self::NODE_COMMAND_TIMEOUT_SECONDS);

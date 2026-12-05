@@ -9,6 +9,7 @@ use App\Http\Controllers\Webhook\Concerns\DetectsSkipDeployCommits;
 use App\Http\Controllers\Webhook\Concerns\MatchesManualWebhookApplications;
 use App\Http\Controllers\Webhook\Concerns\ReadsWebhookPushPayload;
 use App\Http\Controllers\Webhook\Concerns\StartsClusterWebhookBuilds;
+use App\Http\Controllers\Webhook\Concerns\RoutesConfigPushes;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
 use App\Livewire\Source\Gitea\Change as GiteaSource;
 use App\Models\Application;
@@ -28,6 +29,7 @@ class Gitea extends Controller
     use MatchesManualWebhookApplications;
     use ReadsWebhookPushPayload;
     use StartsClusterWebhookBuilds;
+    use RoutesConfigPushes;
     use ValidatesPreviewDeploymentRepository;
 
     public function redirect(Request $request)
@@ -155,6 +157,7 @@ class Gitea extends Controller
                     ]);
                 }
                 $commit = $this->webhookCommitSha($payload, 'after');
+                $this->beginConfigPush($gitea_app, data_get($payload, 'repository.full_name'), $branch, $commit);
 
                 $applications = $applications->where('git_branch', $branch)->get();
                 $changed_files = $this->webhookPushChangedFiles($payload);
@@ -328,10 +331,12 @@ class Gitea extends Controller
                             }
                         }
 
-                        ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
+                        $isFork = $this->isForkPreviewRepository(
                             data_get($payload, 'pull_request.head.repo.id'),
                             data_get($payload, 'pull_request.base.repo.id'),
-                        ));
+                        );
+                        ($found ?? $pr_app)->recordSameRepository(! $isFork);
+                        ($found ?? $pr_app)->markForkPullRequest($isFork, $commit ?? null);
 
                         $result = queue_application_deployment(
                             application: $application,
@@ -432,6 +437,9 @@ class Gitea extends Controller
                 return response('Nothing to do. Invalid repository.');
             }
             $matched_branch = $x_gitea_event === 'pull_request' ? $base_branch : $branch;
+            if ($x_gitea_event === 'push') {
+                $this->beginConfigPush(null, $full_name, $branch, $commit, fn (string $secret): bool => hash_equals(hash_hmac('sha256', $request->getContent(), $secret), $x_hub_signature_256));
+            }
             $failure_key = $this->manualWebhookFailureRateLimitKey($request, 'gitea', $full_name, $matched_branch);
             // A redelivery of the same signed payload is one guess.
             $failure_attempt = $this->manualWebhookSignedPayloadAttempt($request, $x_hub_signature_256);
@@ -614,10 +622,12 @@ class Gitea extends Controller
                                     $pr_app->generate_preview_fqdn();
                                 }
                             }
-                            ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
+                            $isFork = $this->isForkPreviewRepository(
                                 data_get($payload, 'pull_request.head.repo.id'),
                                 data_get($payload, 'pull_request.base.repo.id'),
-                            ));
+                            );
+                            ($found ?? $pr_app)->recordSameRepository(! $isFork);
+                            ($found ?? $pr_app)->markForkPullRequest($isFork, $commit ?? null);
 
                             $result = queue_application_deployment(
                                 application: $application,

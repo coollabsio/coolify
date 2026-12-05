@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\GitlabApp;
 use App\Models\NodeWorkload;
 use App\Rules\ManualWebhookSecret;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -107,7 +108,7 @@ class Webhooks extends Component
 
     public function canViewSecrets(): bool
     {
-        return auth()->user()->can('update', $this->resource);
+        return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
     }
 
     public function submit()

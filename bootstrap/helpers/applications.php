@@ -5,6 +5,7 @@ use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\CancelPreviousDeployments;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\CancelSupersededDeploymentJob;
+use App\Jobs\CleanupHelperContainersJob;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
@@ -16,6 +17,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Notifications\Application\DeploymentFailed;
 use App\Services\Dns\ResourceDnsRecords;
+use App\Services\ProjectConfig\ConfigPushRouter;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -23,8 +25,11 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Spatie\Url\Url;
 
-function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null)
+function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null, bool $reject_if_server_busy = false)
 {
+    if ($is_webhook && (int) $pull_request_id === 0 && ! $rollback && app(ConfigPushRouter::class)->hold($application)) {
+        return ['status' => 'skipped', 'message' => 'The deployment waits until coolify.json of this push is applied.', 'deployment_uuid' => null];
+    }
     $commit = $commit ?: ($application->git_commit_sha ?: 'HEAD');
     $commit = validateGitRef($commit, 'deployment commit');
     $application_id = $application->id;
@@ -46,7 +51,7 @@ function queue_application_deployment(Application $application, string $deployme
     $is_mcp = $is_mcp || request()->attributes->get('mcp_rest_bridge') === true;
     $is_api = $is_api && ! $is_mcp;
 
-    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name) {
+    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $reject_if_server_busy, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name) {
         // Lock stable rows because an empty deployment queue has no row to lock.
         Application::query()->whereKey($application_id)->lockForUpdate()->firstOrFail();
         $serverForQueueCheck = Server::query()->whereKey($server_id)->lockForUpdate()->firstOrFail();
@@ -62,11 +67,26 @@ function queue_application_deployment(Application $application, string $deployme
             ];
         }
 
+        // Checked under the row locks, so two requests cannot both see an idle server.
+        if ($reject_if_server_busy && ApplicationDeploymentQueue::where('application_id', $application_id)
+            ->where('pull_request_id', $pull_request_id)
+            ->where('server_id', $server_id)
+            ->whereIn('status', [ApplicationDeploymentStatus::IN_PROGRESS->value, ApplicationDeploymentStatus::QUEUED->value])
+            ->exists()) {
+            return [
+                'status' => 'server_busy',
+                'message' => 'A deployment of this application is already queued or in progress on this server.',
+            ];
+        }
+
         $existing_deployment = ApplicationDeploymentQueue::where('application_id', $application_id)
             ->where('commit', $commit)
             ->where('pull_request_id', $pull_request_id)
             ->where('docker_registry_image_tag', $docker_registry_image_tag)
-            ->whereIn('status', [ApplicationDeploymentStatus::IN_PROGRESS->value, ApplicationDeploymentStatus::QUEUED->value])
+            // A deployment with finished_at only cleans up (for example, it stopped for a fork approval),
+            // so it does not deploy this commit anymore.
+            ->where(fn ($query) => $query->where('status', ApplicationDeploymentStatus::QUEUED->value)
+                ->orWhere(fn ($query) => $query->where('status', ApplicationDeploymentStatus::IN_PROGRESS->value)->whereNull('finished_at')))
             ->first();
 
         if ($existing_deployment && ! $force_rebuild && ! $rollback && ! $no_questions_asked) {
@@ -231,7 +251,7 @@ function cancel_superseded_deployments(ApplicationDeploymentQueue $deployment, A
         ->whereKey($old->getKey())
         ->where('status', $old->status)
         ->whereNull('deploy_started_at')
-        ->update(['status' => ApplicationDeploymentStatus::CANCELLED_BY_USER->value]) === 1);
+        ->update(['status' => ApplicationDeploymentStatus::CANCELLED_BY_USER->value, 'finished_at' => now()]) === 1);
     [$building, $queued] = $cancelled->partition(fn (ApplicationDeploymentQueue $old) => $old->status === ApplicationDeploymentStatus::IN_PROGRESS->value);
     $cancelled->each(fn (ApplicationDeploymentQueue $old) => $old->status = ApplicationDeploymentStatus::CANCELLED_BY_USER->value);
 
@@ -359,16 +379,70 @@ function start_queued_deployment(ApplicationDeploymentQueue $deployment, bool $f
  */
 function fail_undispatchable_deployment(ApplicationDeploymentQueue $deployment, Throwable $exception): void
 {
+    fail_unattended_deployment($deployment, "Deployment could not be started: {$exception->getMessage()}");
+}
+
+/**
+ * Fail the in-progress deployments whose worker stopped during the deployment, for example
+ * because the kernel killed it when the Coolify host ran out of memory. Such a job never ends:
+ * Redis gives it back only after the queue retry_after (24 hours), so until then it blocks the
+ * later deployments of its application and holds a build slot of its server.
+ *
+ * The worker kills a job at the deployment timeout of the server, and the reservation by a worker
+ * and each log entry update the deployment. A reserved deployment without an update for longer
+ * than that timeout and a grace period has no live worker. A deployment that waits for a worker
+ * has no Horizon job ID yet, so it stays.
+ *
+ * @return int The number of failed deployments.
+ */
+function fail_deployments_of_stopped_workers(): int
+{
+    $graceSeconds = 600;
+
+    return ApplicationDeploymentQueue::query()
+        ->where('status', ApplicationDeploymentStatus::IN_PROGRESS->value)
+        ->where(fn ($query) => $query->whereNotNull('horizon_job_id')->orWhereNotNull('horizon_job_worker'))
+        ->where('updated_at', '<', now()->subSeconds($graceSeconds))
+        ->get()
+        ->filter(function (ApplicationDeploymentQueue $deployment) use ($graceSeconds): bool {
+            $timeout = $deployment->server?->settings?->dynamic_timeout ?? 3600;
+
+            return $deployment->updated_at->lt(now()->subSeconds($timeout + $graceSeconds));
+        })
+        ->filter(function (ApplicationDeploymentQueue $deployment): bool {
+            $failed = fail_unattended_deployment(
+                $deployment,
+                'Deployment failed: the worker that ran it stopped, for example because the Coolify host ran out of memory. Check the free memory and deploy again.',
+            );
+            if ($failed) {
+                // The helper container of the stopped worker can still run the build.
+                Server::query()
+                    ->whereKey(array_filter([$deployment->server_id, $deployment->build_server_id]))
+                    ->get()
+                    ->each(fn (Server $server) => CleanupHelperContainersJob::dispatch($server));
+            }
+
+            return $failed;
+        })
+        ->count();
+}
+
+/**
+ * Fail an in-progress deployment that no job runs, and start the deployments that it blocked.
+ * It returns false when the deployment is no longer in progress.
+ */
+function fail_unattended_deployment(ApplicationDeploymentQueue $deployment, string $reason): bool
+{
     $failed = ApplicationDeploymentQueue::query()
         ->whereKey($deployment->id)
         ->where('status', ApplicationDeploymentStatus::IN_PROGRESS->value)
-        ->update(['status' => ApplicationDeploymentStatus::FAILED->value]);
+        ->update(['status' => ApplicationDeploymentStatus::FAILED->value, 'finished_at' => now()]);
 
     if ($failed === 0) {
-        return;
+        return false;
     }
 
-    Log::warning("Deployment {$deployment->deployment_uuid} could not be started: {$exception->getMessage()}");
+    Log::warning("Deployment {$deployment->deployment_uuid} failed: {$reason}");
 
     $deployment->refresh();
     // The query update above fires no model event.
@@ -378,12 +452,12 @@ function fail_undispatchable_deployment(ApplicationDeploymentQueue $deployment, 
         Log::warning("Failed to queue the GitHub deployment sync of deployment {$deployment->deployment_uuid}: {$e->getMessage()}");
     }
     $deployment->addLogEntry('========================================', 'stderr');
-    $deployment->addLogEntry("Deployment could not be started: {$exception->getMessage()}", 'stderr');
+    $deployment->addLogEntry($reason, 'stderr');
     $deployment->addLogEntry('========================================', 'stderr');
 
     $application = Application::query()->find($deployment->application_id);
     if (! $application) {
-        return;
+        return true;
     }
 
     try {
@@ -403,6 +477,8 @@ function fail_undispatchable_deployment(ApplicationDeploymentQueue $deployment, 
     } catch (Throwable $queueException) {
         Log::warning("Starting the next queued deployment after {$deployment->deployment_uuid} failed: {$queueException->getMessage()}");
     }
+
+    return true;
 }
 
 /**
@@ -510,6 +586,10 @@ function clone_application(Application $source, $destination, array $overrides =
         throw new RuntimeException('The application, the target environment, and the destination must belong to the same team.');
     }
 
+    foreach ($source->persistentStorages()->get() as $volume) {
+        $volume->ensureCloneTargetIsAvailable($source->destination->server, $server);
+    }
+
     // Prepare name and URL
     $name = $overrides['name'] ?? 'clone-of-'.str($source->name)->limit(20).'-'.$uuid;
     $applicationSettings = $source->settings;
@@ -520,12 +600,14 @@ function clone_application(Application $source, $destination, array $overrides =
     }
 
     // Clone the application
+    // A clone is not managed by coolify.json: config_key is unique per environment.
     $newApplication = $source->replicate([
         'id',
         'created_at',
         'updated_at',
         'additional_servers_count',
         'additional_networks_count',
+        'config_key',
     ])->fill(array_merge([
         'uuid' => $uuid,
         'name' => $name,
@@ -533,7 +615,7 @@ function clone_application(Application $source, $destination, array $overrides =
         'status' => 'exited',
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
-    ], $overrides));
+    ], $source->is_archive_source ? ['git_commit_sha' => 'HEAD'] : [], $overrides));
     $newApplication->save();
 
     // Update custom labels if needed
@@ -585,7 +667,9 @@ function clone_application(Application $source, $destination, array $overrides =
     $persistentVolumes = $source->persistentStorages()->get();
     foreach ($persistentVolumes as $volume) {
         $newName = '';
-        if ($volume->standalone_sqlite_id !== null) {
+        if ($volume->is_external) {
+            $newName = $volume->name;
+        } elseif ($volume->standalone_sqlite_id !== null) {
             // A mounted SQLite database volume stays connected to the source only; the clone gets its own volume.
             $newName = $newApplication->uuid.'-'.$volume->name;
         } elseif (str_starts_with($volume->name, $source->uuid)) {
@@ -606,7 +690,7 @@ function clone_application(Application $source, $destination, array $overrides =
         ]);
         $newPersistentVolume->save();
 
-        if ($cloneVolumeData) {
+        if ($volume->shouldCopyDataWhenCloning($cloneVolumeData)) {
             $pendingVolumeClones[] = new VolumeCloneJob(
                 $volume->name,
                 $newPersistentVolume->name,
@@ -649,6 +733,7 @@ function clone_application(Application $source, $destination, array $overrides =
                 'id',
                 'created_at',
                 'updated_at',
+                'config_meta',
             ])->fill([
                 'resourceable_id' => $newApplication->id,
                 'resourceable_type' => $newApplication->getMorphClass(),
@@ -667,6 +752,7 @@ function clone_application(Application $source, $destination, array $overrides =
                 'id',
                 'created_at',
                 'updated_at',
+                'config_meta',
             ])->fill([
                 'resourceable_id' => $newApplication->id,
                 'resourceable_type' => $newApplication->getMorphClass(),
