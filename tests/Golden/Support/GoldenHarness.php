@@ -8,6 +8,7 @@ use App\Helpers\SslHelper;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\ApplicationPreview;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
@@ -65,7 +66,10 @@ use Throwable;
  *   application     uuid, name, and the fields of the application API (build_pack, git_repository, git_branch,
  *                   domains, ports_exposes, docker_registry_image_name, docker_registry_image_tag,
  *                   dockerfile_location, limits_*, health_check_*, ...)
- *   deployment      uuid, commit (default HEAD): the queued deployment that application.deploy runs
+ *   deployment      uuid, commit (default HEAD), pull_request_id (default 0): the queued deployment that
+ *                   application.deploy runs
+ *   preview         uuid, pull_request_id, pull_request_html_url, and the other fields of a preview deployment
+ *                   (fqdn empty: Coolify generates it from the preview URL template)
  *   server_replies  [{match, stdout, stderr, exit_code}]: the first reply whose match is a substring of the
  *                   command or its stdin answers; other calls succeed with no output
  *   http_replies    [{match, status, body}]: match is a substring of "<METHOD> <url>"
@@ -326,11 +330,16 @@ final class GoldenHarness
             'destination_type' => $destination->getMorphClass(),
         ])->save();
 
+        if (isset($this->fixture['preview'])) {
+            $preview = new ApplicationPreview;
+            $preview->forceFill([...$this->fixture['preview'], 'application_id' => $application->id])->save();
+        }
+
         return ApplicationDeploymentQueue::create([
             'application_id' => $application->id,
             'deployment_uuid' => $this->fixture['deployment']['uuid'],
             'commit' => $this->fixture['deployment']['commit'] ?? 'HEAD',
-            'pull_request_id' => 0,
+            'pull_request_id' => $this->fixture['deployment']['pull_request_id'] ?? 0,
             'status' => ApplicationDeploymentStatus::QUEUED->value,
             'server_id' => $server->id,
             'destination_id' => $destination->id,
