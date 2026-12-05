@@ -17,6 +17,8 @@ export default defineConfig({
     testDir: '.',
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 1 : 0,
+    // Room for a wait on 429: the API allows 200 requests per minute for each user (fixtures.ts).
+    timeout: 3 * 60_000,
     expect: { timeout: 10_000 },
     workers: process.env.CI ? 2 : undefined,
     reporter: process.env.CI ? [['blob'], ['github'], ['list']] : [['list'], ['html', { open: 'never' }]],
