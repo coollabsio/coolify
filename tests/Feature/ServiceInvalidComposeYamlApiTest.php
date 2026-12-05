@@ -36,7 +36,7 @@ test('creating a service with invalid compose YAML returns 422', function () {
         ]);
 
     $response->assertUnprocessable();
-    expect($response->json('errors.docker_compose_raw'))->toStartWith('Invalid YAML format:');
+    expect($response->json('errors.docker_compose_raw.0'))->toStartWith('Invalid YAML format:');
     expect(Service::count())->toBe(0);
 });
 
@@ -55,6 +55,6 @@ test('updating a service with invalid compose YAML returns 422', function () {
         ]);
 
     $response->assertUnprocessable();
-    expect($response->json('errors.docker_compose_raw'))->toStartWith('Invalid YAML format:');
+    expect($response->json('errors.docker_compose_raw.0'))->toStartWith('Invalid YAML format:');
     expect(Service::whereUuid($created->json('uuid'))->first()->docker_compose_raw)->toContain('nginx:alpine');
 });

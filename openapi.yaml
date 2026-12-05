@@ -7606,12 +7606,12 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: "User doesn't have permission to cancel this deployment."
+          description: 'The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.'
           content:
             application/json:
               schema:
                 properties:
-                  message: { type: string, example: 'You do not have permission to cancel this deployment.' }
+                  message: { type: string, example: 'Missing required permissions: deploy' }
                 type: object
         '404':
           $ref: '#/components/responses/404'

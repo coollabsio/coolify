@@ -398,7 +398,7 @@ class GithubController extends Controller
                 'repositories' => $repositories->sortBy('name')->values(),
             ]);
         } catch (ModelNotFoundException $e) {
-            return response()->json(['message' => 'GitHub app not found'], 404);
+            return response()->json(['message' => 'GitHub app not found.'], 404);
         } catch (\Throwable $e) {
             return handleError($e);
         }
@@ -512,7 +512,7 @@ class GithubController extends Controller
                 'branches' => $branches,
             ]);
         } catch (ModelNotFoundException $e) {
-            return response()->json(['message' => 'GitHub app not found'], 404);
+            return response()->json(['message' => 'GitHub app not found.'], 404);
         } catch (\Throwable $e) {
             return handleError($e);
         }
@@ -715,7 +715,7 @@ class GithubController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitHub app not found',
+                'message' => 'GitHub app not found.',
             ], 404);
         }
     }
@@ -809,7 +809,7 @@ class GithubController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitHub app not found',
+                'message' => 'GitHub app not found.',
             ], 404);
         }
     }

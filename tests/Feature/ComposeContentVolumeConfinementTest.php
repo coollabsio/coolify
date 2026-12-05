@@ -423,7 +423,7 @@ test('the service API rejects shell injection in a content volume source', funct
 
     contentHostPathPatchService($service, CONTENT_HOST_PATH_INJECTION_COMPOSE)
         ->assertStatus(422)
-        ->assertJsonPath('errors.docker_compose_raw', fn (string $error): bool => str_contains($error, 'Invalid Docker volume definition'));
+        ->assertJsonPath('errors.docker_compose_raw.0', fn (string $error): bool => str_contains($error, 'Invalid Docker volume definition'));
 
     expect($service->fresh()->docker_compose_raw)->toBe(CONTENT_HOST_PATH_SAFE_COMPOSE)
         ->and(LocalFileVolume::query()->count())->toBe(0);
