@@ -100,6 +100,11 @@ jobs:
           sudo docker ps -a
           exit 1
 
+      - name: Start an SSH target for the server journeys
+        # A Docker-in-Docker container with sshd on the network of the instance, with its own Docker daemon.
+        # The tests add it as a server; it does not share the proxy or Sentinel of the localhost server.
+        run: bash e2e/ssh-target.sh start coolify >> "$GITHUB_ENV"
+
       - name: Install the test dependencies
         working-directory: e2e
         run: |

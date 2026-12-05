@@ -9,9 +9,13 @@ import { authFile, env } from './lib/env.js';
  *   ROOT_USER_PASSWORD
  *   OPENAPI_PATH        optional, default ../openapi.yaml
  *   OPENAPI_STRICT=1    optional, fail on paths and statuses that openapi.yaml does not document
+ *   SSH_TARGET_HOST     optional, a server that the instance can reach over SSH, for the server journeys
+ *   SSH_TARGET_PORT, SSH_TARGET_USER, SSH_TARGET_KEY_FILE
+ *                       `./ssh-target.sh start <docker-network>` starts one and prints these values
  *
  * The setup project creates the tokens and the second team, and saves .auth/state.json and .auth/owner.json.
- * Run one suite at a time per instance: the setup sweep deletes every project whose name starts with `e2e-`.
+ * Run one suite at a time per instance: the setup sweep deletes every project, server, and private key whose
+ * name starts with `e2e-`.
  */
 export default defineConfig({
     testDir: '.',

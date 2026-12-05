@@ -63,8 +63,10 @@ class Create extends Component
                 'team_id' => currentTeam()->id,
             ]);
 
-            // If in modal mode, dispatch event and don't redirect
+            // In modal mode, close the dialog with an empty form for the next key, and don't redirect
             if ($this->modal_mode) {
+                $this->reset('name', 'value', 'description', 'publicKey');
+                $this->dispatch('close-modal');
                 $this->dispatch('privateKeyCreated', keyId: $privateKey->id);
                 $this->dispatch('success', 'Private key created successfully.');
 
