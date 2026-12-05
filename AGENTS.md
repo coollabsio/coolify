@@ -87,6 +87,7 @@ A test states behavior that a user, an API client, or a server can observe. Cool
 | Behavior that needs a real page | A browser test in `tests/v4/Browser` | What the user sees, found by role, label, or `name` attribute |
 | Behavior that another stack must keep (an API contract or a user journey) | A Playwright spec in `e2e/api/` or `e2e/ui/` against a running instance (`BASE_URL=... ROOT_USER_EMAIL=... ROOT_USER_PASSWORD=... npx playwright test` in `e2e/`) | The status and the body, which the `api` fixture checks against `openapi.yaml`, and the state read back through `/api/v1`. Or what the browser shows, found by role and label through the helper of the screen in `e2e/ui/pages/`. Create data through `/api/v1` with the `name()` prefix. No SQL, artisan, or PHP |
 | Pure function or validation rule | A Pest dataset | The output for each input |
+| A project-wide rule over every model or file | A guard test that scans the files, for example `tests/Unit/StackCoupledTestsGuardTest.php` | No violation. A list of older exceptions, such as `tests/stack-coupled-tests.txt`, can only get shorter: the guard also fails for a listed file that is fixed |
 
 ### Do not write these tests
 
@@ -99,6 +100,8 @@ A test states behavior that a user, an API client, or a server can observe. Cool
 - A test that gets its expected value from the code under test.
 
 A guard test that checks a project-wide rule over every model or file is allowed, for example `tests/Unit/ServerTransfer/ServerTransferCoverageTest.php`. Keep it free of false positives.
+
+`tests/Unit/StackCoupledTestsGuardTest.php` fails when a test file reads a file under `app/`, `bootstrap/`, `resources/views/`, or `routes/`, or calls a private member of an App class through reflection. Do not add a line to `tests/stack-coupled-tests.txt`. Remove the line of a file that you fix.
 
 ### Prove that each test catches a defect
 
