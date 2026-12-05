@@ -5506,6 +5506,19 @@ paths:
                   type: string
                 git_branch:
                   type: string
+                git_repository:
+                  description: 'Only for a Git application. The full URL: https:// on the host of a GitHub App, GitLab, or Gitea source, or an SSH URL for a deploy key. A new repository removes the previews of the old one.'
+                  type: string
+                git_commit_sha:
+                  description: 'Only for a Git application. A full commit SHA that manual and API deploys build. Null builds the latest commit of the branch.'
+                  type: [string, 'null']
+                git_source:
+                  description: 'Only for a Git application. The credential that reads the repository. Coolify reads the branch with it before it saves.'
+                  type: string
+                  enum: [public, github-app, gitlab-app, gitea-app, deploy-key]
+                git_source_uuid:
+                  description: 'The UUID of the GitHub App, GitLab, or Gitea source, or of the private key. Required with `git_source`, except for `public`.'
+                  type: [string, 'null']
                 build_pack:
                   type: string
                   enum: [railpack, dockerfile, static]
@@ -5686,6 +5699,72 @@ paths:
       summary: 'Create (Private - GitHub App)'
       description: 'Create a cluster application from a private repository through a GitHub App of the team. `git_repository` is `owner/repository`.'
       operationId: create-cluster-application-private-github-app
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterGitApplicationRequest'
+      responses:
+        '201':
+          description: 'The cluster application is created.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterResourceCreated'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  /cluster-applications/private-gitlab-app:
+    post:
+      tags:
+        - 'Cluster Applications'
+      summary: 'Create (Private - GitLab App)'
+      description: 'Create a cluster application from a private repository through a GitLab source of the team. `git_repository` is the project path under the URL of the source, like `group/subgroup/repository`. The builder servers need Sentinel 1.1.11 or later.'
+      operationId: create-cluster-application-private-gitlab-app
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterGitApplicationRequest'
+      responses:
+        '201':
+          description: 'The cluster application is created.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterResourceCreated'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  /cluster-applications/private-gitea-app:
+    post:
+      tags:
+        - 'Cluster Applications'
+      summary: 'Create (Private - Gitea App)'
+      description: 'Create a cluster application from a private repository through a Gitea or Forgejo source of the team. `git_repository` is `owner/repository` under the URL of the source.'
+      operationId: create-cluster-application-private-gitea-app
       requestBody:
         required: true
         content:
@@ -7513,6 +7592,140 @@ paths:
       security:
         -
           bearerAuth: []
+  '/cluster-applications/{uuid}/files':
+    get:
+      tags:
+        - 'Cluster Applications'
+      summary: 'Get Files'
+      description: 'The file mounts of a cluster application or database. A database also has `database_config` and `database_init_scripts`. Contents show only for a token that may read sensitive data.'
+      operationId: get-cluster-application-files
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster application.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The files.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterFiles'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    patch:
+      tags:
+        - 'Cluster Applications'
+      summary: 'Update Files'
+      description: 'Replace the file mounts of a cluster application. Each mount is a file that Coolify writes on the server and mounts into the container. The next deploy applies it. Needs a token that may read sensitive data.'
+      operationId: update-cluster-application-files
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster application.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterFilesRequest'
+      responses:
+        '200':
+          description: 'The saved files.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterFiles'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token may not read sensitive data.'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-databases/{uuid}/files':
+    get:
+      tags:
+        - 'Cluster Databases'
+      summary: 'Get Files'
+      description: 'The file mounts, the custom configuration file, and the init scripts of a cluster database. Contents show only for a token that may read sensitive data.'
+      operationId: get-cluster-database-files
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The files.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterFiles'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    patch:
+      tags:
+        - 'Cluster Databases'
+      summary: 'Update Files'
+      description: 'Replace the file mounts, the custom configuration file, or the init scripts (PostgreSQL only) of a cluster database. A field that is not in the request stays. The next deploy applies them. Needs a token that may read sensitive data.'
+      operationId: update-cluster-database-files
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the cluster database.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterFilesRequest'
+      responses:
+        '200':
+          description: 'The saved files.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterFiles'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: 'The token may not read sensitive data.'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
   /cluster-stacks:
     get:
       tags:
@@ -7754,7 +7967,7 @@ paths:
       tags:
         - 'Cluster Stacks'
       summary: 'Create (Git)'
-      description: 'Create a cluster stack from a Compose file in Git. Without a credential, `git_repository` is a public HTTPS URL. With `github_app_uuid`, it is `owner/repository`. With `private_key_uuid`, it is an SSH URL. A service with `build` builds from the repository.'
+      description: 'Create a cluster stack from a Compose file in Git. Without a credential, `git_repository` is a public HTTPS URL. With `github_app_uuid`, `gitlab_app_uuid`, or `gitea_app_uuid`, it is the repository path under the URL of the source, like `owner/repository`. With `private_key_uuid`, it is an SSH URL. Use only one of them. A service with `build` builds from the repository.'
       operationId: create-cluster-stack-git
       requestBody:
         required: true
@@ -7783,6 +7996,10 @@ paths:
                 git_branch:
                   type: string
                 github_app_uuid:
+                  type: string
+                gitlab_app_uuid:
+                  type: string
+                gitea_app_uuid:
                   type: string
                 private_key_uuid:
                   type: string
@@ -23772,6 +23989,76 @@ components:
               type: integer
           type: object
       type: object
+    ClusterFileMount:
+      required:
+        - path
+        - content
+      properties:
+        path:
+          description: 'The absolute path of the file in the container.'
+          type: string
+          example: /etc/app/config.toml
+        content:
+          description: 'At most 1 MiB. Null in a response for a token that may not read sensitive data.'
+          type:
+            - string
+            - 'null'
+        mode:
+          description: '3 or 4 octal digits.'
+          type:
+            - string
+            - 'null'
+          example: '0644'
+      type: object
+    ClusterDatabaseInitScript:
+      required:
+        - filename
+        - content
+      properties:
+        filename:
+          type: string
+          example: 01-schema.sql
+        content:
+          description: 'Null in a response for a token that may not read sensitive data.'
+          type:
+            - string
+            - 'null'
+      type: object
+    ClusterFiles:
+      properties:
+        file_mounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterFileMount'
+        database_config:
+          description: 'Only for a database. The custom configuration file, which replaces the default one.'
+          type:
+            - string
+            - 'null'
+        database_init_scripts:
+          description: 'Only for a database.'
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterDatabaseInitScript'
+      type: object
+    ClusterFilesRequest:
+      properties:
+        file_mounts:
+          description: 'Replaces every file mount. An empty list removes them.'
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterFileMount'
+        database_config:
+          description: 'Only for a database with a configuration file. Empty removes it.'
+          type:
+            - string
+            - 'null'
+        database_init_scripts:
+          description: 'Only for PostgreSQL. Replaces every init script.'
+          type: array
+          items:
+            $ref: '#/components/schemas/ClusterDatabaseInitScript'
+      type: object
     ClusterIngressHeader:
       properties:
         name:
@@ -23852,7 +24139,31 @@ components:
           type:
             - string
             - 'null'
+        git_commit_sha:
+          description: 'The commit that manual and API deploys build. Null builds the latest commit of the branch.'
+          type:
+            - string
+            - 'null'
+        git_source:
+          description: 'Null without a Git repository.'
+          type:
+            - string
+            - 'null'
+          enum:
+            - public
+            - github-app
+            - gitlab-app
+            - gitea-app
+            - deploy-key
         github_app_uuid:
+          type:
+            - string
+            - 'null'
+        gitlab_app_uuid:
+          type:
+            - string
+            - 'null'
+        gitea_app_uuid:
           type:
             - string
             - 'null'
@@ -24084,7 +24395,31 @@ components:
           type:
             - string
             - 'null'
+        git_commit_sha:
+          description: 'The commit that manual and API deploys build. Null builds the latest commit of the branch.'
+          type:
+            - string
+            - 'null'
+        git_source:
+          description: 'Null without a Git repository.'
+          type:
+            - string
+            - 'null'
+          enum:
+            - public
+            - github-app
+            - gitlab-app
+            - gitea-app
+            - deploy-key
         github_app_uuid:
+          type:
+            - string
+            - 'null'
+        gitlab_app_uuid:
+          type:
+            - string
+            - 'null'
+        gitea_app_uuid:
           type:
             - string
             - 'null'
@@ -24269,6 +24604,14 @@ components:
         is_failover_enabled:
           type: boolean
         github_app_uuid:
+          type:
+            - string
+            - 'null'
+        gitlab_app_uuid:
+          type:
+            - string
+            - 'null'
+        gitea_app_uuid:
           type:
             - string
             - 'null'
@@ -24567,6 +24910,12 @@ components:
           type: string
         github_app_uuid:
           description: 'Only for /private-github-app. `git_repository` is then `owner/repository`.'
+          type: string
+        gitlab_app_uuid:
+          description: 'Only for /private-gitlab-app. `git_repository` is then the project path, like `group/repository`.'
+          type: string
+        gitea_app_uuid:
+          description: 'Only for /private-gitea-app. `git_repository` is then `owner/repository`.'
           type: string
         private_key_uuid:
           description: 'Only for /private-deploy-key.'

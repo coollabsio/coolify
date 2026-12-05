@@ -6,6 +6,7 @@ use App\Actions\Node\Build\IssueNodeGitCredential;
 use App\Actions\Node\DeployNodeWorkload;
 use App\Actions\Node\DetermineWorkloadState;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadState;
 use App\Exceptions\NodePlacementDeniedException;
@@ -13,7 +14,9 @@ use App\Jobs\DeleteNodeWorkloadJob;
 use App\Livewire\Project\New\ClusterGithubPrivateRepositoryDeployKey;
 use App\Livewire\Project\New\DockerImage;
 use App\Models\Environment;
+use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\NodeOperation;
@@ -137,22 +140,44 @@ trait HandlesClusterResourcesApi
         return [$project, $environment, $cluster, $node];
     }
 
+    /** The request field with the UUID of each Git source kind. */
+    protected const GIT_SOURCE_UUID_FIELDS = [
+        'github-app' => 'github_app_uuid',
+        'gitlab-app' => 'gitlab_app_uuid',
+        'gitea-app' => 'gitea_app_uuid',
+        'deploy-key' => 'private_key_uuid',
+    ];
+
+    /** The source of a request: the kind whose UUID field is filled, else `public`. */
+    protected function requestedGitSource(Request $request): string
+    {
+        foreach (self::GIT_SOURCE_UUID_FIELDS as $source => $field) {
+            if ($request->filled($field)) {
+                return $source;
+            }
+        }
+
+        return 'public';
+    }
+
     /**
-     * The repository and the credential of a create request from Git. `github-app`: `git_repository`
-     * is `owner/repository` of the GitHub App. `deploy-key`: a private key of the team.
+     * The repository and the credential of a create request from Git. A GitHub App, GitLab, or
+     * Gitea source: `git_repository` is the repository path under the URL of the source, like
+     * `owner/repository` or `group/subgroup/repository`. `deploy-key`: a private key of the team.
      *
-     * @return array{0: string, 1: GithubApp|PrivateKey|null}|JsonResponse
+     * @return array{0: string, 1: GithubApp|GitlabApp|GiteaApp|PrivateKey|null}|JsonResponse
      */
     protected function gitSource(Request $request, Project $project, string $source): array|JsonResponse
     {
         $repository = trim((string) $request->input('git_repository'));
-        if ($source === 'github-app') {
-            $githubApp = IssueNodeGitCredential::githubApps($project->team_id)->where('uuid', (string) $request->input('github_app_uuid'))->first();
-            if ($githubApp === null) {
-                return response()->json(['message' => 'GitHub App not found.'], 404);
+        $kind = NodeGitSourceKind::tryFrom($source);
+        if ($kind !== null && $kind->usesToken()) {
+            $app = $kind->query($project->team_id)->where('uuid', (string) $request->input(self::GIT_SOURCE_UUID_FIELDS[$source]))->first();
+            if ($app === null) {
+                return response()->json(['message' => "{$kind->label()} not found."], 404);
             }
 
-            return [rtrim($githubApp->html_url, '/').'/'.$repository, $githubApp];
+            return [rtrim((string) $app->html_url, '/').'/'.$repository, $app];
         }
         if ($source === 'deploy-key') {
             $privateKey = IssueNodeGitCredential::privateKeys($project->team_id)->where('uuid', (string) $request->input('private_key_uuid'))->first();
@@ -172,6 +197,7 @@ trait HandlesClusterResourcesApi
         return match ($source) {
             'public' => ['required', 'string', 'max:2048', 'starts_with:https://', new ValidGitRepositoryUrl(allowSSH: false)],
             'github-app' => ['required', 'string', 'max:255', 'regex:/^[a-zA-Z0-9\-_]+\/[a-zA-Z0-9\-_\.]+$/'],
+            'gitlab-app', 'gitea-app' => ['required', 'string', 'max:1024', 'regex:/^[a-zA-Z0-9\-_\.]+(\/[a-zA-Z0-9\-_\.]+)+$/', 'not_regex:/(^|\/)\.{1,2}(\/|$)/'],
             default => ['required', 'string', 'max:2048', new ValidGitRepositoryUrl],
         };
     }
@@ -291,7 +317,11 @@ trait HandlesClusterResourcesApi
             'docker_registry_image_name' => $workload->docker_registry_image_name,
             'docker_registry_image_tag' => $workload->docker_registry_image_tag,
             'registry_credential_uuid' => $workload->registryCredential?->uuid,
+            'git_commit_sha' => $workload->git_commit_sha,
+            'git_source' => $workload->git_repository === null ? null : (NodeGitSourceKind::of($workload)?->value ?? 'public'),
             'github_app_uuid' => $workload->githubApp?->uuid,
+            'gitlab_app_uuid' => $workload->gitlabApp?->uuid,
+            'gitea_app_uuid' => $workload->giteaApp?->uuid,
             'private_key_uuid' => $workload->privateKey?->uuid,
             // Commands and inline Dockerfiles can contain secrets, like the v4 command fields.
             'start_command' => $sensitive ? ($configuration['command'] ?? []) : null,

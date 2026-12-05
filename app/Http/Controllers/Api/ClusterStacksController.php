@@ -169,7 +169,7 @@ class ClusterStacksController extends Controller
 
     #[OA\Post(
         summary: 'Create (Git)',
-        description: 'Create a cluster stack from a Compose file in Git. Without a credential, `git_repository` is a public HTTPS URL. With `github_app_uuid`, it is `owner/repository`. With `private_key_uuid`, it is an SSH URL. A service with `build` builds from the repository.',
+        description: 'Create a cluster stack from a Compose file in Git. Without a credential, `git_repository` is a public HTTPS URL. With `github_app_uuid`, `gitlab_app_uuid`, or `gitea_app_uuid`, it is the repository path under the URL of the source, like `owner/repository`. With `private_key_uuid`, it is an SSH URL. Use only one of them. A service with `build` builds from the repository.',
         path: '/cluster-stacks/git',
         operationId: 'create-cluster-stack-git',
         security: [['bearerAuth' => []]],
@@ -187,6 +187,8 @@ class ClusterStacksController extends Controller
                 'git_repository' => new OA\Property(property: 'git_repository', type: 'string'),
                 'git_branch' => new OA\Property(property: 'git_branch', type: 'string'),
                 'github_app_uuid' => new OA\Property(property: 'github_app_uuid', type: 'string'),
+                'gitlab_app_uuid' => new OA\Property(property: 'gitlab_app_uuid', type: 'string'),
+                'gitea_app_uuid' => new OA\Property(property: 'gitea_app_uuid', type: 'string'),
                 'private_key_uuid' => new OA\Property(property: 'private_key_uuid', type: 'string'),
                 'base_directory' => new OA\Property(property: 'base_directory', type: 'string'),
                 'docker_compose_location' => new OA\Property(property: 'docker_compose_location', type: 'string', description: 'The default is `/docker-compose.yaml`.'),
@@ -205,16 +207,14 @@ class ClusterStacksController extends Controller
     )]
     public function createGit(Request $request): JsonResponse
     {
-        $source = match (true) {
-            $request->filled('github_app_uuid') => 'github-app',
-            $request->filled('private_key_uuid') => 'deploy-key',
-            default => 'public',
-        };
+        $source = $this->requestedGitSource($request);
         $invalid = $this->validateRequest($request, [
             ...$this->stackTargetRules(),
             'git_repository' => $this->gitRepositoryRules($source),
             'git_branch' => ['required', 'string', 'max:255', new ValidGitBranch],
-            'github_app_uuid' => 'nullable|string|prohibits:private_key_uuid',
+            'github_app_uuid' => 'nullable|string|prohibits:gitlab_app_uuid,gitea_app_uuid,private_key_uuid',
+            'gitlab_app_uuid' => 'nullable|string|prohibits:gitea_app_uuid,private_key_uuid',
+            'gitea_app_uuid' => 'nullable|string|prohibits:private_key_uuid',
             'private_key_uuid' => 'nullable|string',
             'base_directory' => self::PATH_RULES,
             'docker_compose_location' => self::PATH_RULES,
@@ -562,6 +562,8 @@ class ClusterStacksController extends Controller
             'is_git_shallow_clone_enabled' => $stack->is_git_shallow_clone_enabled !== false,
             'is_failover_enabled' => $stack->is_failover_enabled !== false,
             'github_app_uuid' => $stack->githubApp?->uuid,
+            'gitlab_app_uuid' => $stack->gitlabApp?->uuid,
+            'gitea_app_uuid' => $stack->giteaApp?->uuid,
             'private_key_uuid' => $stack->privateKey?->uuid,
             'docker_compose_raw' => $sensitive ? $stack->compose_raw : null,
             'compose_changes' => $stack->compose_changes,

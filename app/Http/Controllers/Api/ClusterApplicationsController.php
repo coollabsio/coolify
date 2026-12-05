@@ -8,6 +8,7 @@ use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Node\RollbackNodeWorkload;
 use App\Actions\Node\UpdateNodeWorkloadRuntimeOptions;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
+use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeOperationStatus;
 use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadSourceType;
@@ -188,6 +189,50 @@ class ClusterApplicationsController extends Controller
     }
 
     #[OA\Post(
+        summary: 'Create (Private - GitLab App)',
+        description: 'Create a cluster application from a private repository through a GitLab source of the team. `git_repository` is the project path under the URL of the source, like `group/subgroup/repository`. The builder servers need Sentinel 1.1.11 or later.',
+        path: '/cluster-applications/private-gitlab-app',
+        operationId: 'create-cluster-application-private-gitlab-app',
+        security: [['bearerAuth' => []]],
+        tags: ['Cluster Applications'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ClusterGitApplicationRequest')),
+        responses: [
+            new OA\Response(response: 201, description: 'The cluster application is created.', content: new OA\JsonContent(ref: '#/components/schemas/ClusterResourceCreated')),
+            new OA\Response(response: 400, ref: '#/components/responses/400'),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
+        ]
+    )]
+    public function createPrivateGitlabApp(Request $request): JsonResponse
+    {
+        return $this->createFromGit($request, 'gitlab-app');
+    }
+
+    #[OA\Post(
+        summary: 'Create (Private - Gitea App)',
+        description: 'Create a cluster application from a private repository through a Gitea or Forgejo source of the team. `git_repository` is `owner/repository` under the URL of the source.',
+        path: '/cluster-applications/private-gitea-app',
+        operationId: 'create-cluster-application-private-gitea-app',
+        security: [['bearerAuth' => []]],
+        tags: ['Cluster Applications'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ClusterGitApplicationRequest')),
+        responses: [
+            new OA\Response(response: 201, description: 'The cluster application is created.', content: new OA\JsonContent(ref: '#/components/schemas/ClusterResourceCreated')),
+            new OA\Response(response: 400, ref: '#/components/responses/400'),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'The user may not create or place the resource on this environment or server, or may not build on a builder server.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
+        ]
+    )]
+    public function createPrivateGiteaApp(Request $request): JsonResponse
+    {
+        return $this->createFromGit($request, 'gitea-app');
+    }
+
+    #[OA\Post(
         summary: 'Create (Private - Deploy Key)',
         description: 'Create a cluster application from a private repository with a deploy key (a private key of the team).',
         path: '/cluster-applications/private-deploy-key',
@@ -286,6 +331,10 @@ class ClusterApplicationsController extends Controller
                 'registry_credential_uuid' => new OA\Property(property: 'registry_credential_uuid', type: 'string', description: 'A registry credential of the team, or empty for none.'),
                 'start_command' => new OA\Property(property: 'start_command', type: 'string', description: 'Words split at spaces, with "" quotes.'),
                 'git_branch' => new OA\Property(property: 'git_branch', type: 'string'),
+                'git_repository' => new OA\Property(property: 'git_repository', type: 'string', description: 'Only for a Git application. The full URL: https:// on the host of a GitHub App, GitLab, or Gitea source, or an SSH URL for a deploy key. A new repository removes the previews of the old one.'),
+                'git_commit_sha' => new OA\Property(property: 'git_commit_sha', type: 'string', nullable: true, description: 'Only for a Git application. A full commit SHA that manual and API deploys build. Null builds the latest commit of the branch.'),
+                'git_source' => new OA\Property(property: 'git_source', type: 'string', enum: ['public', 'github-app', 'gitlab-app', 'gitea-app', 'deploy-key'], description: 'Only for a Git application. The credential that reads the repository. Coolify reads the branch with it before it saves.'),
+                'git_source_uuid' => new OA\Property(property: 'git_source_uuid', type: 'string', nullable: true, description: 'The UUID of the GitHub App, GitLab, or Gitea source, or of the private key. Required with `git_source`, except for `public`.'),
                 'build_pack' => new OA\Property(property: 'build_pack', type: 'string', enum: ['railpack', 'dockerfile', 'static']),
                 'base_directory' => new OA\Property(property: 'base_directory', type: 'string'),
                 'dockerfile_location' => new OA\Property(property: 'dockerfile_location', type: 'string'),
@@ -337,9 +386,14 @@ class ClusterApplicationsController extends Controller
             'post_deployment_command' => 'string|nullable', 'deployment_command_timeout' => 'integer',
             'watch_paths' => 'string|nullable', 'is_git_submodules_enabled' => 'boolean', 'is_git_lfs_enabled' => 'boolean', 'is_git_shallow_clone_enabled' => 'boolean',
             'is_failover_enabled' => 'boolean',
+            'git_repository' => 'string', 'git_commit_sha' => 'string|nullable',
+            'git_source' => ['string', Rule::in(['public', ...array_keys(self::GIT_SOURCE_UUID_FIELDS)])], 'git_source_uuid' => 'string|nullable|required_if:git_source,github-app,gitlab-app,gitea-app,deploy-key',
         ]);
         if ($invalid !== null) {
             return $invalid;
+        }
+        if ($request->hasAny(self::GIT_SOURCE_KEYS) && ! $workload->canHavePreviews()) {
+            return response()->json(['message' => 'This application has no Git repository. Create a Git application instead.'], 422);
         }
 
         return $this->runClusterAction(function () use ($request, $workload): JsonResponse {
@@ -348,6 +402,13 @@ class ClusterApplicationsController extends Controller
                 $workload = UpdateNodeWorkloadRuntimeOptions::run($workload, $request->only(UpdateNodeWorkloadRuntimeOptions::KEYS), $request->user());
             }
             $settings = UpdateNodeWorkloadSettings::make();
+            if ($request->hasAny(self::GIT_SOURCE_KEYS)) {
+                $input = $this->requestedGitSourceInput($request, $workload);
+                if ($input['source_id'] === 0) {
+                    return response()->json(['message' => 'Validation failed.', 'errors' => ['git_source_uuid' => ['No source of this kind with this UUID is available to the team.']]], 422);
+                }
+                $workload = $settings->gitSource($workload, $input, $request->user());
+            }
             if ($request->hasAny(['name', 'description'])) {
                 $settings->details($workload, (string) $request->input('name', $workload->name), $request->has('description') ? $request->input('description') : $workload->description);
             }
@@ -702,7 +763,35 @@ class ClusterApplicationsController extends Controller
         ]);
     }
 
-    /** The Git create endpoints: a public repository, a GitHub App, or a deploy key. */
+    /** The PATCH fields of the Git source of an application. `git_branch` alone stays a build setting. */
+    private const GIT_SOURCE_KEYS = ['git_repository', 'git_commit_sha', 'git_source', 'git_source_uuid'];
+
+    /**
+     * The input of UpdateNodeWorkloadSettings::gitSource(): the current values, with the fields of the request.
+     * `git_source` with `git_source_uuid` selects a source of the team; `public` removes the credential.
+     *
+     * @return array{git_repository: ?string, git_branch: ?string, git_commit_sha: ?string, source_kind: ?string, source_id: ?int}
+     */
+    private function requestedGitSourceInput(Request $request, NodeWorkload $workload): array
+    {
+        $kind = NodeGitSourceKind::of($workload);
+        $sourceId = $kind === null ? null : $workload->{$kind->column()};
+        if ($request->has('git_source')) {
+            $kind = NodeGitSourceKind::tryFrom((string) $request->input('git_source'));
+            // An unknown UUID becomes 0, which update() refuses.
+            $sourceId = $kind === null ? null : ($kind->query((int) $workload->team_id)->where('uuid', (string) $request->input('git_source_uuid'))->first()?->id ?? 0);
+        }
+
+        return [
+            'git_repository' => $request->input('git_repository', $workload->git_repository),
+            'git_branch' => $request->input('git_branch', $workload->git_branch),
+            'git_commit_sha' => $request->has('git_commit_sha') ? $request->input('git_commit_sha') : $workload->git_commit_sha,
+            'source_kind' => $kind?->value,
+            'source_id' => $sourceId,
+        ];
+    }
+
+    /** The Git create endpoints: a public repository, a GitHub App, GitLab, or Gitea source, or a deploy key. */
     private function createFromGit(Request $request, string $source): JsonResponse
     {
         $invalid = $this->validateRequest($request, [
@@ -713,8 +802,7 @@ class ClusterApplicationsController extends Controller
             'base_directory' => self::PATH_RULES,
             'dockerfile_location' => self::PATH_RULES,
             'publish_directory' => self::PATH_RULES,
-            ...($source === 'github-app' ? ['github_app_uuid' => 'required|string'] : []),
-            ...($source === 'deploy-key' ? ['private_key_uuid' => 'required|string'] : []),
+            ...(isset(self::GIT_SOURCE_UUID_FIELDS[$source]) ? [self::GIT_SOURCE_UUID_FIELDS[$source] => 'required|string'] : []),
         ]);
         if ($invalid !== null) {
             return $invalid;
