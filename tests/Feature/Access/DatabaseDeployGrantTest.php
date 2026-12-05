@@ -1,12 +1,16 @@
 <?php
 
+use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StopDatabase;
 use App\Livewire\Project\Database\Heading;
 use App\Livewire\Project\Shared\Danger;
+use App\Livewire\Project\Shared\Destination;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceDatabase;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\Team;
@@ -123,3 +127,37 @@ it('does not let a member with a deploy grant flush a database', function () {
 
     Process::assertNothingRan();
 });
+
+it('does not start a service database through the deploy endpoint', function () {
+    $service = Service::factory()->create([
+        'environment_id' => $this->environment->id,
+        'server_id' => $this->database->destination->server_id,
+        'destination_id' => $this->database->destination_id,
+        'destination_type' => $this->database->destination_type,
+        'docker_compose_raw' => "services:\n  postgres:\n    image: postgres:17-alpine\n",
+    ]);
+    $serviceDatabase = ServiceDatabase::create(['name' => 'postgres', 'service_id' => $service->id, 'image' => 'postgres:17-alpine']);
+    $member = databaseDeployGrantMember($this->team, $this->environment, ['deploy']);
+
+    $this->withToken(databaseDeployGrantToken($member, $this->team, $this->environment, ['deploy']))
+        ->postJson('/api/v1/deploy', ['uuid' => $serviceDatabase->uuid])
+        ->assertOk()
+        ->assertJsonPath('deployments.0.message', 'Unauthorized to start this database.');
+
+    StartDatabase::assertNotPushed();
+});
+
+it('does not stop or redeploy a database through the application destination actions', function (string $method, array $arguments) {
+    $member = databaseDeployGrantMember($this->team, $this->environment, ['deploy']);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(Destination::class, ['resource' => $this->database])
+        ->call($method, ...$arguments)
+        ->assertNotFound();
+
+    StopDatabase::assertNotPushed();
+})->with([
+    'stop' => ['stop', [1]],
+    'redeploy' => ['redeploy', [1, 1]],
+]);

@@ -600,7 +600,10 @@ class DeployController extends Controller
                 ]);
                 break;
             default:
-                // Database resource - check authorization
+                // Only standalone databases start here. A service database starts with its service.
+                if (! in_array($resource::class, STANDALONE_DATABASE_MODELS, true)) {
+                    return ['message' => 'Unauthorized to start this database.', 'deployment_uuid' => null];
+                }
                 try {
                     $this->authorize('deploy', $resource);
                 } catch (AuthorizationException $e) {
