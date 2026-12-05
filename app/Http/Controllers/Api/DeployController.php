@@ -7,6 +7,7 @@ use App\Actions\Database\StartDatabase;
 use App\Actions\Node\Build\StartNodeBuild;
 use App\Actions\Node\CreateDeploymentOperation;
 use App\Actions\Node\DeployNodePreview;
+use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\NotifyNodeDeployment;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
 use App\Actions\Service\StartService;
@@ -18,6 +19,7 @@ use App\Jobs\SyncGithubDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
@@ -27,6 +29,7 @@ use App\Support\ResourceStartActivity;
 use App\Support\ValidationPatterns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use OpenApi\Attributes as OA;
 use Throwable;
@@ -524,7 +527,8 @@ class DeployController extends Controller
             }
             $applications = $found_tag->applications()->whereRelation('environment.project', 'team_id', $team_id)->get();
             $services = $found_tag->services()->whereRelation('environment.project', 'team_id', $team_id)->get();
-            if ($applications->count() === 0 && $services->count() === 0) {
+            [$clusterWorkloads, $clusterStacks] = $this->taggedClusterResources($found_tag, $team_id);
+            if ($applications->count() === 0 && $services->count() === 0 && $clusterWorkloads->isEmpty() && $clusterStacks->isEmpty()) {
                 $message->push("No resources found for tag {$tag}.");
 
                 continue;
@@ -544,6 +548,16 @@ class DeployController extends Controller
                 ['message' => $return_message] = $this->deploy_resource($resource, $force);
                 $message = $message->merge($return_message);
             }
+            foreach ($clusterWorkloads as $workload) {
+                $result = $this->deployClusterWorkload($workload, 0, null);
+                if ($result['deployment_uuid'] !== null) {
+                    $deployments->push(['resource_uuid' => $workload->uuid, 'deployment_uuid' => $result['deployment_uuid']]);
+                }
+                $message->push($result['message']);
+            }
+            foreach ($clusterStacks as $stack) {
+                $message->push($this->deployClusterStack($stack));
+            }
         }
         if ($message->count() > 0) {
             $payload->put('message', $message->toArray());
@@ -555,6 +569,44 @@ class DeployController extends Controller
         }
 
         return response()->json(['message' => 'No resources found with this tag.'], 404);
+    }
+
+    /**
+     * The cluster applications, databases, and stacks of a tag, like the Deploy button of the Tags page:
+     * a tagged service of a stack deploys its stack. Empty while Nodes are off.
+     *
+     * @return array{0: Collection<int, NodeWorkload>, 1: Collection<int, NodeStack>}
+     */
+    private function taggedClusterResources(Tag $tag, int $teamId): array
+    {
+        if (! nodesEnabled()) {
+            return [collect(), collect()];
+        }
+        $stacks = $tag->nodeStacks()->where('node_stacks.team_id', $teamId)->get()->keyBy('id');
+        $workloads = $tag->nodeWorkloads()->where('node_workloads.team_id', $teamId)->whereNull('preview_of_id')->get();
+        $workloads->whereNotNull('node_stack_id')->each(function (NodeWorkload $workload) use ($stacks): void {
+            if (! $stacks->has($workload->node_stack_id) && $workload->stack !== null) {
+                $stacks->put($workload->node_stack_id, $workload->stack);
+            }
+        });
+
+        return [$workloads->whereNull('node_stack_id')->values(), $stacks->values()];
+    }
+
+    private function deployClusterStack(NodeStack $stack): string
+    {
+        try {
+            $this->authorize('deploy', $stack);
+        } catch (AuthorizationException) {
+            return "Unauthorized to deploy the stack {$stack->name}.";
+        }
+        try {
+            DeployNodeStack::run($stack, auth()->user());
+        } catch (Throwable $exception) {
+            return "{$stack->name}: {$exception->getMessage()}";
+        }
+
+        return "Deployment of {$stack->name} queued.";
     }
 
     public function deploy_resource($resource, bool $force = false, int $pr = 0, ?string $dockerTag = null, ?string $gitType = null, CancelPreviousDeployments $cancelPrevious = CancelPreviousDeployments::NONE): array

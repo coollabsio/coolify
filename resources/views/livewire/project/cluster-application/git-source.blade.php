@@ -11,7 +11,7 @@
                     <x-forms.input id="gitRepository" label="Repository" required
                         placeholder="https://github.com/coollabsio/coolify-example"
                         canGate="update" :canResource="$workload"
-                        helper="An https:// URL for a public repository or an App source (on the host of the source), an SSH URL (git@host:owner/repo.git) for a deploy key." />
+                        helper="An https:// URL for a public repository or an App source (on the host of the source), an SSH URL (git@host:owner/repo.git) for a deploy key. A new repository removes the previews of the old one." />
                     <x-forms.input id="gitBranch" label="Branch" placeholder="main" required
                         canGate="update" :canResource="$workload" />
                     <x-forms.input id="gitCommitSha" label="Commit SHA" placeholder="Latest commit of the branch"

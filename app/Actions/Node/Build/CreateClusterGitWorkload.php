@@ -132,13 +132,22 @@ class CreateClusterGitWorkload
         if ($repositoryPath === null || ! str_contains($repositoryPath, '/')) {
             throw new RuntimeException('The repository must be a repository URL under '.rtrim((string) $credential->html_url, '/').'.');
         }
+        self::ensureOwnerAllowed($credential, $repositoryPath);
+    }
+
+    /**
+     * The owner limit of a GitLab or Gitea source (its group or organizations) also covers the
+     * repositories that applications and stacks read already, so a narrower limit stops their builds.
+     */
+    public static function ensureOwnerAllowed(GithubApp|GitlabApp|GiteaApp $source, string $repositoryPath): void
+    {
         $ownerAllowed = match (true) {
-            $credential instanceof GiteaApp => $credential->allowsRepositoryOwner(strstr($repositoryPath, '/', true)),
-            $credential instanceof GitlabApp => $credential->allowsRepositoryNamespace(substr($repositoryPath, 0, strrpos($repositoryPath, '/'))),
+            $source instanceof GiteaApp => $source->allowsRepositoryOwner(strstr($repositoryPath, '/', true) ?: null),
+            $source instanceof GitlabApp => $source->allowsRepositoryNamespace(str_contains($repositoryPath, '/') ? substr($repositoryPath, 0, strrpos($repositoryPath, '/')) : null),
             default => true,
         };
         if (! $ownerAllowed) {
-            throw new RuntimeException("The {$kind->label()} is limited to repositories of other owners.");
+            throw new RuntimeException('The '.NodeGitSourceKind::ofSource($source)->label().' is limited to repositories of other owners.');
         }
     }
 

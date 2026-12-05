@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\ClusterApplication;
 
+use App\Actions\Node\Build\CreateClusterGitWorkload;
 use App\Actions\Node\CreateLifecycleOperation;
 use App\Actions\Node\DeployNodePreview;
 use App\Actions\Node\DetermineWorkloadState;
@@ -11,6 +12,9 @@ use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Enums\NodeWorkloadState;
 use App\Jobs\ManageNodeWorkloadJob;
+use App\Models\GiteaApp;
+use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\NodeContainer;
 use App\Models\NodeWorkload;
 use App\Support\DomainUrlParts;
@@ -135,29 +139,59 @@ class Previews extends Component
         }
     }
 
+    /** The open pull requests of the repository, read through its GitHub App, GitLab, or Gitea source. */
     public function loadPullRequests(): void
     {
         try {
             $this->authorize('update', $this->workload);
-            $githubApp = $this->workload->githubApp;
-            if ($githubApp === null) {
-                throw new RuntimeException('Loading pull requests is only supported for GitHub App sources.');
-            }
-            ['rate_limit_remaining' => $this->rateLimitRemaining, 'data' => $data] = githubApi(source: $githubApp, endpoint: '/repos/'.gitRepositorySlug($this->workload->git_repository).'/pulls');
-            $this->pullRequests = collect($data)
-                ->map(fn ($pullRequest): array => [
-                    'number' => (int) data_get($pullRequest, 'number'),
-                    'title' => (string) data_get($pullRequest, 'title'),
-                    'html_url' => (string) data_get($pullRequest, 'html_url'),
-                    'from_fork' => data_get($pullRequest, 'head.repo.id') !== data_get($pullRequest, 'base.repo.id'),
-                ])
-                ->sortBy('number')
-                ->values()
-                ->all();
+            $this->rateLimitRemaining = null;
+            $this->pullRequests = $this->openPullRequests()->sortBy('number')->values()->all();
         } catch (Throwable $exception) {
             $this->rateLimitRemaining = 0;
             handleError($exception, $this);
         }
+    }
+
+    /** @return Collection<int, array{number: int, title: string, html_url: string, from_fork: bool}> */
+    private function openPullRequests(): Collection
+    {
+        $workload = $this->workload;
+        if ($workload->githubApp instanceof GithubApp) {
+            ['rate_limit_remaining' => $this->rateLimitRemaining, 'data' => $data] = githubApi(source: $workload->githubApp, endpoint: '/repos/'.gitRepositorySlug($workload->git_repository).'/pulls');
+
+            return collect($data)->map(fn ($pullRequest): array => [
+                'number' => (int) data_get($pullRequest, 'number'),
+                'title' => (string) data_get($pullRequest, 'title'),
+                'html_url' => (string) data_get($pullRequest, 'html_url'),
+                'from_fork' => data_get($pullRequest, 'head.repo.id') !== data_get($pullRequest, 'base.repo.id'),
+            ]);
+        }
+        $source = $workload->gitlabApp ?? $workload->giteaApp;
+        if (! $source instanceof GitlabApp && ! $source instanceof GiteaApp) {
+            throw new RuntimeException('Loading pull requests needs a GitHub App, GitLab, or Gitea source.');
+        }
+        $repository = CreateClusterGitWorkload::sourceRepositoryPath($source, (string) $workload->git_repository)
+            ?? throw new RuntimeException('The repository is not under the URL of its source.');
+        if ($source instanceof GitlabApp) {
+            $encoded = rawurlencode($repository);
+            ['data' => $data] = gitlabApi($source, "/projects/{$encoded}/merge_requests?state=opened&per_page=100");
+
+            return collect($data)->map(fn ($mergeRequest): array => [
+                'number' => (int) data_get($mergeRequest, 'iid'),
+                'title' => (string) data_get($mergeRequest, 'title'),
+                'html_url' => (string) data_get($mergeRequest, 'web_url'),
+                'from_fork' => data_get($mergeRequest, 'source_project_id') !== data_get($mergeRequest, 'target_project_id'),
+            ]);
+        }
+        $path = collect(explode('/', $repository, 2))->map(fn (string $part): string => rawurlencode($part))->implode('/');
+        ['data' => $data] = giteaApi($source, "/repos/{$path}/pulls?state=open&limit=50");
+
+        return collect($data)->map(fn ($pullRequest): array => [
+            'number' => (int) data_get($pullRequest, 'number'),
+            'title' => (string) data_get($pullRequest, 'title'),
+            'html_url' => (string) data_get($pullRequest, 'html_url'),
+            'from_fork' => data_get($pullRequest, 'head.repo.id') !== data_get($pullRequest, 'base.repo.id'),
+        ]);
     }
 
     /** Deploys a loaded pull request. Like the manual deploy, it is the decision of the user (v4). */

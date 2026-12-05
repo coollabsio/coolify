@@ -7,6 +7,7 @@ use App\Actions\Node\Build\CreateClusterInlineDockerfileWorkload;
 use App\Actions\Node\Build\IssueNodeGitCredential;
 use App\Actions\Node\Build\ResolveGitCommit;
 use App\Enums\NodeGitSourceKind;
+use App\Enums\NodeWorkloadDesiredState;
 use App\Enums\NodeWorkloadSourceType;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
@@ -198,6 +199,11 @@ class UpdateNodeWorkloadSettings
             'git_commit_sha' => $input['git_commit_sha'] === '' ? null : $input['git_commit_sha'],
             ...NodeGitSourceKind::attributesFor($credential),
         ]);
+        // The pull requests of the previews belong to the old repository.
+        if ($workload->wasChanged('git_repository')) {
+            $workload->previews()->withoutGlobalScopes()->where('desired_state', '!=', NodeWorkloadDesiredState::REMOVED)->get()
+                ->each(fn (NodeWorkload $preview) => RemoveNodePreview::run($preview));
+        }
 
         return $workload;
     }

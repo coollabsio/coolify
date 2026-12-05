@@ -1,15 +1,21 @@
 @php
     $canUpdate = auth()->user()->can('update', $workload);
     $canDeploy = auth()->user()->can('deploy', $workload);
+    $pullRequestHost = match (true) {
+        $workload->github_app_id !== null => 'GitHub',
+        $workload->gitlab_app_id !== null => 'GitLab',
+        $workload->gitea_app_id !== null => 'Gitea',
+        default => null,
+    };
 @endphp
 <div class="flex flex-col gap-6" wire:poll.10000ms>
     <x-application.settings-section id="preview-settings-section" title="Preview settings"
         helper="Automatic pull request deployments, who can trigger them, and preview variables.">
         @if ($canUpdate)
             <x-slot:actions>
-                @if ($workload->github_app_id !== null)
+                @if ($pullRequestHost !== null)
                     <x-modal-input title="Pull requests"
-                        subtitle="Load open pull requests from GitHub, then deploy a preview."
+                        subtitle="Load open pull requests from {{ $pullRequestHost }}, then deploy a preview."
                         :wireIgnore="false" :isLarge="true">
                         <x-slot:content>
                             <x-forms.button wire:click="loadPullRequests">
@@ -50,7 +56,7 @@
                                             <a target="_blank" rel="noopener noreferrer"
                                                 class="inline-flex items-center gap-1 hover:text-coollabs dark:hover:text-brand-light"
                                                 href="{{ $pullRequest['html_url'] }}">
-                                                Open on GitHub
+                                                Open on {{ $pullRequestHost }}
                                                 <x-external-link />
                                             </a>
                                         </div>

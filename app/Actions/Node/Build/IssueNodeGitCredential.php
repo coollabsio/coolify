@@ -42,6 +42,11 @@ class IssueNodeGitCredential
         }
         $source = $kind->query((int) $owner->team_id)->find($owner->{$kind->column()})
             ?? throw new RuntimeException("The {$kind->label()} of this resource is not available to its team anymore.");
+        // forSource() passes an unsaved resource after ensureSource() checked the repository.
+        if ($owner->exists && ($source instanceof GitlabApp || $source instanceof GiteaApp)) {
+            CreateClusterGitWorkload::ensureOwnerAllowed($source, CreateClusterGitWorkload::sourceRepositoryPath($source, (string) $owner->git_repository)
+                ?? throw new RuntimeException('The repository of this resource is not under the URL of its '.$kind->label().' anymore.'));
+        }
 
         return match ($kind) {
             NodeGitSourceKind::GITHUB_APP => ['git_https_token' => $source->installationToken()],

@@ -197,6 +197,8 @@ class DeployNodePreview
         $host = strtolower((string) (parse_url((string) preg_replace('#\A[^@/]+@([^:/]+):#', 'ssh://$1/', (string) $parent->git_repository), PHP_URL_HOST) ?? ''));
 
         return match (true) {
+            $parent->gitlab_app_id !== null => "refs/merge-requests/{$number}/head",
+            $parent->gitea_app_id !== null => "refs/pull/{$number}/head",
             str_contains($host, 'bitbucket') => throw new RuntimeException('Bitbucket has no ref of a pull request. Its previews deploy from the pull request webhook.'),
             str_contains($host, 'gitlab') => "refs/merge-requests/{$number}/head",
             default => "refs/pull/{$number}/head",

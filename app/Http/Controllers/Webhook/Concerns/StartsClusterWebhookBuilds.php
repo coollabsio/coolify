@@ -131,7 +131,9 @@ trait StartsClusterWebhookBuilds
      */
     protected function startGithubAppClusterPreviews(GithubApp $githubApp, string $fullName, PullRequestWebhook $pullRequest): Collection
     {
-        $workloads = $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch, ['github_app_id' => $githubApp->id]);
+        $workloads = $this->clusterWebhookWorkloads($fullName, $pullRequest->closes ? null : $pullRequest->baseBranch, ['github_app_id' => $githubApp->id])
+            ->filter(fn (NodeWorkload $workload): bool => self::isSourceAppRepository($githubApp, $workload, $fullName))
+            ->values();
         $skipDeploy = $pullRequest->skipDeploy;
         if ($workloads->isNotEmpty() && ! $pullRequest->closes && ! $skipDeploy && $pullRequest->commitSha !== null) {
             [$owner, $repo] = explode('/', $fullName, 2);
@@ -168,6 +170,8 @@ trait StartsClusterWebhookBuilds
         }
 
         return $this->clusterWebhookWorkloads($fullName, $branch, ['github_app_id' => $githubApp->id])
+            ->filter(fn (NodeWorkload $workload): bool => self::isSourceAppRepository($githubApp, $workload, $fullName))
+            ->values()
             ->map(fn (NodeWorkload $workload): array => $this->startClusterWebhookBuild($workload, $commit, $skipDeploy, 'github', 'app', $changedFiles, request()->all()));
     }
 
@@ -216,7 +220,7 @@ trait StartsClusterWebhookBuilds
      * An App webhook names its repository relative to the source, so the repository URL of the
      * application must be exactly that repository under the URL of the source.
      */
-    private static function isSourceAppRepository(GitlabApp|GiteaApp $app, NodeWorkload $workload, string $fullName): bool
+    private static function isSourceAppRepository(GithubApp|GitlabApp|GiteaApp $app, NodeWorkload $workload, string $fullName): bool
     {
         $path = CreateClusterGitWorkload::sourceRepositoryPath($app, (string) $workload->git_repository);
 
