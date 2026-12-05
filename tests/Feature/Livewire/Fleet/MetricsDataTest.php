@@ -224,7 +224,7 @@ it('renders container metric values without leaking a blade directive', function
     Livewire::test(TestableMetrics::class)
         ->set('containerMetric', 'network')
         ->assertDontSee('@break')
-        ->assertSee('/s');
+        ->assertSee('2 KB/s');
 });
 
 it('falls back to cpu for an unknown container metric', function () {

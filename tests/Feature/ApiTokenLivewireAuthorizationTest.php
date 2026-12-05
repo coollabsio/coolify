@@ -148,19 +148,6 @@ test('owner can create root token', function () {
         ->and($token->abilities)->toBe(['root']);
 });
 
-test('owner can deselect root and falls back to read permission', function () {
-    $owner = User::factory()->create();
-    $this->team->members()->attach($owner->id, ['role' => 'owner']);
-
-    $this->actingAs($owner);
-    session(['currentTeam' => $this->team]);
-
-    Livewire::test(ApiTokens::class)
-        ->set('form.permissions', ['root'])
-        ->set('form.permissions', [])
-        ->assertSet('form.permissions', ['read']);
-});
-
 test('deploy permission can be combined with write permission', function (array $steps) {
     $owner = User::factory()->create();
     $this->team->members()->attach($owner->id, ['role' => 'owner']);

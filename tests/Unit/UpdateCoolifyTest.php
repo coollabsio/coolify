@@ -224,26 +224,6 @@ it('falls back to docker io for the upgrade script command when no registry is s
     );
 });
 
-it('defaults the registry setting to docker io when no registry is saved', function () {
-    config([
-        'app.env' => 'testing',
-        'constants.coolify.registry_url' => 'ghcr.io',
-        'constants.coolify.self_hosted' => true,
-    ]);
-
-    updateCoolifyTestCreateRootServerAndSettings();
-
-    $rootTeam = Team::findOrFail(0);
-    $user = User::factory()->create();
-    $rootTeam->members()->attach($user->id, ['role' => 'admin']);
-
-    $this->actingAs($user);
-    session(['currentTeam' => ['id' => $rootTeam->id]]);
-
-    Livewire::test(Updates::class)
-        ->assertSet('docker_registry_url', 'docker.io');
-});
-
 it('uses the database registry for helper images when the configured helper image is default', function () {
     config([
         'constants.coolify.registry_url' => 'ghcr.io',

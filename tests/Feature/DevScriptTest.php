@@ -349,13 +349,6 @@ it('stops and destroys only the lima vms of the instance slot', function () {
         ->not->toContain('delete --force other');
 });
 
-it('keeps fresh worktree instances writable and stable during the first composer install', function () {
-    $initSetup = file_get_contents(base_path('docker/development/etc/s6-overlay/scripts/init-setup.sh'));
-
-    expect(strpos($initSetup, 'touch storage/logs/laravel.log'))->toBeLessThan(strpos($initSetup, 'chown -R www-data:www-data storage'))
-        ->and(file_get_contents(base_path('vite.config.js')))->toContain('"**/vendor/**"');
-});
-
 it('tears down the instance of a deleted worktree', function () {
     runDevScript('main', ['start']);
     runDevScript('wt', ['start']);

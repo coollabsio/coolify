@@ -17,7 +17,7 @@
 <div id="service-domains-section" class="flex flex-col gap-4"
     x-data="{
         domainSearch: '',
-        modalOpen: @js($showEditDomainModal || $editDomainDnsFailed),
+        modalOpen: @js($showEditDomainModal),
         editingServiceLabel: '',
         editingDomainBaseline: null,
         get hasAddressChanges() {
@@ -104,34 +104,16 @@
 
                             <x-forms.domain-input id="newDomainParts" errorId="newDomain" />
 
-                            @if ($addDomainDnsFailed)
-                                <x-callout type="danger" title="DNS is not pointing to the right IP">
-                                    This domain does not currently resolve to this server.
-                                    Traffic may not reach Coolify until you update DNS.
-                                    Are you sure you want to add it anyway?
-                                    @if (filled($addDomainDnsMessage))
-                                        <div class="pt-2">{{ $addDomainDnsMessage }}</div>
-                                    @endif
-                                </x-callout>
-                            @endif
-
                             <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
                                 <x-forms.button canGate="update" :canResource="$service" type="button"
                                     wire:click="generateDomain">
                                     Generate domain
                                 </x-forms.button>
                                 <div class="flex flex-wrap gap-2">
-                                    @if ($addDomainDnsFailed)
-                                        <x-forms.button canGate="update" :canResource="$service" type="button"
-                                            wire:click="confirmAddDomainDespiteDns" isError>
-                                            Continue
-                                        </x-forms.button>
-                                    @else
-                                        <x-forms.button canGate="update" :canResource="$service" type="submit"
-                                            isHighlighted>
-                                            Save
-                                        </x-forms.button>
-                                    @endif
+                                    <x-forms.button canGate="update" :canResource="$service" type="submit"
+                                        isHighlighted>
+                                        Save
+                                    </x-forms.button>
                                 </div>
                             </div>
                         </form>
@@ -257,25 +239,6 @@
                                 </div>
 
                                 <x-forms.domain-input id="editingDomainParts" errorId="editingDomain" />
-
-                                @if ($editDomainDnsFailed)
-                                    <x-callout type="danger" title="DNS is not pointing to the right IP">
-                                        This domain does not currently resolve to this server.
-                                        Traffic may not reach Coolify until you update DNS.
-                                        Are you sure you want to save it anyway?
-                                        @if (filled($editDomainDnsMessage))
-                                            <div class="pt-2">{{ $editDomainDnsMessage }}</div>
-                                        @endif
-                                    </x-callout>
-                                @endif
-
-                                @if ($editDomainDnsFailed)
-                                    <div class="flex justify-end">
-                                        <x-forms.button type="button" isError wire:click="confirmUpdateDomainDespiteDns">
-                                            Continue
-                                        </x-forms.button>
-                                    </div>
-                                @endif
                             </form>
                             @can('update', $service)
                                     <div
@@ -298,9 +261,7 @@
                                     </div>
                                     <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-4 dark:border-white/10">
                                         <x-forms.button type="button" wire:click="regenerateEditingDomain">Regenerate hostname</x-forms.button>
-                                        @unless ($editDomainDnsFailed)
-                                            <x-forms.button type="button" wire:click="updateDomain" isHighlighted>Save</x-forms.button>
-                                        @endunless
+                                        <x-forms.button type="button" wire:click="updateDomain" isHighlighted>Save</x-forms.button>
                                     </div>
                             @endcan
 
