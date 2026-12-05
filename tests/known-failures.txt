@@ -1,11 +1,6 @@
 # Known failing tests. The test ratchet (scripts/test-ratchet) fails when a test fails that is
 # not in this list, and when a listed test passes. Remove a line when you fix its test.
 # Regenerate with: scripts/test-ratchet --update
-# Flaky: TeamFactory uses faker->company(), which can return a name with ' (O'Kon). ValidationPatterns::NAME_PATTERN rejects ', so Team\Index::submit() fails validation and dispatches no 'success'.
-[flaky] tests/Feature/TeamTwoFactorRequirementTest.php::an admin with 2fa can require 2fa for the team
-[flaky] tests/Feature/Authorization/TeamAuthorizationTest.php::owner can update team MCP setting
-# Same cause: ServerFactory can give a name with ', which Server\Show::submit() rejects (about 1 of 30 runs).
-[flaky] tests/Feature/ResourceHostingServerTest.php::a populated server requires confirmation before builds are enabled
 # Flaky in full parallel runs only (1 of 3 runs); pass alone. Markup tests, cause not found yet.
 [flaky] tests/Feature/NavbarSubmenuTest.php::a submenu page opens its submenu with the current page active
 [flaky] tests/Feature/NavbarSubmenuTest.php::instance settings open their own submenu for instance admins

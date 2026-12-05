@@ -15,6 +15,11 @@ class ValidationPatterns
     public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/u';
 
     /**
+     * Pattern for removing characters not allowed in names (the opposite of NAME_PATTERN).
+     */
+    public const INVALID_NAME_CHARACTERS_PATTERN = '/[^\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]/u';
+
+    /**
      * Pattern for descriptions excluding all dangerous characters with some additional allowed characters
      */
     public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/u';

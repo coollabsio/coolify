@@ -11,6 +11,7 @@ use App\Notifications\Channels\SendsPushover;
 use App\Notifications\Channels\SendsSlack;
 use App\Notifications\Server\Unreachable;
 use App\Services\TeamAvatarStorageService;
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\HasNotificationSettings;
 use App\Traits\HasSafeStringAttribute;
@@ -99,6 +100,18 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
         static::deleted(function (Team $team) {
             app(TeamAvatarStorageService::class)->deleteTeamFile($team);
         });
+    }
+
+    /**
+     * The name of a user's personal team, "<user name> Team". Characters that team names do not
+     * allow are removed from the user name, so the team settings can be saved without a rename.
+     */
+    public static function personalTeamName(?string $userName): string
+    {
+        $name = preg_replace(ValidationPatterns::INVALID_NAME_CHARACTERS_PATTERN, '', strip_tags((string) $userName)) ?? '';
+        $name = trim(mb_substr($name, 0, 250));
+
+        return $name === '' ? 'Personal Team' : "{$name} Team";
     }
 
     /**
