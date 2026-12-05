@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -160,6 +161,13 @@ function queueRestartTestRestart(Application $application): ApplicationDeploymen
 test('a restart after a rollback keeps the commit that runs, not the branch head', function () {
     $commit = str_repeat('a', 40);
     $application = restartTestApplication();
+    // Both deployments finish in the same second, so only the insert order tells which one runs. Without index
+    // scans, PostgreSQL sorts the rows itself, as in CI, and an index on created_at and id cannot hide a tie.
+    $this->travelTo(now()->startOfSecond());
+    if (DB::getDriverName() === 'pgsql') {
+        DB::statement('SET LOCAL enable_indexscan = off');
+        DB::statement('SET LOCAL enable_bitmapscan = off');
+    }
     markRestartTestApplicationDeployed($application, 'b'.str_repeat('0', 39));
     markRestartTestApplicationDeployed($application, $commit, rollback: true);
 
