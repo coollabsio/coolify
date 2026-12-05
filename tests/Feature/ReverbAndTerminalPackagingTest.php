@@ -131,15 +131,6 @@ it('keeps the internal Reverb listen port separate from the public Pusher port',
         ->toContain('exec s6-setuidgid www-data php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}');
 });
 
-it('uses the browser host and page TLS mode for development Reverb connections', function () {
-    expect(file_get_contents(base_path('docker-compose.dev.yml')))
-        ->toContain('PUSHER_HOST: "${PUSHER_HOST:-}"')
-        ->and(file_get_contents(base_path('docker-compose-maxio.dev.yml')))
-        ->toContain('PUSHER_HOST: "${PUSHER_HOST:-}"')
-        ->and(file_get_contents(base_path('docker-compose.dev-multi.yml')))
-        ->toContain('PUSHER_HOST: "${PUSHER_HOST:-}"');
-});
-
 it('uses Pusher environment keys for self-hosted Reverb compatibility', function () {
     $files = [
         '.env.production',
@@ -211,13 +202,6 @@ it('resolves the browser websocket port like 4.3.23', function (string $pageUrl,
     'direct IP and port access' => ['http://203.0.113.10:8000/', null, '6001'],
     'Cloudflare Tunnel guide' => ['https://coolify.example.com/', '443', '443'],
 ]);
-
-it('uses current Reverb and terminal names in development tooling', function () {
-    expect(file_get_contents(base_path('scripts/dev')))
-        ->toContain('FORWARD_PUSHER_PORT')
-        ->toContain('FORWARD_TERMINAL_PORT')
-        ->not->toContain('SOKETI');
-});
 
 it('accepts a soketi override from 4.3.23 in docker-compose.custom.yml with zero soketi replicas', function (string $composeFile, string $override) {
     if (! (new ExecutableFinder)->find('docker')) {

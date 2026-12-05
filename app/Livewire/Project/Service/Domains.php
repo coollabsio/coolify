@@ -88,18 +88,6 @@ class Domains extends Component
 
     public bool $forceSaveDomains = false;
 
-    public bool $forceSaveDns = false;
-
-    public bool $addDomainDnsFailed = false;
-
-    public string $addDomainDnsMessage = '';
-
-    public bool $forceSaveEditDns = false;
-
-    public bool $editDomainDnsFailed = false;
-
-    public string $editDomainDnsMessage = '';
-
     public ?int $forceAddSuggestedIndex = null;
 
     public array $domainConflicts = [];
@@ -687,47 +675,14 @@ class Domains extends Component
         $this->persistAllDomainDnsStatuses();
     }
 
-    public function updatedNewDomain(): void
-    {
-        $this->resetAddDomainDnsGate();
-    }
-
     public function updatedNewDomainParts(): void
     {
         $this->newDomainPartsChanged = true;
-        $this->resetAddDomainDnsGate();
-    }
-
-    public function resetAddDomainDnsGate(): void
-    {
-        $this->addDomainDnsFailed = false;
-        $this->addDomainDnsMessage = '';
-        $this->forceSaveDns = false;
-    }
-
-    public function updatedEditingDomain(): void
-    {
-        $this->editDomainDnsFailed = false;
-        $this->editDomainDnsMessage = '';
-        $this->forceSaveEditDns = false;
     }
 
     public function updatedEditingDomainParts(): void
     {
         $this->editingDomainPartsChanged = true;
-        $this->updatedEditingDomain();
-    }
-
-    public function confirmAddDomainDespiteDns(): void
-    {
-        $this->forceSaveDns = true;
-        $this->addDomain();
-    }
-
-    public function confirmUpdateDomainDespiteDns(): void
-    {
-        $this->forceSaveEditDns = true;
-        $this->updateDomain();
     }
 
     public function confirmDomainUsage(): void
@@ -1110,9 +1065,6 @@ class Domains extends Component
             $this->newDomain = '';
             $this->newDomainParts = DomainUrlParts::empty();
             $this->newDomainPartsChanged = false;
-            $this->addDomainDnsFailed = false;
-            $this->addDomainDnsMessage = '';
-            $this->forceSaveDns = false;
             $this->forceSaveDomains = false;
             $this->forceRemovePort = false;
             $this->pendingAction = null;
@@ -1231,9 +1183,6 @@ class Domains extends Component
         $this->editingOriginalRedirect = $this->editingRedirect;
         $this->editingDomainWasRegenerated = false;
         $this->editingGeneratedHost = null;
-        $this->editDomainDnsFailed = false;
-        $this->editDomainDnsMessage = '';
-        $this->forceSaveEditDns = false;
         $this->resetErrorBag('editingDomain');
         $this->showEditDomainModal = true;
         $this->dispatch('open-edit-domain');
@@ -1252,9 +1201,6 @@ class Domains extends Component
         $this->editingOriginalRedirect = 'both';
         $this->editingDomainWasRegenerated = false;
         $this->editingGeneratedHost = null;
-        $this->editDomainDnsFailed = false;
-        $this->editDomainDnsMessage = '';
-        $this->forceSaveEditDns = false;
         $this->resetErrorBag('editingDomain');
     }
 
@@ -1536,7 +1482,6 @@ class Domains extends Component
             $this->newDomain = $domain;
             $this->newDomainParts = DomainUrlParts::split($domain);
             $this->newDomainPartsChanged = true;
-            $this->updatedNewDomain();
         } catch (\Throwable $e) {
             handleError($e, $this);
         }

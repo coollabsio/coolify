@@ -286,18 +286,6 @@ it('opens the settings dialog for every domain', function () {
     }
 });
 
-it('resets the add domain dns gate when segmented domain fields change', function () {
-    Livewire::test(Domains::class, ['service' => $this->service->fresh(['applications', 'server'])])
-        ->set('addDomainDnsFailed', true)
-        ->set('addDomainDnsMessage', 'DNS validation failed.')
-        ->set('forceSaveDns', true)
-        ->set('newDomainParts.host', 'web.example.com')
-        ->assertSet('newDomainPartsChanged', true)
-        ->assertSet('addDomainDnsFailed', false)
-        ->assertSet('addDomainDnsMessage', '')
-        ->assertSet('forceSaveDns', false);
-});
-
 it('does not add a single-label hostname as a service domain', function () {
     $this->apiApp->update(['fqdn' => null]);
 

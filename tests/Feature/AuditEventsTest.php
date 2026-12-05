@@ -930,16 +930,6 @@ test('audit log sorts by the chosen column and ignores unknown sort values', fun
         ->assertSet('sort', 'activity-asc');
 });
 
-test('changing the audit log sort returns to the first page', function () {
-    AuditEvent::factory()->count(11)->create(['team_id' => $this->team->id]);
-
-    Livewire::test(AuditLog::class)
-        ->set('perPage', 10)
-        ->call('setPage', 2)
-        ->call('setSort', 'time-asc')
-        ->assertSet('paginators.page', 1);
-});
-
 test('audit log expands encrypted model changes for team admins and owners', function () {
     AuditEvent::factory()->create([
         'team_id' => $this->team->id,

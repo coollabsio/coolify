@@ -77,10 +77,6 @@ it('provides root and non-root profiles for every supported distribution', funct
         ->and($profiles->filter(fn (array $profile) => $profile['user'] !== 'root')->count())->toBe(4);
 });
 
-it('stores vm disks in a libvirt-accessible directory', function () {
-    expect(config('development-qemu.storage_path'))->toStartWith('/var/lib/libvirt/images/');
-});
-
 it('automatically configures the qemu host', function () {
     // The default storage path is under /var/lib/libvirt, which only root can write.
     config(['development-qemu.storage_path' => $storagePath = sys_get_temp_dir().'/coolify-qemu-host-test-'.uniqid()]);

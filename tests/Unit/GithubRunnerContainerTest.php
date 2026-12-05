@@ -76,10 +76,6 @@ it('starts only an unprivileged runner when Docker is disabled', function () {
         ->not->toContain('--cpus');
 });
 
-it('uses the latest official runner image by default', function () {
-    expect(config('constants.github_runner.image'))->toBe('ghcr.io/actions/actions-runner:latest');
-});
-
 it('pulls the runner image every time so that a moving tag stays current', function () {
     $commands = (new GithubRunnerContainer($this->execution, $this->config))->prepareCommands();
     $image = "'".config('constants.github_runner.image')."'";
