@@ -602,7 +602,7 @@ class DeployController extends Controller
             default:
                 // Database resource - check authorization
                 try {
-                    $this->authorize('manage', $resource);
+                    $this->authorize('deploy', $resource);
                 } catch (AuthorizationException $e) {
                     return ['message' => 'Unauthorized to start this database.', 'deployment_uuid' => null];
                 }
