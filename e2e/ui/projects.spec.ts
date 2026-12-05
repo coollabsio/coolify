@@ -11,7 +11,9 @@ import {
     projectLink,
     renameEnvironment,
     renameProject,
+    submitNewEnvironment,
 } from './pages/projects.js';
+import { modal } from './pages/modal.js';
 
 type Project = { uuid: string; name: string; description: string | null };
 type Environment = { uuid: string; name: string };
@@ -87,4 +89,19 @@ test.describe('environments', () => {
         });
     });
 
+    test('a duplicate environment name keeps the dialog open and announces the reason that the API gives', async ({ page, api, newProject }) => {
+        const root = await api.root();
+        const project = await newProject('ui-duplicate-environment');
+
+        await submitNewEnvironment(page, project.uuid, 'production');
+        // The toast is outside the open dialog, and a screen reader must still announce it.
+        await expect(page.getByRole('alert').filter({ hasText: 'Environment with this name already exists.' })).toBeVisible();
+        await expect(modal(page, 'New Environment')).toBeVisible();
+
+        const viaApi = await root.post<{ message: string }>(`projects/${project.uuid}/environments`, { data: { name: 'production' } });
+        expect(viaApi.status).toBe(409);
+        expect(viaApi.body.message).toBe('Environment with this name already exists.');
+        const environments = (await root.get<Environment[]>(`projects/${project.uuid}/environments`)).body;
+        expect(environments.map((environment) => environment.name)).toEqual(['production']);
+    });
 });

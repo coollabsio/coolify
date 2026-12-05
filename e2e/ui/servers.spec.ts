@@ -1,7 +1,17 @@
 import { expect, test } from '../fixtures.js';
 import { sshTarget } from '../lib/env.js';
 import { chooseResourceType, serverChoice } from './pages/new-resource.js';
-import { checkpointResult, generatePrivateKey, openNewServer, revalidateButton, selectPrivateKey, submitNewServer, validateServer } from './pages/servers.js';
+import {
+    addPrivateKey,
+    checkpointResult,
+    generatePrivateKey,
+    openAddPrivateKey,
+    openNewServer,
+    privateKeyPicker,
+    revalidateButton,
+    submitNewServer,
+    validateServer,
+} from './pages/servers.js';
 
 type Server = { uuid: string; name: string; ip: string; settings: { is_reachable: boolean; is_usable: boolean } };
 type PrivateKey = { uuid: string; name: string };
@@ -72,12 +82,24 @@ serverTest.describe('servers', () => {
         const keyName = name('key');
 
         const root = await api.root();
-        const key = await root.post('security/keys', { data: { name: keyName, private_key: target!.privateKey } });
-        expect(key.status, JSON.stringify(key.body)).toBe(201);
-        removeAfterTest.key(keyName);
 
         await openNewServer(page);
-        await selectPrivateKey(page, keyName);
+        await serverTest.step('add the private key manually: paste it and save at once', async () => {
+            removeAfterTest.key(keyName);
+            const dialog = await addPrivateKey(page, keyName, target!.privateKey);
+            await expect(dialog).toBeHidden();
+            await expect(page.getByRole('status').filter({ hasText: 'Private key created successfully.' })).toBeVisible();
+            await expect(privateKeyPicker(page)).toHaveText(keyName);
+            const keys = (await root.get<PrivateKey[]>('security/keys')).body;
+            expect(keys.filter((candidate) => candidate.name === keyName)).toHaveLength(1);
+        });
+        await serverTest.step('the dialog opens again with an empty form', async () => {
+            const dialog = await openAddPrivateKey(page);
+            await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('');
+            await expect(dialog.getByLabel('Private key', { exact: true })).toHaveValue('');
+            await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+            await expect(dialog).toBeHidden();
+        });
         const uuid = await submitNewServer(page, { name: serverName, host: target!.host, port: target!.port, user: target!.user });
         removeAfterTest.server(uuid);
 

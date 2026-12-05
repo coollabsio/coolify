@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, modal } from './modal.js';
+import { modal } from './modal.js';
 
 export type NewServer = { name: string; host: string; port?: number; user?: string };
 
@@ -10,12 +10,6 @@ export const privateKeyPicker = (page: Page) => page.getByRole('main').getByRole
 export async function openNewServer(page: Page): Promise<void> {
     await page.goto('/servers/new/manual');
     await expect(page.getByRole('heading', { name: 'New server', level: 1 })).toBeVisible();
-}
-
-/** Selects a private key of the team by its name. */
-export async function selectPrivateKey(page: Page, name: string): Promise<void> {
-    await choose(page.getByRole('main'), 'Private key', name);
-    await expect(privateKeyPicker(page)).toHaveText(name);
 }
 
 /** New key > Generate ED25519. Returns the name that Coolify gave the new key, which becomes the selected key. */
@@ -61,3 +55,26 @@ export const checkpoint = (dialog: Locator, title: string) =>
 
 /** The icon of a step once the step has ended, named Done or Failed. */
 export const checkpointResult = (dialog: Locator, title: string) => checkpoint(dialog, title).getByRole('img', { name: /^(Done|Failed)$/ });
+
+/** New key > Add manually. Returns the dialog with the private key form. */
+export async function openAddPrivateKey(page: Page): Promise<Locator> {
+    await page.getByRole('button', { name: 'New key' }).click();
+    await page.getByRole('menuitem', { name: 'Add manually' }).click();
+    const dialog = modal(page, 'Add Private Key Manually');
+    await expect(dialog).toBeVisible();
+    return dialog;
+}
+
+/**
+ * Adds a private key in the "Add manually" dialog: pastes the key and saves at once. The pointer is on the save
+ * button before the paste, so the click follows the paste in a few milliseconds, as a fast user does.
+ */
+export async function addPrivateKey(page: Page, name: string, privateKey: string): Promise<Locator> {
+    const dialog = await openAddPrivateKey(page);
+    await dialog.getByLabel('Name', { exact: true }).fill(name);
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).hover();
+    await dialog.getByLabel('Private key', { exact: true }).fill(privateKey);
+    await page.mouse.down();
+    await page.mouse.up();
+    return dialog;
+}

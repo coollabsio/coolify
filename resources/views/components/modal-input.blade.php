@@ -19,7 +19,11 @@
     'fixedHeight' => false,
 ])
 
-@php($titleId = 'modal-title-'.new_public_id())
+@php
+    // A name, not aria-labelledby: a random title id changes when Livewire renders the page again, and the
+    // dialog then keeps the old id and loses its name.
+    $dialogName = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) $title), ENT_QUOTES)));
+@endphp
 
 <div x-data="{ modalOpen: @if ($wireOpen) $wire.entangle(@js($wireOpen)) @else false @endif }"
     @if ($closeEvent) x-init="$watch('modalOpen', value => { if (!value) { $wire.dispatch(@js($closeEvent)) } })" @endif
@@ -51,7 +55,7 @@
                 class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
             <div @if ($closeOutside) @click.self="modalOpen=false" @endif class="relative flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4">
                 <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
-                    role="dialog" aria-modal="true" aria-labelledby="{{ $titleId }}"
+                    role="dialog" aria-modal="true" aria-label="{{ $dialogName }}"
                     x-transition:enter="transition ease-out duration-200"
                     x-transition:enter-start="opacity-0 scale-95"
                     x-transition:enter-end="opacity-100 scale-100"
@@ -67,7 +71,7 @@
                     style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                     <header class="shrink-0 flex-wrap! sm:flex-nowrap!">
                         <div class="min-w-0 flex-1 py-0.5">
-                            <h3 id="{{ $titleId }}" class="truncate">{{ $title }}</h3>
+                            <h3 class="truncate">{{ $title }}</h3>
                             @if ($subtitle)
                                 <p class="mt-0.5 text-xs text-neutral-500 dark:text-fg-dim">{{ $subtitle }}</p>
                             @endif
