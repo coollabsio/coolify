@@ -142,10 +142,10 @@ files:
                 - traefik.enable=true
                 - traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.permanent=false
                 - 'traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.regex=^(http|https)://(?:www\.)?(.+)'
-                - 'traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.replacement=$$$${1}://www.$$$${2}'
+                - 'traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.replacement=$${1}://www.$${2}'
                 - traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.permanent=false
                 - 'traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.regex=^(http|https)://(?:www\.)?(.+)'
-                - 'traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.replacement=$$$${1}://www.$$$${2}'
+                - 'traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.replacement=$${1}://www.$${2}'
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.http-1-goldenlabels000000000001-stripprefix.stripprefix.prefixes=/v1
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
@@ -218,10 +218,10 @@ files:
                 - traefik.enable=true
                 - traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.permanent=false
                 - 'traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.regex=^(http|https)://(?:www\.)?(.+)'
-                - 'traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.replacement=$$$${1}://www.$$$${2}'
+                - 'traefik.http.middlewares.0-goldenlabels000000000001-to-www.redirectregex.replacement=$${1}://www.$${2}'
                 - traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.permanent=false
                 - 'traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.regex=^(http|https)://(?:www\.)?(.+)'
-                - 'traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.replacement=$$$${1}://www.$$$${2}'
+                - 'traefik.http.middlewares.1-goldenlabels000000000001-to-www.redirectregex.replacement=$${1}://www.$${2}'
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.http-1-goldenlabels000000000001-stripprefix.stripprefix.prefixes=/v1
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
