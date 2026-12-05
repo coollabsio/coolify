@@ -138,7 +138,8 @@ class GithubPrivateRepositoryDeployKey extends Component
         $this->authorize('create', [Application::class, $environment]);
         $this->authorize('useTeamCredentials');
 
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($private_key_id);
+        // The key column is an integer: PostgreSQL rejects another value with a query error (500), not a miss.
+        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail(filter_var($private_key_id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
         $this->private_key_id = $privateKey->id;
         $this->current_step = 'repository';
     }

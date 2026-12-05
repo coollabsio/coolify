@@ -84,6 +84,10 @@ class StandaloneKeydb extends BaseModel
     ];
 
     protected $casts = [
+        'enable_ssl' => 'boolean',
+        'is_include_timestamps' => 'boolean',
+        'is_log_drain_enabled' => 'boolean',
+        'is_public' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'health_check_enabled' => 'boolean',
         'health_check_interval' => 'integer',

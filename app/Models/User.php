@@ -74,6 +74,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
     ];
 
     protected $casts = [
+        'marketing_emails' => 'boolean',
         'created_before_oauth_identities' => 'boolean',
         'created_by_invitation' => 'boolean',
         'current_team_id' => 'integer',

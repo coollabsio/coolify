@@ -104,7 +104,7 @@ describe('Application noindex domains', function () {
             'static_image' => 'nginx:alpine',
             'base_directory' => '/',
             'is_http_basic_auth_enabled' => false,
-            'redirect' => 'no',
+            'redirect' => 'both',
         ]);
 
         Livewire::test(Domains::class, ['application' => $application])

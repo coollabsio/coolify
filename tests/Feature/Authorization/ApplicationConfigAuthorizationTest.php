@@ -176,7 +176,7 @@ test('application config download is not callable through Livewire', function ()
         'static_image' => 'nginx:alpine',
         'base_directory' => '/',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     $component = Livewire::test(ApplicationGeneral::class, ['application' => $this->application]);

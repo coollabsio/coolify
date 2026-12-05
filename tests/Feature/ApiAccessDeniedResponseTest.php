@@ -22,9 +22,8 @@ beforeEach(function () {
 });
 
 it('reports success false when the API is disabled', function () {
+    InstanceSettings::query()->whereKey(0)->update(['is_api_enabled' => false]);
     Once::flush();
-    // Postgres returns a real boolean; SQLite would return 0 for the uncast column.
-    InstanceSettings::get()->is_api_enabled = false;
 
     $this->withToken($this->token)
         ->getJson('/api/v1/version')

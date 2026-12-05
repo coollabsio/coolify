@@ -40,6 +40,7 @@ beforeEach(function () {
         ['id' => 0],
         [
             'id' => 0,
+            'is_api_enabled' => true,
             'is_dns_validation_enabled' => false,
         ]
     ));
