@@ -36,7 +36,7 @@ class SslHelper
             $privateKey = openssl_pkey_new([
                 'private_key_type' => OPENSSL_KEYTYPE_EC,
                 // Electron clients such as MongoDB Compass (BoringSSL) cannot use a P-521 server key.
-                'curve_name' => $isCaCertificate ? 'secp521r1' : 'prime256v1',
+                'curve_name' => $isCaCertificate ? 'secp521r1' : 'secp384r1',
             ]);
 
             if ($privateKey === false) {

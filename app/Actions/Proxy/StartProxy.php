@@ -27,7 +27,7 @@ class StartProxy
         if ((is_null($proxyType) || $proxyType === 'NONE' || $server->proxy->force_stop || $server->isBuildServer()) && $force === false) {
             return 'OK';
         }
-        $configuration = GetProxyConfiguration::run($server);
+        $configuration = addP384CertificateKeyType($server, GetProxyConfiguration::run($server));
         if (! $configuration) {
             throw new \Exception('Configuration is not synced');
         }
