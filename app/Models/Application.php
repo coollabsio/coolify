@@ -909,12 +909,12 @@ class Application extends BaseModel
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function type()
@@ -1910,7 +1910,8 @@ class Application extends BaseModel
             ->where('pull_request_id', $deployment->pull_request_id ?? 0)
             ->where('id', '!=', $deployment->id)
             ->whereNotNull('configuration_snapshot')
-            ->latest()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->first();
 
         $deployment->update([
