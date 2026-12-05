@@ -149,7 +149,8 @@ it('fails pull request jobs in the job-started hook and lets other jobs run', fu
     file_put_contents($hook, GithubRunnerContainer::pullRequestHookScript());
 
     $environment = $eventName === null ? [] : ['GITHUB_EVENT_NAME' => $eventName];
-    $process = new Process(['bash', $hook], env: ['PATH' => getenv('PATH'), ...$environment]);
+    // false removes the variable that a GitHub Actions runner sets for the test process itself.
+    $process = new Process(['bash', $hook], env: ['PATH' => getenv('PATH'), 'GITHUB_EVENT_NAME' => false, ...$environment]);
     $process->run();
     unlink($hook);
 

@@ -90,10 +90,15 @@ it('serializes concurrent additions and removals without losing recovery keys or
     $file = $this->home.'/.ssh/authorized_keys';
     file_put_contents($file, $this->key->publicKeyBody()." old\n".$newKey->publicKeyBody()." current\nssh-ed25519 RECOVERY operator\n");
     chmod($file, 0640);
+    // mkdir of uutils coreutils (Ubuntu 26.04) is not atomic: concurrent calls for one path can all succeed.
+    // This stand-in checks and then creates the same way, so the lock must not depend on mkdir.
+    mkdir($this->home.'/bin');
+    file_put_contents($this->home.'/bin/mkdir', "#!/bin/sh\nfor path; do :; done\nif [ -e \"\$path\" ]; then echo \"mkdir: \$path: File exists\" >&2; exit 1; fi\nsleep 0.2\nexec /bin/mkdir -p \"\$@\"\n");
+    chmod($this->home.'/bin/mkdir', 0755);
     $processes = [];
     for ($i = 0; $i < 6; $i++) {
         foreach ([$remove, $add] as $script) {
-            $process = new ShellProcess(['sh', '-se'], null, ['HOME' => $this->home], $script);
+            $process = new ShellProcess(['sh', '-se'], null, ['HOME' => $this->home, 'PATH' => $this->home.'/bin:'.getenv('PATH')], $script);
             $process->start();
             $processes[] = $process;
         }
@@ -249,7 +254,7 @@ it('takes over a lock that a crashed edit left behind', function () {
     expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
         ->and(microtime(true) - $started)->toBeLessThan(5)
         ->and(file_get_contents($file))->toBe("ssh-ed25519 RECOVERY operator\n")
-        ->and(is_dir($lock))->toBeFalse();
+        ->and(file_exists($lock))->toBeFalse();
 });
 
 it('does not retain a key because of another key without a fingerprint on the same host', function () {

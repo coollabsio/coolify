@@ -48,6 +48,11 @@ BASH;
         chmod($this->devRoot.'/bin/'.$binary, 0755);
     }
 
+    // scripts/dev runs virsh and rm through `sudo -n -E` for a non-root user. This stand-in runs the
+    // command without sudo, so the test works for root and non-root users.
+    file_put_contents($this->devRoot.'/bin/sudo', "#!/usr/bin/env bash\nwhile [[ \"\$1\" == -* ]]; do shift; done\nexec \"\$@\"\n");
+    chmod($this->devRoot.'/bin/sudo', 0755);
+
     $this->limaConfig = $this->devRoot.'/lima.yaml';
     $this->fakeLima = function (): void {
         file_put_contents($this->devRoot.'/bin/limactl', <<<'BASH'

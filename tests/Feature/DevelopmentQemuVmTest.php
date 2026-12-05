@@ -82,6 +82,8 @@ it('stores vm disks in a libvirt-accessible directory', function () {
 });
 
 it('automatically configures the qemu host', function () {
+    // The default storage path is under /var/lib/libvirt, which only root can write.
+    config(['development-qemu.storage_path' => $storagePath = sys_get_temp_dir().'/coolify-qemu-host-test-'.uniqid()]);
     Process::fake(function ($process) {
         if (str_contains(remoteProcessScript($process), 'command -v')) {
             return Process::result();
@@ -103,6 +105,7 @@ it('automatically configures the qemu host', function () {
     });
 
     ConfigureDevelopmentQemuHost::run();
+    File::deleteDirectory($storagePath);
 
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'command -v') && str_contains(remoteProcessScript($process), 'xorriso'));
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'systemctl enable --now libvirtd'));
@@ -114,6 +117,8 @@ it('automatically configures the qemu host', function () {
 });
 
 it('does not restart an active libvirt network', function () {
+    // The default storage path is under /var/lib/libvirt, which only root can write.
+    config(['development-qemu.storage_path' => $storagePath = sys_get_temp_dir().'/coolify-qemu-host-test-'.uniqid()]);
     Process::fake(function ($process) {
         if (str_contains(remoteProcessScript($process), 'net-info')) {
             return Process::result(output: "Name: default\nActive:          yes\n");
@@ -127,6 +132,7 @@ it('does not restart an active libvirt network', function () {
     });
 
     ConfigureDevelopmentQemuHost::run();
+    File::deleteDirectory($storagePath);
 
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'virsh net-start'));
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'iptables -D LIBVIRT_FWI'));

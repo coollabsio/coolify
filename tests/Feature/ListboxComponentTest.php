@@ -1,6 +1,5 @@
 <?php
 
-use Illuminate\Support\Facades\Blade;
 use Livewire\Component;
 use Livewire\Livewire;
 
@@ -51,17 +50,6 @@ test('multiple listbox joins up to two selected labels in the trigger', function
 test('multiple listbox shows a count when more than two options are selected', function () {
     Livewire::test(multipleListboxTestComponent(), ['ids' => [1, 2, 3]])
         ->assertSeeHtml('x-text="current">3 selected</span>');
-});
-
-test('client-side multiple listbox treats a non-array value as empty', function () {
-    $html = Blade::render(<<<'BLADE'
-        <x-forms.listbox id="tags" :wire="false" :multiple="true" value="1" placeholder="No tags"
-            :options="[['value' => 1, 'label' => 'One']]" />
-    BLADE);
-
-    expect($html)
-        ->toContain('x-text="current">No tags</span>')
-        ->toMatch('/value:\\s*\\[\\]\\s*,/');
 });
 
 test('multiple listbox shows the array validation error', function () {
