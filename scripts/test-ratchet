@@ -4,7 +4,7 @@
  * Test ratchet: the list of known failing tests can only get shorter.
  *
  * Usage:
- *   scripts/test-ratchet                       # run the Feature and Unit suites, then check the result
+ *   scripts/test-ratchet                       # run the Feature, Unit, and Golden suites, then check the result
  *   scripts/test-ratchet --junit <file>        # check an existing JUnit file (CI)
  *   scripts/test-ratchet --update [--junit <file>]   # rewrite the list with the failures of the run
  *
@@ -51,7 +51,7 @@ if ($junitFile === null) {
     }
     $junitFile = "$root/storage/framework/testing/junit.xml";
     @unlink($junitFile);
-    $command = 'php artisan test --compact --parallel --testsuite=Feature,Unit --log-junit '.escapeshellarg($junitFile);
+    $command = 'php artisan test --compact --parallel --testsuite=Feature,Unit,Golden --log-junit '.escapeshellarg($junitFile);
     echo "$command\n";
     $started = time();
     passthru('cd '.escapeshellarg($root).' && '.$command, $exitCode);

@@ -58,7 +58,7 @@ php artisan test --compact                          # all tests
 php artisan test --compact --filter=testName         # single test
 php artisan test --compact tests/Feature/SomeTest.php  # specific file
 node --test resources/js/*.test.js                   # JavaScript unit tests
-scripts/test-ratchet                                # CI check: Feature + Unit; fails on a failure not in tests/known-failures.txt or a listed test that passes (--help)
+scripts/test-ratchet                                # CI check: Feature + Unit + Golden; fails on a failure not in tests/known-failures.txt or a listed test that passes (--help)
 
 # Code formatting (Pint, Laravel preset)
 vendor/bin/pint --dirty --format agent              # format changed files
