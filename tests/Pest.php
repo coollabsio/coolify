@@ -239,3 +239,12 @@ function insertDuplicateEnvironmentVariable(array $attributes): EnvironmentVaria
 
     return EnvironmentVariable::query()->findOrFail($id);
 }
+
+function fakeMldsaPrivateKey(): string
+{
+    $string = fn (string $value): string => pack('N', strlen($value)).$value;
+    $key = "openssh-key-v1\0".$string('none').$string('none').$string('').pack('N', 1)
+        .$string($string('ssh-mldsa44-ed25519').$string(random_bytes(1344)));
+
+    return "-----BEGIN OPENSSH PRIVATE KEY-----\n".chunk_split(base64_encode($key), 70, "\n")."-----END OPENSSH PRIVATE KEY-----\n";
+}

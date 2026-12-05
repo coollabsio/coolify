@@ -2467,6 +2467,13 @@ $siteAddress {
         return false;
     }
 
+    public function acceptsPostQuantumSshKeys(): ?bool
+    {
+        return preg_match('/^OpenSSH_(\d+\.\d+)/', (string) data_get($this->server_metadata, 'ssh_server_software'), $matches) === 1
+            ? version_compare($matches[1], '10.6', '>=')
+            : null;
+    }
+
     public function gatherServerMetadata(): ?array
     {
         if (! $this->isFunctional()) {
@@ -2508,6 +2515,10 @@ $siteAddress {
                 'nvidia_container_toolkit' => ($sectionLines['NVIDIA_TOOLKIT'] ?? []) !== [],
                 'collected_at' => now()->toIso8601String(),
             ];
+            try {
+                $metadata += SshMultiplexingHelper::probeConnection($this);
+            } catch (\Throwable) {
+            }
 
             // Merge into the saved row: server_metadata also holds the transfer and migration state.
             DB::transaction(function () use ($metadata) {

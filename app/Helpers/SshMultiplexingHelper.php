@@ -316,7 +316,20 @@ class SshMultiplexingHelper
             .'-- '.self::escapedUserAtHost($server).' '.escapeshellarg($remoteCommand);
     }
 
-    private static function sshCommandPrefix(Server $server, bool $disableMultiplexing, ?int $commandTimeout): string
+    /** @return array{ssh_server_software: ?string, ssh_key_exchange: ?string} */
+    public static function probeConnection(Server $server): array
+    {
+        $command = self::sshCommandPrefix($server, true, self::getConnectionTimeout($server) + 10, '-o LogLevel=DEBUG1 ')
+            .'-- '.self::escapedUserAtHost($server).' true';
+        $log = Process::run($command)->errorOutput();
+
+        return [
+            'ssh_server_software' => preg_match('/remote software version (\S+)/', $log, $software) === 1 ? $software[1] : null,
+            'ssh_key_exchange' => preg_match('/kex: algorithm: (\S+)/', $log, $keyExchange) === 1 ? $keyExchange[1] : null,
+        ];
+    }
+
+    private static function sshCommandPrefix(Server $server, bool $disableMultiplexing, ?int $commandTimeout, string $firstOptions = ''): string
     {
         self::assertNotDisabled($server);
 
@@ -326,7 +339,7 @@ class SshMultiplexingHelper
         self::validateSshKey($server->privateKey);
 
         $commandTimeout = $commandTimeout ?? (int) config('constants.ssh.command_timeout');
-        $sshCommand = $commandTimeout > 0 ? "timeout {$commandTimeout} ssh " : 'ssh ';
+        $sshCommand = ($commandTimeout > 0 ? "timeout {$commandTimeout} ssh " : 'ssh ').$firstOptions;
 
         if (! $disableMultiplexing && self::isMultiplexingEnabled()) {
             try {
