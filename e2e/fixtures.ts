@@ -7,6 +7,12 @@ import { readState, runName, type Ability, type SuiteState } from './lib/state.j
 
 export type ApiResponse<T = unknown> = { status: number; body: T; headers: Record<string, string> };
 
+/**
+ * The longest Retry-After that the client waits for: the per-minute limit of the API.
+ * A longer block (too many failed requests with one token) fails the test with the 429 response.
+ */
+const MAX_RETRY_AFTER_SECONDS = 60;
+
 type RequestOptions = { data?: unknown; params?: Record<string, string | number | boolean> };
 
 /**
@@ -38,7 +44,19 @@ export class ApiClient {
     }
 
     private async send<T>(method: string, path: string, options: RequestOptions): Promise<ApiResponse<T>> {
-        const response = await this.request.fetch(path.replace(/^\//, ''), { method, ...options, failOnStatusCode: false });
+        const fetch = () => this.request.fetch(path.replace(/^\//, ''), { method, ...options, failOnStatusCode: false });
+        let response = await fetch();
+        // The instance allows API_RATE_LIMIT (default 200) requests per minute for each user, and all tokens
+        // of the suite belong to the root user. Wait as long as the response tells, like any API client must.
+        // The test timeout limits the total wait.
+        while (response.status() === 429) {
+            const retryAfter = Number(response.headers()['retry-after']);
+            if (!(retryAfter > 0 && retryAfter <= MAX_RETRY_AFTER_SECONDS)) {
+                break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000));
+            response = await fetch();
+        }
         const text = await response.text();
         const isJson = (response.headers()['content-type'] ?? '').includes('json');
         const body = (isJson && text ? JSON.parse(text) : text) as T;
