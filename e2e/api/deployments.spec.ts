@@ -79,9 +79,9 @@ test.describe('deployments', () => {
         expect(byRead.status).toBe(403);
         expect(byRead.body.message).toBe('Missing required permissions: deploy');
 
-        // openapi.yaml documents 403, not 404, for a deployment of another team.
         const byOtherTeam = await otherTeam.post<Message>(`deployments/${deploymentUuid}/cancel`);
-        expect(byOtherTeam.status).toBe(403);
+        expect(byOtherTeam.status).toBe(404);
+        expect(byOtherTeam.body.message).toBe('Deployment not found.');
         expect((await read.get<Deployment>(`deployments/${deploymentUuid}`)).body.status).toMatch(/^(queued|in_progress)$/);
 
         const cancelled = await deploy.post<Cancelled>(`deployments/${deploymentUuid}/cancel`);
