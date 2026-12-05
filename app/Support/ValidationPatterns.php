@@ -15,6 +15,11 @@ class ValidationPatterns
     public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/u';
 
     /**
+     * Pattern for team names: the name pattern plus the apostrophe, because personal teams are named "<user>'s Team"
+     */
+    public const TEAM_NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+\']+$/u';
+
+    /**
      * Pattern for descriptions excluding all dangerous characters with some additional allowed characters
      */
     public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/u';
@@ -507,7 +512,7 @@ class ValidationPatterns
      *
      * Set $nullable to false for optional fields that may be left out but not set to null.
      */
-    public static function nameRules(bool $required = true, int $minLength = 3, int $maxLength = 255, bool $nullable = true): array
+    public static function nameRules(bool $required = true, int $minLength = 3, int $maxLength = 255, bool $nullable = true, string $pattern = self::NAME_PATTERN): array
     {
         $rules = [];
 
@@ -520,7 +525,7 @@ class ValidationPatterns
         $rules[] = 'string';
         $rules[] = "min:$minLength";
         $rules[] = "max:$maxLength";
-        $rules[] = 'regex:'.self::NAME_PATTERN;
+        $rules[] = 'regex:'.$pattern;
 
         return $rules;
     }
@@ -554,6 +559,16 @@ class ValidationPatterns
             'name.regex' => 'The name may only contain letters (including Unicode), numbers, spaces, and these characters: - _ . / @ & ( ) # , : +',
             'name.min' => 'The name must be at least :min characters.',
             'name.max' => 'The name may not be greater than :max characters.',
+        ];
+    }
+
+    /**
+     * Get validation messages for team name fields
+     */
+    public static function teamNameMessages(): array
+    {
+        return [
+            'name.regex' => "The name may only contain letters (including Unicode), numbers, spaces, and these characters: - _ . / @ & ( ) # , : + '",
         ];
     }
 

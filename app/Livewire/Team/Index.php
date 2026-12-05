@@ -35,7 +35,7 @@ class Index extends Component
     protected function rules(): array
     {
         return [
-            'name' => ValidationPatterns::nameRules(),
+            'name' => ValidationPatterns::nameRules(pattern: ValidationPatterns::TEAM_NAME_PATTERN),
             'description' => ValidationPatterns::descriptionRules(),
             'is_mcp_server_enabled' => 'boolean',
             'is_build_server_fallback_enabled' => 'boolean',
@@ -47,6 +47,7 @@ class Index extends Component
     {
         return array_merge(
             ValidationPatterns::combinedMessages(),
+            ValidationPatterns::teamNameMessages(),
             [
                 'name.required' => 'The Name field is required.',
             ]
