@@ -52,6 +52,7 @@
                     :lazy="$application->destination?->server?->isTrafficAnalyticsEnabled()" />
             @elseif ($currentRoute === 'project.application.vulnerabilities')
                 <div class="flex flex-col gap-6">
+                    <livewire:project.application.post-quantum-readiness :application="$application" />
                     <livewire:image-scan.vulnerabilities resource-type="application" :resource-uuid="$application->uuid" />
                     <livewire:image-scan.packages resource-type="application" :resource-uuid="$application->uuid" />
                     <livewire:image-scan.scan-settings scope-type="application" :scope-uuid="$application->uuid" />

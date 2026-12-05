@@ -359,28 +359,7 @@ class Proxy extends Component
 
     public function getTraefikVersionForWarningProperty(): ?string
     {
-        if ($this->server->detected_traefik_version) {
-            return $this->server->detected_traefik_version;
-        }
-
-        if ($this->server->proxy->get('status') !== 'running' || $this->server->hasPendingProxyConfiguration()) {
-            return null;
-        }
-
-        $configuration = $this->server->proxy->get('last_saved_proxy_configuration');
-        if (! is_string($configuration) || ! preg_match('/^\s*image:\s*[\'\"]?traefik:(v?\d+\.\d+(?:\.\d+)?|latest)[\'\"]?\s*$/mi', $configuration, $matches)) {
-            return null;
-        }
-
-        return $matches[1];
-    }
-
-    /**
-     * The saved caddy-docker-proxy image when it is older than 2.9 (Caddy 2.7), else null.
-     */
-    public function getOutdatedCaddyImageProperty(): ?string
-    {
-        return $this->server->outdatedCaddyProxyImage();
+        return $this->server->traefikVersion();
     }
 
     /**
