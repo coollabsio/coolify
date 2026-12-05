@@ -551,12 +551,16 @@ describe('create server image scanning choice', function () {
     });
 
     it('turns scanning on for a server created by a provider flow', function () {
+        Process::fake();
         Http::fake([
             'https://api.hetzner.cloud/v1/ssh_keys' => Http::response(['ssh_key' => ['id' => 42, 'fingerprint' => 'ff:ff']], 201),
             'https://api.hetzner.cloud/v1/ssh_keys*' => Http::response(['ssh_keys' => []], 200),
             'https://api.hetzner.cloud/v1/servers' => Http::response([
                 'server' => ['id' => 777, 'status' => 'running', 'public_net' => ['ipv4' => ['ip' => '203.0.113.30']]],
             ], 201),
+            'https://api.hetzner.cloud/v1/servers/777' => Http::response([
+                'server' => ['id' => 777, 'status' => 'running', 'public_net' => ['ipv4' => ['ip' => '203.0.113.30']]],
+            ]),
         ]);
         $token = CloudProviderToken::create(['team_id' => $this->team->id, 'provider' => 'hetzner', 'token' => 'test-hetzner-token', 'name' => 'Test token']);
 
