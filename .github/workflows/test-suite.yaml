@@ -64,6 +64,8 @@ jobs:
           JUNIT: ${{ runner.temp }}/junit.xml
         run: |
           status=0
+          # The Reverb open-file limit tests need a hard limit above 65536, which only root can raise.
+          sudo prlimit --pid $$ --nofile=:1048576
           php artisan test --compact --parallel --testsuite=Feature,Unit --log-junit "$JUNIT" || status=$?
           scripts/test-ratchet --junit "$JUNIT" --exit-code "$status"
 

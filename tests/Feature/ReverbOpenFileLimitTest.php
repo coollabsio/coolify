@@ -46,6 +46,12 @@ function reverbSoftOpenFileLimit(string $runScript, string $hardLimit, string $s
 }
 
 it('raises the reverb soft open-file limit up to the hard limit, at most 65536', function (string $runScript, string $hardLimit, string $softLimit, string $expected) {
+    // Only root can raise the hard limit. A non-root user (the CI runner) can test only up to its own hard limit.
+    $ownHardLimit = trim(Process::run('ulimit -Hn')->output());
+    if ($ownHardLimit !== 'unlimited' && (int) $hardLimit > (int) $ownHardLimit) {
+        $this->markTestSkipped("The test needs a hard open-file limit of {$hardLimit}, but this process can use at most {$ownHardLimit}.");
+    }
+
     expect(reverbSoftOpenFileLimit($runScript, $hardLimit, $softLimit, $this->bin))->toBe($expected);
 })->with([
     'production' => 'docker/production/etc/s6-overlay/s6-rc.d/reverb/run',
