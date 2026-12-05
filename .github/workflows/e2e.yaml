@@ -74,6 +74,11 @@ jobs:
           generated="$(openssl rand -hex 12)Q$(openssl rand -hex 12 | tr 'a-f' 'A-F')z_9"
           echo "::add-mask::$generated"
           echo "ROOT_USER_PASSWORD=$generated" >> "$GITHUB_ENV"
+          # All tokens of the suite belong to the root user, and the API allows API_RATE_LIMIT (default 200)
+          # requests per minute for each user. The suite sends about 300 requests in its first minute, so raise
+          # the limit for this instance only. The installer keeps the values of an existing .env.
+          sudo mkdir -p /data/coolify/source
+          echo 'API_RATE_LIMIT=1000' | sudo tee /data/coolify/source/.env > /dev/null
           sudo env ROOT_USERNAME=e2e-root ROOT_USER_EMAIL="$ROOT_USER_EMAIL" ROOT_USER_PASSWORD="$generated" \
             REGISTRY_URL=ghcr.io AUTOUPDATE=false bash scripts/install.sh "$IMAGE_TAG"
 
@@ -81,6 +86,7 @@ jobs:
         run: |
           for attempt in $(seq 1 60); do
             if curl -fsS "$BASE_URL/api/health"; then
+              sudo docker exec coolify php artisan config:show api.rate_limit | grep -q '1000' || { echo "::error::API_RATE_LIMIT is not 1000"; exit 1; }
               exit 0
             fi
             sleep 10
