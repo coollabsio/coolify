@@ -112,6 +112,64 @@ it('serializes concurrent additions and removals without losing recovery keys or
         ->and(fileperms($file) & 0777)->toBe(0640);
 });
 
+it('lets only one of concurrent edits clear a lock that a crashed edit left behind', function () {
+    $lock = $this->home.'/.ssh/.coolify-authorized-keys.lock';
+    touch($lock, time() - 1200);
+    $file = $this->home.'/.ssh/authorized_keys';
+    $keys = collect(range(1, 12))->map(fn () => implode(' ', array_slice(explode(' ', generateSSHKey('ed25519')['public']), 0, 2)));
+    file_put_contents($file, $keys->map(fn (string $key) => "{$key} old\n")->implode('')."ssh-ed25519 RECOVERY operator\n");
+    // A slow rm: every edit that saw the old lock removes it only after the first edit took a new lock.
+    // A slow mv: two removals that run together each write back the key that the other one removed.
+    mkdir($this->home.'/bin');
+    file_put_contents($this->home.'/bin/rm', "#!/bin/sh\nsleep 0.3\nexec /bin/rm \"\$@\"\n");
+    file_put_contents($this->home.'/bin/mv', "#!/bin/sh\nsleep 0.2\nexec /bin/mv \"\$@\"\n");
+    chmod($this->home.'/bin/rm', 0755);
+    chmod($this->home.'/bin/mv', 0755);
+
+    $processes = $keys->map(function (string $key) {
+        AuthorizedKeys::removePublicKey($this->server, $key);
+        $process = new ShellProcess(['sh', '-se'], null, ['HOME' => $this->home, 'PATH' => $this->home.'/bin:'.getenv('PATH')], end($this->scripts));
+        $process->start();
+
+        return $process;
+    });
+    foreach ($processes as $process) {
+        $process->wait();
+        expect($process->isSuccessful())->toBeTrue($process->getErrorOutput());
+    }
+
+    expect(file_get_contents($file))->toBe("ssh-ed25519 RECOVERY operator\n")
+        ->and(file_exists($lock))->toBeFalse();
+});
+
+it('reports a ~/.ssh folder that the SSH user cannot write', function () {
+    AuthorizedKeys::remove($this->server, $this->key);
+    chmod($this->home, 0755);
+    chmod($this->home.'/.ssh', 0555);
+    // root can write to any folder, so run the script as nobody.
+    $shell = posix_geteuid() === 0 ? ['setpriv', '--reuid=65534', '--regid=65534', '--clear-groups', 'sh', '-se'] : ['sh', '-se'];
+    $process = new ShellProcess($shell, null, ['HOME' => $this->home, 'PATH' => getenv('PATH')], end($this->scripts), 20);
+    $started = microtime(true);
+    $process->run();
+
+    expect($process->isSuccessful())->toBeFalse()
+        ->and(microtime(true) - $started)->toBeLessThan(5)
+        ->and($process->getErrorOutput())->toContain('Cannot create the lock file in ~/.ssh of the SSH user')
+        ->toContain('Permission denied');
+});
+
+it('sends the same script for a non-root SSH user as for root, past the sudo parser', function () {
+    AuthorizedKeys::remove($this->server, $this->key);
+    $asRoot = end($this->scripts);
+    $this->server->update(['user' => 'deploy']);
+    Server::flushIdentityMap();
+
+    AuthorizedKeys::remove(Server::query()->findOrFail($this->server->id), $this->key);
+
+    // The sudo parser would put sudo before each line, which breaks the lock and the shell blocks.
+    expect(end($this->scripts))->toBe($asRoot);
+});
+
 it('retains equivalent key material used by another record for the same host on a different port', function () {
     $otherTeam = Team::factory()->create();
     $copy = PrivateKey::factory()->create([
