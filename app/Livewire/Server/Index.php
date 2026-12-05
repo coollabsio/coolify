@@ -33,6 +33,8 @@ class Index extends Component
     {
         return view('livewire.server.index', [
             'clusterServersEnabled' => nodesEnabled(),
+            // Existing clusters stay listed while Nodes are off, so that owners can stop and delete them.
+            'clusterServersInUse' => nodesInUse(),
         ]);
     }
 }

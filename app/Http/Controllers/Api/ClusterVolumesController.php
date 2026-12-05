@@ -422,6 +422,9 @@ class ClusterVolumesController extends Controller
             return response()->json(['message' => 'Volume not found.'], 404);
         }
         $this->authorize('update', $workload);
+        if ($request->boolean('delete_data')) {
+            $this->authorize('delete', $workload);
+        }
 
         return $this->runClusterAction(function () use ($request, $workload, $volume): JsonResponse {
             if (RemoveNodeVolume::run($volume, $workload) === 'deleted') {
@@ -995,7 +998,7 @@ class ClusterVolumesController extends Controller
         if ($volume === null) {
             return response()->json(['message' => 'Volume not found.'], 404);
         }
-        $this->authorize('update', $stack);
+        $this->authorize('delete', $stack);
 
         return $this->runClusterAction(function () use ($volume): JsonResponse {
             DeleteNodeVolumeData::run($volume);

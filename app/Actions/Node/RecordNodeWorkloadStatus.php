@@ -50,7 +50,7 @@ class RecordNodeWorkloadStatus
         $reason = $workload->redactLogText(mb_substr((string) ($status['reason'] ?? ''), 0, 2000));
         $entry = NodeWorkloadSetEntry::query()->with('revision')->where('node_id', $node->id)->where('node_workload_id', $workload->id)->first();
         $revisionId = (string) ($status['revision_id'] ?? '');
-        if ($entry !== null && $entry->revision?->uuid === $revisionId) {
+        if ($entry !== null && $entry->revision?->uuid === $revisionId && ($entry->status_at === null || $observedAt->gte($entry->status_at))) {
             $entry->forceFill(['status' => $value, 'status_reason' => $reason === '' ? null : $reason, 'status_at' => $observedAt])->saveQuietly();
         }
 
@@ -151,7 +151,7 @@ class RecordNodeWorkloadStatus
     private function advance(NodeOperation $operation, NodeOperationStatus $target, array $result): NodeOperation
     {
         if ($operation->status === NodeOperationStatus::UNCERTAIN) {
-            $operation = TransitionOperation::run($operation, NodeOperationStatus::DISPATCHED, result: $result);
+            $operation = TransitionOperation::run($operation, NodeOperationStatus::DISPATCHED, result: $result, countAttempt: false);
         }
         if ($operation->status === NodeOperationStatus::DISPATCHED) {
             $operation = TransitionOperation::run($operation, NodeOperationStatus::RUNNING, result: $result);

@@ -36,6 +36,9 @@ trait StartsClusterWebhookBuilds
 {
     private const WATCH_PATHS_SKIPPED = 'Changed files do not match watch paths.';
 
+    /** @var list<int> The stacks that this webhook request deployed or stored its commit for. */
+    private array $clusterWebhookStackIds = [];
+
     /**
      * Builds the cluster applications of the repository and branch whose manual webhook
      * secret of the provider passes the check. A failed check gives the unauthenticated
@@ -422,8 +425,9 @@ trait StartsClusterWebhookBuilds
     }
 
     /**
-     * Queues one deploy of the stack of the service. The other matched services of the stack
-     * find it queued and are skipped.
+     * Queues one deploy of the stack of the service. The other matched services of the stack in
+     * the same push are skipped. When a deploy of the stack is queued or running, the pushed
+     * commit waits on the stack (only the latest), and the stack deploys it after that deploy ends.
      *
      * @return array<string, mixed>
      */
@@ -434,19 +438,29 @@ trait StartsClusterWebhookBuilds
             return ['application_uuid' => $workload->uuid, 'application_name' => $workload->name, 'status' => 'failed', 'message' => 'The stack of this application does not exist.'];
         }
         $result = ['stack_uuid' => $stack->uuid, 'stack_name' => $stack->name];
+        if (in_array($stack->id, $this->clusterWebhookStackIds, true)) {
+            return [...$result, 'status' => 'skipped', 'message' => 'This push deploys the stack once.'];
+        }
+        $this->clusterWebhookStackIds[] = $stack->id;
         $queued = NodeStack::query()->withoutGlobalScopes()
             ->whereKey($stack->id)
             ->where(fn ($query) => $query->whereNull('deploy_status')->orWhereNotIn('deploy_status', ['queued', 'deploying']))
             ->update(['deploy_status' => 'queued', 'deploy_error' => null]);
-        if ($queued === 0) {
-            return [...$result, 'status' => 'skipped', 'message' => 'A deployment of this stack is already queued or running.'];
-        }
-        if (! DeployNodeStackJob::dispatchUnique($stack->id, null, $commit)) {
+        if ($queued === 1 && ! DeployNodeStackJob::dispatchUnique($stack->id, null, $commit)) {
             // The queued or running deploy sets the status itself.
             NodeStack::query()->withoutGlobalScopes()->whereKey($stack->id)->where('deploy_status', 'queued')
                 ->update(['deploy_status' => $stack->deploy_status, 'deploy_error' => $stack->deploy_error]);
+            $queued = 0;
+        }
+        if ($queued === 0) {
+            if ($commit === null) {
+                return [...$result, 'status' => 'skipped', 'message' => 'A deployment of this stack is already queued or running.'];
+            }
+            NodeStack::query()->withoutGlobalScopes()->whereKey($stack->id)->update(['pending_commit_sha' => $commit]);
+            // The deploy may have ended since the check above: then this deploys the commit now.
+            DeployNodeStackJob::deployPendingCommit($stack->id);
 
-            return [...$result, 'status' => 'skipped', 'message' => 'A deployment of this stack is already queued or running.'];
+            return [...$result, 'status' => 'queued', 'message' => 'Deploys after the running deployment.'];
         }
         auditLog('webhook.stack_deploy.queued', [
             'provider' => $provider,

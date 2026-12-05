@@ -9,6 +9,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 
@@ -34,7 +35,15 @@ class RefreshNodeInformationJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        FetchFluxNodeInformation::run($node);
+        try {
+            FetchFluxNodeInformation::run($node);
+        } catch (RequestException $exception) {
+            // 503/504: the Node went offline after the heartbeat check. The next scheduled refresh tries again.
+            if (in_array($exception->response->status(), [503, 504], true)) {
+                return;
+            }
+            throw $exception;
+        }
         // The disk threshold of the image cleanup (decision 0027), like v4 `docker_cleanup_threshold`.
         rescue(fn () => CleanupNodeImages::startWhenAboveThreshold($node->refresh()), report: false);
     }

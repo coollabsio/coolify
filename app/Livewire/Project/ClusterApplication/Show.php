@@ -262,7 +262,7 @@ class Show extends Component
             if (! $this->ensureHasServer()) {
                 return;
             }
-            ['operation' => $operation, 'build' => $build] = DeployNodeWorkload::run($this->workload, auth()->user());
+            ['operation' => $operation, 'build' => $build, 'queued' => $queued] = DeployNodeWorkload::run($this->workload, auth()->user());
             if ($build !== null) {
                 redirectRoute($this, 'project.cluster-application.build.show', [
                     'project_uuid' => $this->project->uuid,
@@ -280,7 +280,7 @@ class Show extends Component
             return;
         }
         if ($operation === null) {
-            $this->dispatch('info', 'This '.$this->workload->kindLabel().' already has an active operation.');
+            $this->dispatch('info', $queued ? 'Deployment queued. It starts after the running operation.' : 'This '.$this->workload->kindLabel().' already has an active operation.');
             $this->loadData();
 
             return;
@@ -323,6 +323,12 @@ class Show extends Component
         ];
         if ($rollback['build'] !== null) {
             redirectRoute($this, 'project.cluster-application.build.show', [...$parameters, 'build_uuid' => $rollback['build']->uuid]);
+
+            return;
+        }
+        if ($rollback['operation'] === null) {
+            $this->dispatch('info', 'Rollback queued. It starts after the running operation.');
+            $this->loadData();
 
             return;
         }

@@ -97,6 +97,9 @@ WireGuard mesh. It does not go through Flux or Coolify.
    runs. Downtime ends.
 9. **Retain.** Coolify records the source copy as `retained`. After 7 days
    Coolify deletes it with `volume.delete.v1`. The user can delete it earlier.
+   While the Node of the live volume is not reachable, Coolify keeps the
+   retained copy after the 7 days, because it can be the only data that the
+   user can reach.
 
 ### Transfer
 
@@ -129,6 +132,7 @@ Each step is a durable `NodeOperation`. A retry continues the copy, because
 | Before the stop (steps 1–3) | The source keeps running. Coolify deletes the partial target volumes. |
 | During the final pass or the check (steps 5–6) | Coolify starts the source again. No data is lost. |
 | During the start on the target (step 8) | Coolify rolls back automatically: it sets `node_id` back, removes the target container, and starts the source on its volumes. The target never ran, so no writes are lost. |
+| A service of a volume group fails to start on the target after another service of the group started there | Coolify rolls back the same way. The target data may contain writes of the service that started, so Coolify keeps it as a `retained` copy for 7 days instead of deleting it. |
 
 When the source Node is offline, a direct copy is not possible. The workload
 waits until the Node comes back, because Coolify never restores data from a

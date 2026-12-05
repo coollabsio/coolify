@@ -122,6 +122,7 @@ class NodeOperation extends BaseModel
             'attempt_count' => 'integer',
             'request' => 'array',
             'result' => 'array',
+            'pending_deployment' => 'array',
             'dispatched_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',

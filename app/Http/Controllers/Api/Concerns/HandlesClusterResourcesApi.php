@@ -41,6 +41,8 @@ use Throwable;
  */
 trait HandlesClusterResourcesApi
 {
+    use RequiresDeployAbility;
+
     /**
      * Cluster applications: not a database, a stack service, or a preview. Databases: a database
      * type. `any`: every workload of the team.
@@ -99,11 +101,15 @@ trait HandlesClusterResourcesApi
     /**
      * The project, environment, cluster, and optional server of a new resource. Each UUID must be
      * of the team of the token. `server_uuid` places it on one server of the cluster.
+     * `instant_deploy` needs a token with the deploy permission, like v4.
      *
      * @return array{0: Project, 1: Environment, 2: NodeCluster, 3: ?Node}|JsonResponse
      */
     protected function clusterTarget(Request $request): array|JsonResponse
     {
+        if ($request->boolean('instant_deploy') && $forbidden = $this->deployAbilityForbiddenResponse($request, '`instant_deploy` deploys the new resource.')) {
+            return $forbidden;
+        }
         $teamId = getTeamIdFromToken();
         $project = Project::query()->where('team_id', $teamId)->where('uuid', (string) $request->input('project_uuid'))->first();
         if ($project === null) {
@@ -299,17 +305,18 @@ trait HandlesClusterResourcesApi
             'http_basic_auth_username' => $workload->http_basic_auth_username,
             'http_basic_auth_password' => $sensitive ? $workload->http_basic_auth_password : null,
             'ingress_allowed_ips' => array_values($workload->ingress_allowed_ips ?? []),
-            'ingress_request_headers' => array_values($workload->ingress_request_headers ?? []),
+            // Header values, run options, labels, and commands can contain secrets.
+            'ingress_request_headers' => $sensitive ? array_values($workload->ingress_request_headers ?? []) : null,
             'ingress_response_headers' => array_values($workload->ingress_response_headers ?? []),
             'is_gzip_enabled' => $workload->is_gzip_enabled !== false,
             'is_stripprefix_enabled' => $workload->is_stripprefix_enabled !== false,
-            'custom_docker_run_options' => $workload->custom_docker_run_options,
-            'custom_labels' => $workload->custom_labels,
+            'custom_docker_run_options' => $sensitive ? $workload->custom_docker_run_options : null,
+            'custom_labels' => $sensitive ? $workload->custom_labels : null,
             'is_gpu_enabled' => (bool) $workload->is_gpu_enabled,
             'gpu_count' => $workload->gpu_count,
             'gpu_device_ids' => $workload->gpu_device_ids,
-            'pre_deployment_command' => $workload->pre_deployment_command,
-            'post_deployment_command' => $workload->post_deployment_command,
+            'pre_deployment_command' => $sensitive ? $workload->pre_deployment_command : null,
+            'post_deployment_command' => $sensitive ? $workload->post_deployment_command : null,
             'deployment_command_timeout' => (int) ($workload->deployment_command_timeout ?: 300),
             'internal_hostname' => $workload->internal_dns_name ? $workload->internal_dns_name.'.default.coolify.internal' : null,
             'cpu_limit' => $resources['cpu_limit'] ?? null,
@@ -363,7 +370,10 @@ trait HandlesClusterResourcesApi
         $this->authorize('deploy', $workload);
 
         return $this->runClusterAction(function () use ($request, $workload, $label): JsonResponse {
-            ['operation' => $operation, 'build' => $build] = DeployNodeWorkload::run($workload, $request->user());
+            ['operation' => $operation, 'build' => $build, 'queued' => $queued] = DeployNodeWorkload::run($workload, $request->user());
+            if ($operation === null && $build === null && $queued) {
+                return response()->json(['message' => "Deployment of {$workload->name} queued. It starts after the running operation.", 'deployment_uuid' => null, 'build_uuid' => null]);
+            }
             if ($operation === null && $build === null) {
                 return response()->json(['message' => "This {$label} already has an active operation."], 400);
             }

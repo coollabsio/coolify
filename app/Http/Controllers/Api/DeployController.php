@@ -684,10 +684,12 @@ class DeployController extends Controller
             } else {
                 $revision = PrepareNodeWorkloadRevision::run($workload);
                 $operationUuid = null;
+                $queued = false;
                 $notificationGroup = (string) Str::uuid();
                 try {
                     foreach ($nodes as $node) {
                         $deployment = CreateDeploymentOperation::run($node, $revision, auth()->user(), 'newer', notificationGroup: $notificationGroup, notificationGroupSize: $nodes->count());
+                        $queued = $queued || $deployment['queued'];
                         if ($deployment['created']) {
                             DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
                             $operationUuid ??= $deployment['operation']->uuid;
@@ -697,7 +699,7 @@ class DeployController extends Controller
                     NotifyNodeDeployment::finishGroup($notificationGroup);
                 }
                 if ($operationUuid === null) {
-                    return ['message' => 'This application already has an active operation.', 'deployment_uuid' => null];
+                    return ['message' => $queued ? "Application {$workload->name} deployment queued. It starts after the running operation." : 'This application already has an active operation.', 'deployment_uuid' => null];
                 }
             }
         } catch (Throwable $exception) {

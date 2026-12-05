@@ -96,7 +96,7 @@ class Show extends Component
 
     public function mount(string $cluster_uuid): void
     {
-        abort_unless(nodesEnabled(), 404);
+        abort_unless(nodesInUse(), 404);
         $this->cluster = NodeCluster::query()->where('team_id', currentTeam()->id)->where('uuid', $cluster_uuid)->firstOrFail();
         $this->authorize('view', $this->cluster);
         $this->section = self::SECTIONS_BY_ROUTE[request()->route()?->getName()] ?? 'general';
@@ -126,6 +126,7 @@ class Show extends Component
 
     public function assignNode(): void
     {
+        abort_unless(nodesEnabled(), 404);
         $this->authorize('update', $this->cluster);
         $this->validate(['nodeUuid' => ['required', 'string']], [], ['nodeUuid' => 'server']);
         $node = Node::query()->where('team_id', $this->cluster->team_id)->whereNull('node_cluster_id')->where('uuid', $this->nodeUuid)->firstOrFail();

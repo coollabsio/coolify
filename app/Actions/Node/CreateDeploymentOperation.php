@@ -26,7 +26,8 @@ class CreateDeploymentOperation
      * @param  'missing'|'newer'  $pullPolicy  Use `newer` for user redeploys so mutable tags get the latest image.
      * @param  string|null  $notificationGroup  The same value for the deployment on each server of one deploy, which then sends one deploy notification (NotifyNodeDeployment). Null sends none.
      * @param  int  $notificationGroupSize  The number of servers of the deploy. The caller calls NotifyNodeDeployment::finishGroup() after the last server.
-     * @return array{operation: NodeOperation, created: bool}
+     * @return array{operation: NodeOperation, created: bool, queued: bool} `queued` when another revision was requested while an
+     *                                                                      operation is active: the returned one, after which DeployPendingRevision deploys it.
      */
     public function handle(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy = null, string $pullPolicy = 'missing', bool $partOfMove = false, ?string $notificationGroup = null, int $notificationGroupSize = 1): array
     {
@@ -79,9 +80,10 @@ class CreateDeploymentOperation
                     NodeOperationStatus::UNCERTAIN,
                 ])
                 ->latest('id')
+                ->lockForUpdate()
                 ->first();
-            if ($active !== null) {
-                return ['operation' => $active, 'created' => false];
+            if ($active !== null && ($partOfMove || $active->node_workload_revision_id === $revision->id)) {
+                return ['operation' => $active, 'created' => false, 'queued' => false];
             }
 
             if (filled(data_get($revision->configuration, 'resources')) && $node->supportsCapability('workload.resources.v1') !== true) {
@@ -127,6 +129,15 @@ class CreateDeploymentOperation
                 $node->ensureReportedCapability(DispatchWorkloadDeployment::DNS_SEARCH_CAPABILITY);
             }
 
+            if ($active !== null) {
+                // Only the newest request waits. The first request of the same revision keeps its user and pull policy.
+                if (data_get($active->pending_deployment, 'revision_id') !== $revision->id) {
+                    $active->update(['pending_deployment' => ['revision_id' => $revision->id, 'pull_policy' => $pullPolicy, 'requested_by' => $requestedBy?->id]]);
+                }
+
+                return ['operation' => $active, 'created' => false, 'queued' => true];
+            }
+
             EnsureNodeAcceptsDeployment::run($node->fresh(['cluster']), $revision);
             $workload->update(['desired_state' => NodeWorkloadDesiredState::RUNNING]);
 
@@ -144,7 +155,7 @@ class CreateDeploymentOperation
                 $operation->update(['notification_group' => $notificationGroup, 'notification_group_size' => max(1, $notificationGroupSize)]);
             }
 
-            return ['operation' => $operation, 'created' => true];
+            return ['operation' => $operation, 'created' => true, 'queued' => false];
         });
 
         // What a mutable tag points to now, so a rollback to this deployment runs the same image (decision 0017).

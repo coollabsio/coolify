@@ -72,7 +72,7 @@ class Show extends Component
 
     public function mount(string $project_uuid, string $environment_uuid, string $stack_uuid): void
     {
-        abort_unless(nodesEnabled(), 404);
+        abort_unless(nodesInUse(), 404);
         $this->project = Project::query()->where('team_id', currentTeam()->id)->where('uuid', $project_uuid)->firstOrFail();
         $environment = $this->project->environments()->where('uuid', $environment_uuid)->firstOrFail();
         $this->stack = NodeStack::query()
@@ -219,7 +219,7 @@ class Show extends Component
     /** Deletes a shared volume that no service of the stack mounts anymore (decision 0024). */
     public function deleteVolume(string $volumeUuid): void
     {
-        $this->authorize('update', $this->stack);
+        $this->authorize('delete', $this->stack);
         try {
             $volume = NodeVolume::query()
                 ->where('node_stack_id', $this->stack->id)

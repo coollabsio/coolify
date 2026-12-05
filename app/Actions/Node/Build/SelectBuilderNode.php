@@ -29,10 +29,14 @@ class SelectBuilderNode
 
     public const NOT_ALLOWED = 'You cannot place resources on a builder server of this cluster. Ask an admin for access to a builder server, or to deploy this application.';
 
+    /** The exception code when the builders exist but are not connected or not running yet: the build stays in the queue. */
+    public const BUILDERS_UNAVAILABLE = 1;
+
     /**
      * The builder Node with a free build slot for a build of the workload. StartQueuedNodeBuilds
      * calls it under a lock on the Nodes, so two builds never take the same slot. It throws
-     * NodeBuild::BUILDERS_BUSY while every fitting builder is full; the build then stays in the queue.
+     * NodeBuild::BUILDERS_BUSY while every fitting builder is full, and the code BUILDERS_UNAVAILABLE
+     * while the builders are disconnected or not running yet; the build then stays in the queue.
      */
     public function handle(NodeWorkload $workload, ?User $requestedBy = null): Node
     {
@@ -74,38 +78,45 @@ class SelectBuilderNode
             ->sortBy([fn (Node $a, Node $b): int => $a->active_builds_count / $a->buildSlots() <=> $b->active_builds_count / $b->buildSlots(), ['id', 'asc']])
             ->first();
         if ($node === null) {
-            throw new RuntimeException($candidates->isEmpty() ? self::noBuilderReason($clusterNodes, $capabilities) : NodeBuild::BUILDERS_BUSY);
+            if ($candidates->isNotEmpty()) {
+                throw new RuntimeException(NodeBuild::BUILDERS_BUSY);
+            }
+            [$reason, $unavailable] = self::noBuilderReason($clusterNodes, $capabilities);
+
+            throw new RuntimeException($reason, $unavailable ? self::BUILDERS_UNAVAILABLE : 0);
         }
 
         return $node;
     }
 
     /**
-     * Why no server can build: the first check that every builder fails, with the names of the servers.
+     * Why no server can build: the first check that every builder fails, with the names of the servers,
+     * and whether the builders are only disconnected or not running yet (a state that passes).
      *
      * @param  Collection<int, Node>  $nodes
      * @param  list<string>  $capabilities
+     * @return array{0: string, 1: bool}
      */
-    private static function noBuilderReason(Collection $nodes, array $capabilities): string
+    private static function noBuilderReason(Collection $nodes, array $capabilities): array
     {
         $names = fn ($nodes): string => $nodes->pluck('name')->implode(', ');
         $builders = $nodes->filter(fn (Node $node): bool => $node->canBuild());
         if ($builders->isEmpty()) {
-            return 'No server in this cluster has the builder role. Turn on builds for a server on the Servers tab of the cluster.';
+            return ['No server in this cluster has the builder role. Turn on builds for a server on the Servers tab of the cluster.', false];
         }
         $connected = $builders->filter(fn (Node $node): bool => $node->canReceiveNetworkCommands());
         if ($connected->isEmpty()) {
-            return "The builder servers are not connected to Coolify: {$names($builders)}.";
+            return ["The builder servers are not connected to Coolify: {$names($builders)}.", true];
         }
         $missing = collect($capabilities)->reject(fn (string $capability): bool => $connected->contains(fn (Node $node): bool => $node->supportsCapability($capability) === true));
         $capable = $connected->filter(fn (Node $node): bool => collect($capabilities)->every(fn (string $capability): bool => $node->supportsCapability($capability) === true));
         if ($capable->isEmpty()) {
             $features = $missing->isNotEmpty() ? $missing : collect($capabilities);
 
-            return "The Sentinel on the builder servers is too old for this build: {$names($connected)}. Upgrade Sentinel to a version that supports {$features->implode(', ')}.";
+            return ["The Sentinel on the builder servers is too old for this build: {$names($connected)}. Upgrade Sentinel to a version that supports {$features->implode(', ')}.", false];
         }
 
-        return "The builder of these servers is not running yet: {$names($capable)}. It starts with the next network sync of the cluster.";
+        return ["The builder of these servers is not running yet: {$names($capable)}. It starts with the next network sync of the cluster.", true];
     }
 
     /** Refuses a build of the user before it is queued when the user may not place resources on a builder Node of the cluster. */

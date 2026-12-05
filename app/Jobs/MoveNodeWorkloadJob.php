@@ -445,7 +445,8 @@ class MoveNodeWorkloadJob implements ShouldQueue
      * Undoes a failed move from its checkpoints. Runs from the job, `failed()`, and stale operation
      * recovery. A move without volumes only releases the target. A stateful move that did not
      * reach the target deployment rolls back: target container removed, volumes back on the
-     * source, target data deleted, source started. With `$queue`, the stateful rollback runs in
+     * source, target data deleted (or kept as a retained copy when a service already started
+     * on the target), source started. With `$queue`, the stateful rollback runs in
      * CleanUpNodeWorkloadMoveJob, which also fails the operation at the end; the operation stays
      * active until then, so the reconciler does not act on half-moved volumes.
      */
@@ -536,19 +537,26 @@ class MoveNodeWorkloadJob implements ShouldQueue
         }
 
         // 3. Delete the partial target data. When that is not possible now, the copies become
-        // retained copies that expire at once, so the hourly cleanup deletes them later.
+        // retained copies that expire at once, so the hourly cleanup deletes them later. When a
+        // service of the group already started on the target, it may have written to the
+        // volumes: the target data stays as a retained copy for the normal retention.
         if ($target !== null && data_get($result, 'receive_started')) {
             $copies = NodeVolumeCopy::query()->whereIn('node_volume_id', $volumeIds)->whereNull('podman_name')->where('node_id', $target->id)->where('state', NodeVolumeCopyState::RECEIVING);
-            try {
-                if (! $targetClean) {
-                    throw new RuntimeException('the target container was not removed');
+            if (self::targetStarted($operation, $target, $group)) {
+                $copies->update(['state' => NodeVolumeCopyState::RETAINED, 'delete_after' => now()->addDays(self::RETAIN_SOURCE_DAYS)]);
+                $notes['target_volumes'] = 'retained';
+            } else {
+                try {
+                    if (! $targetClean) {
+                        throw new RuntimeException('the target container was not removed');
+                    }
+                    DeleteNodeVolumes::run($target, $names);
+                    $copies->delete();
+                    $notes['target_volumes'] = 'deleted';
+                } catch (Throwable $exception) {
+                    $copies->update(['state' => NodeVolumeCopyState::RETAINED, 'delete_after' => now()]);
+                    $notes['target_volumes'] = 'kept for the hourly cleanup: '.mb_substr($exception->getMessage(), 0, 500);
                 }
-                DeleteNodeVolumes::run($target, $names);
-                $copies->delete();
-                $notes['target_volumes'] = 'deleted';
-            } catch (Throwable $exception) {
-                $copies->update(['state' => NodeVolumeCopyState::RETAINED, 'delete_after' => now()]);
-                $notes['target_volumes'] = 'kept for the hourly cleanup: '.mb_substr($exception->getMessage(), 0, 500);
             }
         }
 
@@ -593,12 +601,16 @@ class MoveNodeWorkloadJob implements ShouldQueue
             return '';
         }
         $kind = $operation->workload?->kindLabel() ?? 'application';
+        $retained = data_get($result, 'rollback.target_volumes') === 'retained'
+            ? ' The data on server '.(Node::query()->where('uuid', data_get($operation->request, 'target_node_uuid'))->value('name') ?? 'of the target')
+                .' may contain writes from the start there, so it is kept as a retained copy for '.self::RETAIN_SOURCE_DAYS.' days (Storage > Retained copies).'
+            : '';
 
         return match (true) {
             str_starts_with((string) data_get($result, 'rollback.source_start', 'succeeded'), 'failed') => ' The volumes stay on the source server, but the '.$kind.' could not be started there. Start it again.',
             (bool) data_get($result, 'source_stopped') => ' The volumes stay on the source server, and the '.$kind.' was started there again.',
             default => ' The volumes stay on the source server.',
-        };
+        }.$retained;
     }
 
     /**
@@ -734,6 +746,24 @@ class MoveNodeWorkloadJob implements ShouldQueue
             }
         }
         $operation->update(['result' => [...($operation->refresh()->result ?? []), ...$outcome]]);
+    }
+
+    /**
+     * Whether a service of the group started on the target during the move, so it may have
+     * written to the volumes there: the same check as the deploy loop of handle().
+     *
+     * @param  Collection<int, array{workload: NodeWorkload, revision: ?NodeWorkloadRevision}>  $group
+     */
+    private static function targetStarted(NodeOperation $operation, Node $target, Collection $group): bool
+    {
+        return NodeOperation::query()
+            ->where('node_id', $target->id)
+            ->whereIn('node_workload_id', $group->pluck('workload.id')->all())
+            ->where('command_type', 'workload.deploy.v1')
+            ->where('created_at', '>=', $operation->created_at)
+            ->get(['id', 'status', 'result'])
+            ->contains(fn (NodeOperation $deployment): bool => $deployment->status === NodeOperationStatus::SUCCEEDED
+                || in_array(data_get($deployment->result, 'verification.state'), ['running', 'exited'], true));
     }
 
     /** Whether the move may have created a target container: a deploy since the move started, or a container in the inventory. */

@@ -14,9 +14,13 @@ class Unreachable extends CustomEmailNotification
     /** @var list<array{name: string, uuid: string}> The applications on the server when it went offline (decision 0014). */
     public array $applications;
 
+    /** Whether the server was the last online ingress server of its cluster, so the domains of the cluster are down (decision 0019). */
+    public bool $ingressDown;
+
     public function __construct(public Node $node)
     {
         $this->onQueue('high');
+        $this->ingressDown = $node->is_ingress && $node->cluster?->hasNoOnlineIngressNode($node) === true;
         $this->applications = $node->workloads()->orderBy('name')->get(['node_workloads.name', 'node_workloads.uuid'])
             ->map(fn ($workload): array => ['name' => $workload->name, 'uuid' => $workload->uuid])
             ->all();
@@ -91,20 +95,31 @@ class Unreachable extends CustomEmailNotification
             'server_type' => 'cluster',
             'url' => $this->url(),
             'affected_applications' => $this->applications,
+            'ingress_down' => $this->ingressDown,
         ];
     }
 
     private function description(): string
     {
         $description = "Cluster server '{$this->node->name}' has not reported to Coolify for more than 3 minutes. Check that the machine and the Sentinel service are running.";
-        if ($this->applications === []) {
-            return $description;
+        if ($this->applications !== []) {
+            $names = array_column(array_slice($this->applications, 0, 10), 'name');
+            $more = count($this->applications) - count($names);
+            $description .= ' Affected applications: '.implode(', ', $names).($more > 0 ? " and {$more} more" : '')
+                .'. '.$this->failoverText().' To recover one now, use Move to another server on its page.';
         }
-        $names = array_column(array_slice($this->applications, 0, 10), 'name');
-        $more = count($this->applications) - count($names);
 
-        return $description.' Affected applications: '.implode(', ', $names).($more > 0 ? " and {$more} more" : '')
-            .'. '.$this->failoverText().' To recover one now, use Move to another server on its page.';
+        return $this->ingressDown ? $description.' '.$this->ingressText() : $description;
+    }
+
+    /** Coolify does not move ingress to another server (decision 0019), so the user must do it. */
+    private function ingressText(): string
+    {
+        $cluster = $this->node->cluster?->name ?? 'the cluster';
+
+        return "It was the last online ingress server of cluster '{$cluster}', so the domains of the cluster are down. "
+            ."To fix it, open the cluster, and under Servers select Turn on ingress for another server and Turn off ingress for '{$this->node->name}'. "
+            .'Coolify updates the DNS records that it manages. Point your other DNS records to the new ingress server.';
     }
 
     /** What happens next with automatic failover (decision 0039). */

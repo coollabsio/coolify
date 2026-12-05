@@ -696,7 +696,7 @@ class ClusterApplicationsController extends Controller
         return response()->json([
             'message' => $buildUuid !== null
                 ? "No server keeps the image anymore. Application {$workload->name} builds it again and then deploys."
-                : "Application {$workload->name} rollback queued.",
+                : "Application {$workload->name} rollback queued.".($deploymentUuid === null && $result['queued'] ? ' It starts after the running operation.' : ''),
             'deployment_uuid' => $deploymentUuid,
             'build_uuid' => $buildUuid,
         ]);

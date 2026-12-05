@@ -10,6 +10,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
@@ -56,7 +57,15 @@ class RefreshNodeContainersJob implements ShouldBeUniqueUntilProcessing, ShouldQ
             return;
         }
 
-        FetchContainers::run($node);
+        try {
+            FetchContainers::run($node);
+        } catch (RequestException $exception) {
+            // 503/504: the Node went offline after the heartbeat check. The next scheduled refresh tries again.
+            if (in_array($exception->response->status(), [503, 504], true)) {
+                return;
+            }
+            throw $exception;
+        }
         FenceRecoveredNodeWorkloads::run($node);
         ReconcileNodeWorkloads::run($node);
     }

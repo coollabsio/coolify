@@ -89,6 +89,14 @@
         </div>
     @endif
 
+    @if ($cluster->hasNoOnlineIngressNode())
+        <div class="border-b border-neutral-200 p-4 dark:border-white/[0.08]">
+            <x-callout type="danger" title="No ingress server is online">
+                The domains of this cluster are down. Select Turn on ingress for an online server, and Turn off ingress for the offline one. Coolify updates the DNS records that it manages. Point your other DNS records to the new ingress server.
+            </x-callout>
+        </div>
+    @endif
+
     @if ($nodes->isEmpty())
         <div class="p-4">
             <x-empty size="sm" title="No servers in this cluster"

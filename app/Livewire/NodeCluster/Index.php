@@ -29,12 +29,14 @@ class Index extends Component
 
     public function mount(): void
     {
-        abort_unless(nodesEnabled(), 404);
+        // Existing Nodes stay manageable while Nodes are off, so that owners can stop and delete them.
+        abort_unless(nodesInUse(), 404);
         $this->authorize('viewAny', NodeCluster::class);
     }
 
     public function createCluster(): void
     {
+        abort_unless(nodesEnabled(), 404);
         $this->authorize('create', NodeCluster::class);
         $team = auth()->user()->currentTeam();
         $this->validate([

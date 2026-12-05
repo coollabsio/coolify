@@ -32,7 +32,7 @@ class RollbackNodeWorkload
     use AsAction;
 
     /**
-     * @return array{operation: ?NodeOperation, build: ?NodeBuild}
+     * @return array{operation: ?NodeOperation, build: ?NodeBuild, queued: bool} No operation when every server deploys it after its active operation (`queued`).
      */
     public function handle(NodeWorkload $workload, NodeWorkloadRevision $revision, ?User $user, ?NodeOperation $deployment = null): array
     {
@@ -64,16 +64,18 @@ class RollbackNodeWorkload
         }
 
         if (NodeImages::isLocalImage($revision->image) && ! self::localImageAvailable($workload, $revision->image)) {
-            return ['operation' => null, 'build' => StartNodeBuild::run($workload, $user, rebuildOf: self::buildOf($workload, $revision))];
+            return ['operation' => null, 'build' => StartNodeBuild::run($workload, $user, rebuildOf: self::buildOf($workload, $revision)), 'queued' => false];
         }
 
         $rollback = PrepareNodeWorkloadRevision::run($workload, $image);
         $operation = null;
+        $queued = false;
         $notificationGroup = (string) Str::uuid();
         try {
             foreach ($nodes as $node) {
                 // The image is pinned by digest, or is the tag that the earlier revision ran; a pull of a newer tag would not roll back.
                 $deployment = CreateDeploymentOperation::run($node, $rollback, $user, 'missing', notificationGroup: $notificationGroup, notificationGroupSize: $nodes->count());
+                $queued = $queued || $deployment['queued'];
                 if ($deployment['created']) {
                     DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
                     $operation ??= $deployment['operation'];
@@ -82,11 +84,11 @@ class RollbackNodeWorkload
         } finally {
             NotifyNodeDeployment::finishGroup($notificationGroup);
         }
-        if ($operation === null) {
+        if ($operation === null && ! $queued) {
             throw new RuntimeException('This application already has an active operation. The rollback revision deploys when it finishes, or deploy again then.');
         }
 
-        return ['operation' => $operation, 'build' => null];
+        return ['operation' => $operation, 'build' => null, 'queued' => $queued];
     }
 
     /**

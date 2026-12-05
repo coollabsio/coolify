@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Actions\Node\BuildNodeClusterIngressRoutes;
 use App\Actions\Node\DispatchWorkloadDeployment;
+use App\Actions\Node\NotifyNodeReachability;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\ReconcileNodeClusterNetwork;
 use App\Actions\Node\SyncNodeWorkloadSet;
@@ -286,6 +287,19 @@ class NodeCluster extends BaseModel
             && (int) data_get($node->metadata, 'ingress_applied_revision') === $this->desired_revision
                 ? 'active'
                 : 'pending';
+    }
+
+    /**
+     * Whether the cluster has ingress Nodes but none of them, except $offline, is usable and online,
+     * so its domains are down. The DNS records of an offline ingress Node stay (decision 0019).
+     */
+    public function hasNoOnlineIngressNode(?Node $offline = null): bool
+    {
+        $ingressNodes = $this->nodes()->where('is_ingress', true)->get();
+
+        return $ingressNodes->isNotEmpty() && ! $ingressNodes->contains(fn (Node $node): bool => $node->id !== $offline?->id
+            && $node->is_usable
+            && ! NotifyNodeReachability::isOffline($node));
     }
 
     /** Sentinel resolves stack names with `_` (`rallly_db`), decision 0023. */

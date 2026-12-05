@@ -57,6 +57,10 @@ use Throwable;
  * with the same NodeStackDeployment (`resumeAfter()`); ProcessNodeBuildQueueJob resumes a deploy
  * whose dispatch was lost. The deploy keeps `deploy_status` `deploying`, so a second deploy is
  * refused, and it sends 1 notification when it ends.
+ *
+ * A push while a deploy is queued or running stores its commit on the stack (`pending_commit_sha`,
+ * the latest only). When the deploy ends, successful or not, the stack deploys that commit
+ * (`deployPendingCommit()`).
  */
 class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
 {
@@ -107,9 +111,13 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
         if ($stack === null) {
             return;
         }
+        // After the unique lock is released, so it can queue the next deploy. Also after a deploy
+        // that waits for its builds: it still deploys, so it does nothing then.
+        defer(fn () => self::deployPendingCommit($stack->id), always: true);
         $requestedBy = $this->requestedById === null ? null : User::query()->find($this->requestedById);
         if ($this->deploymentId === null) {
-            $stack->update(['deploy_status' => 'deploying', 'deploy_error' => null, 'deploy_notified_at' => null]);
+            // This deploy reads the head of the branch, which has each commit pushed until now.
+            $stack->update(['deploy_status' => 'deploying', 'deploy_error' => null, 'deploy_notified_at' => null, 'pending_commit_sha' => null]);
             $deployment = NodeStackDeployment::query()->create([
                 'node_stack_id' => $stack->id,
                 'requested_by_id' => $requestedBy?->id,
@@ -148,20 +156,24 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
                 // The builds wait for a builder: the end of the last one resumes this deploy.
                 return;
             }
-            foreach ($order as $service) {
-                $workload = $workloads->get($service);
-                if ($workload === null || $this->keepsRunningOnPush($workload)) {
-                    continue;
+            // The first failed service stops the deploy. Nothing rolls back, so the error names the
+            // services that run the new version and the ones that still run the old one.
+            $toDeploy = collect($order)->filter(fn (string $service): bool => $workloads->has($service) && ! $this->keepsRunningOnPush($workloads->get($service)))->values();
+            $updated = [];
+            foreach ($toDeploy as $service) {
+                try {
+                    $operation = $this->deploy($workloads->get($service), $requestedBy, $deadline);
+                    if ($operation->status !== NodeOperationStatus::SUCCEEDED) {
+                        throw new RuntimeException("The service {$service} did not ".$this->condition($service, $dependencies).': '
+                            .mb_substr($operation->error ?? 'the deployment did not finish in time.', 0, 1200));
+                    }
+                } catch (Throwable $exception) {
+                    throw new RuntimeException($exception->getMessage().' '.($updated === []
+                        ? 'No service was updated.'
+                        : 'Updated: '.implode(', ', $updated).'. Not updated: '.$toDeploy->diff($updated)->implode(', ')
+                            .". Deploy again or fix {$service}."), previous: $exception);
                 }
-                $operation = $this->deploy($workload, $requestedBy, $deadline);
-                if ($operation->status !== NodeOperationStatus::SUCCEEDED) {
-                    $waiting = collect($dependencies)
-                        ->filter(fn (array $serviceDependencies): bool => array_key_exists($service, $serviceDependencies))
-                        ->keys();
-                    throw new RuntimeException("The service {$service} did not ".$this->condition($service, $dependencies).': '
-                        .($operation->error ?? 'the deployment did not finish in time.')
-                        .($waiting->isEmpty() ? '' : ' Not deployed: '.$waiting->implode(', ').'.'));
-                }
+                $updated[] = $service;
             }
             $stack->update(['deploy_status' => 'deployed', 'deploy_error' => null]);
             $deployment->update([
@@ -315,7 +327,39 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
                 } finally {
                     $lock->release();
                 }
+                self::deployPendingCommit($stackId);
             });
+    }
+
+    /**
+     * Queues the deploy of the commit that a push stored while a deploy of the stack was queued
+     * or running. Each deploy calls it when it ends, after it released the unique lock; a webhook
+     * calls it after it stored a commit. When another job holds the lock, that job calls it when
+     * it ends, so a stored commit is not lost.
+     */
+    public static function deployPendingCommit(int $stackId): void
+    {
+        $idle = fn ($query) => $query->whereNull('deploy_status')->orWhereNotIn('deploy_status', ['queued', 'deploying']);
+        do {
+            $job = new self($stackId);
+            $lock = new UniqueLock(Cache::store());
+            if (! $lock->acquire($job)) {
+                return;
+            }
+            $commit = NodeStack::query()->withoutGlobalScopes()->whereKey($stackId)->where($idle)->value('pending_commit_sha');
+            // A conditional update, so the commit is deployed once.
+            $claimed = $commit !== null && NodeStack::query()->withoutGlobalScopes()->whereKey($stackId)->where($idle)
+                ->where('pending_commit_sha', $commit)
+                ->update(['pending_commit_sha' => null, 'deploy_status' => 'queued', 'deploy_error' => null]) === 1;
+            if ($claimed) {
+                $job->commitSha = $commit;
+                app(Dispatcher::class)->dispatch($job);
+
+                return;
+            }
+            $lock->release($job);
+            // A webhook that found the lock taken while this held it stored its commit after the read.
+        } while (NodeStack::query()->withoutGlobalScopes()->whereKey($stackId)->where($idle)->whereNotNull('pending_commit_sha')->exists());
     }
 
     /**
@@ -380,5 +424,6 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
         if ($stack !== null) {
             NotifyNodeDeployment::forStack($stack);
         }
+        self::deployPendingCommit($this->stackId);
     }
 }

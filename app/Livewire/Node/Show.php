@@ -100,7 +100,7 @@ class Show extends Component
 
     public function mount(string $node_uuid, ?string $section = null): void
     {
-        abort_unless(nodesEnabled(), 404);
+        abort_unless(nodesInUse(), 404);
         $this->node = Node::query()
             ->where('uuid', $node_uuid)
             ->where('team_id', currentTeam()->id)
@@ -292,6 +292,8 @@ class Show extends Component
             if ($deployment['created']) {
                 DeployNodeWorkloadJob::dispatch($operation->id);
                 $this->dispatch('success', 'Workload deployment queued.');
+            } elseif ($deployment['queued']) {
+                $this->dispatch('info', 'Deployment queued. It starts after the running operation.');
             } else {
                 $this->dispatch('info', 'This workload already has an active operation.');
             }

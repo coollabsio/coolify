@@ -70,7 +70,7 @@
         </div>
     </div>
 
-    @if ($clusterServersEnabled)
+    @if ($clusterServersInUse)
         <livewire:node-cluster.index key="server-index-cluster-groups" />
 
         <x-section-heading title="Docker servers" subtitle="Docker hosts managed over SSH." class="mt-8" />
