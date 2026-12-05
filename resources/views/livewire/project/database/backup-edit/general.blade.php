@@ -53,7 +53,7 @@
                                 this.value = this.databases.filter((_, itemIndex) => itemIndex !== index).join(',');
                             },
                         }">
-                            <label class="mb-1.5 block text-sm font-medium">Databases to back up</label>
+                            <label for="{{ $this->getId() }}-databases-to-back-up" class="mb-1.5 block text-sm font-medium">Databases to back up</label>
                             <div class="chip-input">
                                 <template x-for="(database, index) in databases" :key="database">
                                     <span class="chip font-mono">
@@ -65,7 +65,7 @@
                                         </button>
                                     </span>
                                 </template>
-                                <input x-model="draft" @keydown.enter.prevent="addDatabase()"
+                                <input id="{{ $this->getId() }}-databases-to-back-up" x-model="draft" @keydown.enter.prevent="addDatabase()"
                                     @keydown="if ($event.key === ',') { $event.preventDefault(); addDatabase(); }"
                                     @blur="addDatabase()" type="text"
                                     placeholder="Type a database and press Enter" />

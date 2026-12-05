@@ -51,7 +51,7 @@
         @if ($resource instanceof \App\Models\Application && $resource->git_based())
             @can('update', $resource)
                 <div class="w-full sm:w-96">
-                    <x-forms.listbox id="isPreviewSuffixEnabled" label="PR deployment suffix"
+                    <x-forms.listbox id="isPreviewSuffixEnabled" htmlId="{{ $this->getId() }}-isPreviewSuffixEnabled" label="PR deployment suffix"
                         helper="Choose whether preview deployments receive an isolated -pr-N path suffix."
                         onChange="instantSave" :options="[
                             ['value' => true, 'label' => 'Add suffix'],

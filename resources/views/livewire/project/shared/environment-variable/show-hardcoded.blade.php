@@ -44,8 +44,8 @@
                     <x-forms.input label="Name" :value="$key" readonly />
                     @if ($isValueHidden)
                         <div class="w-full">
-                            <label class="mb-1 flex items-center gap-1 text-sm font-medium">Value</label>
-                            <input disabled type="text" value="Hidden (only admins can view)"
+                            <label for="{{ $this->getId() }}-hidden-value" class="mb-1 flex items-center gap-1 text-sm font-medium">Value</label>
+                            <input id="{{ $this->getId() }}-hidden-value" disabled type="text" value="Hidden (only admins can view)"
                                 class="input w-full italic !text-neutral-500 dark:!text-neutral-500" />
                         </div>
                     @else

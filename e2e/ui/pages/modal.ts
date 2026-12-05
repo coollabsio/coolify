@@ -1,11 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 
-/**
- * The open modal with this title.
- * TODO(T5): use page.getByRole('dialog', { name: title }) when the modals get role="dialog" and aria-labelledby.
- */
+/** The open modal with this title. */
 export function modal(page: Page, title: string | RegExp): Locator {
-    return page.locator('header').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).locator('..');
+    return page.getByRole('dialog', { name: title, exact: true });
 }
 
 /** Opens a listbox by its label and picks one option, by its full name or a pattern. */

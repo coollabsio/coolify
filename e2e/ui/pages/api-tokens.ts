@@ -22,9 +22,8 @@ const LABELS: Record<TokenPermission, string> = {
 };
 
 /**
- * A permission checkbox by its label.
- * TODO(T5): use { name: label, exact: true } when the helper button is no longer inside the checkbox label
- * (today the accessible name is "Root More information").
+ * A permission checkbox by its label. Older versions also put the name of the helper button in the name
+ * ("Root More information").
  */
 const checkbox = (page: Page, permission: TokenPermission) =>
     page.getByRole('checkbox', { name: new RegExp(`^${LABELS[permission]}( More information)?$`) });

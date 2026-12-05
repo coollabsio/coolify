@@ -149,12 +149,12 @@
             <div x-show="emailModalOpen" x-cloak
                 class="fixed inset-0 z-99 flex h-screen w-screen items-center justify-center p-4">
                 <div class="absolute inset-0 h-full w-full bg-black/55 backdrop-blur-[3px]"></div>
-                <div x-show="emailModalOpen" x-trap.inert.noscroll="emailModalOpen"
+                <div x-show="emailModalOpen" x-trap.inert.noscroll="emailModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-email-title"
                     class="application-settings-form application-settings-section relative w-full max-w-xl overflow-hidden"
                     style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                     <header>
                         <div>
-                            <h3>{{ $show_verification ? 'Verify new email' : 'Change email' }}</h3>
+                            <h3 id="{{ $this->getId() }}-email-title">{{ $show_verification ? 'Verify new email' : 'Change email' }}</h3>
                             <p class="mt-1 text-xs text-neutral-500 dark:text-fg-dim">
                                 @if ($show_verification)
                                     Code sent to {{ $new_email ?: auth()->user()->pending_email }}.

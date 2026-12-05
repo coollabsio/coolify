@@ -89,6 +89,12 @@
 - Keep validation, preview, and save controls in a fixed footer when the body is large.
 - `x-modal-confirmation` parses `submitAction` with `resources/js/modal-confirmation.js`: quoted arguments lose their quotes, unquoted ones arrive as text. Quote text that can contain commas or parentheses.
 
+## Name every field and dialog
+- Black-box tests select by role and label, so every field and dialog needs an accessible name. `x-forms.*` with `label` names the field (through `aria-labelledby` on the label text, without the required `*`).
+- A raw `<label>` needs `for` and an `id` on its field. In a Livewire view, put `$this->getId()` in the id, because a component can render several times on one page.
+- A component that repeats on one page passes `htmlId="{{ $this->getId() }}-<field>"` to its listboxes. Without it, the ids repeat and every label points to the first row.
+- A hand-written modal panel needs `role="dialog"`, `aria-modal="true"`, and `aria-labelledby` to its title or `aria-label`.
+
 ## Verify layered UI behavior visually
 - Inspect the real layout with all conditional elements visible, especially compound status badges.
 - For animation flicker, inspect state timing, loading indicators, keyframe fill mode, and focus restoration.
