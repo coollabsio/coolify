@@ -13,8 +13,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 it('does not infer a custom service port from a coincidental template name', function (int $version, string $name, ?string $type, string $declarations, ?int $expected) {
-    expect(config('database.connections.'.config('database.default').'.driver'))->toBe('sqlite');
-    expect(config('database.connections.'.config('database.default').'.database'))->toBe(':memory:');
     InstanceSettings::forceCreate(['id' => 0]);
     $team = Team::factory()->create();
     $server = Server::factory()->create(['team_id' => $team->id]);

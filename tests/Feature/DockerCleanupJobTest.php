@@ -570,7 +570,7 @@ it('broadcasts DockerCleanupDone without the cleanup log so large logs fit the R
     $execution = DockerCleanupExecution::create([
         'server_id' => $server->id,
         'status' => 'success',
-        'cleanup_log' => str_repeat('x', 50_000),
+        'cleanup_log' => json_encode([['command' => 'docker image prune -af', 'output' => str_repeat('x', 50_000)]]),
     ]);
     $event = new DockerCleanupDone($execution);
     $event->broadcastOn();

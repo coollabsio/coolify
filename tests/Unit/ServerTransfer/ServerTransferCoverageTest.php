@@ -287,12 +287,20 @@ test('every exported value arrives unchanged on the target', function () {
     $before = ServerTransferSnapshot::take($this->server->uuid);
     $bundle = app(ServerTransferExporter::class)->export($this->server->fresh());
 
+    // The target has none of these rows. PostgreSQL checks foreign keys that are not deferrable even with
+    // disableForeignKeyConstraints(), so the replica role turns them off there (the test user is a superuser).
     Schema::disableForeignKeyConstraints();
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        DB::statement('SET session_replication_role = replica');
+    }
     foreach (array_keys(ServerTransferCoverage::TRANSFERRED) as $class) {
         DB::table((new $class)->getTable())->delete();
     }
     foreach (['taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
         DB::table($pivot)->delete();
+    }
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        DB::statement('SET session_replication_role = DEFAULT');
     }
     Schema::enableForeignKeyConstraints();
     Server::flushIdentityMap();
