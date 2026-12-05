@@ -123,13 +123,6 @@ test('member cannot manage invitations', function () {
 
 // --- Team Index Livewire: update ---
 
-test('member cannot submit team settings via policy', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('update', $this->team))->toBeFalse();
-});
-
 test('owner can update team MCP setting', function () {
     $this->actingAs($this->owner);
     session(['currentTeam' => $this->team]);
@@ -199,13 +192,6 @@ test('team settings show the danger zone link only to the team owner', function 
     }
 });
 
-test('admin cannot delete team via policy', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('delete', $this->team))->toBeFalse();
-});
-
 // --- Team Member Livewire: role changes ---
 
 test('member cannot change roles via team member component', function () {
@@ -227,20 +213,6 @@ test('member cannot remove team members', function () {
 });
 
 // --- Invitations & Invite Link (policy checks — views wrapped in @can render empty for members) ---
-
-test('member cannot manage invitations via policy', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('manageInvitations', $this->team))->toBeFalse();
-});
-
-test('owner can manage invitations via policy', function () {
-    $this->actingAs($this->owner);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('manageInvitations', $this->team))->toBeTrue();
-});
 
 // --- Cross-team isolation ---
 

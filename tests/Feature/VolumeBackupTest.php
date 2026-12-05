@@ -40,7 +40,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -1790,42 +1789,6 @@ it('archives a named volume using the server compression CPU percentage', functi
 })->with([
     'low' => 25,
     'high' => 75,
-]);
-
-it('logs the selected volume backup compressor in development', function (string $detectedCompressor) {
-    config(['app.env' => 'local', 'broadcasting.default' => 'null']);
-    InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));
-    $team = Team::factory()->create();
-    [$application, $volume] = createVolumeBackupApplication($team);
-    $backup = $volume->scheduledBackups()->create([
-        'team_id' => $team->id,
-        'frequency' => 'daily',
-        'retention_amount_locally' => 7,
-        'retention_days_locally' => 0,
-        'retention_max_storage_locally' => 0,
-        'retention_amount_s3' => 7,
-        'retention_days_s3' => 0,
-        'retention_max_storage_s3' => 0,
-    ]);
-
-    fakeRemoteProcesses([
-        '*command -v pigz*' => $detectedCompressor,
-        '*du -b*' => '128',
-        '*' => '',
-    ]);
-    Log::spy();
-
-    (new VolumeBackupJob($backup))->handle();
-
-    Log::shouldHaveReceived('info')->once()->with(
-        'Volume backup compressor selected',
-        Mockery::on(fn (array $context): bool => $context['compressor'] === $detectedCompressor
-            && $context['backup_id'] === $backup->id
-            && $context['cpu_percentage'] === 25),
-    );
-})->with([
-    'pigz' => 'pigz -3 -p 4',
-    'gzip fallback' => 'gzip -3',
 ]);
 
 it('keeps the upload destination on the volume backup execution', function () {

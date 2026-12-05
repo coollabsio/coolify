@@ -35,23 +35,6 @@ require_once __DIR__.'/Support/ManagedDnsTestHelpers.php';
 require_once __DIR__.'/Support/StripeTestHelpers.php';
 require_once __DIR__.'/Support/RemoteProcessTestHelpers.php';
 
-function remoteOutputSource(string $path): string
-{
-    $fixturePath = dirname(__DIR__).'/'.$path;
-
-    if (! is_readable($fixturePath)) {
-        throw new RuntimeException("Unable to read source fixture: {$fixturePath}");
-    }
-
-    $source = file_get_contents($fixturePath);
-
-    if ($source === false) {
-        throw new RuntimeException("Unable to read source fixture: {$fixturePath}");
-    }
-
-    return $source;
-}
-
 /**
  * Trigger the deferred mount of a #[Lazy] Livewire component the way the browser would
  * via its x-intersect `__lazyLoad(...)` call, so assertions can run against the real

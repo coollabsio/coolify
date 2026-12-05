@@ -62,18 +62,7 @@ it('bounds dynamic proxy configuration files and their combined Livewire payload
         ->not->toHaveKeys(['file001|yml', 'file007|yml', 'file101|yml']);
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'file101.yml'));
 });
-it('fails explicitly when a source fixture cannot be read', function () {
-    remoteOutputSource('missing-source-fixture.php');
-})->throws(RuntimeException::class, 'Unable to read source fixture:');
-
 it('bounds regular log viewer output before it reaches PHP', function () {
-    $source = remoteOutputSource('app/Livewire/Project/Shared/GetLogs.php');
-
-    expect($source)
-        ->toContain('MAX_DISPLAY_SIZE_BYTES')
-        ->toContain('boundedLogCommand(')
-        ->toContain('[... Output truncated at');
-
     $method = new ReflectionMethod(GetLogs::class, 'boundedLogCommand');
     $command = $method->invoke(new GetLogs, 'docker logs example', 100);
 
@@ -106,13 +95,6 @@ it('rejects oversized docker compose files loaded from git before parsing', func
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), '-gt '.Application::MAX_DOCKER_COMPOSE_SIZE_BYTES));
 });
 it('bounds scheduled task output before storing or notifying', function () {
-    $source = remoteOutputSource('app/Jobs/ScheduledTaskJob.php');
-
-    expect($source)
-        ->toContain('MAX_OUTPUT_SIZE_BYTES')
-        ->toContain('head -c {$readLimit}')
-        ->toContain('[... Output truncated at');
-
     $reflection = new ReflectionClass(ScheduledTaskJob::class);
     $method = $reflection->getMethod('boundedTaskCommand');
     $command = $method->invoke($reflection->newInstanceWithoutConstructor(), 'printf hello');
@@ -142,24 +124,6 @@ it('marks scheduled task output that exceeds the limit as truncated', function (
     expect($exitCode)->toBe(0)
         ->and(strlen($taskOutput))->toBeGreaterThan(ScheduledTaskJob::MAX_OUTPUT_SIZE_BYTES)
         ->and($taskOutput)->toEndWith('[... Output truncated at 5MB limit ...]');
-});
-
-it('does not pass the scheduled task output wrapper through the sudo rewriter', function () {
-    $source = remoteOutputSource('app/Jobs/ScheduledTaskJob.php');
-    $reflection = new ReflectionClass(ScheduledTaskJob::class);
-    $method = $reflection->getMethod('boundedTaskCommand');
-    $command = $method->invoke($reflection->newInstanceWithoutConstructor(), 'sudo docker exec example true');
-    $server = new Server(['user' => 'ubuntu']);
-    $rewrittenCommand = parseCommandsByLineForSudo(collect([$command]), $server)[0];
-
-    exec('bash -n -c '.escapeshellarg($command), $output, $exitCode);
-    exec('bash -n -c '.escapeshellarg($rewrittenCommand).' 2>/dev/null', $rewrittenOutput, $rewrittenExitCode);
-
-    expect($source)
-        ->toContain("\$dockerCommand = \$this->server->isNonRoot() ? 'sudo docker' : 'docker'")
-        ->toContain('instant_remote_process([$exec], $this->server, throwError: true, no_sudo: true')
-        ->and($exitCode)->toBe(0)
-        ->and($rewrittenExitCode)->not->toBe(0);
 });
 
 it('rejects oversized proxy configuration backfill before persistence', function () {

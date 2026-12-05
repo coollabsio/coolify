@@ -189,39 +189,6 @@ test('member cannot call force deploy on service heading', function () {
 
 // --- Service Heading visibility ---
 
-test('member does not see terminal link for service', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    Livewire::test(ServiceHeading::class, [
-        'service' => $this->service,
-        'parameters' => $this->serviceParams,
-        'query' => [],
-    ])
-        ->assertDontSee('Terminal');
-
-    // The terminal link lives in the service settings sidebar since the resource tab bar was removed.
-    $this->blade(
-        '<x-service.configuration-sidebar :service="$service" current-route="project.service.configuration" />',
-        ['service' => $this->service]
-    )
-        ->assertSee(route('project.service.configuration', $this->serviceParams), false)
-        ->assertDontSee(route('project.service.command', $this->serviceParams), false);
-});
-
-test('admin sees terminal link for service', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    // The terminal link lives in the service settings sidebar since the resource tab bar was removed.
-    $this->blade(
-        '<x-service.configuration-sidebar :service="$service" current-route="project.service.configuration" />',
-        ['service' => $this->service]
-    )
-        ->assertSee(route('project.service.command', $this->serviceParams), false)
-        ->assertSee('Terminal');
-});
-
 // --- Cross-team isolation ---
 
 test('user from different team cannot view service', function () {

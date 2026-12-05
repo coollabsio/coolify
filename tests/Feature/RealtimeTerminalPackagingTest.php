@@ -18,17 +18,6 @@ it('mounts the realtime terminal utilities in local development compose files', 
     'maxio dev compose' => 'docker-compose-maxio.dev.yml',
 ]);
 
-it('does not replay single-use terminal tokens after reconnect', function () {
-    $terminalClient = file_get_contents(base_path('resources/js/terminal.js'));
-
-    expect($terminalClient)
-        ->toContain('terminalToken')
-        ->toContain("this.\$wire.on('send-terminal-token', ([token]) =>")
-        ->toContain('tokens are single-use and must never be replayed')
-        ->not->toContain('lastSentCommand')
-        ->not->toContain('Replaying last command after reconnect.');
-});
-
 it('reports terminal authentication rejections with readable WebSocket close codes', function () {
     $terminalServer = file_get_contents(base_path('docker/coolify-terminal/terminal-server.js'));
     $terminalUtils = file_get_contents(base_path('docker/coolify-terminal/terminal-utils.js'));

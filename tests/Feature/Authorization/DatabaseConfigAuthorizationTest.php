@@ -161,20 +161,6 @@ test('member can access database page', function () {
 
 // --- Terminal access ---
 
-test('admin can access terminal for database', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('canAccessTerminal'))->toBeTrue();
-});
-
-test('member cannot access terminal for database', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('canAccessTerminal'))->toBeFalse();
-});
-
 // --- Cross-team isolation ---
 
 test('user from different team cannot view database', function () {

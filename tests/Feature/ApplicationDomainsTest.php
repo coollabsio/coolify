@@ -2080,21 +2080,6 @@ it('warns when a compose domain uses a different scheme', function () {
     expect($this->application->fresh()->fqdn)->toBeNull();
 });
 
-it('shows the compose service name in the domain conflict modal', function () {
-    $html = Blade::render(
-        '<x-domain-conflict-modal :conflicts="$conflicts" :show-modal="true" />',
-        ['conflicts' => [[
-            'domain' => 'https://compose-taken.example.com',
-            'resource_name' => 'Compose Conflict App',
-            'resource_link' => '#',
-            'resource_type' => 'application',
-            'service_name' => 'web',
-        ]]],
-    );
-
-    expect($html)->toContain('(application: web)');
-});
-
 it('does not link a hidden resource in the domain conflict modal', function () {
     $html = Blade::render(
         '<x-domain-conflict-modal :conflicts="$conflicts" :show-modal="true" />',

@@ -98,6 +98,10 @@ it('ends option parsing directly before the destination in every ssh and scp com
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpCommand($server, '/tmp/a', '/tmp/b'), "'/tmp/a' 'root'@'10.0.0.5':'/tmp/b'");
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpDownloadCommand($server, '/tmp/b', '/tmp/a'), "'root'@'10.0.0.5':'/tmp/b' '/tmp/a'");
 
+    $portServer = makeSshOptionsTestServer(['ip' => '10.0.0.5', 'port' => 2222]);
+    expect(SshMultiplexingHelper::generateSshCommand($portServer, 'echo ok'))->toContain(" -p '2222' ")
+        ->and(SshMultiplexingHelper::generateScpCommand($portServer, '/tmp/a', '/tmp/b'))->toContain(" -P '2222' ");
+
     $ipv6Server = makeSshOptionsTestServer(['ip' => '2001:db8::1']);
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpCommand($ipv6Server, '/tmp/a', '/tmp/b'), "'/tmp/a' 'root'@['2001:db8::1']:'/tmp/b'");
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpDownloadCommand($ipv6Server, '/tmp/b', '/tmp/a'), "'root'@['2001:db8::1']:'/tmp/b' '/tmp/a'");

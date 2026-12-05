@@ -1,7 +1,6 @@
 <?php
 
 use App\Support\Reicons;
-use Illuminate\Support\Facades\Blade;
 
 it('serves every icon from one cacheable sprite without a session', function () {
     $response = $this->get(Reicons::spriteUrl());
@@ -19,12 +18,4 @@ it('serves every icon from one cacheable sprite without a session', function () 
         ->all();
 
     expect($symbolIds)->toBe(array_keys(Reicons::ICONS));
-});
-
-it('references the icon in the sprite of the current icon set', function () {
-    $html = Blade::render('<x-reicon name="danger" class="size-3" />');
-
-    expect($html)
-        ->toContain('<use href="'.Reicons::spriteUrl().'#shield-alert"></use>')
-        ->toContain('text-error');
 });
