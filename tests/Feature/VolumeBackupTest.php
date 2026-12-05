@@ -2095,7 +2095,7 @@ it('removes retained S3 archives from the storage recorded on each execution', f
         'retention_days_s3' => 0,
         'retention_max_storage_s3' => 0,
     ]);
-    $oldExecution = ScheduledVolumeBackupExecution::create([
+    $oldExecution = ScheduledVolumeBackupExecution::forceCreate([
         'scheduled_volume_backup_id' => $backup->id,
         's3_storage_id' => $originalStorage->id,
         'status' => 'success',
@@ -2104,7 +2104,7 @@ it('removes retained S3 archives from the storage recorded on each execution', f
         'created_at' => now()->subDays(2),
     ]);
     $oldExecution->s3Replicas()->create(['s3_storage_id' => $originalStorage->id, 's3_uploaded' => true]);
-    $retainedOriginalExecution = ScheduledVolumeBackupExecution::create([
+    $retainedOriginalExecution = ScheduledVolumeBackupExecution::forceCreate([
         'scheduled_volume_backup_id' => $backup->id,
         's3_storage_id' => $originalStorage->id,
         'status' => 'success',
@@ -2179,7 +2179,7 @@ it('keeps a successful backup successful when retention cleanup fails', function
         'disable_local_backup' => true,
         'retention_amount_locally' => 1,
     ]);
-    $oldExecution = ScheduledVolumeBackupExecution::create([
+    $oldExecution = ScheduledVolumeBackupExecution::forceCreate([
         'scheduled_volume_backup_id' => $backup->id,
         'status' => 'success',
         'filename' => '/data/coolify/backups/volumes/test/old.tar.gz',
