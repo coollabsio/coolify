@@ -3,11 +3,11 @@
 		"version": "1.0.19"
 	},
 	"sentinel": {
-		"version": "1.1.10"
+		"version": "1.1.11"
 	},
 	"sentinel-host": {
-		"version": "1.1.10",
-		"digest": "sha256:9a0fd0d521bae6d5dd8f96dccf335272bced986de3d5b71e39c83c4aba280271"
+		"version": "1.1.11",
+		"digest": "sha256:9c3bb52783112012bcf155d81cf2849ffb0ba8c87b491ef33f4c8e24e3bed23e"
 	},
 	"traefik": {
 		"v3.7": "3.7.16",

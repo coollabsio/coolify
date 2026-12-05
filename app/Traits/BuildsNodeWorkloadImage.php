@@ -75,7 +75,9 @@ trait BuildsNodeWorkloadImage
                 }
             }
             try {
-                $digest = RunImageBuild::run($build, $node, $this->source($build), $credential ?? IssueNodeGitCredential::run($build->workload));
+                // An inline Dockerfile has no repository: Sentinel refuses a build from it with a Git credential.
+                $credential ??= $build->source_type->usesGit() ? IssueNodeGitCredential::run($build->workload) : [];
+                $digest = RunImageBuild::run($build, $node, $this->source($build), $credential);
             } catch (RuntimeException $exception) {
                 // The second guard: Sentinel runs its limit of builds already. The build waits again.
                 if (str_contains($exception->getMessage(), NodeBuild::SENTINEL_BUSY) && $build->refresh()->status !== NodeBuildStatus::CANCELLED) {

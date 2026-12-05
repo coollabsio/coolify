@@ -457,10 +457,6 @@ Ingress ([decision 0005](../decisions/0005-node-ingress.md)):
 
 ### Not implemented
 
-- a Sentinel release with every capability that Coolify grants. `upstream.json`
-  pins `sentinel-host` 1.1.5. Sentinel v1.1.5 and v1.1.6 do not have private
-  Git builds, volume backup and restore, registry credentials, external pushes,
-  or `image.load.v1`;
 - database dump backups with `database.dump.v1`
   ([decision 0010](../decisions/0010-node-databases.md));
 - recovery of an application with volumes from an offline Node
@@ -483,7 +479,6 @@ Ingress ([decision 0005](../decisions/0005-node-ingress.md)):
 
 ## Next safe step
 
-Release Sentinel with the capabilities that Coolify grants in
-`IssueFluxCredential`, then pin that release in `upstream.json`. A Node that
-installs the pinned 1.1.5 today cannot build a private repository or back up a
-volume. The roadmap tracks this as items B13 and B1.
+`config/constants.php` and `upstream.json` pin Sentinel 1.1.11. When Coolify
+grants a new capability in `IssueFluxCredential`, release Sentinel with it and
+pin that release.
