@@ -267,7 +267,7 @@ class All extends Component
         if ($this->is_env_sorting_enabled) {
             $query->orderBy('key');
         } else {
-            $query->orderBy('order');
+            $query->orderBy('order')->orderBy('id');
         }
 
         if (! $withValue) {

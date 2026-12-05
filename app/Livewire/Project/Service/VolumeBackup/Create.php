@@ -114,7 +114,7 @@ class Create extends Component
 
         foreach ($resources as $resource) {
             $label = str($resource->name)->headline();
-            $targets->push(...$resource->persistentStorages()->orderBy('name')->get()->map(fn (LocalPersistentVolume $volume): array => [
+            $targets->push(...$resource->persistentStorages()->reorder('name')->get()->map(fn (LocalPersistentVolume $volume): array => [
                 'key' => 'volume:'.$volume->id,
                 'type' => $label,
                 'name' => str($volume->name)->after($this->service->uuid.'_')->value(),
@@ -122,7 +122,7 @@ class Create extends Component
             $targets->push(...$resource->fileStorages()
                 ->where('is_directory', true)
                 ->where('is_host_file', false)
-                ->orderBy('fs_path')
+                ->reorder('fs_path')
                 ->get()
                 ->map(fn (LocalFileVolume $directory): array => [
                     'key' => 'directory:'.$directory->id,

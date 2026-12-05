@@ -60,6 +60,8 @@ function loadLazy(Testable $component): Testable
  * Start every id sequence after the highest id of its table, as on a fresh database. PostgreSQL sequences
  * keep counting across the rolled-back transactions of RefreshDatabase, while SQLite starts again after the
  * highest id. Many tests and the development seeders expect the ids of a fresh database (private key 1, ...).
+ * Only sequences that gave a value since their last reset are reset: pg_sequence_last_value() is null after
+ * setval(..., false), so a test pays for the tables it used, not for every table.
  */
 function restartIdSequences(): void
 {
@@ -77,7 +79,7 @@ function restartIdSequences(): void
                 JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
                 JOIN pg_class t ON t.oid = d.refobjid
                 JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
-                WHERE s.relkind = 'S'
+                WHERE s.relkind = 'S' AND CASE WHEN s.relkind = 'S' THEN pg_sequence_last_value(s.oid) END IS NOT NULL
             LOOP
                 EXECUTE format('SELECT setval(%L, COALESCE((SELECT max(%I) FROM %s), 0) + 1, false)', item.sequence_name, item.column_name, item.table_name);
             END LOOP;

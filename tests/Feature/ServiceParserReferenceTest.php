@@ -280,9 +280,9 @@ function serviceParserReferenceApplicationSnapshot(Application $application, Col
                 'fqdn' => $preview->fqdn,
                 'docker_compose_domains' => json_decode($preview->docker_compose_domains ?: '[]', true),
             ])])->all(),
-        'volumes' => $application->persistentStorages()->orderBy('name')->get()
+        'volumes' => $application->persistentStorages()->reorder('name')->get()
             ->map(fn ($volume) => "{$volume->name}:{$volume->mount_path}")->all(),
-        'files' => $application->fileStorages()->orderBy('mount_path')->get()
+        'files' => $application->fileStorages()->reorder('mount_path')->get()
             ->map(fn ($file) => array_filter([
                 'fs_path' => $file->fs_path,
                 'mount_path' => $file->mount_path,
@@ -378,9 +378,9 @@ function serviceParserReferenceCustomDomains(string $fqdns): string
 function serviceParserReferenceSnapshot(Service $service, Collection $compose): array
 {
     $storages = fn ($resource) => array_filter([
-        'volumes' => $resource->persistentStorages()->orderBy('name')->get()
+        'volumes' => $resource->persistentStorages()->reorder('name')->get()
             ->map(fn ($volume) => "{$volume->name}:{$volume->mount_path}")->all(),
-        'files' => $resource->fileStorages()->orderBy('mount_path')->get()
+        'files' => $resource->fileStorages()->reorder('mount_path')->get()
             ->map(fn ($file) => array_filter([
                 'fs_path' => $file->fs_path,
                 'mount_path' => $file->mount_path,

@@ -47,7 +47,7 @@ function createSentinelCheckServer(Team $team, Carbon $sentinelUpdatedAt, Server
 it('dispatches an hourly Sentinel version check for a healthy Sentinel', function () {
     $server = createSentinelCheckServer($this->team, Carbon::now());
     Carbon::setTestNow(Carbon::now()->setMinute($server->id % 60));
-    $server->update(['sentinel_updated_at' => Carbon::now()]);
+    $server->forceFill(['sentinel_updated_at' => Carbon::now()])->save();
 
     expect($server->isSentinelEnabled())->toBeTrue()
         ->and($server->isSentinelLive())->toBeTrue();
