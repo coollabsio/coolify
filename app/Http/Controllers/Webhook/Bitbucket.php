@@ -15,10 +15,10 @@ use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Services\ServerTransfer\TransferFinishChecklist;
 use App\Support\PullRequestWebhook;
+use Closure;
 use Exception;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
-use Closure;
 use Illuminate\Support\Collection;
 
 class Bitbucket extends Controller

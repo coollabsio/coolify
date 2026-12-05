@@ -206,7 +206,7 @@
                         <x-reicon :name="$menuItem['icon']" class="menu-item-icon" />
                         <span class="menu-item-label">{{ $menuItem['label'] }}</span>
                         @if ($key === 'files')
-                            <x-beta-badge class="ml-auto shrink-0" />
+                            <x-experimental-badge class="ml-auto shrink-0" />
                         @endif
                     </a>
                     <x-starred-menu.toggle :menu="$starredMenu" :page="$sectionRoutes[$key]" :label="$menuItem['label']" />

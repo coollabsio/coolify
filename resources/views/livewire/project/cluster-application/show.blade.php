@@ -56,7 +56,7 @@
                 <h1 class="min-w-0 truncate text-[24px]! leading-7! font-semibold! tracking-tight!">
                     {{ $workload->name }}
                 </h1>
-                <x-beta-badge class="shrink-0" />
+                <x-experimental-badge class="shrink-0" />
             </div>
             <div class="relative flex w-full min-w-0 items-center gap-2">
                 <x-status-summary :status="strtolower($status)" />

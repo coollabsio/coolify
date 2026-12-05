@@ -311,7 +311,7 @@
             <x-slot:meta>
                 {{-- Below xl, the page heading shows the beta badge and the status. --}}
                 @if ($currentStack ?? $currentWorkload)
-                    <div class="hidden shrink-0 xl:flex"><x-beta-badge class="shrink-0" /></div>
+                    <div class="hidden shrink-0 xl:flex"><x-experimental-badge class="shrink-0" /></div>
                 @endif
                 <div class="hidden xl:flex">
                     @if ($currentApplication)

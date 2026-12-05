@@ -105,7 +105,7 @@ class SslExpirationNotification extends CustomEmailNotification
     {
         $resourceNames = $this->resources->pluck('name')->join(', ');
         $message = "SSL certificates have been renewed for: {$resourceNames}\n\n";
-        $message .= "Action Required: These resources need to be redeployed manually for the new SSL certificates to take effect.";
+        $message .= 'Action Required: These resources need to be redeployed manually for the new SSL certificates to take effect.';
 
         $buttons = [];
         foreach ($this->urls as $name => $url) {

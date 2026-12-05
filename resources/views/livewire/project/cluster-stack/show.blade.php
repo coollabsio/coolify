@@ -27,7 +27,7 @@
         <div class="mb-3 flex min-w-0 flex-col items-start gap-2 xl:hidden">
             <div class="flex min-w-0 max-w-full items-center gap-2">
                 <h1 class="min-w-0 truncate text-[24px]! leading-7! font-semibold! tracking-tight!">{{ $stack->name }}</h1>
-                <x-beta-badge class="shrink-0" />
+                <x-experimental-badge class="shrink-0" />
             </div>
             <div class="relative flex w-full min-w-0 items-center gap-2">
                 <x-status-summary :status="$status" title="Stack status" />

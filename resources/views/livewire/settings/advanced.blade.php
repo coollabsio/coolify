@@ -160,7 +160,7 @@
 
             <x-application.settings-section id="nodes-section" title="Nodes and clusters">
                 <x-slot:badges>
-                    <x-beta-badge />
+                    <x-experimental-badge />
                 </x-slot:badges>
                 <div class="grid gap-4 lg:grid-cols-2">
                     <x-forms.listbox canGate="update" :canResource="$settings" id="is_nodes_enabled" label="Nodes"

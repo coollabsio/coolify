@@ -8,7 +8,7 @@
             <h1 class="flex min-w-0 items-center gap-1.5 text-[24px]! leading-7! font-semibold! tracking-tight!">
                 {{ $clusterServersEnabled ? 'Servers & Clusters' : 'Servers' }}
                 @if ($clusterServersEnabled)
-                    <x-beta-badge />
+                    <x-experimental-badge />
                 @endif
             </h1>
             @if ($clusterServersEnabled)

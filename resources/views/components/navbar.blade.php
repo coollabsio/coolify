@@ -319,7 +319,7 @@
                                 <x-reicon :name="$item['icon']" class="menu-item-icon" />
                                 <span class="menu-item-label flex-1" :class="collapsed && 'lg:hidden'">{{ $item['label'] }}</span>
                                 @if ($item['beta'] ?? false)
-                                    <x-beta-badge class="shrink-0" ::class="collapsed && 'lg:hidden'" />
+                                    <x-experimental-badge class="shrink-0" ::class="collapsed && 'lg:hidden'" />
                                 @endif
                             </a>
                         @endisset
