@@ -17,7 +17,7 @@ it('edits a token from the token list and saves the changes', function () {
 
     $page = visit('/security/api-tokens')
         ->assertSee('Issued tokens')
-        ->click('button[aria-label="Token actions"]')
+        ->click('button[aria-label="Actions for ci-token"]')
         ->click('button:visible:has-text("Edit")')
         ->assertSee('Edit API token')
         ->assertSee('Keep current (Never)')
@@ -36,7 +36,7 @@ it('cancels editing without saving', function () {
     loginAndSkipBoarding();
 
     $page = visit('/security/api-tokens')
-        ->click('button[aria-label="Token actions"]')
+        ->click('button[aria-label="Actions for ci-token"]')
         ->click('button:visible:has-text("Edit")')
         ->fill('editForm.description', 'changed')
         ->click('button:visible:has-text("Cancel")')
@@ -52,11 +52,11 @@ it('pauses and resumes a token from the token list', function () {
     loginAndSkipBoarding();
 
     $page = visit('/security/api-tokens')
-        ->click('button[aria-label="Token actions"]')
+        ->click('button[aria-label="Actions for ci-token"]')
         ->click('button:visible:has-text("Pause")')
         ->assertSee('API token paused.')
         ->assertSee('Paused')
-        ->click('button[aria-label="Token actions"]')
+        ->click('button[aria-label="Actions for ci-token"]')
         ->assertSee('Resume');
 
     expect($this->token->fresh()->isPaused())->toBeTrue();

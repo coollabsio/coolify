@@ -38,6 +38,7 @@
     // Global setting to disable ALL two-step confirmation (text + password)
     $disableTwoStepConfirmation = data_get(InstanceSettings::get(), 'disable_two_step_confirmation');
     $titleId = 'modal-title-'.new_public_id();
+    $confirmationTextId = 'confirmation-text-'.new_public_id();
     // Skip ONLY the password step (disabled globally, OAuth users, users without a password, or recently confirmed)
     $skipPasswordConfirmation = shouldSkipPasswordConfirmation();
     if ($temporaryDisableTwoStepConfirmation) {
@@ -311,11 +312,11 @@
                                         </div>
                                     </div>
 
-                                    <label for="userConfirmationText"
+                                    <label for="{{ $confirmationTextId }}"
                                         class="mt-4 mb-1.5 block text-[12px] font-medium text-neutral-700 dark:text-fg-dim">
                                         {{ $shortConfirmationLabel }}
                                     </label>
-                                    <input type="text" x-model="userConfirmationText" class="input w-full">
+                                    <input type="text" id="{{ $confirmationTextId }}" x-model="userConfirmationText" class="input w-full">
                                 </div>
                             @endif
                         @endif

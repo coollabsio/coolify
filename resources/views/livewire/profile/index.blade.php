@@ -255,9 +255,9 @@
                             </form>
                             <div x-data="{ showCode: false }">
                                 <div x-cloak x-show="showCode" class="space-y-2 pb-3">
-                                    <x-forms.copy-input
+                                    <x-forms.copy-input label="Setup key"
                                         :text="decrypt(request()->user()->two_factor_secret)" />
-                                    <x-forms.copy-input :text="request()->user()->twoFactorQrCodeUrl()" />
+                                    <x-forms.copy-input label="Setup URL" :text="request()->user()->twoFactorQrCodeUrl()" />
                                 </div>
                                 <x-forms.button type="button" x-on:click="showCode = !showCode">
                                     <span x-text="showCode ? 'Hide manual setup' : 'Show manual setup'"></span>
@@ -280,12 +280,12 @@
                         </div>
                         @if (session('status') === 'two-factor-authentication-confirmed'
                                 || session('status') === 'recovery-codes-generated')
-                            <div
+                            <ul aria-label="Recovery codes"
                                 class="grid gap-2 rounded-lg border border-neutral-200 bg-neutral-50 p-4 font-mono text-xs text-neutral-700 sm:grid-cols-2 dark:border-white/[0.07] dark:bg-white/[0.05] dark:text-fg-dim">
                                 @foreach (request()->user()->recoveryCodes() as $code)
-                                    <div>{{ $code }}</div>
+                                    <li>{{ $code }}</li>
                                 @endforeach
-                            </div>
+                            </ul>
                         @endif
                     </div>
                 @else
