@@ -244,7 +244,7 @@ files:
     COOLIFY_FQDN='dockerfile.example.com'
     COOLIFY_BRANCH='main'
     COOLIFY_RESOURCE_UUID='goldendockerfile00000001'
-  'helper:/artifacts/build.sh': "cd /artifacts/goldendeploy000000000001 && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build   --network host -f /artifacts/goldendeploy000000000001/Dockerfile --progress plain -t goldendockerfile00000001:0123456789abcdef0123456789abcdef01234567 --build-arg 'COOLIFY_URL' --build-arg 'COOLIFY_FQDN' --build-arg 'COOLIFY_BRANCH' --build-arg 'COOLIFY_RESOURCE_UUID' --build-arg 'COOLIFY_BUILD_SECRETS_HASH=<hash>' --build-arg 'COOLIFY_URL' --build-arg 'COOLIFY_FQDN' --build-arg 'COOLIFY_BRANCH' --build-arg 'COOLIFY_RESOURCE_UUID' /artifacts/goldendeploy000000000001"
+  'helper:/artifacts/build.sh': "cd /artifacts/goldendeploy000000000001 && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build   --network host -f /artifacts/goldendeploy000000000001/Dockerfile --progress plain -t goldendockerfile00000001:0123456789abcdef0123456789abcdef01234567 --build-arg 'COOLIFY_URL' --build-arg 'COOLIFY_FQDN' --build-arg 'COOLIFY_BRANCH' --build-arg 'COOLIFY_RESOURCE_UUID' --build-arg 'COOLIFY_BUILD_SECRETS_HASH=<hash>' /artifacts/goldendeploy000000000001"
   'helper:/artifacts/goldendeploy000000000001/.env': |-
     SOURCE_COMMIT="0123456789abcdef0123456789abcdef01234567"
     COOLIFY_URL="https://dockerfile.example.com"

@@ -5713,11 +5713,15 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
     {
         // Add Coolify related variables to the build args/secrets
         if (! $this->dockerSecretsSupported) {
-            // Traditional build args approach - generate COOLIFY_ variables locally
+            // Traditional build args approach - generate COOLIFY_ variables locally.
+            // The build environment variables can contain them already, so each key is added once.
             $coolify_envs = $this->generate_coolify_env_variables(forBuildTime: true);
             $coolify_envs->each(function ($value, $key) {
                 $key = $this->validatedBuildtimeEnvironmentVariableKey((string) $key, 'the Coolify build environment');
-                $this->build_args->push('--build-arg '.escapeshellarg($key));
+                $buildArg = '--build-arg '.escapeshellarg($key);
+                if (! $this->build_args->contains($buildArg)) {
+                    $this->build_args->push($buildArg);
+                }
             });
         }
 
