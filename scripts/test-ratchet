@@ -6,6 +6,7 @@
  * Usage:
  *   scripts/test-ratchet                       # run the Feature, Unit, and Golden suites, then check the result
  *   scripts/test-ratchet --junit <file>        # check an existing JUnit file (CI)
+ *   scripts/test-ratchet --junit <a> --junit <b>     # check the JUnit files of all shards of one run together
  *   scripts/test-ratchet --update [--junit <file>]   # rewrite the list with the failures of the run
  *
  * Options:
@@ -42,10 +43,10 @@ if (isset($options['help'])) {
 }
 
 $listFile = $options['list'] ?? "$root/tests/known-failures.txt";
-$junitFile = $options['junit'] ?? null;
+$junitFiles = (array) ($options['junit'] ?? []);
 $exitCode = isset($options['exit-code']) ? (int) $options['exit-code'] : null;
 
-if ($junitFile === null) {
+if ($junitFiles === []) {
     if (! is_file("$root/public/build/manifest.json")) {
         fail('public/build/manifest.json does not exist. Run `npm ci && npm run build` first; page tests need the Vite manifest.');
     }
@@ -56,15 +57,7 @@ if ($junitFile === null) {
     $started = time();
     passthru('cd '.escapeshellarg($root).' && '.$command, $exitCode);
     echo 'Suite wall time: '.(time() - $started)." s\n";
-}
-
-if (! is_file($junitFile)) {
-    fail("The JUnit file $junitFile does not exist. The test run did not finish.");
-}
-
-$xml = @simplexml_load_file($junitFile);
-if ($xml === false) {
-    fail("The JUnit file $junitFile is not valid XML. The test run did not finish.");
+    $junitFiles = [$junitFile];
 }
 
 /** @var array<string, string> $failed id => first line of the message */
@@ -73,7 +66,18 @@ $failed = [];
 $seen = [];
 /** @var array<string, true> $ranFiles */
 $ranFiles = [];
-foreach ($xml->xpath('//testcase') as $case) {
+$cases = [];
+foreach ($junitFiles as $junitFile) {
+    if (! is_file($junitFile)) {
+        fail("The JUnit file $junitFile does not exist. The test run did not finish.");
+    }
+    $xml = @simplexml_load_file($junitFile);
+    if ($xml === false) {
+        fail("The JUnit file $junitFile is not valid XML. The test run did not finish.");
+    }
+    array_push($cases, ...$xml->xpath('//testcase'));
+}
+foreach ($cases as $case) {
     // Pest and PHPUnit both name the class after the file (PSR-4): Tests\Unit\FooTest is tests/Unit/FooTest.php.
     $file = str_replace('\\', '/', lcfirst((string) $case['class'])).'.php';
     $name = (string) $case['name'];
@@ -89,7 +93,7 @@ foreach ($xml->xpath('//testcase') as $case) {
 }
 
 if ($seen === []) {
-    fail("The JUnit file $junitFile has no test cases.");
+    fail('The JUnit files have no test cases.');
 }
 if ($exitCode !== null && $exitCode !== 0 && $failed === []) {
     fail("The test run exited with code $exitCode, but the JUnit file has no failed test. The run crashed.");
