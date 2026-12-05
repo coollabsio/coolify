@@ -5,19 +5,12 @@ const twoFactorSection = (page: Page): Locator =>
     page.locator('section').filter({ has: page.getByRole('heading', { name: 'Two-factor authentication', exact: true }) });
 
 /**
- * Clicks a button of a security setting and waits for `done`. When the password was not confirmed recently,
- * the instance first asks for it, then returns to the profile without the action, so click again.
+ * Clicks a button of a security setting, confirms its modal with the password, and waits for `done`.
+ * After a recent password confirmation, the modal does not ask for the password again.
  */
-async function clickWithPassword(page: Page, button: Locator, done: Locator, password: string): Promise<void> {
+async function clickWithPassword(page: Page, button: Locator, title: string, done: Locator, password: string): Promise<void> {
     await button.click();
-    const confirmPassword = page.getByRole('button', { name: 'Confirm password' });
-    await expect(done.or(confirmPassword)).toBeVisible();
-    if (await confirmPassword.isVisible()) {
-        await page.getByLabel('Password', { exact: true }).fill(password);
-        await confirmPassword.click();
-        await expect(page).toHaveURL(/\/profile$/);
-        await button.click();
-    }
+    await confirmInModal(page, title, { password });
     await expect(done).toBeVisible();
 }
 
@@ -44,7 +37,7 @@ export async function enableTwoFactor(
 ): Promise<{ secret: string; recoveryCodes: string[] }> {
     await page.goto('/profile');
     const showManualSetup = page.getByRole('button', { name: 'Show manual setup' });
-    await clickWithPassword(page, page.getByRole('button', { name: 'Configure 2FA' }), showManualSetup, password);
+    await clickWithPassword(page, page.getByRole('button', { name: 'Configure 2FA' }), 'Configure two-factor authentication?', showManualSetup, password);
 
     await showManualSetup.click();
     const secret = await page.getByLabel('Setup key', { exact: true }).inputValue();
@@ -68,7 +61,7 @@ export async function twoFactorEnabled(page: Page): Promise<Locator> {
 export async function disableTwoFactor(page: Page, password: string): Promise<void> {
     await page.goto('/profile');
     const configure = twoFactorSection(page).getByRole('button', { name: 'Configure 2FA' });
-    await clickWithPassword(page, page.getByRole('button', { name: 'Disable 2FA' }), configure, password);
+    await clickWithPassword(page, page.getByRole('button', { name: 'Disable 2FA' }), 'Disable two-factor authentication?', configure, password);
 }
 
 /** Profile > Danger zone > Delete account. */

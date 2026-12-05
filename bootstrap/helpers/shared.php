@@ -5587,12 +5587,14 @@ function formatContainerStatus(string $status): string
  * Used by modal-confirmation.blade.php to determine if password step should be shown,
  * and by verifyPasswordConfirmation() to enforce the same rule on the server.
  *
+ * @param  bool  $honorTwoStepSetting  False for account security actions (2FA): the instance setting does not
+ *                                     skip their password, as the password.confirm middleware does not
  * @return bool True if password confirmation should be skipped
  */
-function shouldSkipPasswordConfirmation(): bool
+function shouldSkipPasswordConfirmation(bool $honorTwoStepSetting = true): bool
 {
     // Skip if two-step confirmation is globally disabled
-    if (data_get(InstanceSettings::get(), 'disable_two_step_confirmation')) {
+    if ($honorTwoStepSetting && data_get(InstanceSettings::get(), 'disable_two_step_confirmation')) {
         return true;
     }
 
@@ -5622,12 +5624,13 @@ function hasRecentPasswordConfirmation(): bool
  *
  * @param  mixed  $password  The password to verify (may be array if skipped by frontend)
  * @param  Component|null  $component  Optional Livewire component to add errors to
+ * @param  bool  $honorTwoStepSetting  See shouldSkipPasswordConfirmation()
  * @return bool True if verification passed (or skipped), false if password is incorrect
  */
-function verifyPasswordConfirmation(mixed $password, ?Component $component = null): bool
+function verifyPasswordConfirmation(mixed $password, ?Component $component = null, bool $honorTwoStepSetting = true): bool
 {
     // Skip if password confirmation should be skipped
-    if (shouldSkipPasswordConfirmation()) {
+    if (shouldSkipPasswordConfirmation($honorTwoStepSetting)) {
         return true;
     }
 
