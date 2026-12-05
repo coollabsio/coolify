@@ -314,7 +314,6 @@ tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host key
 tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host keys of a pinned Git provider as a field error without saving with data set "dataset "github.com""
 tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host keys of a pinned Git provider as a field error without saving with data set "dataset "ssh.github.com on port 443""
 tests/Feature/ApplicationSourceLocalhostKeyTest.php::`Application Source with localhost key (id=0)` → dispatches configuration changed when source settings are saved
-tests/Feature/ApplicationSourceTypeFilterTest.php::a GitLab source is not hidden by a GitHub source sharing the same numeric id
 tests/Feature/AuditEventsTest.php::API application updates produce one audit event
 tests/Feature/AuditEventsTest.php::API model mutations produce one audit event
 tests/Feature/AuditEventsTest.php::audit events api accepts valid pagination and filter values
@@ -399,18 +398,6 @@ tests/Feature/DatabaseUpdateApiTest.php::PATCH with instant_deploy restarts the 
 tests/Feature/DatabaseUpdateApiTest.php::PATCH without instant_deploy does not restart the database
 tests/Feature/DeploymentByUuidApiTest.php::`GET /api/v1/deployments/{uuid}` → returns deployment when uuid is valid and belongs to team
 tests/Feature/DeploymentEmailCommitDetailsTest.php::it keeps the email working when a commit message has invalid utf-8 bytes
-tests/Feature/DevelopmentQemuVmTest.php::it can change the localhost qemu profile without adding a server
-tests/Feature/DevelopmentQemuVmTest.php::it keeps the proxy of an existing server when it seeds a qemu vm for it
-tests/Feature/DevelopmentQemuVmTest.php::it passes the fresh option from the command to the selected vms only
-tests/Feature/DevelopmentQemuVmTest.php::it replaces the seeded qemu server with the selected non-root equivalent
-tests/Feature/DevelopmentQemuVmTest.php::it seeds a new qemu server with the caddy proxy
-tests/Feature/DevelopmentQemuVmTest.php::it seeds localhost through the container command
-tests/Feature/DevelopmentQemuVmTest.php::it seeds localhost with the forwarded ssh address of a lima vm
-tests/Feature/DevelopmentQemuVmTest.php::it seeds one predefined root qemu server
-tests/Feature/DevelopmentQemuVmTest.php::it starts and seeds root and non-root profiles together
-tests/Feature/DevelopmentQemuVmTest.php::it starts the instance database container with sudo on a non-root localhost vm
-tests/Feature/DevelopmentQemuVmTest.php::it still seeds localhost when the instance database container cannot start
-tests/Feature/DevelopmentQemuVmTest.php::it uses a qemu vm as the localhost sentinel without changing its identity
 tests/Feature/DockerCleanupJobTest.php::it broadcasts DockerCleanupDone without the cleanup log so large logs fit the Reverb message size
 tests/Feature/DockerImagePreviewDeploymentApiTest.php::a deploy-only token cannot open or retag a docker image preview but can redeploy it
 tests/Feature/DockerImagePreviewDeploymentApiTest.php::it queues a docker image preview deployment and stores the preview tag
@@ -483,37 +470,11 @@ tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential wh
 tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential where it is not used with data set "dataset "github.com""
 tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential where it is not used with data set "dataset "username only""
 tests/Feature/GitHttpsCredentialTest.php::the API updates and removes the HTTPS credential
-tests/Feature/GithubRunnerFlowTest.php::`cleanup and reconciliation` → it finishes runners whose container stopped, idled, or ran too long, and removes orphans
-tests/Feature/GithubRunnerFlowTest.php::`cleanup and reconciliation` → it removes the containers and the GitHub runner, then provisions the next queued job
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it cleans up a runner that failed to start and retries the job later
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it cleans up cancellation during remote provisioning without marking the runner ready with data set "dataset "during preparation""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it cleans up cancellation during remote provisioning without marking the runner ready with data set "dataset "during start""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it does not retry an execution cancelled while failed resources are removed
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it does not start a runner cancelled while GitHub registers it
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it marks the execution failed and cleans up after the last attempt
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it places a pull request job only on a server whose configuration allows pull request jobs
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "cancelled during first attempt""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "cancelled during last attempt""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "completed""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "timed out""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it skips configs whose server is being deleted
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it starts a runner on the least busy matching server that can build
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it stops provisioning when the server is deleted while GitHub registers the runner
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it stops provisioning without touching GitHub or the host when the server is transferred meanwhile with data set "dataset "the transfer cancelled the execution""
-tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it stops provisioning without touching GitHub or the host when the server is transferred meanwhile with data set "dataset "the transfer commits after the last check""
-tests/Feature/GithubRunnerSettingsTest.php::`isolated Docker with Sysbox` → it checks that Sysbox can mount its FUSE file system
-tests/Feature/GithubRunnerSettingsTest.php::`isolated Docker with Sysbox` → it saves Isolated Docker when Sysbox is installed
-tests/Feature/GithubRunnerSettingsTest.php::`isolated Docker with Sysbox` → it stops before the installation on servers without apt
 tests/Feature/ImageScan/DeploymentGateTest.php::it blocks the deploy when the image has a problem that attackers are using
 tests/Feature/ImageScan/RefreshCandidatesTest.php::it looks for candidates for a fixable high known exploited finding
 tests/Feature/ImageScan/RefreshCandidatesTest.php::it recommends the newest tag of the line when it has fewer findings and lists what it fixes
 tests/Feature/ImageScan/ScanHostPackagesTest.php::it saves the relevant host findings, exploited and fixable ones first
 tests/Feature/Jobs/DatabaseBackupJobTest.php::failed method updates status when backup was not successful
-tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it broadcasts a team event of a failed coolify task to the team of the server
-tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it broadcasts a team event of a finished remote process to the team of the server
-tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it does not broadcast a team event when the activity has no team
-tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it keeps the explicit event data of a remote process
-tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it still sends a user event of a finished remote process to the user who started it
 tests/Feature/Livewire/Fleet/MetricsDataTest.php::it keeps enabling metrics on the other servers when one server fails
 tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it persists environment variable order as an application setting
 tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it refreshes configuration changes after environment variable settings are saved
@@ -529,14 +490,9 @@ tests/Feature/LivewireResourceDataVisibilityTest.php::model serialization keeps 
 tests/Feature/LivewireResourceDataVisibilityTest.php::server overview redacts the Sentinel token from a member snapshot
 tests/Feature/LivewireResourceDataVisibilityTest.php::the dedicated Sentinel page denies members and cross-team users
 tests/Feature/LogDrain/LogDrainConfigRefreshTest.php::it keeps the running log drain when the custom config is not allowed
-tests/Feature/Mcp/McpReadToolsTest.php::database backup tools scope schedules by database type and id
 tests/Feature/ModelFillableCreationTest.php::it creates Server with all fillable attributes
 tests/Feature/MultiServerApplicationTest.php::`adding a server through the API` → adds a server that uses the same proxy as the primary server
 tests/Feature/MultiServerApplicationTest.php::`adding a server through the API` → rejects a server that uses a different proxy than the primary server
-tests/Feature/ReconcileGithubRunnersDisabledConfigTest.php::it keeps reconciling a disabled server until its running jobs finish
-tests/Feature/ReconcileGithubRunnersDisabledConfigTest.php::it reconciles a server with enabled runners
-tests/Feature/ResourceHostingServerTest.php::project clone resolves overlapping destination ids by uuid
-tests/Feature/ResourceHostingServerTest.php::resource clone resolves overlapping destination ids by uuid
 tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application bulk env response hides values for write tokens and reveals them for sensitive tokens
 tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application create env response does not include secret values
 tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application env responses hide values for read tokens and reveal them for sensitive tokens
@@ -595,7 +551,6 @@ tests/Feature/Security/PrivateKeyServerLookupTest.php::the api refuses to delete
 tests/Feature/Server/ServerCheckReachabilityTest.php::it dispatches ServerCheckJob for a deployment server when Sentinel is out of sync
 tests/Feature/ServerDeleteResourcesTest.php::it passes the choice to keep the resources on the server from the API with data set "dataset "default""
 tests/Feature/ServerDeleteResourcesTest.php::it passes the choice to keep the resources on the server from the API with data set "dataset "keep on the server""
-tests/Feature/ServerSeederTest.php::it restores localhost to the testing host after a qemu run
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with application settings""
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact caddy labels""
 tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact traefik labels""
@@ -680,17 +635,6 @@ tests/Feature/StorageApiTest.php::rejects host paths when updating persistent st
 tests/Feature/StorageApiTest.php::rejects host paths when updating persistent storage through the API with data set "('service')"
 tests/Feature/StorageApiTest.php::rejects renaming a persistent storage to the name of another storage through the API with data set "('application')"
 tests/Feature/StorageApiTest.php::rejects renaming a persistent storage to the name of another storage through the API with data set "('database')"
-tests/Feature/VolumeCloneJobTest.php::a bind-type source volume gets independent empty storage without copying its host folder
-tests/Feature/VolumeCloneJobTest.php::a local clone creates the target volume with the driver options of the source volume
-tests/Feature/VolumeCloneJobTest.php::a local clone keeps a driver that is not local
-tests/Feature/VolumeCloneJobTest.php::a missing source volume still creates an empty target volume
-tests/Feature/VolumeCloneJobTest.php::a non-root server runs the volume create as one sudo shell script
-tests/Feature/VolumeCloneJobTest.php::a remote bind-type clone gets independent empty storage without copying the host folder
-tests/Feature/VolumeCloneJobTest.php::a remote clone creates the target volume with the source driver options on the target server
-tests/Feature/VolumeCloneJobTest.php::a source volume without driver options gives a plain target volume and a name-only declaration
-tests/Feature/VolumeCloneJobTest.php::driver options are escaped for the shell
-tests/Feature/ZzPageRenderCrawlTest.php::it renders every GET page
 tests/Unit/DatabaseReadWriteHostConfigTest.php::it falls back to db host when write host is empty
 tests/Unit/DatabaseReadWriteHostConfigTest.php::it falls back to the default host when write host and db host are empty
-tests/Unit/ServerManagerJobSentinelCheckTest.php::it dispatches an hourly Sentinel version check for a healthy Sentinel
 tests/Unit/ServerTransfer/ServerTransferCoverageTest.php::every exported value arrives unchanged on the target
