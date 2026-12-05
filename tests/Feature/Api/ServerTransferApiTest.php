@@ -572,6 +572,7 @@ describe('POST /api/v1/servers/{uuid}/migrate', function () {
 
     test('rejects a transfer while a deployment runs on the server', function () {
         Queue::fake();
+        Http::fake(['*/api/v1/servers/import/check*' => Http::response(['message' => 'ok', 'checks' => []])]);
         ApplicationDeploymentQueue::create([
             'application_id' => (string) $this->application->id,
             'deployment_uuid' => new_public_id(),
