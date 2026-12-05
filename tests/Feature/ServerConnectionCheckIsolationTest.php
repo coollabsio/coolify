@@ -182,7 +182,7 @@ it('retries a failed SSH attempt once within the same check', function () {
         '*ls -la /*' => Process::sequence()
             ->push(Process::result(errorOutput: 'Connection timed out', exitCode: 255))
             ->push(Process::result(exitCode: 0)),
-        '*compose*' => Process::result(output: 'v2.32.4', exitCode: 0),
+        '*docker compose version*' => Process::result(output: 'v2.32.4', exitCode: 0),
         '*' => Process::result(output: '{"Server":{"Version":"29.4.3"}}', exitCode: 0),
     ]);
 
@@ -228,7 +228,7 @@ it('does not retry the Docker check within the same check', function () {
 it('keeps the server usable when only the compose version check fails', function () {
     $server = createServerForConnectionIsolationTest(['ip' => '203.0.113.10']);
     fakeRemoteProcesses([
-        '*compose*' => Process::result(errorOutput: 'docker: compose is not a docker command', exitCode: 1),
+        '*docker compose version*' => Process::result(errorOutput: 'docker: compose is not a docker command', exitCode: 1),
         '*' => Process::result(output: '{"Server":{"Version":"29.4.3"}}', exitCode: 0),
     ]);
 
@@ -272,7 +272,7 @@ it('keeps managing a server when its owner marker is its own claim', function ()
     ]);
     fakeRemoteProcesses([
         '*ls -la /*' => Process::result(output: '{"claim_id":"claim-of-this-instance"}', exitCode: 0),
-        '*compose*' => Process::result(output: 'v2.32.4', exitCode: 0),
+        '*docker compose version*' => Process::result(output: 'v2.32.4', exitCode: 0),
         '*' => Process::result(output: '{"Server":{"Version":"29.4.3"}}', exitCode: 0),
     ]);
 
