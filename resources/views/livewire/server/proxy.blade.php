@@ -1,4 +1,4 @@
-@php use App\Enums\ProxyTypes; @endphp
+@php use App\Enums\ProxyTypes; use App\Models\Server; @endphp
 
 <div class="application-settings-form flex w-full flex-col gap-6">
     @if ($server->proxyType())
@@ -175,6 +175,11 @@
                                     for predictable updates.
                                 </x-callout>
                             @endif
+                            @php
+                                $needsPostQuantumTls = Server::traefikSupportsPostQuantumTls($this->traefikVersionForWarning) === false;
+                                $patchAddsPostQuantumTls = $needsPostQuantumTls && $this->isTraefikOutdated
+                                    && Server::traefikSupportsPostQuantumTls($this->latestTraefikVersion);
+                            @endphp
                             @if ($this->isTraefikOutdated)
                                 <x-callout type="warning" title="Traefik patch update available">
                                     {{ $server->detected_traefik_version ? 'Running version' : 'Configured image' }}
@@ -184,6 +189,9 @@
                                     <a class="font-medium underline"
                                         href="https://coolify.io/docs/core/networking/proxy/traefik/update"
                                         target="_blank">Learn how to update Traefik.</a>
+                                    @if ($patchAddsPostQuantumTls)
+                                        <x-server.post-quantum-upgrade-note :version="$this->latestTraefikVersion" />
+                                    @endif
                                 </x-callout>
                             @endif
                             @if ($this->newerTraefikBranchAvailable)
@@ -194,10 +202,16 @@
                                     <a class="font-medium underline"
                                         href="https://coolify.io/docs/core/networking/proxy/traefik/update"
                                         target="_blank">Learn how to update Traefik.</a>
+                                    @if ($needsPostQuantumTls && ! $patchAddsPostQuantumTls && Server::traefikSupportsPostQuantumTls($this->latestNewerTraefikVersion))
+                                        <x-server.post-quantum-upgrade-note :version="$this->latestNewerTraefikVersion" />
+                                    @endif
                                 </x-callout>
                             @endif
-                        @elseif ($this->outdatedCaddyImage)
-                            <x-server.caddy-image-outdated-callout :image="$this->outdatedCaddyImage" />
+                        @elseif ($server->proxySupportsPostQuantumTls() === false)
+                            <x-server.caddy-image-outdated-callout :image="$server->configuredCaddyProxyImage()">
+                                The post quantum key exchange <span class="font-mono">X25519MLKEM768</span> needs version 2.10
+                                or newer.
+                            </x-server.caddy-image-outdated-callout>
                         @endif
 
                         <div wire:loading.flex wire:target="loadProxyConfiguration" role="status"
