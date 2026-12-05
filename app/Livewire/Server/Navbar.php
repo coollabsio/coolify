@@ -267,6 +267,7 @@ class Navbar extends Component
             'proxy-configuration-state-changed',
             pending: $this->server->hasPendingProxyConfiguration(),
             traefikOutdated: $this->server->hasCurrentTraefikOutdatedInfo(),
+            proxyCertificatesNeedReset: $this->server->proxyRequestsP384Certificates() === false,
             proxyNotRunning: $this->server->proxySet() && ($this->server->proxy->status ?? 'unknown') !== 'running',
         );
     }

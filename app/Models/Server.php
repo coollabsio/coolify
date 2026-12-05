@@ -1456,6 +1456,23 @@ $siteAddress {
         return filled($savedSettings) && filled($appliedSettings) && $savedSettings !== $appliedSettings;
     }
 
+    public function proxyRequestsP384Certificates(): ?bool
+    {
+        $configuration = (string) $this->proxy->get('last_saved_proxy_configuration');
+        $option = match ($this->proxyType()) {
+            ProxyTypes::TRAEFIK->value => str_contains($configuration, '--certificatesresolvers.letsencrypt.') ? '--certificatesresolvers.letsencrypt.acme.keytype=' : null,
+            ProxyTypes::CADDY->value => $configuration === '' ? null : 'caddy.key_type=',
+            default => null,
+        };
+
+        return match (true) {
+            $option === null => null,
+            str_contains($configuration, $option.'EC384') || str_contains($configuration, $option.'p384') => true,
+            str_contains($configuration, $option) => null,
+            default => false,
+        };
+    }
+
     /**
      * Record the configuration the proxy runs with after a start or restart.
      */

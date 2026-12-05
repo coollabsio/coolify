@@ -151,6 +151,22 @@
                             @endcan
                         </x-slot:actions>
 
+                        @if ($server->proxyRequestsP384Certificates() === false)
+                            <x-callout type="warning" title="Request P-384 certificates">
+                                Coolify now requests P-384 certificates, the recommended interim until post quantum
+                                certificates arrive. Reset the configuration, or add
+                                @if ($server->proxyType() === ProxyTypes::TRAEFIK->value)
+                                    <span class="font-mono whitespace-nowrap">--certificatesresolvers.letsencrypt.acme.keytype=EC384</span>
+                                    to the command. Then restart the proxy, and renew the existing certificates on the
+                                    <a class="font-medium underline" href="{{ route('server.proxy.certificates', ['server_uuid' => $server->uuid]) }}" {{ wireNavigate() }}>TLS Certificates</a>
+                                    page.
+                                @else
+                                    the label <span class="font-mono whitespace-nowrap">caddy.key_type=p384</span>. Then restart
+                                    the proxy. Caddy replaces each certificate at its next renewal.
+                                @endif
+                            </x-callout>
+                        @endif
+
                         @if ($server->proxyType() === ProxyTypes::TRAEFIK->value)
                             @if ($this->traefikVersionForWarning === 'latest')
                                 <x-callout type="warning" title="Unpinned Traefik version">
