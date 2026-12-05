@@ -1593,7 +1593,7 @@ class Application extends BaseModel
 
     public function get_last_successful_deployment(array $columns = ['*'])
     {
-        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderBy('created_at', 'desc')->first($columns);
+        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderByDesc('created_at')->orderByDesc('id')->first($columns);
     }
 
     public function hasDeploymentsInLastDays(int $days = 7): bool
