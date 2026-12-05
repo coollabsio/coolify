@@ -9,8 +9,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
 /**
- * Resolves the host Sentinel that Coolify installs: the digest-pinned `constants.sentinel.host_image`, otherwise the
- * `sentinel-host` entry of the followed channel in versions.json.
+ * Resolves the host Sentinel that Coolify installs: the `sentinel-host` entry of the followed channel in versions.json,
+ * so a Sentinel release reaches Nodes without a Coolify release. A digest on `constants.sentinel.host_image` pins one image instead.
  * Returns null when host Sentinel is disabled or neither is valid, so no upgrade is offered.
  */
 class FetchLatestSentinelRelease
@@ -119,6 +119,12 @@ class FetchLatestSentinelRelease
 
         return filled($installedImage) && isset($release['image'])
             && version_compare($runningVersion, $release['version'], '=')
-            && $installedImage !== $release['image'];
+            && self::imageIdentity($installedImage) !== self::imageIdentity($release['image']);
+    }
+
+    /** The digest of an image when it has one, so `repo:1.1.10@sha256:x` and `repo@sha256:x` are the same image. */
+    private static function imageIdentity(string $image): string
+    {
+        return preg_match('/@(sha256:[a-f0-9]{64})\z/', $image, $matches) ? $matches[1] : $image;
     }
 }

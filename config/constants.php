@@ -133,11 +133,11 @@ return [
 
     'sentinel' => [
         'dev_url' => env('DEV_SENTINEL_URL'),
-        // The image that Coolify installs on a cluster server. With a digest it is the pinned image for installs and upgrades:
-        // pin it to the Sentinel commit of FLUX_IMAGE (Dockerfiles) and `nodes.builder_image`, and set `host_version` to the
-        // version that its binary reports. Without a digest, the `coolify.sentinel-host` release of versions.json is installed
-        // and this image is only the fallback.
-        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.1.11@sha256:9c3bb52783112012bcf155d81cf2849ffb0ba8c87b491ef33f4c8e24e3bed23e'),
+        // Coolify installs and upgrades host Sentinel from the `sentinel-host` release of versions.json, so a Sentinel fix
+        // needs no Coolify release, and AutoUpgradeSentinelJob rolls it out to every cluster. This image is the fallback
+        // when versions.json cannot be read. Set SENTINEL_HOST_IMAGE with a digest (and SENTINEL_HOST_VERSION to the
+        // version that its binary reports) to pin one image and ignore versions.json.
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.1.11'),
         'host_version' => env('SENTINEL_HOST_VERSION', '1.1.11'),
         // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
         'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),

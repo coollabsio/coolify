@@ -23,7 +23,8 @@ class UpgradeClusterSentinelJob implements ShouldBeUnique, ShouldQueue
 
     public int $uniqueFor = 21600;
 
-    public function __construct(public int $clusterId, public int $userId) {}
+    /** A null user is the automatic upgrade (AutoUpgradeSentinelJob). */
+    public function __construct(public int $clusterId, public ?int $userId = null) {}
 
     public function uniqueId(): string
     {
@@ -33,7 +34,7 @@ class UpgradeClusterSentinelJob implements ShouldBeUnique, ShouldQueue
     public function handle(): void
     {
         $cluster = NodeCluster::query()->findOrFail($this->clusterId);
-        $user = User::query()->findOrFail($this->userId);
+        $user = $this->userId === null ? null : User::query()->findOrFail($this->userId);
         UpgradeSentinel::make()->upgradeCluster($cluster, $user);
     }
 

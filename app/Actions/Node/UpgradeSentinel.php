@@ -192,10 +192,11 @@ class UpgradeSentinel
     /**
      * Upgrades the cluster's Nodes one at a time and stops at the first failure. A Node starts only after
      * the previous one reconnected with its capabilities, so at most one Node runs without Sentinel.
+     * Without a user, the automatic upgrade runs it (AutoUpgradeSentinelJob), so no permission check applies.
      *
      * @return array{status: string, version: ?string, nodes: list<array{uuid: string, name: string, previous_version: ?string, operation_id: ?int}>, failed_node_name?: string, error?: string, finished_at?: string}
      */
-    public function upgradeCluster(NodeCluster $cluster, User $user): array
+    public function upgradeCluster(NodeCluster $cluster, ?User $user = null): array
     {
         $key = self::clusterUpgradeCacheKey($cluster->id);
         $release = FetchLatestSentinelRelease::run();
@@ -205,13 +206,13 @@ class UpgradeSentinel
 
         if ($release === null) {
             $run = [...$run, 'status' => 'failed', 'error' => 'No valid Sentinel release is available. Try again later.'];
-        } elseif (! $user->can('update', $cluster)) {
+        } elseif ($user !== null && ! $user->can('update', $cluster)) {
             $run = [...$run, 'status' => 'failed', 'error' => 'You are not allowed to upgrade Sentinel in this cluster.'];
         }
 
         foreach ($run['status'] === 'running' ? $nodes : [] as $index => $node) {
             try {
-                if (! $user->can('manageSentinel', $node)) {
+                if ($user !== null && ! $user->can('manageSentinel', $node)) {
                     throw new RuntimeException('You are not allowed to upgrade Sentinel on this server.');
                 }
                 if (! $node->hasRecentFluxHeartbeat()) {

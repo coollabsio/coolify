@@ -4,6 +4,7 @@ namespace App\Console;
 
 use App\Actions\Node\CleanupOperations;
 use App\Jobs\ApiTokenExpirationWarningJob;
+use App\Jobs\AutoUpgradeSentinelJob;
 use App\Jobs\CheckForUpdatesJob;
 use App\Jobs\CheckHelperImageJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
@@ -102,6 +103,11 @@ class Kernel extends ConsoleKernel
             ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new RemoveClosedNodePreviewsJob)
             ->daily()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // Host Sentinel follows the sentinel-host release of versions.json (the CDN), like the v4 Sentinel.
+        $this->scheduleInstance->job(new AutoUpgradeSentinelJob)
+            ->hourly()
             ->onOneServer()
             ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new InspectNodeClusterNetworksJob)
