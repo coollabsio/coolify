@@ -396,7 +396,6 @@ tests/Feature/DatabaseUpdateApiTest.php::PATCH changes the Redis password
 tests/Feature/DatabaseUpdateApiTest.php::PATCH rejects an instant_deploy value that is not a boolean
 tests/Feature/DatabaseUpdateApiTest.php::PATCH with instant_deploy restarts the database after the update
 tests/Feature/DatabaseUpdateApiTest.php::PATCH without instant_deploy does not restart the database
-tests/Feature/DeploymentByUuidApiTest.php::`GET /api/v1/deployments/{uuid}` → returns deployment when uuid is valid and belongs to team
 tests/Feature/DeploymentEmailCommitDetailsTest.php::it keeps the email working when a commit message has invalid utf-8 bytes
 tests/Feature/DockerCleanupJobTest.php::it broadcasts DockerCleanupDone without the cleanup log so large logs fit the Reverb message size
 tests/Feature/DockerImagePreviewDeploymentApiTest.php::a deploy-only token cannot open or retag a docker image preview but can redeploy it
