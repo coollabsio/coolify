@@ -100,7 +100,7 @@ test('saving the developer view again does not add rows', function () {
         ->set('variables', "JOB_ATTEMPTS=4\nJOB_BACKOFF_DELAY=1000")
         ->call('submit');
 
-    expect($this->application->environment_variables()->whereIn('key', ['JOB_ATTEMPTS', 'JOB_BACKOFF_DELAY'])->pluck('value', 'key')->all())
+    expect($this->application->environment_variables()->whereIn('key', ['JOB_ATTEMPTS', 'JOB_BACKOFF_DELAY'])->orderBy('key')->pluck('value', 'key')->all())
         ->toBe(['JOB_ATTEMPTS' => '4', 'JOB_BACKOFF_DELAY' => '1000'])
         ->and($this->application->environment_variables()->whereIn('key', ['JOB_ATTEMPTS', 'JOB_BACKOFF_DELAY'])->count())->toBe(2);
 });

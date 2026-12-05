@@ -105,6 +105,7 @@ it('does not dispatch ServerCheckJob for build servers and Swarm workers', funct
 
 it('dispatches ServerCheckJob for a deployment server when Sentinel is out of sync', function () {
     Queue::fake();
+    $this->server->forceFill(['sentinel_updated_at' => now()->subHour()])->save();
 
     (new ServerManagerJob)->handle();
 

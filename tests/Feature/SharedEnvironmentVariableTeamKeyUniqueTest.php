@@ -8,6 +8,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Log;
 
 uses(RefreshDatabase::class);
@@ -102,7 +103,7 @@ test('the migration does not cut a multibyte character of a long key', function 
 test('the migration can run again when the index exists already', function () {
     teamKeyUniqueMigration()->up();
 
-    expect(DB::table('sqlite_master')->where('name', 'shared_environment_variables_team_key_unique')->count())->toBe(1);
+    expect(Schema::hasIndex('shared_environment_variables', 'shared_environment_variables_team_key_unique', 'unique'))->toBeTrue();
 });
 
 test('the migration logs a failed index and keeps the renames instead of stopping later migrations', function () {
