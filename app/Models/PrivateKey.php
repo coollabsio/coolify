@@ -405,8 +405,9 @@ class PrivateKey extends BaseModel
             }
         }
 
-        // Check if directory is writable by attempting a test file
-        $testFilename = '.test_write_'.uniqid();
+        // Check if directory is writable by attempting a test file. uniqid() repeats across processes,
+        // so a random name keeps one process from deleting the test file of another.
+        $testFilename = '.test_write_'.bin2hex(random_bytes(16));
         $testSuccess = $disk->put($testFilename, 'test');
 
         if (! $testSuccess) {
