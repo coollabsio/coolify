@@ -437,14 +437,54 @@ operations:
       token_write: 403
       token_delete: 403
       token_scoped_staging: 404
-  # Database start, stop, and restart need the write level (as in the UI), not only deploy.
+  # Database start, stop, and restart need the deploy level. Flush needs write.
+  # Allowed: the fixture database runs, so start stops after authorization (400).
+  - operation: POST /api/v1/databases/{database}/start
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
   - operation: POST /api/v1/databases/{database}/stop
     expect:
       owner: allow
       admin: allow
       member: 403
       grant_env_root: allow
-      grant_env_deploy: 403
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/databases/{database}/restart
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
       grant_env_delete: 403
       grant_project_write: 403
       grant_app_root: 404
@@ -766,3 +806,13 @@ operations:
       owner: allow
       member: allow
       other_team: allow
+  # The database actions get their record from the database page; the page row covers other teams.
+  - operation: ui database.stop
+    effect: the database stops
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
