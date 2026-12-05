@@ -159,7 +159,8 @@ AWK;
 
     /**
      * All edits share a lock in the remote SSH home, also when server records use different aliases or keys.
-     * mkdir is atomic and available on supported hosts without requiring flock.
+     * The shell creates the lock file with noclobber (O_EXCL), which is atomic without flock. mkdir is not a
+     * lock: concurrent calls of the uutils mkdir (Ubuntu 26.04) for one path can all succeed.
      */
     private static function runLocked(Server $server, array $commands): void
     {
@@ -168,14 +169,15 @@ AWK;
             'lock="$HOME/.ssh/.coolify-authorized-keys.lock"',
             'attempt=0',
             // A lock older than 10 minutes is left from an edit that crashed. Edits take a few seconds.
-            'find "$lock" -maxdepth 0 -type d -mmin +10 -exec rmdir {} \\; 2>/dev/null || true',
-            'until mkdir "$lock" 2>/dev/null; do',
+            // Older versions used a lock directory, so remove both kinds.
+            'find "$lock" -maxdepth 0 -mmin +10 -exec rm -rf {} \\; 2>/dev/null || true',
+            'until (set -C; : > "$lock") 2>/dev/null; do',
             'attempt=$((attempt + 1))',
             'if [ "$attempt" -ge 30 ]; then echo "Another authorized_keys edit is running; try again later." >&2; exit 1; fi',
             'sleep 1',
             'done',
             'tmp=""',
-            "trap '[ -z \"\$tmp\" ] || rm -f \"\$tmp\" \"\$tmp.lines\"; rmdir \"\$lock\"' EXIT",
+            "trap '[ -z \"\$tmp\" ] || rm -f \"\$tmp\" \"\$tmp.lines\"; rm -f \"\$lock\"' EXIT",
             "trap 'exit 1' HUP INT TERM",
             ...$commands,
         ], $server, no_sudo: true);
