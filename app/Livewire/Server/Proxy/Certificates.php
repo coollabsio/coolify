@@ -7,10 +7,12 @@ use App\Actions\Proxy\DeleteTraefikCertificate;
 use App\Actions\Proxy\GetTraefikCertificates;
 use App\Actions\Proxy\ListTraefikAcmeBackups;
 use App\Actions\Proxy\RestoreTraefikAcmeBackup;
+use App\Jobs\RenewTraefikCertificatesJob;
 use App\Jobs\RestartProxyJob;
 use App\Models\Server;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
@@ -147,6 +149,37 @@ class Certificates extends Component
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
+    }
+
+    public function renewAsP384(string $password = ''): void
+    {
+        try {
+            $this->authorize('manageProxy', $this->server);
+            $certificates = self::renewableAsP384(GetTraefikCertificates::run($this->server));
+            if ($certificates->isEmpty()) {
+                $this->dispatch('info', 'All certificates use P-384.');
+
+                return;
+            }
+
+            RenewTraefikCertificatesJob::dispatch($this->server, $certificates->pluck('id')->all());
+            auditLog('ui.proxy.certificates_renewed', [
+                'team_id' => $this->server->team_id,
+                'server_uuid' => $this->server->uuid,
+                'server_name' => $this->server->name,
+                'domains' => $certificates->pluck('main_domain')->all(),
+            ]);
+            $this->dispatch('success', 'The proxy restarts and requests P-384 certificates. Refresh this page in a few minutes.');
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    public static function renewableAsP384(array $certificates): Collection
+    {
+        return collect($certificates)->filter(fn (array $certificate) => $certificate['resolver'] === 'letsencrypt'
+            && $certificate['in_use'] !== false
+            && $certificate['key_type'] !== 'ECDSA P-384');
     }
 
     /** @param array<int, array{main_domain: string, resolver: string}> $certificates */

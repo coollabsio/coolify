@@ -766,6 +766,15 @@ function generateSSHKey(string $type = 'ed25519')
             'private' => $key->toString('OpenSSH'),
             'public' => $key->getPublicKey()->toString('OpenSSH', ['comment' => 'coolify-generated-ssh-key']),
         ];
+    } elseif ($type === 'mldsa44-ed25519') {
+        $path = tempnam(sys_get_temp_dir(), 'ssh-key-');
+        unlink($path);
+        Process::run(['ssh-keygen', '-q', '-t', $type, '-N', '', '-C', 'coolify-generated-ssh-key', '-f', $path])->throw();
+        $keyPair = ['private' => file_get_contents($path), 'public' => trim(file_get_contents("{$path}.pub"))];
+        unlink($path);
+        unlink("{$path}.pub");
+
+        return $keyPair;
     }
     throw new Exception('Invalid key type');
 }

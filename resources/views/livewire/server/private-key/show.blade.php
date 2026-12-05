@@ -30,7 +30,7 @@
                                     <x-reicon name="chevron-down" class="size-3 opacity-55" />
                                 </x-forms.button>
                                 <div x-show="open" x-cloak x-transition.origin.top.right role="menu"
-                                    class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                                    class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
                                     <button type="button" class="listbox-option justify-start! gap-2.5!"
                                         wire:click="generatePrivateKey('ed25519')" @click="open = false"
                                         role="menuitem">
@@ -42,6 +42,13 @@
                                         role="menuitem">
                                         <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                                         Generate RSA
+                                    </button>
+                                    <button type="button" class="listbox-option justify-start! gap-2.5!"
+                                        wire:click="generatePrivateKey('mldsa44-ed25519')" @click="open = false"
+                                        role="menuitem">
+                                        <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
+                                        Generate ML-DSA
+                                        <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
                                     </button>
                                     <x-modal-input title="Add Private Key Manually">
                                         <x-slot:content>
