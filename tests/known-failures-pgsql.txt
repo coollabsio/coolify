@@ -4,6 +4,8 @@
 # Regenerate with: scripts/test-ratchet --update --list tests/known-failures-pgsql.txt --junit <junit.xml of a run with -c phpunit.pgsql.xml>
 # Flaky on PostgreSQL: failed in 1 of 2 CI runs, cause not found.
 [flaky] tests/Feature/ApplicationConfigurationChangedTest.php::it compares with the deployment snapshot once an application without one is deployed again
+# Flaky on PostgreSQL in the parallel run only: passes alone and with the Golden suite (8 of 8 local runs).
+[flaky] tests/Golden/DatabasesGoldenTest.php::it sends the recorded commands and files to the server with data set "dataset "keydb-ssl""
 tests/Feature/Api/DestinationsApiTest.php::`POST /api/v1/servers/{server_uuid}/destinations` → returns conflict when the database unique constraint wins a create race
 tests/Feature/AuditEventsTest.php::audit persistence failures do not fail the action
 tests/Feature/AuditEventsTest.php::auditable model mutations succeed when audit persistence fails
