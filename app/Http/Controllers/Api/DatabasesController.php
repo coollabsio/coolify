@@ -703,7 +703,7 @@ class DatabasesController extends Controller
 
         if ($instantDeploy) {
             abort_unless($request->user()->tokenCan('deploy') || $request->user()->tokenCan('root'), 403, 'Missing required permissions: deploy');
-            $this->authorize('manage', $database);
+            $this->authorize('deploy', $database);
         }
 
         if ($redactAllEnvValuesInLogs !== null || $includeCoolifyDefaultVariables !== null) {
@@ -3589,7 +3589,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('manage', $database);
+        $this->authorize('deploy', $database);
 
         if (str($database->status)->contains('running')) {
             return response()->json(['message' => 'Database is already running.'], 400);
@@ -3693,7 +3693,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('manage', $database);
+        $this->authorize('deploy', $database);
 
         if (str($database->status)->contains('stopped') || str($database->status)->contains('exited')) {
             return response()->json(['message' => 'Database is already stopped.'], 400);
@@ -3791,7 +3791,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('manage', $database);
+        $this->authorize('deploy', $database);
 
         $prerequisiteError = StartDatabase::prerequisiteError($database);
         if ($prerequisiteError !== null) {
