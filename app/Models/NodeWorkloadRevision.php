@@ -14,12 +14,13 @@ class NodeWorkloadRevision extends BaseModel
 
     protected $guarded = [];
 
-    protected $hidden = ['environment', 'secrets', 'file_contents'];
+    /** The configuration is encrypted too: a stack service command can hold interpolated secrets. */
+    protected $hidden = ['configuration', 'environment', 'secrets', 'file_contents'];
 
     protected function casts(): array
     {
         return [
-            'configuration' => 'array',
+            'configuration' => 'encrypted:array',
             'environment' => 'encrypted:array',
             'secrets' => 'encrypted:array',
             'file_contents' => 'encrypted:array',

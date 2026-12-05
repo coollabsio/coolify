@@ -20,6 +20,9 @@ class NotifyNodeReachability
 
     public const GRACE_PERIOD_SECONDS = 180;
 
+    /** About how long after its last heartbeat a Node counts as offline and the team gets the unreachable notification. */
+    public const OFFLINE_AFTER_SECONDS = Node::FLUX_HEARTBEAT_WINDOW_SECONDS + self::GRACE_PERIOD_SECONDS;
+
     /**
      * Offline for applications and recovery moves (decision 0014): the team got the unreachable
      * notification after the grace period, and Sentinel still sends no heartbeat.

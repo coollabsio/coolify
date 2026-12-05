@@ -14,6 +14,7 @@ use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CleanupStaleMultiplexedConnections;
 use App\Jobs\CleanupUnusedSshKeys;
 use App\Jobs\DeleteExpiredNodeVolumeCopiesJob;
+use App\Jobs\DeployNodeStackJob;
 use App\Jobs\DistributeFluxTrustBundleJob;
 use App\Jobs\InspectNodeClusterNetworksJob;
 use App\Jobs\NotifyNodeHealthJob;
@@ -90,6 +91,12 @@ class Kernel extends ConsoleKernel
             ->onOneServer()
             ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new RecoverStaleNodeOperationsJob)
+            ->everyFiveMinutes()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // A push stored during a stack deploy whose deferred deploy a dead worker lost.
+        $this->scheduleInstance->call(fn () => DeployNodeStackJob::deployPendingCommits())
+            ->name('nodes:deploy-pending-stack-commits')
             ->everyFiveMinutes()
             ->onOneServer()
             ->when(fn () => nodesInUse());

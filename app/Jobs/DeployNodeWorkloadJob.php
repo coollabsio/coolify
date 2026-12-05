@@ -21,6 +21,7 @@ use App\Models\NodeOperation;
 use App\Models\NodeWorkloadSetEntry;
 use App\Support\NodeOperationHeartbeat;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
@@ -61,10 +62,19 @@ class DeployNodeWorkloadJob implements ShouldQueue
         $this->queuedAttemptCount = (int) NodeOperation::query()->whereKey($operationId)->value('attempt_count');
     }
 
+    /** Stale operation recovery leaves the operation alone while this job waits in the queue. */
+    protected static function newPendingDispatch($job): PendingDispatch
+    {
+        NodeOperationHeartbeat::queued($job->operationId);
+
+        return new PendingDispatch($job);
+    }
+
     public function handle(): void
     {
         $operation = NodeOperation::query()->with(['node', 'workload', 'revision'])->findOrFail($this->operationId);
-        if ($operation->status->isFinal()) {
+        // A higher count: another job (a replay queued while this one waited) dispatched the operation already.
+        if ($operation->status->isFinal() || ($this->queuedAttemptCount !== null && $operation->attempt_count > $this->queuedAttemptCount)) {
             return;
         }
         $this->heartbeat();

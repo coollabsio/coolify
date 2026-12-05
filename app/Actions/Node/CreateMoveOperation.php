@@ -3,9 +3,11 @@
 namespace App\Actions\Node;
 
 use App\Actions\Node\Build\FetchNodeImage;
+use App\Enums\NodeVolumeCopyState;
 use App\Models\Node;
 use App\Models\NodeOperation;
 use App\Models\NodeVolume;
+use App\Models\NodeVolumeCopy;
 use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadRevision;
 use App\Models\User;
@@ -167,6 +169,20 @@ class CreateMoveOperation
         }
         if (blank($target->wireguard_ip)) {
             throw new RuntimeException("Server {$target->name} has no mesh address yet. Wait until the cluster network is ready.");
+        }
+        // The copy reuses the data on the target and deletes what the source does not have. A retained
+        // source copy of an earlier move may be reused, but the data of a failed move may hold writes that exist nowhere else.
+        $kept = NodeVolumeCopy::query()
+            ->whereIn('node_volume_id', $volumes->modelKeys())
+            ->where('node_id', $target->id)
+            ->whereNull('podman_name')
+            ->where('state', NodeVolumeCopyState::RETAINED)
+            ->where('kept_from_failed_move', true)
+            ->with('volume')
+            ->first();
+        if ($kept !== null) {
+            throw new RuntimeException("Server {$target->name} has a retained copy of the volume {$kept->volume->name} from a failed move, which may contain writes made there. "
+                ."A move to {$target->name} would overwrite it. Save the data that you need from it, then delete the copy in Storage > Retained copies.");
         }
 
         return $volumes;

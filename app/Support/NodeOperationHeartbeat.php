@@ -11,11 +11,21 @@ use Illuminate\Support\Facades\Cache;
  * as a pre-deployment command, the worker promises its next beat within `$busySeconds`, and
  * recovery skips the operation until then. A worker that runs another job inline, like a move that
  * deploys its target, beats for its own operation too.
+ *
+ * A job that waits in the queue cannot beat. Its dispatch calls queued(), so recovery neither
+ * times out nor replays the operation until the worker starts and beats.
  */
 class NodeOperationHeartbeat
 {
     /** Fewest seconds between two writes of a poll loop. */
     private const INTERVAL_SECONDS = 30;
+
+    /**
+     * Longest wait in the queue that recovery allows: the longest job, a stateful move, can hold a
+     * worker this long. After it, recovery treats the job as lost; the job then finds its operation
+     * closed or dispatched again and exits.
+     */
+    public const QUEUE_WAIT_SECONDS = 21600;
 
     /** @var array<int, int> The time of the last write, by operation ID. */
     private static array $lastBeat = [];
@@ -41,6 +51,13 @@ class NodeOperationHeartbeat
                 Cache::forget(self::key($id));
             }
         }
+    }
+
+    /** A job for the operation was queued. The first beat of its worker ends the promise. */
+    public static function queued(int $operationId): void
+    {
+        unset(self::$lastBeat[$operationId]);
+        Cache::put(self::key($operationId), true, now()->addSeconds(self::QUEUE_WAIT_SECONDS));
     }
 
     public static function isBusy(int $operationId): bool

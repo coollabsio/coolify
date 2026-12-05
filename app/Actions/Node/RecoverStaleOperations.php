@@ -66,7 +66,7 @@ class RecoverStaleOperations
             ->with(['node', 'revision'])
             ->chunkById(100, function ($operations) use (&$recovered): void {
                 foreach ($operations as $operation) {
-                    // The worker blocks on a long call and promised its next heartbeat.
+                    // The worker blocks on a long call and promised its next heartbeat, or its job still waits in the queue.
                     if (NodeOperationHeartbeat::isBusy($operation->id)) {
                         continue;
                     }

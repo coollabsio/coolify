@@ -50,6 +50,12 @@ class NodeCluster extends BaseModel
     /** Basic auth, the IP allow list, headers, and compression of a route (decision 0031). */
     public const INGRESS_ROUTE_OPTIONS_CAPABILITY = 'ingress.route_options.v1';
 
+    /** About how long after a Node stops reporting automatic failover starts: offline time plus the failover delay. */
+    public function failoverAfterSeconds(): int
+    {
+        return NotifyNodeReachability::OFFLINE_AFTER_SECONDS + (int) $this->failover_delay_seconds;
+    }
+
     protected function casts(): array
     {
         return [

@@ -2,11 +2,13 @@
 
 namespace App\Notifications\Node;
 
+use App\Actions\Node\NotifyNodeReachability;
 use App\Models\Node;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Carbon\CarbonInterval;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class Unreachable extends CustomEmailNotification
@@ -101,7 +103,8 @@ class Unreachable extends CustomEmailNotification
 
     private function description(): string
     {
-        $description = "Cluster server '{$this->node->name}' has not reported to Coolify for more than 3 minutes. Check that the machine and the Sentinel service are running.";
+        $offline = CarbonInterval::seconds(NotifyNodeReachability::OFFLINE_AFTER_SECONDS)->cascade()->forHumans();
+        $description = "Cluster server '{$this->node->name}' has not reported to Coolify for about {$offline}. Check that the machine and the Sentinel service are running.";
         if ($this->applications !== []) {
             $names = array_column(array_slice($this->applications, 0, 10), 'name');
             $more = count($this->applications) - count($names);
@@ -130,8 +133,9 @@ class Unreachable extends CustomEmailNotification
             return 'Automatic failover is off for this cluster, so Coolify does not move them.';
         }
         $seconds = $cluster->failover_delay_seconds;
+        $total = CarbonInterval::seconds($cluster->failoverAfterSeconds())->cascade()->forHumans();
 
-        return "If the server stays offline for {$seconds} more seconds and no other server reaches it, Coolify moves the applications with automatic failover and without volume data to other servers, and sends a second notification. Databases and applications with volume data stay.";
+        return "If the server stays offline for {$seconds} more seconds (about {$total} after it stopped reporting) and no other server reaches it, Coolify moves the applications with automatic failover and without volume data to other servers, and sends a second notification. Databases and applications with volume data stay.";
     }
 
     private function url(): string

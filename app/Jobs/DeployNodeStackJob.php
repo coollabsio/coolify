@@ -332,6 +332,19 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
+     * The scheduled safety net of deployPendingCommit(): a worker that died after a deploy ended
+     * and before its deferred call leaves the stored commit of an idle stack.
+     */
+    public static function deployPendingCommits(): void
+    {
+        NodeStack::query()->withoutGlobalScopes()
+            ->whereNotNull('pending_commit_sha')
+            ->where(fn ($query) => $query->whereNull('deploy_status')->orWhereNotIn('deploy_status', ['queued', 'deploying']))
+            ->pluck('id')
+            ->each(fn (int $stackId) => self::deployPendingCommit($stackId));
+    }
+
+    /**
      * Queues the deploy of the commit that a push stored while a deploy of the stack was queued
      * or running. Each deploy calls it when it ends, after it released the unique lock; a webhook
      * calls it after it stored a commit. When another job holds the lock, that job calls it when

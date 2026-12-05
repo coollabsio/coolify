@@ -31,6 +31,9 @@ class Node extends BaseModel
 
     protected $hidden = ['sentinel_token'];
 
+    /** A Flux heartbeat older than this does not count as recent (hasRecentFluxHeartbeat()). */
+    public const FLUX_HEARTBEAT_WINDOW_SECONDS = 120;
+
     protected static function booted(): void
     {
         // Development only: keep the DEV_SEED_IP:80 forward of scripts/dev on the current ingress Node.
@@ -308,7 +311,7 @@ class Node extends BaseModel
         }
 
         try {
-            return Carbon::parse($heartbeat)->isAfter(now()->subMinutes(2));
+            return Carbon::parse($heartbeat)->isAfter(now()->subSeconds(self::FLUX_HEARTBEAT_WINDOW_SECONDS));
         } catch (\Throwable) {
             return false;
         }

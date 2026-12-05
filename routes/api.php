@@ -175,9 +175,10 @@ Route::group([
     Route::post('/deployments/{uuid}/cancel', [DeployController::class, 'cancel_deployment'])->middleware(['api.ability:deploy']);
     Route::get('/deployments/applications/{uuid}', [DeployController::class, 'get_application_deployments'])->middleware(['api.ability:read']);
     // Cluster resources (decision 0029). They do not exist while Nodes are off and no Node exists.
+    // Routes that add a cluster, Node, workload, preview, or volume also use `nodes.enabled:create`, like the UI.
     Route::middleware('nodes.enabled')->group(function () {
         Route::get('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'index'])->middleware(['api.ability:read']);
-        Route::post('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'deploy'])->middleware(['api.ability:deploy']);
+        Route::post('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'deploy'])->middleware(['api.ability:deploy', 'nodes.enabled:create']);
         Route::patch('/cluster-applications/{uuid}/domains', [ClusterApplicationSettingsController::class, 'domains'])->middleware(['api.ability:write']);
         Route::patch('/cluster-applications/{uuid}/resources', [ClusterApplicationSettingsController::class, 'resources'])->middleware(['api.ability:write']);
         Route::get('/cluster-applications/{uuid}/ports', [ClusterApplicationSettingsController::class, 'ports'])->middleware(['api.ability:read']);
@@ -187,11 +188,11 @@ Route::group([
         Route::get('/cluster-applications/{uuid}/logs', [ClusterApplicationSettingsController::class, 'logs'])->middleware(['api.ability:read:sensitive']);
         Route::get('/cluster-applications', [ClusterApplicationsController::class, 'index'])->middleware(['api.ability:read']);
         Route::get('/cluster-applications/{uuid}', [ClusterApplicationsController::class, 'show'])->middleware(['api.ability:read']);
-        Route::post('/cluster-applications/docker-image', [ClusterApplicationsController::class, 'createDockerImage'])->middleware(['api.ability:write']);
-        Route::post('/cluster-applications/public', [ClusterApplicationsController::class, 'createPublic'])->middleware(['api.ability:write']);
-        Route::post('/cluster-applications/private-github-app', [ClusterApplicationsController::class, 'createPrivateGithubApp'])->middleware(['api.ability:write']);
-        Route::post('/cluster-applications/private-deploy-key', [ClusterApplicationsController::class, 'createPrivateDeployKey'])->middleware(['api.ability:write']);
-        Route::post('/cluster-applications/dockerfile', [ClusterApplicationsController::class, 'createDockerfile'])->middleware(['api.ability:write']);
+        Route::post('/cluster-applications/docker-image', [ClusterApplicationsController::class, 'createDockerImage'])->middleware(['api.ability:write', 'nodes.enabled:create']);
+        Route::post('/cluster-applications/public', [ClusterApplicationsController::class, 'createPublic'])->middleware(['api.ability:write', 'nodes.enabled:create']);
+        Route::post('/cluster-applications/private-github-app', [ClusterApplicationsController::class, 'createPrivateGithubApp'])->middleware(['api.ability:write', 'nodes.enabled:create']);
+        Route::post('/cluster-applications/private-deploy-key', [ClusterApplicationsController::class, 'createPrivateDeployKey'])->middleware(['api.ability:write', 'nodes.enabled:create']);
+        Route::post('/cluster-applications/dockerfile', [ClusterApplicationsController::class, 'createDockerfile'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::patch('/cluster-applications/{uuid}', [ClusterApplicationsController::class, 'update'])->middleware(['api.ability:write']);
         Route::delete('/cluster-applications/{uuid}', [ClusterApplicationsController::class, 'destroy'])->middleware(['api.ability:delete']);
         Route::post('/cluster-applications/{uuid}/deploy', [ClusterApplicationsController::class, 'deploy'])->middleware(['api.ability:deploy']);
@@ -204,7 +205,7 @@ Route::group([
         Route::get('/cluster-databases/{uuid}', [ClusterDatabasesController::class, 'show'])->middleware(['api.ability:read']);
         Route::post('/cluster-databases/{engine}', [ClusterDatabasesController::class, 'store'])
             ->whereIn('engine', ['postgresql', 'mysql', 'mariadb', 'mongodb', 'redis', 'keydb', 'dragonfly', 'clickhouse'])
-            ->middleware(['api.ability:write']);
+            ->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::patch('/cluster-databases/{uuid}', [ClusterDatabasesController::class, 'update'])->middleware(['api.ability:write']);
         Route::delete('/cluster-databases/{uuid}', [ClusterDatabasesController::class, 'destroy'])->middleware(['api.ability:delete']);
         Route::post('/cluster-databases/{uuid}/start', [ClusterDatabasesController::class, 'start'])->middleware(['api.ability:deploy']);
@@ -266,7 +267,7 @@ Route::group([
             ->middleware(['api.ability:delete']);
         foreach (['cluster-applications' => 'application', 'cluster-databases' => 'database', 'cluster-stacks' => 'stack'] as $clusterPrefix => $clusterKind) {
             Route::get("/{$clusterPrefix}/{uuid}/volumes", [ClusterVolumesController::class, 'listVolumes'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
-            Route::post("/{$clusterPrefix}/{uuid}/volumes", [ClusterVolumesController::class, 'createVolume'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
+            Route::post("/{$clusterPrefix}/{uuid}/volumes", [ClusterVolumesController::class, 'createVolume'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write', 'nodes.enabled:create']);
             Route::patch("/{$clusterPrefix}/{uuid}/volumes/{volume_uuid}", [ClusterVolumesController::class, 'updateVolume'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
             Route::delete("/{$clusterPrefix}/{uuid}/volumes/{volume_uuid}", [ClusterVolumesController::class, 'deleteVolume'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:delete']);
             Route::get("/{$clusterPrefix}/{uuid}/volume-backups", [ClusterVolumesController::class, 'listBackups'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
@@ -285,8 +286,8 @@ Route::group([
         Route::get('/cluster-stacks', [ClusterStacksController::class, 'index'])->middleware(['api.ability:read']);
         Route::get('/cluster-stacks/{uuid}', [ClusterStacksController::class, 'show'])->middleware(['api.ability:read']);
         Route::get('/cluster-stacks/{uuid}/services', [ClusterStacksController::class, 'services'])->middleware(['api.ability:read']);
-        Route::post('/cluster-stacks/template', [ClusterStacksController::class, 'createTemplate'])->middleware(['api.ability:write']);
-        Route::post('/cluster-stacks/git', [ClusterStacksController::class, 'createGit'])->middleware(['api.ability:write']);
+        Route::post('/cluster-stacks/template', [ClusterStacksController::class, 'createTemplate'])->middleware(['api.ability:write', 'nodes.enabled:create']);
+        Route::post('/cluster-stacks/git', [ClusterStacksController::class, 'createGit'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::patch('/cluster-stacks/{uuid}', [ClusterStacksController::class, 'update'])->middleware(['api.ability:write']);
         Route::delete('/cluster-stacks/{uuid}', [ClusterStacksController::class, 'destroy'])->middleware(['api.ability:delete']);
         Route::get('/cluster-stacks/{uuid}/deployments', [ClusterStacksController::class, 'deployments'])->middleware(['api.ability:read']);

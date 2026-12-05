@@ -15,6 +15,7 @@ class NodeVolumeCopy extends BaseModel
         return [
             'state' => NodeVolumeCopyState::class,
             'delete_after' => 'datetime',
+            'kept_from_failed_move' => 'boolean',
         ];
     }
 

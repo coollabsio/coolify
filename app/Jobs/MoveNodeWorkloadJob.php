@@ -28,7 +28,9 @@ use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadRevision;
 use App\Models\User;
 use App\Support\NodeImages;
+use App\Support\NodeOperationHeartbeat;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\SerializesModels;
@@ -108,12 +110,22 @@ class MoveNodeWorkloadJob implements ShouldQueue
         }
     }
 
+    /** Stale operation recovery leaves the move alone while this job waits in the queue. */
+    protected static function newPendingDispatch($job): PendingDispatch
+    {
+        NodeOperationHeartbeat::queued($job->operationId);
+
+        return new PendingDispatch($job);
+    }
+
     public function handle(): void
     {
         $operation = NodeOperation::query()->with(['node', 'workload', 'revision'])->findOrFail($this->operationId);
         if ($operation->status->isFinal()) {
             return;
         }
+        // Ends the promise of queued(): from now on the move beats or touches its operation while it works.
+        NodeOperationHeartbeat::beat([$operation->id]);
 
         $deadline = now()->addSeconds($this->timeout - self::REMOVAL_RESERVE_SECONDS);
         try {
@@ -190,17 +202,10 @@ class MoveNodeWorkloadJob implements ShouldQueue
                 $deploymentOperation = $this->waitForDeployment($deployment['operation'], $deadline);
                 $deployments[$workload->id] = $deploymentOperation;
                 if ($deploymentOperation->status !== NodeOperationStatus::SUCCEEDED) {
-                    $verification = data_get($deploymentOperation->result, 'verification', []);
-                    $targetStarted = data_get($verification, 'state') === 'running' || data_get($verification, 'state') === 'exited';
+                    // Also when the container started but is not healthy (decision 0007, step 8): cleanUp() starts the
+                    // source again and keeps the target data, which the start may have written to, as a retained copy.
                     $name = $group->count() > 1 ? "The service {$workload->stack_service}" : 'The workload';
-                    if ($volumes->isEmpty() || ! $targetStarted) {
-                        throw new RuntimeException("{$name} did not become ready on the target server. The source remains active. ".($deploymentOperation->error ?? ''));
-                    }
-                    // The volumes are on the target and its container started: going back would lose its writes.
-                    self::checkpoint($operation, ['target_health' => [
-                        ...(array) (data_get($operation->refresh()->result, 'target_health') ?? []),
-                        $workload->uuid => data_get($verification, 'health') ?? 'not healthy',
-                    ]]);
+                    throw new RuntimeException("{$name} did not become ready on the target server. The source remains active. ".($deploymentOperation->error ?? ''));
                 }
             }
             $deploymentOperation = $deployments[$operation->workload->id];
@@ -543,7 +548,8 @@ class MoveNodeWorkloadJob implements ShouldQueue
         if ($target !== null && data_get($result, 'receive_started')) {
             $copies = NodeVolumeCopy::query()->whereIn('node_volume_id', $volumeIds)->whereNull('podman_name')->where('node_id', $target->id)->where('state', NodeVolumeCopyState::RECEIVING);
             if (self::targetStarted($operation, $target, $group)) {
-                $copies->update(['state' => NodeVolumeCopyState::RETAINED, 'delete_after' => now()->addDays(self::RETAIN_SOURCE_DAYS)]);
+                // Marked, so a later move to this server does not overwrite it (CreateMoveOperation::volumesToTransfer).
+                $copies->update(['state' => NodeVolumeCopyState::RETAINED, 'delete_after' => now()->addDays(self::RETAIN_SOURCE_DAYS), 'kept_from_failed_move' => true]);
                 $notes['target_volumes'] = 'retained';
             } else {
                 try {
@@ -601,9 +607,11 @@ class MoveNodeWorkloadJob implements ShouldQueue
             return '';
         }
         $kind = $operation->workload?->kindLabel() ?? 'application';
+        $targetName = Node::query()->where('uuid', data_get($operation->request, 'target_node_uuid'))->value('name');
         $retained = data_get($result, 'rollback.target_volumes') === 'retained'
-            ? ' The data on server '.(Node::query()->where('uuid', data_get($operation->request, 'target_node_uuid'))->value('name') ?? 'of the target')
+            ? ' The data on server '.($targetName ?? 'of the target')
                 .' may contain writes from the start there, so it is kept as a retained copy for '.self::RETAIN_SOURCE_DAYS.' days (Storage > Retained copies).'
+                .' Delete it there before you move the '.$kind.' to '.($targetName ?? 'that server').' again.'
             : '';
 
         return match (true) {

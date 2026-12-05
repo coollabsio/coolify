@@ -10,7 +10,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Cluster routes do not exist while Nodes are off in Settings > Advanced and no Node exists, like
  * the cluster pages. When Nodes exist, the routes stay so that owners can stop and delete them
  * (nodesInUse()). The `create` mode (`nodes.enabled:create`) needs Nodes on: it guards the routes
- * that add clusters or Nodes.
+ * that add clusters, Nodes, cluster workloads, previews, or volumes.
  */
 class EnsureNodesEnabled
 {
