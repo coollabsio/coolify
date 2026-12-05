@@ -4,6 +4,9 @@ name: Tests on PostgreSQL
 # runs on SQLite, which hides boolean, CHECK constraint and foreign key behavior.
 # The ratchet checks the run against tests/known-failures-pgsql.txt: it fails on a new failure
 # and on a listed test that passes.
+# The tests run in 2 shards on 2 runners (the Shard1 and Shard2 suites of phpunit.pgsql.xml), because one
+# 4-vCPU runner needs about 14 minutes for all of them. The last job checks the JUnit files of both shards
+# together and keeps the check name "PHP tests (PostgreSQL)".
 
 on:
   pull_request:
@@ -26,16 +29,11 @@ defaults:
 
 jobs:
   php:
-    name: PHP tests (PostgreSQL) ${{ matrix.db-host }} ${{ matrix.processes }}
-    # TEMPORARY speed experiment, removed before merge.
+    name: PHP tests (PostgreSQL) shard ${{ matrix.shard }} of 2
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { db-host: published-port, processes: 4 }
-          - { db-host: published-port, processes: 8 }
-          - { db-host: container-ip, processes: 4 }
-          - { db-host: container-ip, processes: 8 }
+        shard: [1, 2]
     permissions:
       contents: read
     runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
@@ -88,34 +86,69 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
 
-      - name: Run the Feature, Unit, and Golden tests on PostgreSQL and check them against the known failures
+      - name: Run one shard of the Feature, Unit, and Golden tests on PostgreSQL
         env:
-          JUNIT: ${{ runner.temp }}/junit-pgsql.xml
+          JUNIT: ${{ runner.temp }}/shard/junit.xml
+          SHARD: ${{ matrix.shard }}
           DB_HOST: 127.0.0.1
           DB_PORT: "5432"
           DB_USERNAME: postgres
           DB_PASSWORD: postgres
-          DB_HOST_MODE: ${{ matrix.db-host }}
-          PROCESSES: ${{ matrix.processes }}
-          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          mkdir -p "$(dirname "$JUNIT")"
           status=0
-          if [ "$DB_HOST_MODE" = container-ip ]; then
-            DB_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")
-            DB_PORT=5432
-            export DB_HOST DB_PORT
-          fi
-          echo "DB_HOST=$DB_HOST processes=$PROCESSES"
-          start=$(date +%s)
-          php artisan test -c phpunit.pgsql.xml --compact --parallel --processes="$PROCESSES" --testsuite=Feature,Unit,Golden --log-junit "$JUNIT" || status=$?
-          echo "test seconds=$(( $(date +%s) - start ))"
-          nproc
-          scripts/test-ratchet --list tests/known-failures-pgsql.txt --junit "$JUNIT" --exit-code "$status"
+          php artisan test -c phpunit.pgsql.xml --compact --parallel --testsuite="Shard$SHARD" --log-junit "$JUNIT" || status=$?
+          echo "$status" > "$(dirname "$JUNIT")/exit-code"
 
-      - name: Upload the JUnit report
+      - name: Upload the JUnit report of the shard
         if: ${{ always() }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: junit-php-pgsql-${{ matrix.db-host }}-${{ matrix.processes }}
-          path: ${{ runner.temp }}/junit-pgsql.xml
+          name: junit-php-pgsql-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard
           if-no-files-found: ignore
+
+  ratchet:
+    name: PHP tests (PostgreSQL)
+    needs: php
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.4, the version of the production image
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: "8.4"
+          coverage: none
+
+      - name: Download the JUnit reports of the shards
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: junit-php-pgsql-shard-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Check the tests of all shards against the known failures
+        env:
+          SHARDS: ${{ runner.temp }}/shards
+          SHARD_JOBS: ${{ needs.php.result }}
+        run: |
+          if [ "$SHARD_JOBS" != success ]; then
+            echo "A shard job failed before its tests finished."
+            exit 1
+          fi
+          status=0
+          junits=()
+          for shard in 1 2; do
+            dir="$SHARDS/junit-php-pgsql-shard-$shard"
+            junits+=(--junit "$dir/junit.xml")
+            code=$(cat "$dir/exit-code")
+            if [ "$code" -gt "$status" ]; then status=$code; fi
+          done
+          scripts/test-ratchet --list tests/known-failures-pgsql.txt "${junits[@]}" --exit-code "$status"
