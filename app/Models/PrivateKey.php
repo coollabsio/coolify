@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Server\AuthorizedKeys;
 use App\Helpers\SshMultiplexingHelper;
 use App\Traits\Auditable;
 use App\Traits\HasSafeStringAttribute;
@@ -62,6 +63,8 @@ class PrivateKey extends BaseModel
     public bool $allowLegacyKey = false;
 
     protected $appends = ['public_key'];
+
+    public const GENERATABLE_TYPES = ['ed25519', 'rsa', 'mldsa44-ed25519'];
 
     protected static function booted()
     {
@@ -154,6 +157,10 @@ class PrivateKey extends BaseModel
      */
     public static function validationError(?string $privateKey, bool $strict = true): ?string
     {
+        if (self::mldsaPublicKey($privateKey)) {
+            return null;
+        }
+
         try {
             $key = PublicKeyLoader::loadPrivateKey((string) $privateKey);
         } catch (\Throwable $e) {
@@ -218,7 +225,7 @@ class PrivateKey extends BaseModel
                     'public' => $key->getPublicKey()->toString('OpenSSH', ['comment' => 'coolify-generated-ssh-key']),
                 ];
             } else {
-                $keyPair = generateSSHKey($type === 'rsa' ? 'rsa' : 'ed25519');
+                $keyPair = generateSSHKey(in_array($type, self::GENERATABLE_TYPES, true) ? $type : 'ed25519');
             }
 
             return [
@@ -234,6 +241,10 @@ class PrivateKey extends BaseModel
 
     public static function extractPublicKeyFromPrivate($privateKey)
     {
+        if ($publicKey = self::mldsaPublicKey($privateKey)) {
+            return $publicKey;
+        }
+
         try {
             $key = PublicKeyLoader::load($privateKey);
 
@@ -412,8 +423,28 @@ class PrivateKey extends BaseModel
         return false;
     }
 
+    public function isPostQuantum(): bool
+    {
+        return self::mldsaPublicKey($this->private_key) !== null;
+    }
+
+    private static function mldsaPublicKey(?string $privateKey): ?string
+    {
+        $data = (string) base64_decode(preg_replace('/-----[^-]+-----|\s+/', '', (string) $privateKey));
+        if (strlen($data) < 43 || ! str_starts_with($data, "openssh-key-v1\0\0\0\0\4none\0\0\0\4none\0\0\0\0\0\0\0\1")) {
+            return null;
+        }
+        $publicKey = substr($data, 43, unpack('N', $data, 39)[1]);
+
+        return str_starts_with($publicKey, "\0\0\0\x13ssh-mldsa44-ed25519") ? 'ssh-mldsa44-ed25519 '.base64_encode($publicKey) : null;
+    }
+
     public static function generateFingerprint($privateKey)
     {
+        if ($publicKey = self::mldsaPublicKey($privateKey)) {
+            return AuthorizedKeys::fingerprint($publicKey);
+        }
+
         try {
             $key = PublicKeyLoader::load($privateKey);
 

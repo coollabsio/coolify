@@ -27,6 +27,9 @@
                                         @case('unreachable')
                                             <x-status-badge size="sm" label="Unreachable" type="error" />
                                         @break
+                                        @case('unsupported')
+                                            <x-status-badge size="sm" label="OpenSSH too old" type="warning" />
+                                        @break
                                         @case('skipped')
                                             <x-status-badge size="sm" label="Transferred" type="warning" />
                                         @break
@@ -55,8 +58,9 @@
                 @endif
                 @if ($hasServers && ! $isRunning && ! $newKey)
                     <x-forms.listbox id="keyType" label="New key type" :options="[
-                        ['value' => 'ed25519', 'label' => 'Ed25519', 'description' => 'Recommended.'],
-                        ['value' => 'rsa', 'label' => 'RSA 4096', 'description' => 'For hosts that do not accept Ed25519, for example FIPS hosts.'],
+                        ['value' => 'ed25519', 'label' => 'Ed25519', 'description' => 'Works on every server. Classical.'],
+                        ['value' => 'rsa', 'label' => 'RSA 4096', 'description' => 'For hosts that do not accept Ed25519, for example FIPS hosts. Classical.'],
+                        ['value' => 'mldsa44-ed25519', 'label' => 'ML-DSA-44 + Ed25519', 'description' => 'Post quantum hybrid. Servers need OpenSSH 10.6 or newer, other servers stay on the old key. macOS ssh, Termius, PuTTY, and GitHub cannot use it yet.'],
                     ]" />
                 @endif
                 @if (data_get($state, 'status') === 'failed')

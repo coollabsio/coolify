@@ -11,6 +11,23 @@
             x-init="$wire.loadTraefikCertificates()"
             helper="Review certificates stored in Traefik's acme.json file. Traefik renews every certificate in this file, also when no route uses its domain any more. Deleting an entry removes it from local ACME storage. It does not revoke the certificate at the certificate authority. If a route still uses the domain, Traefik requests a new certificate after the restart.">
             <x-slot:actions>
+                @php $renewableCertificates = \App\Livewire\Server\Proxy\Certificates::renewableAsP384($traefikCertificates); @endphp
+                @if ($renewableCertificates->isNotEmpty())
+                    @can('manageProxy', $server)
+                        <x-modal-confirmation title="Renew as P-384?"
+                            buttonTitle="Renew as P-384 ({{ $renewableCertificates->count() }})"
+                            submitAction="renewAsP384"
+                            :actions="[
+                                'Request P-384 certificates in the proxy configuration.',
+                                'Restart the proxy and request new certificates for '.$renewableCertificates->pluck('main_domain')->implode(', ').'.',
+                                'Restore the old certificate of a domain when Let\'s Encrypt does not issue a new one within 5 minutes, for example because of a rate limit.',
+                            ]"
+                            warningMessage="Until the new certificate of a domain arrives, usually within seconds, its visitors get an invalid certificate."
+                            step2ButtonText="Renew Certificates"
+                            :confirmWithPassword="false"
+                            :confirmWithText="false" />
+                    @endcan
+                @endif
                 @php $unusedCertificates = collect($traefikCertificates)->where('in_use', false); @endphp
                 @if ($unusedCertificates->isNotEmpty())
                     @can('update', $server)
@@ -52,6 +69,7 @@
                                         <th>Domain</th>
                                         <th>Resolver</th>
                                         <th>Alternative names</th>
+                                        <th>Key</th>
                                         <th>Expires</th>
                                         <th class="text-right">Actions</th>
                                     </tr>
@@ -90,6 +108,7 @@
                                                     <span class="text-neutral-500 dark:text-fg-dim">None</span>
                                                 @endif
                                             </td>
+                                            <td class="font-mono text-xs">{{ $certificate['key_type'] ?? 'Unknown' }}</td>
                                             <td>
                                                 {{ $certificate['expires_at'] ?? 'Unknown' }}
                                             </td>

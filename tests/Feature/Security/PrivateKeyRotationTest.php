@@ -186,6 +186,18 @@ it('keeps a server on the old key when the new key cannot log in', function () {
         ->and(rotationRemovedKeyOn($this->commands, '192.0.2.11', $this->newKey, 'grep -vxF -f'))->toBeTrue();
 });
 
+it('skips a server with OpenSSH older than 10.6 for a post quantum key', function () {
+    $this->newKey = PrivateKey::factory()->create(['team_id' => $this->team->id, 'private_key' => fakeMldsaPrivateKey()]);
+    $this->serverB->forceFill(['server_metadata' => ['ssh_server_software' => 'OpenSSH_9.6p1']])->saveQuietly();
+
+    (new RotatePrivateKeyJob($this->oldKey->id, $this->newKey->id))->handle();
+
+    expect(Cache::get(RotatePrivateKeyJob::cacheKey($this->oldKey))['servers'][$this->serverB->uuid]['status'])->toBe('unsupported')
+        ->and($this->serverB->fresh()->private_key_id)->toBe($this->oldKey->id)
+        ->and(collect($this->commands)->contains(fn (string $command) => str_contains($command, '192.0.2.11')))->toBeFalse()
+        ->and($this->serverA->fresh()->private_key_id)->toBe($this->newKey->id);
+});
+
 it('skips a transferred server with its own message', function () {
     $this->serverB->forceFill(['server_metadata' => ['transfer' => ['status' => 'transferred']]])->saveQuietly();
 

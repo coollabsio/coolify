@@ -103,7 +103,7 @@ class RotatePrivateKeyJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * @return array{status: 'moved_old_pending'|'moved_old_not_removed'|'failed'|'old_key_not_found'|'unreachable'|'skipped', message: string}
+     * @return array{status: 'moved_old_pending'|'moved_old_not_removed'|'failed'|'old_key_not_found'|'unreachable'|'unsupported'|'skipped', message: string}
      */
     private function rotateServer(Server $server, PrivateKey $oldKey, PrivateKey $newKey): array
     {
@@ -112,6 +112,9 @@ class RotatePrivateKeyJob implements ShouldBeEncrypted, ShouldQueue
         }
         if (! AuthorizedKeys::canRunOn($server)) {
             return ['status' => 'unreachable', 'message' => 'The server is disabled or has no IP address.'];
+        }
+        if ($newKey->isPostQuantum() && $server->acceptsPostQuantumSshKeys() === false) {
+            return ['status' => 'unsupported', 'message' => 'Post quantum keys need OpenSSH 10.6 or newer. Update OpenSSH or the operating system of the server.'];
         }
 
         try {

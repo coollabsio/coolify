@@ -236,6 +236,10 @@
                 ['id' => 'clone-resource-section', 'label' => 'Clone resource'],
                 ['id' => 'move-resource-section', 'label' => 'Move resource'],
             ],
+            'project.application.vulnerabilities' => [
+                ['id' => 'post-quantum-section', 'label' => 'Post quantum'],
+                ['id' => 'security-section', 'label' => 'Image scan'],
+            ],
         ];
 
         // Pages that the user can star (components/starred-menu)
