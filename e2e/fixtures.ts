@@ -52,10 +52,11 @@ export class ApiClient {
         // The test timeout limits the total wait.
         while (response.status() === 429) {
             const retryAfter = Number(response.headers()['retry-after']);
-            if (!(retryAfter > 0 && retryAfter <= MAX_RETRY_AFTER_SECONDS)) {
+            if (!(retryAfter >= 0 && retryAfter <= MAX_RETRY_AFTER_SECONDS)) {
                 break;
             }
-            await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000));
+            // Retry-After is 0 when the minute ends in less than a second, so wait at least one second.
+            await new Promise((resolve) => setTimeout(resolve, Math.max(retryAfter, 1) * 1000));
             response = await fetch();
         }
         const text = await response.text();

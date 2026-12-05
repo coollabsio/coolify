@@ -308,7 +308,7 @@
                                     <p class="mb-2 text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">{{ $confirmationLabel }}</p>
                                     <div class="relative mb-2" x-data="{ decodedText: confirmationText }">
                                         <div class="relative">
-                                            <input type="text" x-model="decodedText" readonly class="input">
+                                            <input type="text" x-model="decodedText" readonly class="input" aria-label="Text to type">
                                             <x-copy-button resolve="decodedText"
                                                 class="absolute top-1/2 right-2 -translate-y-1/2" />
                                         </div>

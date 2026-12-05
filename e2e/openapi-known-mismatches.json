@@ -1,8 +1,8 @@
 [
     {
         "operation": "GET /servers",
-        "instancePath": "^/\\d+/settings/(logdrain_|(wildcard_domain|server_role|sentinel_token)$)",
-        "reason": "openapi.yaml on main documents these server settings as string, but their columns are nullable and an unset setting is null (a fresh install has no wildcard domain). Remove when T6 fixes the spec."
+        "instancePath": "^/\\d+/(description|swarm_cluster|validation_logs)$|^/\\d+/settings/(logdrain_|(wildcard_domain|server_role|sentinel_token)$)",
+        "reason": "openapi.yaml on main documents these server fields and settings as string, but their columns are nullable and an unset value is null (a fresh install has no wildcard domain, and a server can have no description). Remove when T6 fixes the spec."
     },
     {
         "operation": "GET /projects",
@@ -53,5 +53,15 @@
         "operation": "GET /deployments/applications/{uuid}",
         "instancePath": "^/deployments/\\d+/(git_type|current_process_id|commit_message)$",
         "reason": "openapi.yaml on main documents these deployment fields as string, but their columns are nullable and a deployment returns null until the field is set (no commit message for a Docker image, no process before the build starts). Remove when T6 fixes the spec."
+    },
+    {
+        "operation": "GET /servers/{uuid}",
+        "instancePath": "^/(description|swarm_cluster|validation_logs)$|^/settings/(logdrain_|(wildcard_domain|server_role|sentinel_token)$)",
+        "reason": "openapi.yaml on main documents these server fields as string, but their columns are nullable: a new server has no description, swarm cluster, log drain, or wildcard domain, and a validated server has no validation logs. Remove when T6 fixes the spec."
+    },
+    {
+        "operation": "GET /security/keys",
+        "instancePath": "^/\\d+/description$",
+        "reason": "openapi.yaml on main documents description as string, but a private key without a description returns null. Remove when T6 fixes the spec."
     }
 ]

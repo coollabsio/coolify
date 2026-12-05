@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,26 @@ export const env = {
     knownMismatchesPath: path.join(root, 'openapi-known-mismatches.json'),
     authDir: path.join(root, '.auth'),
 };
+
+export type SshTarget = { host: string; port: number; user: string; privateKey: string };
+
+/**
+ * A server that the instance can reach over SSH, with Docker or without (Coolify installs it).
+ * `e2e/ssh-target.sh start <network>` starts one and prints these variables. Without SSH_TARGET_HOST,
+ * the journeys that need a server skip.
+ */
+export function sshTarget(): SshTarget | null {
+    const host = process.env.SSH_TARGET_HOST;
+    if (!host) {
+        return null;
+    }
+    return {
+        host,
+        port: Number(process.env.SSH_TARGET_PORT ?? 22),
+        user: process.env.SSH_TARGET_USER ?? 'root',
+        privateKey: fs.readFileSync(required('SSH_TARGET_KEY_FILE'), 'utf8'),
+    };
+}
 
 /** Every name that the suite creates starts with this, so the sweep finds leftovers of earlier runs. */
 export const NAME_PREFIX = 'e2e-';

@@ -2,7 +2,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { expect, test as setup } from '../fixtures.js';
 import { authFile, env, NAME_PREFIX } from '../lib/env.js';
 import { ABILITIES, clearState, newRunId, runName, writeState, type Ability, type SuiteState } from '../lib/state.js';
-import { sweepProjects } from '../lib/sweep.js';
+import { sweepProjects, sweepServers } from '../lib/sweep.js';
 import { enableApiAccess } from '../ui/pages/advanced-settings.js';
 import { createApiToken, offeredPermissions } from '../ui/pages/api-tokens.js';
 import { login } from '../ui/pages/login.js';
@@ -49,6 +49,7 @@ setup('prepare the instance through the UI and the API', async ({ page, request 
     await setup.step('sweep leftovers of earlier runs', async () => {
         const failures = await sweepProjects(request, rootToken, NAME_PREFIX);
         expect(failures, 'projects that the sweep could not delete').toEqual([]);
+        expect(await sweepServers(request, rootToken, NAME_PREFIX), 'servers and keys that the sweep could not delete').toEqual([]);
     });
 
     const scopedProjectName = runName({ runId }, 'scoped');

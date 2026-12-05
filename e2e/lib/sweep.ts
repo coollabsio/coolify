@@ -46,3 +46,30 @@ async function sweepApplications(request: APIRequestContext, headers: Record<str
     }
     return failures;
 }
+
+/**
+ * Deletes, through the API, the servers and then the private keys whose name starts with `prefix`.
+ * A server blocks a new server with the same host and port, and a key blocks a new key with the same
+ * fingerprint, so a killed run must not leave them behind.
+ */
+export async function sweepServers(request: APIRequestContext, rootToken: string, prefix: string): Promise<string[]> {
+    const headers = { Authorization: `Bearer ${rootToken}`, Accept: 'application/json' };
+    const failures: string[] = [];
+    // Servers first: a key that a server uses cannot be deleted.
+    for (const path of ['servers', 'security/keys']) {
+        const response = await request.get(`${env.baseURL}/api/v1/${path}`, { headers });
+        if (!response.ok()) {
+            throw new Error(`GET /${path} returned ${response.status()}: ${await response.text()}`);
+        }
+        for (const record of (await response.json()) as { uuid: string; name: string }[]) {
+            if (!record.name.startsWith(prefix)) {
+                continue;
+            }
+            const deleted = await request.delete(`${env.baseURL}/api/v1/${path}/${record.uuid}`, { headers });
+            if (!deleted.ok()) {
+                failures.push(`${record.name}: ${deleted.status()} ${await deleted.text()}`);
+            }
+        }
+    }
+    return failures;
+}
