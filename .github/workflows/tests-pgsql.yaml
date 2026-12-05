@@ -33,8 +33,8 @@ jobs:
       matrix:
         include:
           - { db-host: published-port, processes: 4 }
+          - { db-host: published-port, processes: 8 }
           - { db-host: container-ip, processes: 4 }
-          - { db-host: container-ip, processes: 6 }
           - { db-host: container-ip, processes: 8 }
     permissions:
       contents: read
