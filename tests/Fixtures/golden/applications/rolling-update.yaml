@@ -1,0 +1,31 @@
+# Redeploy a Docker image application while its old container runs. No ports are mapped to the host,
+# so Coolify starts the new container, waits until the proxy routes to it, then stops the old one.
+# (The dockerimage case maps a port, so it stops the old container first.)
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldenrolling00000000001
+  name: golden-rolling
+  build_pack: dockerimage
+  docker_registry_image_name: nginx
+  docker_registry_image_tag: alpine
+  ports_exposes: '80'
+  domains: 'https://rolling.example.com'
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  # The container of the last deployment runs.
+  - { match: "label=coolify.applicationUuid=goldenrolling00000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenrolling00000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenrolling00000000001,coolify.pullRequestId=0"}' }
+variants:
+  non-root:
+    server: { user: ubuntu }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /home/ubuntu }
+      - { match: "label=coolify.applicationUuid=goldenrolling00000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenrolling00000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenrolling00000000001,coolify.pullRequestId=0"}' }

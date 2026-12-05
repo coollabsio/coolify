@@ -1,0 +1,36 @@
+# Deploy pull request #7 of a Dockerfile application as a preview. The preview domain comes from the
+# preview URL template ({{pr_id}}.{{domain}}). A preview always stops the old container, then starts the new one.
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001, pull_request_id: 7 }
+application:
+  uuid: goldenpreview00000000001
+  name: golden-preview
+  build_pack: dockerfile
+  git_repository: 'https://github.com/coollabsio/coolify-examples'
+  git_branch: main
+  dockerfile_location: /Dockerfile
+  ports_exposes: '3000'
+  domains: 'https://preview.example.com'
+preview:
+  uuid: goldenpreviewpr000000007
+  pull_request_id: 7
+  pull_request_html_url: 'https://github.com/coollabsio/coolify-examples/pull/7'
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+  - { match: 'cat /artifacts/goldendeploy000000000001/Dockerfile', stdout: "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]" }
+variants:
+  non-root:
+    server: { user: ubuntu }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /home/ubuntu }
+      - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+      - { match: 'cat /artifacts/goldendeploy000000000001/Dockerfile', stdout: "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]" }
