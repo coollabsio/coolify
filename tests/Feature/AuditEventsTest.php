@@ -85,7 +85,7 @@ test('audit rows survive a request that stops before the terminate phase', funct
     // PHP stopped the script (client abort, fatal error), so the deferred callbacks never run.
     app()->forgetScopedInstances();
 
-    expect(AuditEvent::query()->pluck('event')->all())->toBe([
+    expect(AuditEvent::query()->orderBy('id')->pluck('event')->all())->toBe([
         'ui.project.created',
         'ui.environment.created',
         'ui.project.updated',
@@ -115,7 +115,7 @@ test('multiple audit inserts in one request are all written in order', function 
         'application_uuid' => 'app-123',
     ]);
 
-    expect(AuditEvent::query()->pluck('event')->all())->toBe([
+    expect(AuditEvent::query()->orderBy('id')->pluck('event')->all())->toBe([
         'ui.application.deployed',
         'ui.application.updated',
     ]);
