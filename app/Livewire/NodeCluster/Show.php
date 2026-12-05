@@ -283,6 +283,7 @@ class Show extends Component
 
     public function addFirewallRule(): void
     {
+        abort_unless(nodesEnabled(), 404);
         $this->authorize('update', $this->cluster);
         if ($this->firewallProtocol === 'icmp') {
             $this->firewallPort = 0;

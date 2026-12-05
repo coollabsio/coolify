@@ -34,6 +34,9 @@ class ManageNodeVolumeBackups
      */
     public function createSchedule(NodeWorkload $workload, ?NodeVolume $volume, string $frequency, ?S3Storage $s3, User $user, string $source = 'ui'): ScheduledVolumeBackup
     {
+        if (! nodesEnabled()) {
+            throw new RuntimeException('Nodes are turned off. Turn them on in Settings > Advanced to add a backup schedule.');
+        }
         if (! validate_cron_expression($frequency)) {
             throw ValidationException::withMessages(['frequency' => 'The frequency must be a valid cron or human expression.']);
         }

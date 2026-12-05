@@ -31,6 +31,9 @@ class ManageNodeDatabaseBackups
      */
     public function createSchedule(NodeWorkload $workload, string $frequency, ?S3Storage $s3, User $user, string $source = 'ui'): ScheduledDatabaseBackup
     {
+        if (! nodesEnabled()) {
+            throw new RuntimeException('Nodes are turned off. Turn them on in Settings > Advanced to add a backup schedule.');
+        }
         if ($workload->database_type?->dumpEngine() === null) {
             throw new RuntimeException('Dump backups are not available for this database.');
         }

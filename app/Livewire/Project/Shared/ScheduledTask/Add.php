@@ -99,6 +99,11 @@ class Add extends Component
     {
         try {
             $this->authorize('update', $this->resource);
+            if ($this->resource instanceof NodeWorkload && ! nodesEnabled()) {
+                $this->dispatch('error', 'Nodes are turned off. Turn them on in Settings > Advanced to add a scheduled task.');
+
+                return;
+            }
             $this->validate();
             $isValid = validate_cron_expression($this->frequency);
             if (! $isValid) {

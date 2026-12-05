@@ -175,7 +175,8 @@ Route::group([
     Route::post('/deployments/{uuid}/cancel', [DeployController::class, 'cancel_deployment'])->middleware(['api.ability:deploy']);
     Route::get('/deployments/applications/{uuid}', [DeployController::class, 'get_application_deployments'])->middleware(['api.ability:read']);
     // Cluster resources (decision 0029). They do not exist while Nodes are off and no Node exists.
-    // Routes that add a cluster, Node, workload, preview, or volume also use `nodes.enabled:create`, like the UI.
+    // Routes that add a cluster, Node, workload, preview, volume, backup schedule, scheduled task, or firewall rule
+    // also use `nodes.enabled:create`, like the UI.
     Route::middleware('nodes.enabled')->group(function () {
         Route::get('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'index'])->middleware(['api.ability:read']);
         Route::post('/cluster-applications/{uuid}/previews', [ClusterApplicationPreviewsController::class, 'deploy'])->middleware(['api.ability:deploy', 'nodes.enabled:create']);
@@ -212,7 +213,7 @@ Route::group([
         Route::post('/cluster-databases/{uuid}/stop', [ClusterDatabasesController::class, 'stop'])->middleware(['api.ability:deploy']);
         Route::post('/cluster-databases/{uuid}/restart', [ClusterDatabasesController::class, 'restart'])->middleware(['api.ability:deploy']);
         Route::get('/cluster-databases/{uuid}/backups', [ClusterDatabasesController::class, 'backups'])->middleware(['api.ability:read']);
-        Route::post('/cluster-databases/{uuid}/backups', [ClusterDatabasesController::class, 'createBackup'])->middleware(['api.ability:write']);
+        Route::post('/cluster-databases/{uuid}/backups', [ClusterDatabasesController::class, 'createBackup'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::patch('/cluster-databases/{uuid}/backups/{backup_uuid}', [ClusterDatabasesController::class, 'updateBackup'])->middleware(['api.ability:write']);
         Route::delete('/cluster-databases/{uuid}/backups/{backup_uuid}', [ClusterDatabasesController::class, 'deleteBackup'])->middleware(['api.ability:delete']);
         Route::post('/cluster-databases/{uuid}/backups/{backup_uuid}/run', [ClusterDatabasesController::class, 'runBackup'])->middleware(['api.ability:write', 'api.ability:deploy']);
@@ -271,13 +272,13 @@ Route::group([
             Route::patch("/{$clusterPrefix}/{uuid}/volumes/{volume_uuid}", [ClusterVolumesController::class, 'updateVolume'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
             Route::delete("/{$clusterPrefix}/{uuid}/volumes/{volume_uuid}", [ClusterVolumesController::class, 'deleteVolume'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:delete']);
             Route::get("/{$clusterPrefix}/{uuid}/volume-backups", [ClusterVolumesController::class, 'listBackups'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
-            Route::post("/{$clusterPrefix}/{uuid}/volume-backups", [ClusterVolumesController::class, 'createBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
+            Route::post("/{$clusterPrefix}/{uuid}/volume-backups", [ClusterVolumesController::class, 'createBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write', 'nodes.enabled:create']);
             Route::patch("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}", [ClusterVolumesController::class, 'updateBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
             Route::delete("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}", [ClusterVolumesController::class, 'deleteBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:delete']);
             Route::post("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}/run", [ClusterVolumesController::class, 'runBackup'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write', 'api.ability:deploy']);
             Route::get("/{$clusterPrefix}/{uuid}/volume-backups/{backup_uuid}/executions", [ClusterVolumesController::class, 'backupExecutions'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
             Route::get("/{$clusterPrefix}/{uuid}/scheduled-tasks", [ScheduledTasksController::class, 'clusterTasks'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
-            Route::post("/{$clusterPrefix}/{uuid}/scheduled-tasks", [ScheduledTasksController::class, 'createClusterTask'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
+            Route::post("/{$clusterPrefix}/{uuid}/scheduled-tasks", [ScheduledTasksController::class, 'createClusterTask'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write', 'nodes.enabled:create']);
             Route::patch("/{$clusterPrefix}/{uuid}/scheduled-tasks/{task_uuid}", [ScheduledTasksController::class, 'updateClusterTask'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:write']);
             Route::delete("/{$clusterPrefix}/{uuid}/scheduled-tasks/{task_uuid}", [ScheduledTasksController::class, 'deleteClusterTask'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:delete']);
             Route::get("/{$clusterPrefix}/{uuid}/scheduled-tasks/{task_uuid}/executions", [ScheduledTasksController::class, 'clusterTaskExecutions'])->defaults('cluster_kind', $clusterKind)->middleware(['api.ability:read']);
@@ -303,7 +304,7 @@ Route::group([
         Route::post('/clusters/{uuid}/servers', [ClustersController::class, 'addServer'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::delete('/clusters/{uuid}/servers/{server_uuid}', [ClustersController::class, 'removeServer'])->middleware(['api.ability:delete']);
         Route::get('/clusters/{uuid}/firewall-rules', [ClustersController::class, 'firewallRules'])->middleware(['api.ability:read']);
-        Route::post('/clusters/{uuid}/firewall-rules', [ClustersController::class, 'addFirewallRule'])->middleware(['api.ability:write']);
+        Route::post('/clusters/{uuid}/firewall-rules', [ClustersController::class, 'addFirewallRule'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::delete('/clusters/{uuid}/firewall-rules/{rule_uuid}', [ClustersController::class, 'deleteFirewallRule'])->middleware(['api.ability:delete']);
         Route::post('/clusters/{uuid}/network/reconcile', [ClustersController::class, 'reconcileNetwork'])->middleware(['api.ability:write']);
         Route::post('/clusters/{uuid}/network/repair', [ClustersController::class, 'repairNetwork'])->middleware(['api.ability:write']);
