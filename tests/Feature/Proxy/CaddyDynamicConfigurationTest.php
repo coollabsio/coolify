@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ProxyTypes;
+use App\Livewire\Server\Proxy\DynamicConfigurationNavbar;
 use App\Livewire\Server\Proxy\NewDynamicConfiguration;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
@@ -205,3 +206,32 @@ it('does not overwrite an existing file from the Add modal', function () {
 
     expect(caddyFileWrites($this->dynamicFile))->toBe([]);
 });
+
+it('does not delete a file outside the dynamic configuration folder', function (string $fileName) {
+    fakeCaddyProxy();
+
+    Livewire::test(DynamicConfigurationNavbar::class, ['server_id' => $this->server->id, 'server' => $this->server])
+        ->call('delete', $fileName)
+        ->assertNotDispatched('success');
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'rm -f'));
+})->with([
+    'parent folder' => ['../coolify.caddy'],
+    'absolute path' => ['/etc/passwd'],
+    'shell characters' => ['site.caddy;id'],
+]);
+
+it('does not write a new file outside the dynamic configuration folder', function (string $fileName) {
+    fakeCaddyProxy();
+
+    Livewire::test(NewDynamicConfiguration::class, ['server_id' => $this->server->id, 'newFile' => true])
+        ->set('fileName', $fileName)
+        ->set('value', "example.com {\n\trespond 200\n}")
+        ->call('addDynamicConfiguration')
+        ->assertNotDispatched('success');
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'base64 -d | tee'));
+})->with([
+    'parent folder' => ['../escape'],
+    'absolute path' => ['/etc/escape'],
+]);
