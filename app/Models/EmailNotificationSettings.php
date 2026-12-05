@@ -66,6 +66,10 @@ class EmailNotificationSettings extends Model
     ];
 
     protected $casts = [
+        'docker_cleanup_failure_email_notifications' => 'boolean',
+        'docker_cleanup_success_email_notifications' => 'boolean',
+        'server_reachable_email_notifications' => 'boolean',
+        'server_unreachable_email_notifications' => 'boolean',
         'smtp_enabled' => 'boolean',
         'smtp_from_address' => 'encrypted',
         'smtp_from_name' => 'encrypted',

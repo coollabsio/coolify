@@ -24,7 +24,7 @@ uses(RefreshDatabase::class);
 const SAFE_APPLICATION_COMPOSE = "services:\n  web:\n    image: nginx:alpine\n";
 
 beforeEach(function () {
-    InstanceSettings::forceCreate(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     config(['constants.ssh.mux_enabled' => false]);
 
     $this->team = Team::factory()->create();

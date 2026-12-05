@@ -317,6 +317,7 @@ class Application extends BaseModel
     protected function casts(): array
     {
         return [
+            'is_http_basic_auth_enabled' => 'boolean',
             'http_basic_auth_password' => 'encrypted',
             'git_https_password' => 'encrypted',
             'http_basic_auth_hash_algorithm' => HttpBasicAuthHashAlgorithm::class,

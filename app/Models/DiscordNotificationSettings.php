@@ -42,6 +42,8 @@ class DiscordNotificationSettings extends Model
     ];
 
     protected $casts = [
+        'docker_cleanup_failure_discord_notifications' => 'boolean',
+        'docker_cleanup_success_discord_notifications' => 'boolean',
         'discord_enabled' => 'boolean',
         'discord_webhook_url' => 'encrypted',
 

@@ -201,6 +201,13 @@ class ApplicationDeploymentQueue extends Model
     ];
 
     protected $casts = [
+        'force_rebuild' => 'boolean',
+        'is_api' => 'boolean',
+        'is_mcp' => 'boolean',
+        'is_webhook' => 'boolean',
+        'only_this_server' => 'boolean',
+        'restart_only' => 'boolean',
+        'rollback' => 'boolean',
         'pull_request_id' => 'integer',
         'finished_at' => 'datetime',
         'scan_gate_result' => 'array',

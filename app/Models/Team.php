@@ -74,6 +74,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
     ];
 
     protected $casts = [
+        'show_boarding' => 'boolean',
         'personal_team' => 'boolean',
         'is_mcp_server_enabled' => 'boolean',
         'is_build_server_fallback_enabled' => 'boolean',

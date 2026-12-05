@@ -78,6 +78,7 @@ class LocalFileVolume extends BaseModel
     protected int $previewPullRequestId = 0;
 
     protected $casts = [
+        'is_based_on_git' => 'boolean',
         // 'fs_path' => 'encrypted',
         // 'mount_path' => 'encrypted',
         'content' => 'encrypted',

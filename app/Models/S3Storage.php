@@ -140,6 +140,7 @@ class S3Storage extends BaseModel
     ];
 
     protected $casts = [
+        'unusable_email_sent' => 'boolean',
         'type' => BackupStorageType::class,
         'is_usable' => 'boolean',
         'use_path_style_endpoint' => 'boolean',

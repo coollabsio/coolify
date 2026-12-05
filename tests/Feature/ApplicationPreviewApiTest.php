@@ -24,7 +24,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Bus::fake();
     config()->set('app.maintenance.store', 'array');
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();

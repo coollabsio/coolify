@@ -61,7 +61,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     $this->withoutDefer();
 
-    InstanceSettings::forceCreate(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     Once::flush();
 
     $this->team = Team::factory()->create();

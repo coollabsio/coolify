@@ -22,7 +22,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('ssh-keys');
-    InstanceSettings::query()->forceCreate(['id' => 0]);
+    InstanceSettings::query()->forceCreate(['id' => 0, 'is_api_enabled' => true]);
 
     $this->rootTeam = Team::query()->forceCreate(['id' => 0, 'name' => 'Root Team']);
     $this->team = Team::factory()->create();

@@ -93,6 +93,13 @@ class InstanceSettings extends Model
     ];
 
     protected $casts = [
+        'disable_two_step_confirmation' => 'boolean',
+        'do_not_track' => 'boolean',
+        'is_api_enabled' => 'boolean',
+        'is_dns_validation_enabled' => 'boolean',
+        'is_sponsorship_popup_enabled' => 'boolean',
+        'new_version_available' => 'boolean',
+        'next_channel' => 'boolean',
         'smtp_enabled' => 'boolean',
         'smtp_from_address' => 'encrypted',
         'smtp_from_name' => 'encrypted',

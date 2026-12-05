@@ -34,6 +34,7 @@ class ServiceDatabase extends BaseModel
     ];
 
     protected $casts = [
+        'is_migrated' => 'boolean',
         'exclude_from_status' => 'boolean',
         'is_removed_from_compose' => 'boolean',
         'is_public' => 'boolean',
