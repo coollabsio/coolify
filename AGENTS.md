@@ -125,7 +125,7 @@ A guard test that checks a project-wide rule over every model or file is allowed
 - Do not call `sleep()`.
 - Create all data in the test. Do not depend on the order of tests.
 - The suite runs on SQLite, and production runs on Postgres. Read the SQLite and Postgres items in `.ai/lessons.md` before you write a query, a cast, or a boolean check.
-- The CI job `PHP tests (PostgreSQL)` (`.github/workflows/tests-pgsql.yaml`) runs the suite on Postgres 15 and checks it against `tests/known-failures-pgsql.txt`. To run a test on Postgres, start `docker run -d --name coolify-test-pgsql -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5432:5432 postgres:15`, then run `php artisan test -c phpunit.pgsql.xml --compact <file>` (set `DB_PORT` for another port). The test database is `coolify_testing`. When you fix a listed test, remove its line.
+- The CI job `PHP tests (PostgreSQL)` (`.github/workflows/tests-pgsql.yaml`) runs the suite on Postgres 15 and checks it against `tests/known-failures-pgsql.txt`. To run a test on Postgres, start `docker run -d --name coolify-test-pgsql -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=coolify_testing -p 127.0.0.1:5432:5432 postgres:15`, then run `php artisan test -c phpunit.pgsql.xml --compact <file>` (set `DB_PORT` for another port). The test database is `coolify_testing`. When you fix a listed test, remove its line.
 
 ### When an existing test fails
 

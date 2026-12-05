@@ -37,6 +37,8 @@ jobs:
         image: postgres:15
         env:
           POSTGRES_PASSWORD: postgres
+          # The base database of phpunit.pgsql.xml. Parallel runs connect to it to create one database per process.
+          POSTGRES_DB: coolify_testing
         ports:
           - 5432:5432
         options: >-
