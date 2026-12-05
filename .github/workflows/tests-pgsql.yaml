@@ -26,7 +26,16 @@ defaults:
 
 jobs:
   php:
-    name: PHP tests (PostgreSQL)
+    name: PHP tests (PostgreSQL) ${{ matrix.db-host }} ${{ matrix.processes }}
+    # TEMPORARY speed experiment, removed before merge.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { db-host: published-port, processes: 4 }
+          - { db-host: container-ip, processes: 4 }
+          - { db-host: container-ip, processes: 6 }
+          - { db-host: container-ip, processes: 8 }
     permissions:
       contents: read
     runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
@@ -86,15 +95,27 @@ jobs:
           DB_PORT: "5432"
           DB_USERNAME: postgres
           DB_PASSWORD: postgres
+          DB_HOST_MODE: ${{ matrix.db-host }}
+          PROCESSES: ${{ matrix.processes }}
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           status=0
-          php artisan test -c phpunit.pgsql.xml --compact --parallel --testsuite=Feature,Unit,Golden --log-junit "$JUNIT" || status=$?
+          if [ "$DB_HOST_MODE" = container-ip ]; then
+            DB_HOST=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")
+            DB_PORT=5432
+            export DB_HOST DB_PORT
+          fi
+          echo "DB_HOST=$DB_HOST processes=$PROCESSES"
+          start=$(date +%s)
+          php artisan test -c phpunit.pgsql.xml --compact --parallel --processes="$PROCESSES" --testsuite=Feature,Unit,Golden --log-junit "$JUNIT" || status=$?
+          echo "test seconds=$(( $(date +%s) - start ))"
+          nproc
           scripts/test-ratchet --list tests/known-failures-pgsql.txt --junit "$JUNIT" --exit-code "$status"
 
       - name: Upload the JUnit report
         if: ${{ always() }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: junit-php-pgsql
+          name: junit-php-pgsql-${{ matrix.db-host }}-${{ matrix.processes }}
           path: ${{ runner.temp }}/junit-pgsql.xml
           if-no-files-found: ignore
