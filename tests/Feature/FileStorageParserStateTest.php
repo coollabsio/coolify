@@ -220,7 +220,7 @@ it('preserves configuration for sibling application file mounts sharing a target
 
     $volumes = $application->fileStorages()
         ->where('mount_path', $mountPath)
-        ->orderBy('fs_path')
+        ->reorder('fs_path')
         ->get();
 
     expect($volumes)->toHaveCount(2)
@@ -241,7 +241,7 @@ it('adds the missing sibling row and keeps the saved row of an existing applicat
 
     $parsedCompose = applicationParser($application);
 
-    $volumes = $application->fileStorages()->where('mount_path', $mountPath)->orderBy('fs_path')->get();
+    $volumes = $application->fileStorages()->where('mount_path', $mountPath)->reorder('fs_path')->get();
 
     expect($volumes)->toHaveCount(2)
         ->and($volumes[0]->fs_path)->toBe("{$baseDir}/first.conf")
@@ -263,7 +263,7 @@ it('moves the storage of an application mount to its new host path with its cont
     $application->docker_compose_raw = str_replace('./first.conf', './renamed.conf', SIBLING_FILE_COMPOSE);
     applicationParser($application);
 
-    expect($application->fileStorages()->where('mount_path', $mountPath)->orderBy('fs_path')->get()
+    expect($application->fileStorages()->where('mount_path', $mountPath)->reorder('fs_path')->get()
         ->map(fn (LocalFileVolume $storage): array => ['fs_path' => $storage->fs_path, 'content' => $storage->content, 'is_directory' => $storage->is_directory])
         ->all())
         ->toBe([
