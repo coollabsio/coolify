@@ -8,7 +8,7 @@ use RuntimeException;
 class TraefikAcmeService
 {
     /**
-     * @return array<int, array{id: string, resolver: string, main_domain: string, sans: array<int, string>, store: ?string, expires_at: ?string}>
+     * @return array<int, array{id: string, resolver: string, main_domain: string, sans: array<int, string>, store: ?string, expires_at: ?string, key_type: ?string}>
      */
     public function certificates(string $contents): array
     {
@@ -48,6 +48,7 @@ class TraefikAcmeService
                     'sans' => $sans,
                     'store' => is_string(data_get($certificate, 'Store')) ? data_get($certificate, 'Store') : null,
                     'expires_at' => $this->expirationDate(data_get($certificate, 'certificate')),
+                    'key_type' => $this->keyType(data_get($certificate, 'certificate')),
                 ];
             }
         }
@@ -88,6 +89,21 @@ class TraefikAcmeService
 
         if ($certificateIds === [] || $pending !== []) {
             throw new RuntimeException('The selected certificate could not be found.');
+        }
+
+        return json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
+    }
+
+    /** @param  array<int, string>  $certificateIds */
+    public function restoreCertificates(string $contents, string $backup, array $certificateIds): string
+    {
+        $data = $this->decode($contents);
+        foreach ($this->decode($backup) as $resolver => $resolverData) {
+            foreach (data_get($resolverData, 'Certificates', []) as $certificate) {
+                if (in_array($this->certificateId($resolver, $certificate), $certificateIds, true)) {
+                    $data[$resolver]['Certificates'][] = $certificate;
+                }
+            }
         }
 
         return json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR).PHP_EOL;
@@ -172,5 +188,17 @@ class TraefikAcmeService
         $expiresAt = data_get($details, 'validTo_time_t');
 
         return is_int($expiresAt) ? gmdate('Y-m-d H:i:s', $expiresAt) : null;
+    }
+
+    private function keyType(mixed $encodedCertificate): ?string
+    {
+        $key = is_string($encodedCertificate) ? openssl_pkey_get_public((string) base64_decode($encodedCertificate)) : false;
+        $details = $key ? openssl_pkey_get_details($key) : false;
+
+        return match ($details['type'] ?? null) {
+            OPENSSL_KEYTYPE_RSA => "RSA {$details['bits']}",
+            OPENSSL_KEYTYPE_EC => 'ECDSA '.(['prime256v1' => 'P-256', 'secp384r1' => 'P-384', 'secp521r1' => 'P-521'][$details['ec']['curve_name']] ?? $details['ec']['curve_name']),
+            default => null,
+        };
     }
 }
