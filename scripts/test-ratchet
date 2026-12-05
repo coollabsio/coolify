@@ -28,8 +28,9 @@
  * (for example one fixes tests while another adds the ratchet or breaks a known test), the branch
  * that merges second must rebase, run `scripts/test-ratchet --update`, and commit the new list.
  * Review the diff of the list: --update can add new failures, and only removed lines are normal.
- * The CI job uploads its JUnit file as the `junit-php` artifact. To take the list from a CI run:
- *   scripts/test-ratchet --update --junit <downloaded junit.xml>
+ * The CI shard jobs upload their JUnit files as the `junit-php-shard-1` to `junit-php-shard-3` artifacts.
+ * To take the list from a CI run:
+ *   scripts/test-ratchet --update --junit <shard 1 junit.xml> --junit <shard 2 junit.xml> --junit <shard 3 junit.xml>
  * Local runs need the Vite manifest (npm ci && npm run build), like the CI job.
  */
 

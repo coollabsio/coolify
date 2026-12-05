@@ -43,6 +43,7 @@ workflows:
     '.github/workflows/test-suite.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
         - 'shivammathur/setup-php@2.40.0'
     '.github/workflows/tests-pgsql.yaml':

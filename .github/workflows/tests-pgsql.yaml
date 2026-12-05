@@ -4,8 +4,8 @@ name: Tests on PostgreSQL
 # runs on SQLite, which hides boolean, CHECK constraint and foreign key behavior.
 # The ratchet checks the run against tests/known-failures-pgsql.txt: it fails on a new failure
 # and on a listed test that passes.
-# The tests run in 2 shards on 2 runners (the Shard1 and Shard2 suites of phpunit.pgsql.xml), because one
-# 4-vCPU runner needs about 14 minutes for all of them. The last job checks the JUnit files of both shards
+# The tests run in 3 shards on 3 runners (the Shard1, Shard2 and Shard3 suites of phpunit.pgsql.xml), because
+# one 4-vCPU runner needs about 17 minutes for all of them. The last job checks the JUnit files of all shards
 # together and keeps the check name "PHP tests (PostgreSQL)".
 
 on:
@@ -29,11 +29,11 @@ defaults:
 
 jobs:
   php:
-    name: PHP tests (PostgreSQL) shard ${{ matrix.shard }} of 2
+    name: PHP tests (PostgreSQL) shard ${{ matrix.shard }} of 3
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     permissions:
       contents: read
     runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
@@ -145,7 +145,7 @@ jobs:
           fi
           status=0
           junits=()
-          for shard in 1 2; do
+          for shard in 1 2 3; do
             dir="$SHARDS/junit-php-pgsql-shard-$shard"
             junits+=(--junit "$dir/junit.xml")
             code=$(cat "$dir/exit-code")
