@@ -1,0 +1,98 @@
+name: Tests on PostgreSQL
+
+# The PHP suites on PostgreSQL 15, the database of production. The main lane (test-suite.yaml)
+# runs on SQLite, which hides boolean, CHECK constraint and foreign key behavior.
+# The ratchet checks the run against tests/known-failures-pgsql.txt: it fails on a new failure
+# and on a listed test that passes.
+
+on:
+  pull_request:
+    branches: [main, next]
+  push:
+    branches: [main, next]
+
+permissions: {}
+
+# No cache-mode here: the trigger default lets pushes to main and next save the
+# Composer cache, and pull requests only restore it.
+
+concurrency:
+  group: tests-pgsql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  php:
+    name: PHP tests (PostgreSQL)
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 60
+    services:
+      postgres:
+        # The major version of the coolify-db container of an install.
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.4, the version of the production image
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: "8.4"
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - name: Find the Composer cache directory
+        id: composer
+        run: echo "cache=$(composer config cache-files-dir)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Cache the Composer packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ steps.composer.outputs.cache }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install the Composer packages
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Build the frontend assets that the rendered pages load
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Run the Feature, Unit, and Golden tests on PostgreSQL and check them against the known failures
+        env:
+          JUNIT: ${{ runner.temp }}/junit-pgsql.xml
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+        run: |
+          status=0
+          php artisan test -c phpunit.pgsql.xml --compact --parallel --testsuite=Feature,Unit,Golden --log-junit "$JUNIT" || status=$?
+          scripts/test-ratchet --list tests/known-failures-pgsql.txt --junit "$JUNIT" --exit-code "$status"
+
+      - name: Upload the JUnit report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: junit-php-pgsql
+          path: ${{ runner.temp }}/junit-pgsql.xml
+          if-no-files-found: ignore

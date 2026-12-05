@@ -1,0 +1,696 @@
+# Known failing tests of the PostgreSQL lane (.github/workflows/tests-pgsql.yaml, phpunit.pgsql.xml).
+# The test ratchet fails when a test fails that is not in this list, and when a listed test passes.
+# Remove a line when you fix its test. When this list has no plain lines, the lane can be a required check.
+# Regenerate with: scripts/test-ratchet --update --list tests/known-failures-pgsql.txt --junit <junit.xml of a run with -c phpunit.pgsql.xml>
+# Flaky on PostgreSQL: failed in 1 of 2 CI runs, cause not found.
+[flaky] tests/Feature/ApplicationConfigurationChangedTest.php::it compares with the deployment snapshot once an application without one is deployed again
+tests/Feature/Api/ApplicationAutoDeploySettingApiTest.php::`application creation endpoints is_auto_deploy_enabled` → stores the requested auto deploy setting with data set "dataset "Docker image" / dataset "disabled""
+tests/Feature/Api/ApplicationAutoDeploySettingApiTest.php::`application creation endpoints is_auto_deploy_enabled` → stores the requested auto deploy setting with data set "dataset "Docker image" / dataset "enabled""
+tests/Feature/Api/ApplicationAutoDeploySettingApiTest.php::`application creation endpoints is_auto_deploy_enabled` → stores the requested auto deploy setting with data set "dataset "Dockerfile" / dataset "disabled""
+tests/Feature/Api/ApplicationAutoDeploySettingApiTest.php::`application creation endpoints is_auto_deploy_enabled` → stores the requested auto deploy setting with data set "dataset "Dockerfile" / dataset "enabled""
+tests/Feature/Api/ApplicationAutoDeploySettingApiTest.php::`application creation endpoints is_auto_deploy_enabled` → stores the requested auto deploy setting with data set "dataset "public repository" / dataset "disabled""
+tests/Feature/Api/ApplicationAutoDeploySettingApiTest.php::`application creation endpoints is_auto_deploy_enabled` → stores the requested auto deploy setting with data set "dataset "public repository" / dataset "enabled""
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`PATCH /api/v1/applications/{uuid} use_build_secrets` → does not change the setting when omitted
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`PATCH /api/v1/applications/{uuid} use_build_secrets` → rejects non boolean values
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`PATCH /api/v1/applications/{uuid} use_build_secrets` → updates the application setting
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`POST /api/v1/applications/public use_build_secrets` → creates an application with the requested build secrets setting with data set "dataset "disabled""
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`POST /api/v1/applications/public use_build_secrets` → creates an application with the requested build secrets setting with data set "dataset "enabled""
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`POST /api/v1/applications/public use_build_secrets` → rejects non boolean values
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`other application creation endpoints use_build_secrets` → creates a Docker image application with build secrets enabled
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`other application creation endpoints use_build_secrets` → creates a Dockerfile application with build secrets enabled
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`other application creation endpoints use_build_secrets` → creates a private GitHub App application with build secrets enabled
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`other application creation endpoints use_build_secrets` → creates a private deploy key application with build secrets enabled
+tests/Feature/Api/ApplicationBuildSecretsSettingApiTest.php::`other application creation endpoints use_build_secrets` → creates an application from a system-wide GitHub App owned by another team
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::clearing custom_internal_name does not need consistent container naming with data set "dataset "empty string""
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::clearing custom_internal_name does not need consistent container naming with data set "dataset "null""
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::creating an application with custom_internal_name and consistent container naming explicitly off is rejected
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::creating an application with custom_internal_name and consistent container naming succeeds
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::creating an application with only custom_internal_name turns consistent container naming on
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::updating custom_internal_name together with consistent container naming succeeds
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::updating custom_internal_name while turning consistent container naming off is rejected
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::updating custom_internal_name with consistent container naming explicitly off is rejected
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::updating only custom_internal_name succeeds when consistent container naming is already on
+tests/Feature/Api/ApplicationCustomInternalNameConsistentNamingApiTest.php::updating only custom_internal_name turns consistent container naming on
+tests/Feature/Api/ApplicationGitBranchSecurityTest.php::`PATCH /api/v1/applications/{uuid} git_branch security` → accepts safe branch names
+tests/Feature/Api/ApplicationGitBranchSecurityTest.php::`PATCH /api/v1/applications/{uuid} git_branch security` → rejects backtick command substitution branch payloads
+tests/Feature/Api/ApplicationHealthCheckApiTest.php::`PATCH /api/v1/applications/{uuid} health check fields` → can update health_check_type back to http
+tests/Feature/Api/ApplicationHealthCheckApiTest.php::`PATCH /api/v1/applications/{uuid} health check fields` → can update health_check_type to cmd with a command
+tests/Feature/Api/ApplicationHealthCheckApiTest.php::`PATCH /api/v1/applications/{uuid} health check fields` → rejects health_check_command over 1000 characters
+tests/Feature/Api/ApplicationHealthCheckApiTest.php::`PATCH /api/v1/applications/{uuid} health check fields` → rejects health_check_command with shell operators
+tests/Feature/Api/ApplicationHealthCheckApiTest.php::`PATCH /api/v1/applications/{uuid} health check fields` → rejects invalid health_check_type
+tests/Feature/Api/ApplicationPortsExposesLabelsApiTest.php::keeps custom labels when readonly labels are disabled
+tests/Feature/Api/ApplicationPortsExposesLabelsApiTest.php::regenerates the load balancer port label when ports_exposes changes
+tests/Feature/Api/ApplicationSettingsApiTest.php::GET /api/v1/applications/{uuid} includes advanced settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::GET /api/v1/applications/{uuid} includes settings without internal metadata
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} accepts Docker-compatible custom internal names with data set "dataset "hyphens""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} accepts Docker-compatible custom internal names with data set "dataset "uppercase, underscores, and dots""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} clears ports_exposes with null or an empty string with data set "dataset "empty string""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} clears ports_exposes with null or an empty string with data set "dataset "null""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} regenerates labels when label management is turned back on
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects a container name prefix that is in use
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects a non-string container name prefix with 422
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects an unsafe Traefik certificate resolver with data set "dataset "label injection""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects an unsafe Traefik certificate resolver with data set "dataset "non-string""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects an unsafe Traefik certificate resolver with data set "dataset "whitespace""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects invalid exposed ports with data set "dataset "above TCP range""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects invalid exposed ports with data set "dataset "not numeric""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects invalid exposed ports with data set "dataset "zero""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "ampersand""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "backticks""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "command substitution""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "double quote""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "newline""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "option-like prefix""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "pipe""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "semicolon""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "single quote""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} rejects unsafe custom internal names with data set "dataset "space""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} saves a slugged container name prefix
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} sets the Traefik certificate resolver with data set "dataset "custom resolver""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} sets the Traefik certificate resolver with data set "dataset "no resolver""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} sets the Traefik certificate resolver with data set "dataset "server setting""
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} turns off label management and keeps custom labels with new domains
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} updates advanced application settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} updates application settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::PATCH /api/v1/applications/{uuid} updates preview_url_template and max_restart_count
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation accepts a Traefik certificate resolver
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation accepts advanced application settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation accepts application settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation keeps custom labels when label management is off
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation rejects a non-string container name prefix with 422
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation rejects an unsafe Traefik certificate resolver
+tests/Feature/Api/ApplicationSettingsApiTest.php::application creation rejects an unsafe custom internal name
+tests/Feature/Api/ApplicationSettingsApiTest.php::changing a domain port regenerates managed labels with the requested port
+tests/Feature/Api/ApplicationSettingsApiTest.php::compose domain ports are stored as overrides when creating through the API
+tests/Feature/Api/ApplicationSettingsApiTest.php::compose domain ports are stored as overrides when updating through the API
+tests/Feature/Api/ApplicationSettingsApiTest.php::http basic auth hash settings are saved and applied to managed labels
+tests/Feature/Api/ApplicationSettingsApiTest.php::http basic auth updates preserve user-managed labels
+tests/Feature/Api/ApplicationSettingsApiTest.php::http basic auth updates regenerate managed labels
+tests/Feature/Api/ApplicationSettingsApiTest.php::nested base64 custom labels are stored in canonical form
+tests/Feature/Api/ApplicationSettingsApiTest.php::proxy settings regenerate managed labels
+tests/Feature/Api/ApplicationSettingsApiTest.php::raw compose deployment can only be enabled for Docker Compose applications
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects an invalid is_container_label_readonly_enabled value
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects http basic auth settings that are not supported with data set "dataset "Argon2id iterations above 12""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects http basic auth settings that are not supported with data set "dataset "Argon2id memory above 256 MiB""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects http basic auth settings that are not supported with data set "dataset "Argon2id on a proxy without it""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects http basic auth settings that are not supported with data set "dataset "bcrypt cost above 14""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects http basic auth settings that are not supported with data set "dataset "password longer than 72 characters""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects http basic auth settings that are not supported with data set "dataset "unknown algorithm""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects invalid boolean application settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects invalid gpu boolean settings
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects invalid max_restart_count
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects swarm fields on application update with data set "dataset "is_swarm_only_worker_nodes""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects swarm fields on application update with data set "dataset "swarm_placement_constraints""
+tests/Feature/Api/ApplicationSettingsApiTest.php::rejects swarm fields on application update with data set "dataset "swarm_replicas""
+tests/Feature/Api/ApplicationSettingsApiTest.php::stop grace period can be reset to null
+tests/Feature/Api/ApplicationSettingsApiTest.php::validates Docker image retention bounds with data set "dataset "above maximum""
+tests/Feature/Api/ApplicationSettingsApiTest.php::validates Docker image retention bounds with data set "dataset "below minimum""
+tests/Feature/Api/ApplicationSettingsApiTest.php::validates rolling update drain time bounds with data set "dataset "above maximum""
+tests/Feature/Api/ApplicationSettingsApiTest.php::validates rolling update drain time bounds with data set "dataset "below minimum""
+tests/Feature/Api/ApplicationSettingsApiTest.php::validates stop grace period bounds with data set "dataset "above maximum""
+tests/Feature/Api/ApplicationSettingsApiTest.php::validates stop grace period bounds with data set "dataset "below minimum""
+tests/Feature/Api/ApplicationSourceCommitSettingApiTest.php::`PATCH /api/v1/applications/{uuid} include_source_commit_in_build` → rejects non boolean values
+tests/Feature/Api/ApplicationSourceCommitSettingApiTest.php::`PATCH /api/v1/applications/{uuid} include_source_commit_in_build` → updates the application setting through the API
+tests/Feature/Api/DatabaseApiResponseSchemaTest.php::database responses only contain fields documented in the Database schema
+tests/Feature/Api/DatabaseApiResponseSchemaTest.php::resource list items contain the documented common fields
+tests/Feature/Api/DestinationsApiTest.php::`POST /api/v1/servers/{server_uuid}/destinations` → returns conflict when the database unique constraint wins a create race
+tests/Feature/Api/DockerfileApplicationPortsApiTest.php::uses port 80 without ports_exposes and EXPOSE
+tests/Feature/Api/DockerfileApplicationPortsApiTest.php::uses ports_exposes from the request
+tests/Feature/Api/DockerfileApplicationPortsApiTest.php::uses the EXPOSE port of the Dockerfile without ports_exposes
+tests/Feature/Api/GithubAppRateLimitApiTest.php::`POST /api/v1/applications/private-github-app` → reports an exhausted GitHub rate limit instead of a missing repository
+tests/Feature/Api/GithubAppRateLimitApiTest.php::`POST /api/v1/applications/private-github-app` → still reports a repository that the GitHub App cannot read
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "application detail""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "applications list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "database detail""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "databases list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "resources list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "service detail""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read sensitive token still receives the saved proxy configuration of a nested server with data set "dataset "services list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "application detail""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "applications list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "database detail""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "databases list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "resources list""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "service detail""
+tests/Feature/Api/NestedServerProxyConfigurationApiTest.php::read token does not receive the saved proxy configuration of a nested server with data set "dataset "services list""
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::creating a preview accepts the largest database integer pull request id
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::creating a preview rejects a pull request id above the database integer range
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::deploy passes the largest database integer pull request id to the preview lookup
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::deploy rejects a pull request id above the database integer range with data set "('pr')"
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::deploy rejects a pull request id above the database integer range with data set "('pull_request_id')"
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::preview routes reject a pull request id above the database integer range with data set "dataset "delete""
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::preview routes reject a pull request id above the database integer range with data set "dataset "logs""
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::preview routes reject a pull request id above the database integer range with data set "dataset "show""
+tests/Feature/Api/PreviewPullRequestIdRangeApiTest.php::preview routes reject a pull request id above the database integer range with data set "dataset "update""
+tests/Feature/Api/PublicApplicationSshUrlApiTest.php::public application api converts ssh urls to https with data set "dataset "scp-style with port""
+tests/Feature/Api/PublicApplicationSshUrlApiTest.php::public application api converts ssh urls to https with data set "dataset "ssh scheme with port""
+tests/Feature/Api/RailpackApiTest.php::`PATCH /api/v1/applications/{uuid} build_pack=railpack` → install/build/start commands persist for railpack apps
+tests/Feature/Api/RailpackApiTest.php::`PATCH /api/v1/applications/{uuid} build_pack=railpack` → rejects unsupported build_pack at controller layer
+tests/Feature/Api/RailpackApiTest.php::`PATCH /api/v1/applications/{uuid} build_pack=railpack` → switching from dockercompose to railpack clears compose fields and SERVICE_* envs
+tests/Feature/Api/RailpackApiTest.php::`PATCH /api/v1/applications/{uuid} build_pack=railpack` → switching from dockerfile to railpack clears dockerfile fields
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → PATCH env updates buildtime/runtime flags
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → adding RAILPACK_NODE_VERSION via API surfaces in railpack_environment_variables only
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → buildtime-only env has is_buildtime=true and is_runtime=false
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → is_literal flag persists on create
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → preview RAILPACK_* envs surface in railpack_environment_variables_preview only
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → railpack build variables collection includes only is_buildtime=true entries
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → runtime envs added via API surface in runtime_environment_variables but not railpack_*
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → runtime-only env has is_runtime=true and is_buildtime=false
+tests/Feature/Api/RailpackApiTest.php::`POST /api/v1/applications/{uuid}/envs RAILPACK_* handling` → user-defined COOLIFY_FQDN takes precedence over auto-generated
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it deletes an application volume backup schedule through the API
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it does not set a schedule for storage outside the scoped parent
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it does not set schedules through resources owned by another team
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it refuses to delete an application directory before its backup schedule is removed
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it rejects a missing backup alert period above one year through the API
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it rejects an s3 storage owned by another team
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it rejects ineligible file storages and invalid schedule settings
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it rejects schedule values larger than the database columns support
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it sets a directory backup schedule through the API
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it sets an application volume backup schedule through the API
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it sets and deletes database and service volume backup schedules through their storage APIs
+tests/Feature/Api/VolumeBackupScheduleApiTest.php::it updates the existing backup schedule instead of creating another one
+tests/Feature/ApplicationClearDomainsTest.php::can clear application domains and save successfully
+tests/Feature/ApplicationClearDomainsTest.php::can clear application domains via empty string and save successfully
+tests/Feature/ApplicationClearDomainsTest.php::can update general settings when the application has a wildcard domain
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API create accepts a safe docker_compose_raw
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API create does not generate a domain for a docker compose application
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API create rejects an injected docker_compose_raw and creates no application with data set "dataset "network name command substitution""
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API create rejects an injected docker_compose_raw and creates no application with data set "dataset "service name command separator""
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API create rejects an injected docker_compose_raw and creates no application with data set "dataset "service name command substitution""
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API create rejects an injected docker_compose_raw and creates no application with data set "dataset "volume source command separator""
+tests/Feature/ApplicationComposeInjectionValidationTest.php::API update does not accept docker_compose_raw
+tests/Feature/ApplicationCustomNginxConfigurationApiTest.php::`PATCH /api/v1/applications/{uuid} custom_nginx_configuration` → can clear custom nginx configuration with null
+tests/Feature/ApplicationCustomNginxConfigurationApiTest.php::`PATCH /api/v1/applications/{uuid} custom_nginx_configuration` → decodes base64 custom nginx configuration before storing it
+tests/Feature/ApplicationCustomNginxConfigurationApiTest.php::`PATCH /api/v1/applications/{uuid} custom_nginx_configuration` → rejects custom nginx configuration that is not base64 encoded
+tests/Feature/ApplicationCustomNginxConfigurationApiTest.php::`POST /api/v1/applications/public custom_nginx_configuration` → decodes base64 custom nginx configuration before storing it on create
+tests/Feature/ApplicationDeploymentControlVarFilteringTest.php::it does not retain locked values from generated build-time debug logs
+tests/Feature/ApplicationDockerfileUpdateApiTest.php::PATCH rejects a Dockerfile for applications built from a git repository
+tests/Feature/ApplicationDockerfileUpdateApiTest.php::PATCH rejects a Dockerfile that is not base64 encoded
+tests/Feature/ApplicationDockerfileUpdateApiTest.php::PATCH updates the Dockerfile of a Dockerfile application
+tests/Feature/ApplicationDomainsTest.php::it application domain port override API domain removal prunes the override
+tests/Feature/ApplicationDomainsTest.php::it application domain port override API update containing a port persists a portless FQDN and override
+tests/Feature/ApplicationDomainsTest.php::it application domain port override API update of an unrelated field does not rewrite a legacy FQDN
+tests/Feature/ApplicationDomainsTest.php::it application domain port override API update omitting ports preserves overrides for unchanged domains
+tests/Feature/ApplicationDomainsTest.php::it preserves omitted compose redirects while allowing explicit null
+tests/Feature/ApplicationDomainsTest.php::it preserves per-service redirect when compose domains are updated through the api
+tests/Feature/ApplicationFqdnFieldApiTest.php::PATCH with fqdn points the caller to the domains field
+tests/Feature/ApplicationFqdnFieldApiTest.php::POST create with fqdn points the caller to the domains field
+tests/Feature/ApplicationGeneralBuildpackSelectorTest.php::Dockerfile location defaults to the Dockerfile only for the Dockerfile build pack with data set "dataset "Dockerfile""
+tests/Feature/ApplicationGeneralBuildpackSelectorTest.php::Dockerfile location defaults to the Dockerfile only for the Dockerfile build pack with data set "dataset "Nixpacks""
+tests/Feature/ApplicationGeneralBuildpackSelectorTest.php::switching from railpack to compose preserves the existing application domains
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH accepts a valid git repository URL
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH accepts the stored git repository without a new check
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH rejects a git repository that git would read as an option with data set "dataset "absolute local path""
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH rejects a git repository that git would read as an option with data set "dataset "option without value""
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH rejects a git repository that git would read as an option with data set "dataset "shell characters""
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH rejects a git repository that git would read as an option with data set "dataset "short option path""
+tests/Feature/ApplicationGitRepositoryUpdateValidationTest.php::PATCH rejects a git repository that git would read as an option with data set "dataset "upload-pack option""
+tests/Feature/ApplicationGithubAppSourceApiTest.php::PATCH moves the application to another GitHub App of the team
+tests/Feature/ApplicationGithubAppSourceApiTest.php::PATCH rejects a GitHub App of another team
+tests/Feature/ApplicationGithubAppSourceApiTest.php::PATCH rejects a GitHub App that is not installed
+tests/Feature/ApplicationGithubAppSourceApiTest.php::PATCH rejects github_app_uuid for applications without a git repository with data set "dataset "docker image""
+tests/Feature/ApplicationGithubAppSourceApiTest.php::PATCH rejects github_app_uuid for applications without a git repository with data set "dataset "inline dockerfile""
+tests/Feature/ApplicationGithubAppSourceApiTest.php::PATCH rejects github_app_uuid for deploy key applications
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::an unsupported http basic auth setting is rejected with data set "dataset "Argon2id on a proxy without it""
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::an unsupported http basic auth setting is rejected with data set "dataset "bcrypt cost above 14""
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::an unsupported http basic auth setting is rejected with data set "dataset "password longer than 72 characters""
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::changing the bcrypt cost factor is saved instantly and applied to the proxy labels
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::disabling http basic auth is saved instantly
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::http basic auth credentials can be saved through the general form
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::http basic auth form explains why Argon2id cannot be selected with data set "dataset "Caddy 2.10""
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::http basic auth form explains why Argon2id cannot be selected with data set "dataset "Traefik""
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::http basic auth form loads the saved credentials
+tests/Feature/ApplicationHttpBasicAuthUiTest.php::selecting Argon2id is saved instantly and applied to the Caddy labels
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a changed command must still match the shell-safe pattern with data set "dataset "build command""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a changed command must still match the shell-safe pattern with data set "dataset "install command""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a changed command must still match the shell-safe pattern with data set "dataset "start command""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "nixpacks" / dataset "backticks""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "nixpacks" / dataset "command substitution""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "nixpacks" / dataset "newline""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "nixpacks" / dataset "quote break-out""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "nixpacks" / dataset "sudo text inside the value""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "railpack" / dataset "backticks""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "railpack" / dataset "command substitution""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "railpack" / dataset "newline""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "railpack" / dataset "quote break-out""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::a legacy command reaches the builder as one argument and cannot run commands on the server with data set "dataset "railpack" / dataset "sudo text inside the value""
+tests/Feature/ApplicationLegacyBuildCommandTest.php::saving keeps unchanged legacy commands that the current pattern rejects
+tests/Feature/ApplicationLegacyBuildCommandTest.php::switching the build pack to Nixpacks works with unchanged legacy commands
+tests/Feature/ApplicationNoindexDomainsTest.php::`Application noindex domains` → the domains view toggle persists the flag
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "ipv4 binding""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "ipv6 binding with random host port""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "plain""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "port range""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "random host ports on one ip""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "same port for tcp and udp""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "same port on different host ips""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "sctp protocol""
+tests/Feature/ApplicationPortMappingsApiTest.php::accepts every port mapping format that the UI accepts with data set "dataset "udp protocol""
+tests/Feature/ApplicationPortMappingsApiTest.php::clears port mappings with null
+tests/Feature/ApplicationPortMappingsApiTest.php::rejects duplicate host bindings with data set "dataset "same host port with explicit tcp""
+tests/Feature/ApplicationPortMappingsApiTest.php::rejects duplicate host bindings with data set "dataset "same host port""
+tests/Feature/ApplicationPortMappingsApiTest.php::rejects duplicate host bindings with data set "dataset "same ip and host port""
+tests/Feature/ApplicationPortMappingsApiTest.php::rejects invalid port mappings with data set "dataset "missing container port""
+tests/Feature/ApplicationPortMappingsApiTest.php::rejects invalid port mappings with data set "dataset "shell characters""
+tests/Feature/ApplicationPortMappingsApiTest.php::rejects invalid port mappings with data set "dataset "unknown protocol""
+tests/Feature/ApplicationPreviewApiTest.php::`DELETE /api/v1/applications/{uuid}/previews/{pull_request_id}` → returns 404 when application uuid does not exist
+tests/Feature/ApplicationPreviewApiTest.php::`DELETE /api/v1/applications/{uuid}/previews/{pull_request_id}` → returns 404 when preview does not exist for the application
+tests/Feature/ApplicationPreviewApiTest.php::`DELETE /api/v1/applications/{uuid}/previews/{pull_request_id}` → returns 422 when pull_request_id is not a positive integer
+tests/Feature/ApplicationPreviewApiTest.php::`DELETE /api/v1/applications/{uuid}/previews/{pull_request_id}` → soft-deletes the preview and returns 200 on success
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/logs service_name` → returns 404 when no container matches service_name exactly
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/logs service_name` → returns logs from the container of the requested service
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/logs service_name` → returns logs from the first container without service_name
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews/{pull_request_id}/logs` → rejects an invalid pull request id
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews/{pull_request_id}/logs` → returns 404 when the preview does not exist
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews/{pull_request_id}/logs` → returns runtime logs from the selected preview container
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews/{pull_request_id}` → returns 404 when the preview does not exist
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews/{pull_request_id}` → returns the preview
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews` → lists only the previews of the application
+tests/Feature/ApplicationPreviewApiTest.php::`GET /api/v1/applications/{uuid}/previews` → returns 404 for an application of another team
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → clears Docker Compose preview port overrides with portless domains
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → clears an existing preview domain override when the submitted domain is portless
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → detects conflicts after removing the submitted internal port
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → detects conflicts with another preview domain
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → filters preview conflict candidates in the database
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects Docker Compose domains for non-Compose previews
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects a non-integer pull request id
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects invalid preview domains
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects missing Compose services without changing the preview
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects preview domain ports outside the valid TCP range with data set "dataset "above maximum""
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects preview domain ports outside the valid TCP range with data set "dataset "zero""
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects the domain field for Compose previews
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects the same Docker Compose preview domain on different internal ports
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → rejects unknown Docker Compose preview services
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → stores preview domain ports separately from portless public domains
+tests/Feature/ApplicationPreviewApiTest.php::`PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}` → updates Docker Compose preview domains with per-domain ports
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → a deploy-only token can redeploy an existing preview without changes
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → creates a preview and queues a deployment of the merge request ref
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → creates the preview without a deployment when instant_deploy is false
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → redeploys an existing preview with its stored git type
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → rejects applications without a Git repository or Docker image
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → requires a commit for Bitbucket pull requests
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → requires a docker tag for a new Docker Image preview and stores it
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → requires git_type when the application has no Git App source
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → returns 404 for an application of another team
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/applications/{uuid}/previews` → uses the GitHub App source to choose the pull request ref
+tests/Feature/ApplicationPreviewApiTest.php::`POST /api/v1/deploy with pull_request_id` → deploys the preview with its stored git type
+tests/Feature/ApplicationPreviewDeploymentsApiTest.php::`PATCH /api/v1/applications/{uuid} is_preview_deployments_enabled` → can disable preview deployments
+tests/Feature/ApplicationPreviewDeploymentsApiTest.php::`PATCH /api/v1/applications/{uuid} is_preview_deployments_enabled` → can enable preview deployments
+tests/Feature/ApplicationPreviewDeploymentsApiTest.php::`PATCH /api/v1/applications/{uuid} is_preview_deployments_enabled` → is_preview_deployments_enabled is not changed when not in request
+tests/Feature/ApplicationPreviewDeploymentsApiTest.php::`PATCH /api/v1/applications/{uuid} is_preview_deployments_enabled` → rejects non-boolean value
+tests/Feature/ApplicationPreviewDeploymentsApiTest.php::`POST /api/v1/applications/public is_preview_deployments_enabled` → can enable preview deployments on create
+tests/Feature/ApplicationPreviewDeploymentsApiTest.php::`POST /api/v1/applications/public is_preview_deployments_enabled` → rejects non-boolean value on create
+tests/Feature/ApplicationPublicApiGitRepositoryTest.php::a public application gets a generated domain by default
+tests/Feature/ApplicationPublicApiGitRepositoryTest.php::public github repositories are stored as owner and repository with the public github source
+tests/Feature/ApplicationPublicApiGitRepositoryTest.php::public non github repositories keep their full git repository url
+tests/Feature/ApplicationSourceCrossTeamTest.php::`after the user switches the session team` → setPrivateKey accepts a key of the application team
+tests/Feature/ApplicationSourceCrossTeamTest.php::saving the source form does not reject pinned provider host keys that were already saved
+tests/Feature/ApplicationSourceCrossTeamTest.php::saving the source form keeps host keys that a deployment saved after the page opened
+tests/Feature/ApplicationSourceCrossTeamTest.php::saving the source form stores host keys that the user edited
+tests/Feature/ApplicationSourceCrossTeamTest.php::setPrivateKey accepts a PrivateKey owned by the current team
+tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports invalid SSH known hosts as a field error without saving
+tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host keys of a pinned Git provider as a field error without saving with data set "dataset "bitbucket.org in a host list""
+tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host keys of a pinned Git provider as a field error without saving with data set "dataset "bitbucket.org with a port""
+tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host keys of a pinned Git provider as a field error without saving with data set "dataset "github.com""
+tests/Feature/ApplicationSourceCrossTeamTest.php::submit reports manual host keys of a pinned Git provider as a field error without saving with data set "dataset "ssh.github.com on port 443""
+tests/Feature/ApplicationSourceLocalhostKeyTest.php::`Application Source with localhost key (id=0)` → dispatches configuration changed when source settings are saved
+tests/Feature/ApplicationSourceTypeFilterTest.php::a GitLab source is not hidden by a GitHub source sharing the same numeric id
+tests/Feature/AuditEventsTest.php::API application updates produce one audit event
+tests/Feature/AuditEventsTest.php::API model mutations produce one audit event
+tests/Feature/AuditEventsTest.php::audit events api accepts valid pagination and filter values
+tests/Feature/AuditEventsTest.php::audit events api rejects pagination and filter values outside the allowed bounds with data set "dataset "action longer than 255 characters""
+tests/Feature/AuditEventsTest.php::audit events api rejects pagination and filter values outside the allowed bounds with data set "dataset "page below minimum""
+tests/Feature/AuditEventsTest.php::audit events api rejects pagination and filter values outside the allowed bounds with data set "dataset "per_page above maximum""
+tests/Feature/AuditEventsTest.php::audit events api rejects pagination and filter values outside the allowed bounds with data set "dataset "per_page below minimum""
+tests/Feature/AuditEventsTest.php::audit events api rejects pagination and filter values outside the allowed bounds with data set "dataset "unsupported source""
+tests/Feature/AuditEventsTest.php::audit persistence failures do not fail the action
+tests/Feature/AuditEventsTest.php::auditable model mutations succeed when audit persistence fails
+tests/Feature/AuditEventsTest.php::team admins can query only their team audit events through the api
+tests/Feature/AuditEventsTest.php::team admins with sensitive read access can query full audit event details
+tests/Feature/AuditEventsTest.php::tokens without sensitive read access cannot search private audit fields
+tests/Feature/Authorization/ApplicationConfigAuthorizationTest.php::application config download is not callable through Livewire
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "clickhouse""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "dragonfly""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "keydb""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "mariadb""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "mongodb""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "mysql""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "postgresql""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it hides custom configs and docker run options from a token without sensitive read access with data set "dataset "redis""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it redacts a locked redis password and its connection urls in the api
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "clickhouse""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "dragonfly""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "keydb""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "mariadb""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "mongodb""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "mysql""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "postgresql""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it returns custom configs and docker run options to an owner token with sensitive read access with data set "dataset "redis""
+tests/Feature/Authorization/DatabaseConfigAndLockedPasswordVisibilityTest.php::it still returns the connection url of an unlocked redis password in the api
+tests/Feature/Authorization/DeployKeyApplicationCreationAuthorizationTest.php::deploy key selection rejects foreign ids uuids missing ids and root team keys with data set "dataset "another team uuid""
+tests/Feature/Authorization/DeployKeyApplicationCreationAuthorizationTest.php::deploy key selection rejects foreign ids uuids missing ids and root team keys with data set "dataset "missing uuid""
+tests/Feature/Authorization/DeployKeyApplicationCreationAuthorizationTest.php::private deploy key api accepts a current team key and rejects foreign and root team keys
+tests/Feature/CloneVolumeDataSourceSafetyTest.php::a failed stop of a running database cloned through the API copies no data and leaves it running
+tests/Feature/CloneVolumeDataSourceSafetyTest.php::a failed volume copy of a running database cloned through the API starts it again and notifies the team
+tests/Feature/CloneVolumeDataSourceSafetyTest.php::cloning a running database through the API copies its volumes after a successful stop
+tests/Feature/CloneVolumeDataSourceSafetyTest.php::cloning a stopped database through the API copies its volumes without stopping or starting it
+tests/Feature/DatabaseBackupExecutionHistoryTest.php::it deletes the executions with their schedule and removes orphaned executions
+tests/Feature/DatabaseBackupMultipleS3DestinationsTest.php::it deletes an execution from every S3 destination through the API
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::a failed import task stops the remote restore and blocks the database until the restore is stopped
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::a lost import whose stop also fails stays blocking until the stale rule stops it again
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::a stale import queues the stop and cleanup with the stored data once
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::an import whose SSH command ends without the restore result stops the restore and blocks the database until it is stopped with data set "dataset "SSH connection lost (ssh exit 255)""
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::an import whose SSH command ends without the restore result stops the restore and blocks the database until it is stopped with data set "dataset "local SSH command timeout (timeout exit 124)""
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::an interrupted import queues the stop and cleanup with the stored data once, without SSH at boot
+tests/Feature/DatabaseImportInterruptedCleanupTest.php::stored cleanup data with unexpected keys or an invalid operation is not used
+tests/Feature/DatabasePublicPortTimeoutApiTest.php::`PATCH /api/v1/databases` → accepts null public_port_timeout
+tests/Feature/DatabasePublicPortTimeoutApiTest.php::`PATCH /api/v1/databases` → rejects invalid public_port_timeout value
+tests/Feature/DatabasePublicPortTimeoutApiTest.php::`PATCH /api/v1/databases` → updates public_port_timeout on a postgresql database
+tests/Feature/DatabasePublicPortTimeoutApiTest.php::`PATCH /api/v1/databases` → updates public_port_timeout on a redis database
+tests/Feature/DatabasePublicPortTimeoutApiTest.php::`POST /api/v1/databases/postgresql` → creates postgresql database with public_port_timeout
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not let an expired reservation start after a newer request took the reservation
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not queue a database start through the MCP control tool while a start is still in the queue with data set "('restart')"
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not queue a database start through the MCP control tool while a start is still in the queue with data set "('start')"
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not queue a database start through the deploy API while a start is still in the queue
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not record a second failed start when the queued start already failed its own activity
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not start from the UI while an API start is still in the queue
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not start the database a second time when an expired queued start runs after a newer start finished
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it does not stop the database on a UI restart while an API restart is still in the queue
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it fails an expired queued restart without stopping the database
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it fails an expired queued start instead of running it late
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it hands the reservation over to the start activity and allows a new start after it finished
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it lets a new start through after a lost reservation expires
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it records a failed start when the queued action cannot start the database
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it records a failed start when the queued restart action throws
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it rejects a second API restart and an API start while the first restart is still in the queue
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it rejects a second API start while the first start is still in the queue
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it rejects an API restart while an API start is still in the queue
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it rejects an API start while a UI start holds the reservation
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it releases the reservation when the queued action does not start the database
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it starts a queued restart near the end of its reservation without stopping the database first
+tests/Feature/DatabaseStartConcurrencyTest.php::`pending operation reservation` → it starts in the queued restart action without a separate stop and then releases the reservation
+tests/Feature/DatabaseStartConcurrencyTest.php::`start and restart guards` → it does not reveal a running start of another team database through the API
+tests/Feature/DatabaseStartConcurrencyTest.php::`start and restart guards` → it rejects an API restart while a start is queued
+tests/Feature/DatabaseStartConcurrencyTest.php::`start and restart guards` → it rejects an API start while a start is queued
+tests/Feature/DatabaseStartConcurrencyTest.php::`start and restart guards` → it still queues an API start when no start is running
+tests/Feature/DatabaseUpdateApiTest.php::PATCH changes the Redis password
+tests/Feature/DatabaseUpdateApiTest.php::PATCH rejects an instant_deploy value that is not a boolean
+tests/Feature/DatabaseUpdateApiTest.php::PATCH with instant_deploy restarts the database after the update
+tests/Feature/DatabaseUpdateApiTest.php::PATCH without instant_deploy does not restart the database
+tests/Feature/DeploymentByUuidApiTest.php::`GET /api/v1/deployments/{uuid}` → returns deployment when uuid is valid and belongs to team
+tests/Feature/DeploymentEmailCommitDetailsTest.php::it keeps the email working when a commit message has invalid utf-8 bytes
+tests/Feature/DevelopmentQemuVmTest.php::it can change the localhost qemu profile without adding a server
+tests/Feature/DevelopmentQemuVmTest.php::it keeps the proxy of an existing server when it seeds a qemu vm for it
+tests/Feature/DevelopmentQemuVmTest.php::it passes the fresh option from the command to the selected vms only
+tests/Feature/DevelopmentQemuVmTest.php::it replaces the seeded qemu server with the selected non-root equivalent
+tests/Feature/DevelopmentQemuVmTest.php::it seeds a new qemu server with the caddy proxy
+tests/Feature/DevelopmentQemuVmTest.php::it seeds localhost through the container command
+tests/Feature/DevelopmentQemuVmTest.php::it seeds localhost with the forwarded ssh address of a lima vm
+tests/Feature/DevelopmentQemuVmTest.php::it seeds one predefined root qemu server
+tests/Feature/DevelopmentQemuVmTest.php::it starts and seeds root and non-root profiles together
+tests/Feature/DevelopmentQemuVmTest.php::it starts the instance database container with sudo on a non-root localhost vm
+tests/Feature/DevelopmentQemuVmTest.php::it still seeds localhost when the instance database container cannot start
+tests/Feature/DevelopmentQemuVmTest.php::it uses a qemu vm as the localhost sentinel without changing its identity
+tests/Feature/DockerCleanupJobTest.php::it broadcasts DockerCleanupDone without the cleanup log so large logs fit the Reverb message size
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::a deploy-only token cannot open or retag a docker image preview but can redeploy it
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it queues a docker image preview deployment and stores the preview tag
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects a docker_tag that is not a valid docker tag with data set "('$TAG')"
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects a docker_tag that is not a valid docker tag with data set "('-leading-dash')"
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects a docker_tag that is not a valid docker tag with data set "('a:b')"
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects a docker_tag that is not a valid docker tag with data set "('a;id')"
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects a docker_tag that is not a valid docker tag with data set "('aaaaaaaaaaaaaaaaaaaaaaaaaaaaa…aaaaaa')"
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects docker_tag for non docker image applications
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it rejects docker_tag without pull_request_id
+tests/Feature/DockerImagePreviewDeploymentApiTest.php::it updates an existing docker image preview tag when redeploying through the api
+tests/Feature/EnvironmentVariable/AutocompleteResourceTeamTest.php::add suggests shared variables of the resource team when the session team differs
+tests/Feature/EnvironmentVariable/AutocompleteResourceTeamTest.php::show suggests shared variables of the resource team when the session team differs
+tests/Feature/EnvironmentVariableAsyncLoadTest.php::it builds developer view text only after switching to developer view
+tests/Feature/EnvironmentVariableAsyncLoadTest.php::it does not load environment variables during mount
+tests/Feature/EnvironmentVariableAsyncLoadTest.php::it hides generated compose variables from developer view
+tests/Feature/EnvironmentVariableAsyncLoadTest.php::it is idempotent when loadEnvironmentVariables is called twice
+tests/Feature/EnvironmentVariableAsyncLoadTest.php::it loads environment variables when loadEnvironmentVariables is called
+tests/Feature/EnvironmentVariableAsyncLoadTest.php::it preserves generated compose variables during bulk replacement
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/applications/{uuid}/envs/bulk` → creates environment variables with comments
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/applications/{uuid}/envs/bulk` → keeps one row per key and preview flag when the same key is sent more than once
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/applications/{uuid}/envs/bulk` → preserves existing comment when not provided in bulk update
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/applications/{uuid}/envs/bulk` → rejects comment exceeding 256 characters
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/applications/{uuid}/envs/bulk` → updates existing environment variable comment
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/services/{uuid}/envs/bulk` → creates environment variables with comments
+tests/Feature/EnvironmentVariableBulkCommentApiTest.php::`PATCH /api/v1/services/{uuid}/envs/bulk` → rejects comment exceeding 256 characters
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it creates a new variable with the flags of its directive
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it ignores a directive above a locked variable
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it keeps flags of existing variables when a plain env file without directives is saved
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it keeps the saved order of preview variables when alphabetical sorting is disabled
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it names the preview text area in a directive error
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it rejects an invalid directive, changes nothing, and keeps the text
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it sets flags from an added directive and resets them with explicit values
+tests/Feature/EnvironmentVariableDevViewDirectiveTest.php::it shows directives for non-default flags and keeps flags when saved without edits
+tests/Feature/EnvironmentVariableDevViewRoundTripTest.php::it keeps values unchanged when the developer view is saved without edits
+tests/Feature/EnvironmentVariableDuplicateKeyTest.php::adding a preview variable whose key already exists for previews is refused
+tests/Feature/EnvironmentVariableDuplicateKeyTest.php::renaming a variable to a key that the resource already has is refused
+tests/Feature/EnvironmentVariableDuplicateKeyTest.php::saving the developer view again does not add rows
+tests/Feature/EnvironmentVariableDuplicateKeyTest.php::saving the developer view gives every existing copy of a key the saved value
+tests/Feature/EnvironmentVariableEditorTest.php::environment variable editor stays open when validation fails
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with a new value keep legacy escaping with data set "('application bulk')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with a new value keep legacy escaping with data set "('application')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with a new value keep legacy escaping with data set "('database bulk')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with a new value keep legacy escaping with data set "('database')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with a new value keep legacy escaping with data set "('service bulk')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with a new value keep legacy escaping with data set "('service')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with the same value keep legacy escaping with data set "('application bulk')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with the same value keep legacy escaping with data set "('application')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with the same value keep legacy escaping with data set "('database bulk')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with the same value keep legacy escaping with data set "('database')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with the same value keep legacy escaping with data set "('service bulk')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::api updates with the same value keep legacy escaping with data set "('service')"
+tests/Feature/EnvironmentVariableLegacyEscapingTest.php::the api shows the resolved value by escaping and never shows the legacy flag
+tests/Feature/EnvironmentVariablePaginationTest.php::it counts with a lightweight query rather than hydrating every model for the page total
+tests/Feature/EnvironmentVariablePaginationTest.php::it does not decrypt environment variable values until edit is opened
+tests/Feature/EnvironmentVariablePaginationTest.php::it hides preview scope for non-git applications
+tests/Feature/EnvironmentVariablePaginationTest.php::it paginates across production then preview segments
+tests/Feature/EnvironmentVariablePaginationTest.php::it paginates managed environment variables without loading every row into the page collection
+tests/Feature/EnvironmentVariableSearchTest.php::it does not delete non-matching variables when saving developer view after searching
+tests/Feature/EnvironmentVariableSearchTest.php::it filters preview environment variables by key case-insensitively
+tests/Feature/EnvironmentVariableSearchTest.php::it filters production environment variables by key case-insensitively
+tests/Feature/EnvironmentVariableSearchTest.php::it hides the preview section when search filters out all preview variables
+tests/Feature/EnvironmentVariableSearchTest.php::it keeps developer view unfiltered after searching
+tests/Feature/EnvironmentVariableSearchTest.php::it orders environment variables by creation order or alphabetically based on the setting
+tests/Feature/EnvironmentVariableSearchTest.php::it treats production environment variable search underscore wildcards literally
+tests/Feature/GitHttpsCredentialTest.php::a token of another team cannot set the HTTPS credential
+tests/Feature/GitHttpsCredentialTest.php::the API creates an application with an HTTPS credential and never returns the password
+tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential for an application with a deploy key
+tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential where it is not used with data set "dataset "deploy key endpoint""
+tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential where it is not used with data set "dataset "github.com""
+tests/Feature/GitHttpsCredentialTest.php::the API rejects an HTTPS credential where it is not used with data set "dataset "username only""
+tests/Feature/GitHttpsCredentialTest.php::the API updates and removes the HTTPS credential
+tests/Feature/GithubRunnerFlowTest.php::`cleanup and reconciliation` → it finishes runners whose container stopped, idled, or ran too long, and removes orphans
+tests/Feature/GithubRunnerFlowTest.php::`cleanup and reconciliation` → it removes the containers and the GitHub runner, then provisions the next queued job
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it cleans up a runner that failed to start and retries the job later
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it cleans up cancellation during remote provisioning without marking the runner ready with data set "dataset "during preparation""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it cleans up cancellation during remote provisioning without marking the runner ready with data set "dataset "during start""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it does not retry an execution cancelled while failed resources are removed
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it does not start a runner cancelled while GitHub registers it
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it marks the execution failed and cleans up after the last attempt
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it places a pull request job only on a server whose configuration allows pull request jobs
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "cancelled during first attempt""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "cancelled during last attempt""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "completed""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it preserves a terminal execution when provisioning fails with data set "dataset "timed out""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it skips configs whose server is being deleted
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it starts a runner on the least busy matching server that can build
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it stops provisioning when the server is deleted while GitHub registers the runner
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it stops provisioning without touching GitHub or the host when the server is transferred meanwhile with data set "dataset "the transfer cancelled the execution""
+tests/Feature/GithubRunnerFlowTest.php::`provisioning` → it stops provisioning without touching GitHub or the host when the server is transferred meanwhile with data set "dataset "the transfer commits after the last check""
+tests/Feature/GithubRunnerSettingsTest.php::`isolated Docker with Sysbox` → it checks that Sysbox can mount its FUSE file system
+tests/Feature/GithubRunnerSettingsTest.php::`isolated Docker with Sysbox` → it saves Isolated Docker when Sysbox is installed
+tests/Feature/GithubRunnerSettingsTest.php::`isolated Docker with Sysbox` → it stops before the installation on servers without apt
+tests/Feature/ImageScan/DeploymentGateTest.php::it blocks the deploy when the image has a problem that attackers are using
+tests/Feature/ImageScan/RefreshCandidatesTest.php::it looks for candidates for a fixable high known exploited finding
+tests/Feature/ImageScan/RefreshCandidatesTest.php::it recommends the newest tag of the line when it has fewer findings and lists what it fixes
+tests/Feature/ImageScan/ScanHostPackagesTest.php::it saves the relevant host findings, exploited and fixable ones first
+tests/Feature/Jobs/DatabaseBackupJobTest.php::failed method updates status when backup was not successful
+tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it broadcasts a team event of a failed coolify task to the team of the server
+tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it broadcasts a team event of a finished remote process to the team of the server
+tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it does not broadcast a team event when the activity has no team
+tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it keeps the explicit event data of a remote process
+tests/Feature/Jobs/RemoteProcessFinishEventTeamTest.php::it still sends a user event of a finished remote process to the user who started it
+tests/Feature/Livewire/Fleet/MetricsDataTest.php::it keeps enabling metrics on the other servers when one server fails
+tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it persists environment variable order as an application setting
+tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it refreshes configuration changes after environment variable settings are saved
+tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it refreshes configuration changes after health check saves with data set "('instantSave')"
+tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it refreshes configuration changes after health check saves with data set "('submit')"
+tests/Feature/Livewire/Project/Application/ConfigurationChangeRefreshEventsTest.php::it saves an IPv6 health check host and rejects an invalid one
+tests/Feature/Livewire/RailpackLivewireUiTest.php::`General view railpack helper text` → saving general settings refreshes configuration changes when label reset is disabled
+tests/Feature/Livewire/TeamChannelListenersTest.php::it keeps team broadcast listeners of the mounted team after the session team changes
+tests/Feature/Livewire/TeamChannelListenersTest.php::it registers no team broadcast listeners without a current team
+tests/Feature/LivewireResourceDataVisibilityTest.php::application page redacts HTTP basic password from a member snapshot
+tests/Feature/LivewireResourceDataVisibilityTest.php::log drain page redacts provider keys from a member snapshot
+tests/Feature/LivewireResourceDataVisibilityTest.php::model serialization keeps the three secrets hidden
+tests/Feature/LivewireResourceDataVisibilityTest.php::server overview redacts the Sentinel token from a member snapshot
+tests/Feature/LivewireResourceDataVisibilityTest.php::the dedicated Sentinel page denies members and cross-team users
+tests/Feature/LogDrain/LogDrainConfigRefreshTest.php::it keeps the running log drain when the custom config is not allowed
+tests/Feature/Mcp/McpReadToolsTest.php::database backup tools scope schedules by database type and id
+tests/Feature/ModelFillableCreationTest.php::it creates Server with all fillable attributes
+tests/Feature/MultiServerApplicationTest.php::`adding a server through the API` → adds a server that uses the same proxy as the primary server
+tests/Feature/MultiServerApplicationTest.php::`adding a server through the API` → rejects a server that uses a different proxy than the primary server
+tests/Feature/ReconcileGithubRunnersDisabledConfigTest.php::it keeps reconciling a disabled server until its running jobs finish
+tests/Feature/ReconcileGithubRunnersDisabledConfigTest.php::it reconciles a server with enabled runners
+tests/Feature/ResourceHostingServerTest.php::project clone resolves overlapping destination ids by uuid
+tests/Feature/ResourceHostingServerTest.php::resource clone resolves overlapping destination ids by uuid
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application bulk env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application create env response does not include secret values
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application env responses hide values for read tokens and reveal them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → application update env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → read sensitive token sees application detail sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → read token does not leak application detail sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → read token does not leak sentinel_token via destination.server.settings
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/applications nested-relation scrubbing` → read-sensitive token sees nested sentinel_token via destination.server.settings
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → database bulk env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → database create env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → database env responses hide values for read tokens and reveal them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → database update env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → read sensitive token sees database detail sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → read sensitive token sees postgres_password and nested sentinel_token
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → read token database list does not lazy load nested server relations
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → read token does not leak database detail sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/databases sensitive field gating` → read token does not leak postgres_password or db urls
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/deployments sensitive field gating` → read sensitive token sees deployment logs
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/deployments sensitive field gating` → read sensitive token sees deployment logs in application deployment history
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/deployments sensitive field gating` → read sensitive token sees deployment logs in deployment list
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/deployments sensitive field gating` → read token does not leak deployment logs
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/deployments sensitive field gating` → read token does not leak deployment logs in application deployment history
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/deployments sensitive field gating` → read token does not leak deployment logs in deployment list
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/projects/{uuid}/{environment} sensitive field gating` → read sensitive token sees database and application secrets
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/projects/{uuid}/{environment} sensitive field gating` → read token does not leak database or application secrets
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/resources sensitive field gating` → read sensitive token sees database and application secrets
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/resources sensitive field gating` → read token does not leak database or application secrets
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/resources sensitive field gating` → root token sees database secrets
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/security/keys sensitive field gating` → read sensitive token sees private key material
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/security/keys sensitive field gating` → read sensitive token sees private key material in key list
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/security/keys sensitive field gating` → read token does not leak private key material
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/security/keys sensitive field gating` → read token does not leak private key material in key list
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → read sensitive token sees saved proxy configuration in server detail
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → read sensitive token sees sentinel and logdrain fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → read sensitive token sees sentinel and logdrain fields in server detail
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → read token does not leak sentinel or logdrain fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → read token does not leak sentinel or logdrain fields in server detail
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → root token sees sentinel and logdrain fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → saved proxy configuration in server detail requires read sensitive
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/servers sensitive field gating` → server resources response does not leak server secrets
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → read sensitive service list eager loads nested server settings once
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → read sensitive token sees service and nested server sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → read sensitive token sees service detail sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → read token does not leak service detail sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → read token does not leak service or nested server sensitive fields
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → service bulk env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → service create env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → service env responses hide values for read tokens and reveal them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`GET /api/v1/services sensitive field gating` → service update env response hides values for write tokens and reveals them for sensitive tokens
+tests/Feature/Security/ApiSensitiveFieldsTest.php::`instance admin team (id 0) sensitive gating` → read sensitive token owned by team 0 sees sensitive fields
+tests/Feature/Security/AuditLogTest.php::`API mutation audit logging` → private key creation emits api.private_key.created audit event
+tests/Feature/Security/AuditLogTest.php::`API mutation audit logging` → project creation records api.project.created audit event
+tests/Feature/Security/AuditLogTest.php::`threat-detection audit logging (Phase 2)` → read-only token hitting write endpoint logs api.auth.ability_denied
+tests/Feature/Security/PrivateKeyServerLookupTest.php::the api does not reveal keys of another team
+tests/Feature/Security/PrivateKeyServerLookupTest.php::the api refuses to delete a key used by an active server of the team
+tests/Feature/Server/ServerCheckReachabilityTest.php::it dispatches ServerCheckJob for a deployment server when Sentinel is out of sync
+tests/Feature/ServerDeleteResourcesTest.php::it passes the choice to keep the resources on the server from the API with data set "dataset "default""
+tests/Feature/ServerDeleteResourcesTest.php::it passes the choice to keep the resources on the server from the API with data set "dataset "keep on the server""
+tests/Feature/ServerSeederTest.php::it restores localhost to the testing host after a qemu run
+tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with application settings""
+tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact caddy labels""
+tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact traefik labels""
+tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with migrated services""
+tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "UDP before HTTP""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "UDP only discovery""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "custom collision""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "custom discovery""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "explicit magic port""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "real template""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(4) / dataset "unrelated template child""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "UDP before HTTP""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "UDP only discovery""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "custom collision""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "custom discovery""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "explicit magic port""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "real template""
+tests/Feature/ServiceRoutingPortTest.php::it does not infer a custom service port from a coincidental template name with data set "(5) / dataset "unrelated template child""
+tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::a team variable create that loses the race to another request gets 409
+tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::the migration can run again when the index exists already
+tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::the migration logs a failed index and keeps the renames instead of stopping later migrations
+tests/Feature/SharedRegistryImageNameTest.php::`API` → create accepts a unique image name
+tests/Feature/SharedRegistryImageNameTest.php::`API` → create rejects an image name that another building application uses
+tests/Feature/SharedRegistryImageNameTest.php::`API` → update accepts other changes of an application that already shares its image name
+tests/Feature/SharedRegistryImageNameTest.php::`API` → update rejects an image name that another building application uses
+tests/Feature/StartClickhouseVolumesTest.php::it rejects an API start or restart of a blocked database at once with data set "dataset "restart""
+tests/Feature/StartClickhouseVolumesTest.php::it rejects an API start or restart of a blocked database at once with data set "dataset "start""
+tests/Feature/StartClickhouseVolumesTest.php::it reports a blocked database in the deploy API
+tests/Feature/StartDatabaseImportS3CredentialsTest.php::s3 import activity stores the cleanup names and paths but no credential values
+tests/Feature/StaticImageSecurityTest.php::API accepts the allowed static image on create and update
+tests/Feature/StaticImageSecurityTest.php::API create rejects invalid static images with data set "dataset "dockerfile newline""
+tests/Feature/StaticImageSecurityTest.php::API create rejects invalid static images with data set "dataset "shell""
+tests/Feature/StaticImageSecurityTest.php::API update rejects invalid static images without saving them with data set "dataset "dockerfile newline""
+tests/Feature/StaticImageSecurityTest.php::API update rejects invalid static images without saving them with data set "dataset "shell""
+tests/Feature/StaticImageSecurityTest.php::Livewire accepts the allowed static image
+tests/Feature/StaticImageSecurityTest.php::Livewire rejects invalid static images without saving them with data set "dataset "dockerfile newline""
+tests/Feature/StaticImageSecurityTest.php::Livewire rejects invalid static images without saving them with data set "dataset "shell""
+tests/Feature/StaticImageSecurityTest.php::deployment accepts the allowed static image
+tests/Feature/StaticImageSecurityTest.php::deployment rejects invalid legacy static images before they reach shell or Dockerfile with data set "dataset "dockerfile newline""
+tests/Feature/StaticImageSecurityTest.php::deployment rejects invalid legacy static images before they reach shell or Dockerfile with data set "dataset "shell""
+tests/Feature/StorageApiTest.php::`DELETE /api/v1/applications/{uuid}/storages/{storage_uuid}` → deletes a persistent storage
+tests/Feature/StorageApiTest.php::`DELETE /api/v1/applications/{uuid}/storages/{storage_uuid}` → returns 404 for non-existent storage
+tests/Feature/StorageApiTest.php::`DELETE /api/v1/databases/{uuid}/storages/{storage_uuid}` → deletes a file storage
+tests/Feature/StorageApiTest.php::`DELETE /api/v1/databases/{uuid}/storages/{storage_uuid}` → deletes a persistent storage
+tests/Feature/StorageApiTest.php::`GET /api/v1/applications/{uuid}/storages` → hides file storage content for read tokens and reveals it for sensitive tokens
+tests/Feature/StorageApiTest.php::`GET /api/v1/applications/{uuid}/storages` → lists storages for an application
+tests/Feature/StorageApiTest.php::`GET /api/v1/applications/{uuid}/storages` → returns 404 for non-existent application
+tests/Feature/StorageApiTest.php::`GET /api/v1/databases/{uuid}/storages` → lists storages for a database
+tests/Feature/StorageApiTest.php::`GET /api/v1/databases/{uuid}/storages` → returns 404 for non-existent database
+tests/Feature/StorageApiTest.php::`GET /api/v1/services/{uuid}/storages` → lists file storages of service resources with their content
+tests/Feature/StorageApiTest.php::`PATCH /api/v1/applications/{uuid}/storages` → returns 422 when neither uuid nor id is provided
+tests/Feature/StorageApiTest.php::`PATCH /api/v1/applications/{uuid}/storages` → updates a persistent storage by id (backwards compat)
+tests/Feature/StorageApiTest.php::`PATCH /api/v1/applications/{uuid}/storages` → updates a persistent storage by uuid
+tests/Feature/StorageApiTest.php::`PATCH /api/v1/databases/{uuid}/storages` → updates a persistent storage by uuid
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → creates a file storage
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → creates a persistent storage
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → creates an application directory mount outside its resource directory for an owner
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → creates bind only host file storage for application
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → hides created file storage content for write tokens and reveals it for sensitive tokens
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → rejects file storage paths with parent segments
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → rejects invalid type-specific fields
+tests/Feature/StorageApiTest.php::`POST /api/v1/applications/{uuid}/storages` → rejects persistent storage without name
+tests/Feature/StorageApiTest.php::`POST /api/v1/databases/{uuid}/storages` → creates a file storage for a database under the database configuration root
+tests/Feature/StorageApiTest.php::`POST /api/v1/databases/{uuid}/storages` → creates a persistent storage for a database
+tests/Feature/StorageApiTest.php::`POST /api/v1/databases/{uuid}/storages` → rejects file storage paths with parent segments for a database
+tests/Feature/StorageApiTest.php::`POST /api/v1/services/{uuid}/storages` → creates a file storage for a service resource under the service configuration root
+tests/Feature/StorageApiTest.php::`POST /api/v1/services/{uuid}/storages` → rejects file storage paths with parent segments for a service resource
+tests/Feature/StorageApiTest.php::creates directory mounts outside each resource configuration root for an owner with data set "('database')"
+tests/Feature/StorageApiTest.php::creates directory mounts outside each resource configuration root for an owner with data set "('service')"
+tests/Feature/StorageApiTest.php::rejects a directory mount through a remote symlink before creating storage with data set "('application')"
+tests/Feature/StorageApiTest.php::rejects a directory mount through a remote symlink before creating storage with data set "('database')"
+tests/Feature/StorageApiTest.php::rejects a directory mount through a remote symlink before creating storage with data set "('service')"
+tests/Feature/StorageApiTest.php::rejects a second persistent storage with the same name through the API with data set "('application')"
+tests/Feature/StorageApiTest.php::rejects a second persistent storage with the same name through the API with data set "('database')"
+tests/Feature/StorageApiTest.php::rejects a second persistent storage with the same name through the API with data set "('service')"
+tests/Feature/StorageApiTest.php::rejects host paths when creating persistent storage through the API with data set "('application')"
+tests/Feature/StorageApiTest.php::rejects host paths when creating persistent storage through the API with data set "('database')"
+tests/Feature/StorageApiTest.php::rejects host paths when creating persistent storage through the API with data set "('service')"
+tests/Feature/StorageApiTest.php::rejects host paths when updating persistent storage through the API with data set "('application')"
+tests/Feature/StorageApiTest.php::rejects host paths when updating persistent storage through the API with data set "('database')"
+tests/Feature/StorageApiTest.php::rejects host paths when updating persistent storage through the API with data set "('service')"
+tests/Feature/StorageApiTest.php::rejects renaming a persistent storage to the name of another storage through the API with data set "('application')"
+tests/Feature/StorageApiTest.php::rejects renaming a persistent storage to the name of another storage through the API with data set "('database')"
+tests/Feature/VolumeCloneJobTest.php::a bind-type source volume gets independent empty storage without copying its host folder
+tests/Feature/VolumeCloneJobTest.php::a local clone creates the target volume with the driver options of the source volume
+tests/Feature/VolumeCloneJobTest.php::a local clone keeps a driver that is not local
+tests/Feature/VolumeCloneJobTest.php::a missing source volume still creates an empty target volume
+tests/Feature/VolumeCloneJobTest.php::a non-root server runs the volume create as one sudo shell script
+tests/Feature/VolumeCloneJobTest.php::a remote bind-type clone gets independent empty storage without copying the host folder
+tests/Feature/VolumeCloneJobTest.php::a remote clone creates the target volume with the source driver options on the target server
+tests/Feature/VolumeCloneJobTest.php::a source volume without driver options gives a plain target volume and a name-only declaration
+tests/Feature/VolumeCloneJobTest.php::driver options are escaped for the shell
+tests/Feature/ZzPageRenderCrawlTest.php::it renders every GET page
+tests/Unit/DatabaseReadWriteHostConfigTest.php::it falls back to db host when write host is empty
+tests/Unit/DatabaseReadWriteHostConfigTest.php::it falls back to the default host when write host and db host are empty
+tests/Unit/ServerManagerJobSentinelCheckTest.php::it dispatches an hourly Sentinel version check for a healthy Sentinel
+tests/Unit/ServerTransfer/ServerTransferCoverageTest.php::every exported value arrives unchanged on the target

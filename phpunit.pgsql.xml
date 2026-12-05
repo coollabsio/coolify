@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The test suites on PostgreSQL 15, the database of production. The SQLite run of phpunit.xml hides
+  boolean, CHECK constraint and foreign key behavior. AGENTS.md ("Keep tests stable") has the commands.
+  Set DB_HOST, DB_PORT, DB_USERNAME or DB_PASSWORD in the environment for another server. The database
+  name is forced, so a run never wipes a Coolify database: RefreshDatabase drops every table.
+  CI: .github/workflows/tests-pgsql.yaml checks the run against tests/known-failures-pgsql.txt.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/10.3/phpunit.xsd" bootstrap="vendor/autoload.php" colors="true">
+  <testsuites>
+    <testsuite name="Unit">
+      <directory suffix="Test.php">./tests/Unit</directory>
+    </testsuite>
+    <testsuite name="Feature">
+      <directory suffix="Test.php">./tests/Feature</directory>
+    </testsuite>
+    <testsuite name="v4">
+      <directory suffix="Test.php">./tests/v4</directory>
+    </testsuite>
+    <testsuite name="Golden">
+      <directory suffix="Test.php">./tests/Golden</directory>
+    </testsuite>
+  </testsuites>
+  <coverage/>
+  <php>
+    <env name="APP_ENV" value="testing"/>
+    <env name="BCRYPT_ROUNDS" value="4"/>
+    <env name="CACHE_DRIVER" value="array" force="true"/>
+    <env name="DB_CONNECTION" value="pgsql" force="true"/>
+    <env name="DB_DATABASE" value="coolify_testing" force="true"/>
+    <env name="DATABASE_URL" value="" force="true"/>
+    <env name="DB_HOST" value="127.0.0.1"/>
+    <env name="DB_PORT" value="5432"/>
+    <env name="DB_USERNAME" value="postgres"/>
+    <env name="DB_PASSWORD" value="postgres"/>
+
+    <env name="MAIL_MAILER" value="array" force="true"/>
+    <env name="QUEUE_CONNECTION" value="sync" force="true"/>
+    <env name="SESSION_DRIVER" value="array" force="true"/>
+    <!-- Disable broadcasting for host-side Pest browser runs. -->
+    <env name="BROADCAST_DRIVER" value="null" force="true"/>
+  </php>
+  <source>
+    <include>
+      <directory suffix=".php">./app</directory>
+    </include>
+  </source>
+</phpunit>
