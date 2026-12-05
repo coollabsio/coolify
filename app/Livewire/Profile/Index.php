@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -360,6 +363,51 @@ class Index extends Component
             session()->regenerateToken();
 
             $this->redirect(route('login'));
+
+            return true;
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    /** Profile > Configure 2FA: creates the secret that the setup shows. */
+    public function enableTwoFactor(mixed $password = ''): mixed
+    {
+        return $this->changeTwoFactor($password, EnableTwoFactorAuthentication::class, 'two-factor-authentication-enabled');
+    }
+
+    public function disableTwoFactor(mixed $password = ''): mixed
+    {
+        return $this->changeTwoFactor($password, DisableTwoFactorAuthentication::class, 'two-factor-authentication-disabled');
+    }
+
+    public function regenerateRecoveryCodes(mixed $password = ''): mixed
+    {
+        return $this->changeTwoFactor($password, GenerateNewRecoveryCodes::class, 'recovery-codes-generated');
+    }
+
+    /**
+     * Runs a Fortify 2FA action for the signed-in user after the password check of the password.confirm
+     * middleware of the Fortify 2FA routes: the instance setting that turns off two-step confirmation does not
+     * skip it. A checked password counts as a password confirmation for the session, as on the confirm page,
+     * so that Validate 2FA does not ask again. Redirects with the status of the Fortify route.
+     *
+     * @param  class-string  $action
+     */
+    private function changeTwoFactor(mixed $password, string $action, string $status): mixed
+    {
+        try {
+            $checksPassword = ! shouldSkipPasswordConfirmation(honorTwoStepSetting: false);
+            if (! verifyPasswordConfirmation($password, $this, honorTwoStepSetting: false)) {
+                return 'The provided password is incorrect.';
+            }
+            if ($checksPassword) {
+                session()->passwordConfirmed();
+            }
+
+            app($action)(Auth::user());
+            session()->flash('status', $status);
+            $this->redirect(route('profile'));
 
             return true;
         } catch (\Throwable $e) {

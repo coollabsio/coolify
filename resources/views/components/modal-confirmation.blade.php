@@ -19,6 +19,8 @@
     'confirmationLabel' => 'Please confirm the execution of the actions by entering the Name below',
     'shortConfirmationLabel' => 'Name',
     'confirmWithPassword' => true,
+    // Ask for the password also when the instance turns off two-step confirmation (account security actions).
+    'alwaysConfirmPassword' => false,
     'step1ButtonText' => 'Continue',
     'step2ButtonText' => 'Continue',
     'step3ButtonText' => 'Confirm',
@@ -40,7 +42,7 @@
     $titleId = 'modal-title-'.new_public_id();
     $confirmationTextId = 'confirmation-text-'.new_public_id();
     // Skip ONLY the password step (disabled globally, OAuth users, users without a password, or recently confirmed)
-    $skipPasswordConfirmation = shouldSkipPasswordConfirmation();
+    $skipPasswordConfirmation = shouldSkipPasswordConfirmation(! $alwaysConfirmPassword);
     if ($temporaryDisableTwoStepConfirmation) {
         $disableTwoStepConfirmation = false;
         // Password confirmation requirement is not affected by temporary two-step disable

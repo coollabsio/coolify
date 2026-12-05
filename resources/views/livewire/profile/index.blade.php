@@ -225,10 +225,9 @@
                 @if (request()->user()->two_factor_confirmed_at)
                     <x-status-badge status="Enabled" type="success" />
                 @elseif (session('status') !== 'two-factor-authentication-enabled')
-                    <form action="/user/two-factor-authentication" method="POST">
-                        @csrf
-                        <x-forms.button type="submit">Configure 2FA</x-forms.button>
-                    </form>
+                    <x-modal-confirmation title="Configure two-factor authentication?" buttonTitle="Configure 2FA"
+                        submitAction="enableTwoFactor" :confirmWithText="false" alwaysConfirmPassword
+                        :actions="['Create a secret for your authenticator app. Two-factor authentication starts after you validate a code.']" />
                 @endif
             </div>
             <div class="application-settings-section-body">
@@ -268,15 +267,12 @@
                 @elseif (request()->user()->two_factor_confirmed_at)
                     <div class="flex flex-col gap-4">
                         <div class="flex flex-wrap items-center justify-end gap-2">
-                            <form action="/user/two-factor-recovery-codes" method="POST">
-                                @csrf
-                                <x-forms.button type="submit">Regenerate recovery codes</x-forms.button>
-                            </form>
-                            <form action="/user/two-factor-authentication" method="POST">
-                                @csrf
-                                @method('DELETE')
-                                <x-forms.button type="submit" isError>Disable 2FA</x-forms.button>
-                            </form>
+                            <x-modal-confirmation title="Regenerate recovery codes?" buttonTitle="Regenerate recovery codes"
+                                submitAction="regenerateRecoveryCodes" :confirmWithText="false" alwaysConfirmPassword
+                                :actions="['Replace your recovery codes. The old codes stop working.']" />
+                            <x-modal-confirmation title="Disable two-factor authentication?" buttonTitle="Disable 2FA"
+                                isErrorButton submitAction="disableTwoFactor" :confirmWithText="false" alwaysConfirmPassword
+                                :actions="['Remove the authenticator secret and the recovery codes. Sign-in no longer asks for a one-time code.']" />
                         </div>
                         @if (session('status') === 'two-factor-authentication-confirmed'
                                 || session('status') === 'recovery-codes-generated')
