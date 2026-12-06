@@ -137,7 +137,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
 
         static::deleting(function (User $user) {
             \DB::transaction(function () use ($user) {
-                RevokeUserTeamTokens::forUser($user);
+                RevokeUserTeamTokens::forUser($user, 'user_deleted');
 
                 $teams = $user->teams;
                 foreach ($teams as $team) {

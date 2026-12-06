@@ -136,7 +136,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
      */
     public function deleteOwnedRecords(): void
     {
-        RevokeUserTeamTokens::forTeam($this->id);
+        RevokeUserTeamTokens::forTeam($this->id, 'team_deleted');
 
         foreach ($this->privateKeys()->get() as $key) {
             $key->delete();

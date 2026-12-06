@@ -202,7 +202,9 @@
                 <div class="application-settings-section-header">
                     <div>
                         <h2>Password</h2>
-                        <p>Changing your password signs out every active session.</p>
+                        <p>Changing your password signs out every active session. Your API tokens keep working, so check
+                            them on the <a class="underline" href="{{ route('security.api-tokens') }}" wire:navigate>API
+                                tokens</a> page and revoke the ones that you do not know.</p>
                     </div>
                     <x-forms.button type="submit">Change password</x-forms.button>
                 </div>
