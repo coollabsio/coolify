@@ -525,6 +525,9 @@ each item.
 
 ## Next safe step
 
-`config/constants.php` and `upstream.json` pin Sentinel 1.1.11. When Coolify
-grants a new capability in `IssueFluxCredential`, release Sentinel with it and
-pin that release.
+`upstream.json`, Flux, and the builder pin Sentinel 1.1.11. The host Sentinel
+uses the main build `bbec73f` by digest until the next Sentinel release
+([roadmap](../roadmap.md#sentinel-versions)). Release Sentinel, pin that
+release, and remove the digest from `constants.sentinel.host_image`. When
+Coolify grants a new capability in `IssueFluxCredential`, release Sentinel
+with it and pin that release.

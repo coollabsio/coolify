@@ -1,11 +1,18 @@
 # Coolify v5 Roadmap
 
-**Last reviewed:** 2026-11-27
+**Last reviewed:** 2026-12-07
 
 This list sorts the open v5 work. Every item in "Build" has an accepted
 decision. The accepted decisions are in [decisions/README.md](decisions/README.md).
 Decision [0015](decisions/0015-node-release-criteria.md) defines what beta and
 stable need.
+
+## Before the first release
+
+| # | Work | Notes |
+| --- | --- | --- |
+| R1 | Release Sentinel with the `main-bbec73f` changes | Pin the release in `upstream.json` and remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
+| R2 | Live tests that are not done | GPU (L17), a crash failover of a published port to a third Node (L22), and GitHub, GitLab, and Bitbucket previews (L5, checked by code reading only). |
 
 ## Build for beta
 
@@ -40,13 +47,18 @@ stable need.
 
 ## Sentinel versions
 
-Until the first release, Coolify uses Sentinel `main-<sha>` images, not
-releases: `FLUX_IMAGE` and `constants.node.builder_image` pin `main-3f7be66`
-by digest. Nodes 1, 2, and 3 of the dev cluster run `sentinel-host` `main-e161374`. The release v1.1.8 does not contain these changes. `upstream.json` takes only release versions, so a
-new Node gets `sentinel-host` 1.1.7 from it. Such a Node has no
-`image.build.target.v1`, no read lane for fast commands (Sentinel
-`0d256e1`), no published ports (Sentinel `525e3be`), and no owner or mode of secret files (Sentinel `dd12f4d`), no Static builds (Sentinel `be0c977`), no Docker socket for stack services (Sentinel `b0a04a5`), no external image storage (Sentinel `8e040d0`), no `user:` for stack services (Sentinel `99c9629`), no image cleanup (Sentinel `5d8337f`), no workload convergence in Sentinel (`workload.reconcile.v1`, Sentinel `6774450`), no proxy options for domains (`ingress.route_options.v1`, Sentinel `9a4deb5`), no runtime options of decision 0032 (`workload.runtime_options.v2`, `workload.gpu.v1`, Sentinel `725ed36`), no concurrent builds or BuildKit limits (`image.build.concurrent.v1`, Sentinel `a7a95d5`), no Git options or LFS failure (`image.build.git_options.v1`, Sentinel `db2612c`), no published ports in the convergence (`network.published_ports.local.v1`, Sentinel `78b11ae`), no Podman events watcher (Sentinel `e161374`, a crash is seen only at the pass of each 15 s), and no firewall rule that keeps the `RUN` steps of builds away from the mesh and the workloads (Sentinel `bf547a4`), and no revocation of the Flux credentials of a Node after a token rotation or a delete (Flux `3f7be66`; an older Flux answers 404 and the credentials expire after 15 minutes). Install the `main-<sha>` `sentinel-host` on it by hand with
-`InstallSentinel`.
+Flux (`FLUX_IMAGE` in the Dockerfiles), the builder
+(`constants.node.builder_image`), and `sentinel` and `sentinel-host` in
+`upstream.json` pin the release 1.1.11 by digest.
+
+Until the next Sentinel release, `constants.sentinel.host_image` pins
+`sentinel-host:main-bbec73f` by digest (reported version 1.1.11). This build
+has the discovery DNS without systemd-resolved and Corrosion for glibc 2.34,
+which Ubuntu 22.04 and Debian 12 Nodes need
+([Sentinel #65](https://github.com/coollabsio/sentinel/pull/65)). The hourly
+automatic upgrade installs it on every cluster. After the next Sentinel
+release, pin that release in `upstream.json` and remove the digest from
+`host_image`.
 
 ## Build when there is time
 
