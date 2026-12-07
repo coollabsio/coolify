@@ -99,13 +99,17 @@ function relocateHostRootToSandbox(string $sandbox, string $bin, string $log): s
     $root = "{$sandbox}/root";
     File::ensureDirectoryExists("{$root}/etc/tmpfiles.d");
     File::ensureDirectoryExists("{$root}/var/run");
-    foreach (['mktemp', 'rm', 'install'] as $tool) {
+    File::put("{$root}/etc/os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\n");
+    foreach (['mktemp', 'rm', 'install', 'sed', 'tr', 'sort', 'head'] as $tool) {
         symlink(trim((string) shell_exec('command -v '.escapeshellarg($tool))), "{$bin}/{$tool}");
     }
-    foreach (['sha256sum', 'tar', 'cp', 'systemd-tmpfiles'] as $tool) {
+    foreach (['sha256sum', 'tar', 'cp', 'systemd-tmpfiles', 'ip'] as $tool) {
         File::put("{$bin}/{$tool}", "#!/bin/bash\nprintf '%s elevated=%s\\n' ".escapeshellarg($tool).' "${ELEVATED:-0}" >> '.escapeshellarg($log)."\nexit 0\n");
         chmod("{$bin}/{$tool}", 0755);
     }
+    // The cgroup check reads the file system type of /sys/fs/cgroup.
+    File::put("{$bin}/stat", "#!/bin/bash\necho cgroup2fs\n");
+    chmod("{$bin}/stat", 0755);
     // A non-root user gets `sudo bash -c '... | base64 -d | bash'`, so the decoded script is relocated where it is decoded.
     // A script that still names a host path is replaced, so it can never run.
     [$base64, $sed, $grep] = array_map(fn (string $tool): string => trim((string) shell_exec('command -v '.escapeshellarg($tool))), ['base64', 'sed', 'grep']);
@@ -143,6 +147,8 @@ it('prepares the host with every package, Podman, service, and socket step eleva
         'sudo bash',
         'apt-get elevated=1',
         'apt-get elevated=1',
+        'ip elevated=1',
+        'ip elevated=1',
         'curl elevated=1',
         'sha256sum elevated=1',
         'tar elevated=1',
@@ -152,6 +158,8 @@ it('prepares the host with every package, Podman, service, and socket step eleva
         'systemctl elevated=1',
         'systemctl elevated=1',
         'systemd-tmpfiles elevated=1',
+        // The journald size limit (decision 0027) restarts systemd-journald.
+        'systemctl elevated=1',
         'podman elevated=1',
     ])
         ->and(trim((string) file_get_contents("{$root}/etc/coolify/podman-version")))->toBe(PrepareNodeHost::PODMAN_VERSION)
@@ -176,9 +184,13 @@ it('does not install Podman again when the host has the pinned version', functio
         'sudo bash',
         'apt-get elevated=1',
         'apt-get elevated=1',
+        'ip elevated=1',
+        'ip elevated=1',
         'systemctl elevated=1',
         'systemctl elevated=1',
         'systemd-tmpfiles elevated=1',
+        // The journald size limit (decision 0027) restarts systemd-journald.
+        'systemctl elevated=1',
         'podman elevated=1',
     ]);
 });
