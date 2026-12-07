@@ -44,7 +44,7 @@
                     <span class="flex items-center gap-2 text-[13px] font-medium text-black dark:text-fg">
                         {{ $title }}
                         @if ($value !== 'manual')
-                            <x-experimental-icon label="Beta" class="shrink-0" />
+                            <x-experimental-badge class="shrink-0" />
                         @endif
                     </span>
                     <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{{ $description }}</span>

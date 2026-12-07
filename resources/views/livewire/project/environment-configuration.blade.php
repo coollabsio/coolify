@@ -8,7 +8,7 @@
             <div class="min-w-0">
                 <div class="flex items-center gap-3">
                     <h1 class="truncate text-[24px]! leading-7! font-semibold! tracking-tight!">Config as code</h1>
-                    <x-experimental-icon label="Beta" class="shrink-0 [&>svg]:size-4" />
+                    <x-experimental-badge class="shrink-0" />
                 </div>
                 @if ($link)
                     <div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-neutral-500 dark:text-fg-dim">

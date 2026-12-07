@@ -80,7 +80,7 @@
                         <x-reicon :name="$menuItem['icon']" class="menu-item-icon" />
                         <span class="menu-item-label">{{ $menuItem['label'] }}</span>
                         @if ($menuItem['label'] === 'Files')
-                            <x-experimental-badge class="ml-auto shrink-0" />
+                            <x-experimental-icon class="ml-auto shrink-0" />
                         @endif
                     </span>
                 @else
