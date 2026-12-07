@@ -30,7 +30,8 @@ glibc 2.28.
   or later, cgroup v2, WireGuard in the kernel, nftables bridge connection
   tracking (kernel 5.3 or later), systemd, and an `amd64` or `arm64` CPU.
 - These rules decide which releases can be supported. The first release
-  supports fewer: only Ubuntu 22.04 and later, and Debian 12 and later. Each
+  supports fewer: only Ubuntu 22.04 LTS and later LTS releases, and Debian 12
+  and later. Each
   other distribution family needs its own work (package manager, SELinux,
   firewalld, NetworkManager, no systemd-resolved) and its own tests, so it
   comes in a later release, one family at a time.
@@ -43,9 +44,9 @@ glibc 2.28.
 
 ## Consequences
 
-- `PrepareNodeHost` accepts only `ID=ubuntu` with `VERSION_ID` 22.04 or later
-  and `ID=debian` with `VERSION_ID` 12 or later (`/etc/os-release`). It
-  refuses every other system, also one without `VERSION_ID` (Debian testing),
+- `PrepareNodeHost` accepts only `ID=ubuntu` with an LTS `VERSION_ID` (an
+  even year and `.04`) of 22.04 or later, and `ID=debian` with `VERSION_ID`
+  12 or later (`/etc/os-release`). It refuses every other system, also one without `VERSION_ID` (Debian testing),
   with a clear message. It installs packages only with `apt-get`.
 - The install paths for dnf, yum, and zypper, and the SELinux labels of the
   Podman tools, were removed. They come back with the release that supports
@@ -56,15 +57,18 @@ glibc 2.28.
 - Ubuntu 22.04 (glibc 2.35) and Debian 12 (glibc 2.36) need the Corrosion
   build for glibc 2.34 of github.com/coollabsio/corrosion, because the upstream
   binaries need glibc 2.39.
+- Interim Ubuntu releases (for example 25.04) are refused: they get security
+  updates for 9 months only.
+- There is no userspace WireGuard (`wireguard-go`) fallback. Ubuntu and Debian
+  kernels have WireGuard. In an LXC container (for example on Proxmox), the
+  container cannot load kernel modules: load the `wireguard` module on the
+  host (`modprobe wireguard`, and add it to `/etc/modules-load.d/`). LXC hosts
+  are not tested.
 - A Node that is already in a cluster keeps running when its release ends.
   Only a new preparation (onboarding, or a Podman upgrade) refuses it.
 
 ## Not decided here
 
 - A warning for existing Nodes whose release has ended.
-- Interim Ubuntu releases (for example 25.04) after their end, which the
-  minimum check does not refuse.
-- A userspace WireGuard fallback (`wireguard-go`) for container hosts such as
-  LXC.
 - The order of the later families (RHEL 9 and its rebuilds, Amazon Linux 2023,
   Fedora, SLES 15 SP7, openSUSE Leap 16, Arch Linux).

@@ -48,6 +48,12 @@ Coolify does not convert a legacy server to a Node, with a tool or as a
 docs guide. A v4 server stays a legacy server. To use Nodes, the operator
 adds a new server as a Node and moves the resources to it.
 
+## Amendment (2026-12-07): no v4 servers in clusters
+
+A v4 server does not join a cluster, also not as a network peer without
+workloads. Coolify does not add a "Move to cluster" tool. The operator creates
+the resources again on the cluster and moves the data by hand.
+
 ## Consequences
 
 - Legacy Docker support does not have a planned removal date.

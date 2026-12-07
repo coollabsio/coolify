@@ -47,8 +47,15 @@ case "$os_id" in
     debian) os_minimum=12 ;;
     *) os_minimum= ;;
 esac
+# Only Ubuntu LTS releases (22.04, 24.04, 26.04): an interim release gets security updates for 9 months only.
+if [ "$os_id" = ubuntu ]; then
+    case "$os_version" in
+        [0-9][02468].04) ;;
+        *) os_minimum= ;;
+    esac
+fi
 if [ -z "$os_minimum" ] || [ -z "$os_version" ] || [ "$(printf '%s\n%s\n' "$os_minimum" "$os_version" | sort -V | head -n 1)" != "$os_minimum" ]; then
-    echo "${os_id:-This operating system} ${os_version} is not supported for a Node. Use Ubuntu 22.04 or later, or Debian 12 or later." >&2
+    echo "${os_id:-This operating system} ${os_version} is not supported for a Node. Use Ubuntu 22.04 LTS or a later LTS release, or Debian 12 or later." >&2
     exit 1
 fi
 if [ "$(stat -fc %T /sys/fs/cgroup)" != cgroup2fs ]; then
