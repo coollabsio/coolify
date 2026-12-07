@@ -46,6 +46,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\Process as SymfonyProcess;
@@ -1875,9 +1876,9 @@ it('streams S3-only volume backups with Content-MD5 on Object Lock buckets and w
         && str_contains(remoteProcessScript($process), 'mc pipe')
         && ! str_contains(remoteProcessScript($process), '--quiet')
         && str_contains(remoteProcessScript($process), 'lock=$(mc retention info --default --json --resolve')
-        && str_contains(remoteProcessScript($process), '*) checksum=--checksum=MD5 ;; *) checksum= ;; esac && upload() { compressor=')
+        && str_contains(remoteProcessScript($process), '*) checksum=--checksum=MD5 ;; *) checksum= ;; esac && upload() { rm -f /tmp/archive.done')
         && str_contains(remoteProcessScript($process), ' "$@" ')
-        && str_contains(remoteProcessScript($process), '>/dev/null 2>/tmp/mc-pipe.log; } && (upload $checksum || {')
+        && str_contains(remoteProcessScript($process), '>/dev/null 2>/tmp/mc-pipe.log; rc=$?; wait; return $rc; } && (upload $checksum || {')
         && str_contains(remoteProcessScript($process), 'then upload --checksum=MD5; status=$?; fi;')
         && str_contains(remoteProcessScript($process), '/tmp/mc-pipe.log >&2; exit $status; }; }) && mc stat')
         && str_contains(remoteProcessScript($process), 'temporary/bucket/')
@@ -1943,6 +1944,93 @@ it('fails an unsupported S3 stream without falling back to a local archive', fun
         && ! str_contains(remoteProcessScript($process), ' > '));
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'mkdir -p')
         || preg_match("/(^|\n)rm -f '[^\n]*\.tar\.gz'/", remoteProcessScript($process)) === 1);
+});
+
+/**
+ * A storage backup that streams the volume to one S3 storage without a local archive.
+ */
+function createStreamingVolumeBackup(): ScheduledVolumeBackup
+{
+    config(['broadcasting.default' => 'null']);
+    InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));
+    $team = Team::factory()->create();
+    [$application, $volume] = createVolumeBackupApplication($team);
+    $s3Storage = S3Storage::create([
+        'name' => 'Slow streaming destination',
+        'region' => 'hel1',
+        'key' => 'key',
+        'secret' => 'secret',
+        'bucket' => 'bucket',
+        'endpoint' => 'https://s3.amazonaws.com',
+        'team_id' => $team->id,
+        'is_usable' => true,
+    ]);
+
+    return $volume->scheduledBackups()->create([
+        'team_id' => $team->id,
+        'frequency' => 'daily',
+        'save_s3' => true,
+        'disable_local_backup' => true,
+        's3_storage_id' => $s3Storage->id,
+    ]);
+}
+
+it('counts a streamed volume backup as successful when the multipart completion finishes after mc pipe fails', function () {
+    Sleep::fake();
+    $backup = createStreamingVolumeBackup();
+    $sshDisk = Storage::fake('ssh-keys');
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('files')->zeroOrMoreTimes()->andReturn([]);
+    $disk->shouldReceive('delete')->never();
+    Storage::shouldReceive('disk')->with('ssh-keys')->andReturn($sshDisk);
+    Storage::shouldReceive('build')->zeroOrMoreTimes()->andReturn($disk);
+    $statChecks = 0;
+    fakeRemoteProcesses([
+        '*mc pipe*' => Process::result(errorOutput: 'Unable to write to one or more targets. This multipart completion is already in progress.', exitCode: 1),
+        '*test -f /tmp/archive.done*' => '128',
+        '*mc stat --json*' => function () use (&$statChecks) {
+            $statChecks++;
+
+            return $statChecks < 3
+                ? Process::result(errorOutput: 'Object does not exist', exitCode: 1)
+                : '{"status":"success","type":"file","size":128}';
+        },
+        '*' => '',
+    ]);
+
+    (new VolumeBackupJob($backup))->handle();
+
+    $execution = ScheduledVolumeBackupExecution::query()->sole();
+    expect($execution->status)->toBe('success')
+        ->and($execution->size)->toBe(128)
+        ->and($execution->s3_uploaded)->toBeTrue()
+        ->and($execution->s3_cleanup_pending)->toBeFalse()
+        ->and($execution->filename)->not->toBeNull()
+        ->and($statChecks)->toBe(3);
+    Sleep::assertSequence([Sleep::for(10)->seconds(), Sleep::for(20)->seconds()]);
+});
+
+it('fails a streamed volume backup when no object with the streamed size appears in the bucket', function () {
+    Sleep::fake();
+    $backup = createStreamingVolumeBackup();
+    $sshDisk = Storage::fake('ssh-keys');
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('files')->zeroOrMoreTimes()->andReturn([]);
+    $disk->shouldReceive('delete')->once()->andReturnTrue();
+    Storage::shouldReceive('disk')->with('ssh-keys')->andReturn($sshDisk);
+    Storage::shouldReceive('build')->zeroOrMoreTimes()->andReturn($disk);
+    fakeRemoteProcesses([
+        '*mc pipe*' => Process::result(errorOutput: 'connection reset by peer', exitCode: 1),
+        '*test -f /tmp/archive.done*' => '128',
+        '*mc stat --json*' => '{"status":"success","type":"file","size":64}',
+        '*' => '',
+    ]);
+
+    expect(fn () => (new VolumeBackupJob($backup))->handle())
+        ->toThrow(RuntimeException::class, 'S3-only streaming backup failed: ');
+
+    expect(ScheduledVolumeBackupExecution::query()->sole()->status)->toBe('failed');
+    Sleep::assertSequence([Sleep::for(10)->seconds(), Sleep::for(30)->seconds()]);
 });
 
 it('keeps local-first archive creation and mc copy when retaining a local volume backup', function () {

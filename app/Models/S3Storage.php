@@ -68,6 +68,11 @@ class S3Storage extends BaseModel
      */
     public const CHECKSUM_REQUIRED_ERROR = 'content-md5 or x-amz-checksum';
 
+    /**
+     * Part of the error of a provider that gets `CompleteMultipartUpload` again while it still completes the upload.
+     */
+    public const MULTIPART_COMPLETION_IN_PROGRESS_ERROR = 'multipart completion is already in progress';
+
     private const MINIO_CLIENT_STAT_TIMEOUT_SECONDS = 60;
 
     /**

@@ -29,6 +29,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Throwable;
 
 class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
@@ -40,6 +41,20 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
     public int $timeout = ScheduledVolumeBackup::DEFAULT_TIMEOUT;
 
     private ?ScheduledVolumeBackupExecution $execution = null;
+
+    private const STREAM_FIFO = '/tmp/stream.fifo';
+
+    private const STREAM_SIZE_FILE = '/tmp/stream.size';
+
+    private const STREAM_ARCHIVE_DONE_FILE = '/tmp/archive.done';
+
+    /**
+     * Checks of the bucket after `mc pipe` fails. A provider that reports a multipart completion in progress can
+     * need many minutes to finish it, so that case waits up to 30 minutes.
+     */
+    private const STREAM_COMPLETION_DELAYS_SECONDS = [10, 30];
+
+    private const STREAM_COMPLETION_IN_PROGRESS_DELAYS_SECONDS = [10, 20, 30, 60, 60, 60, 120, 120, 120, 300, 300, 300, 300];
 
     public function __construct(public ScheduledVolumeBackup $backup, public ?string $occurrenceUuid = null)
     {
@@ -138,11 +153,21 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
                 if ($streamToS3) {
                     $this->startStreamHelper($streamS3, $verifySourceCommand, $source, $containerName, $image, $server, $streamResolveOptions);
                 }
-                $archiveOutput = instant_remote_process(array_filter([
-                    $verifySourceCommand,
-                    $streamToS3 ? null : 'mkdir -p '.escapeshellarg($backupDirectory),
-                    $archiveCommand,
-                ]), $server, timeout: $this->timeout, disableMultiplexing: true);
+                try {
+                    $archiveOutput = instant_remote_process(array_filter([
+                        $verifySourceCommand,
+                        $streamToS3 ? null : 'mkdir -p '.escapeshellarg($backupDirectory),
+                        $archiveCommand,
+                    ]), $server, timeout: $this->timeout, disableMultiplexing: true);
+                } catch (Throwable $exception) {
+                    $streamedSize = $streamToS3
+                        ? $this->completedStreamSize($streamS3, $exception, $backupLocation, $containerName, $server, $streamResolveOptions)
+                        : null;
+                    if ($streamedSize === null) {
+                        throw $exception;
+                    }
+                    $archiveOutput = (string) $streamedSize;
+                }
             } finally {
                 if ($streamToS3) {
                     instant_remote_process(['docker rm -f '.escapeshellarg($containerName).' >/dev/null 2>&1 || true'], $server, throwError: false, disableMultiplexing: true);
@@ -571,7 +596,10 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
         // A key that cannot read the lock configuration hides the lock, so the upload runs again with the checksum when the bucket asks for it.
         $streamScript = 'set -o pipefail; lock=$(mc retention info --default --json'.$resolveOptions.' '.escapeshellarg('temporary/'.$s3->bucket).' 2>/dev/null || true)'
             .' && case "$lock" in *\'"enabled":"Enabled"\'*) checksum='.ltrim(S3Storage::MINIO_CLIENT_CHECKSUM_OPTION).' ;; *) checksum= ;; esac'
-            .' && upload() { '.$archiveScript.' | mc pipe'.$resolveOptions.' "$@" '.escapeshellarg($destination).' >/dev/null 2>'.$mcPipeLog.'; }'
+            // The byte count of the stream and a marker of a complete archive let completedStreamSize() check the bucket after `mc pipe` fails.
+            .' && upload() { rm -f '.self::STREAM_ARCHIVE_DONE_FILE.' '.self::STREAM_SIZE_FILE.' '.self::STREAM_FIFO.' && mkfifo '.self::STREAM_FIFO
+            .' && { wc -c <'.self::STREAM_FIFO.' >'.self::STREAM_SIZE_FILE.' & } && { { '.$archiveScript.'; } && touch '.self::STREAM_ARCHIVE_DONE_FILE.'; }'
+            .' | tee '.self::STREAM_FIFO.' | mc pipe'.$resolveOptions.' "$@" '.escapeshellarg($destination).' >/dev/null 2>'.$mcPipeLog.'; rc=$?; wait; return $rc; }'
             .' && (upload $checksum || { status=$?;'
             .' if [ -z "$checksum" ] && grep -qi '.escapeshellarg(S3Storage::CHECKSUM_REQUIRED_ERROR).' '.$mcPipeLog.'; then upload'.S3Storage::MINIO_CLIENT_CHECKSUM_OPTION.'; status=$?; fi;'
             .' [ $status -eq 0 ] || { awk -F '.escapeshellarg('\r').' '.escapeshellarg('{ print $NF }').' '.$mcPipeLog.' >&2; exit $status; }; })'
@@ -579,6 +607,41 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
             .' | sed -n '.escapeshellarg('s/.*"size":\([0-9][0-9]*\).*/\1/p');
 
         return 'docker exec '.escapeshellarg($containerName).' sh -c '.escapeshellarg($streamScript);
+    }
+
+    /**
+     * `mc pipe` can fail after the object is complete in the bucket. For example, the provider answers a repeated
+     * `CompleteMultipartUpload` with "multipart completion is already in progress" and finishes the completion later.
+     * When the whole archive went into the stream, this waits for an object with the streamed size and returns that size.
+     * It returns null when the archive is not complete or no such object appears.
+     */
+    private function completedStreamSize(S3Storage $s3, Throwable $exception, string $backupLocation, string $containerName, Server $server, string $resolveOptions): ?int
+    {
+        $size = (int) trim((string) instant_remote_process(
+            ['docker exec '.escapeshellarg($containerName).' sh -c '.escapeshellarg('test -f '.self::STREAM_ARCHIVE_DONE_FILE.' && cat '.self::STREAM_SIZE_FILE)],
+            $server,
+            throwError: false,
+            disableMultiplexing: true,
+        ));
+        if ($size <= 0) {
+            return null;
+        }
+
+        $delays = str_contains(strtolower($exception->getMessage()), S3Storage::MULTIPART_COMPLETION_IN_PROGRESS_ERROR)
+            ? self::STREAM_COMPLETION_IN_PROGRESS_DELAYS_SECONDS
+            : self::STREAM_COMPLETION_DELAYS_SECONDS;
+        $isUploaded = fn (): bool => $s3->minioClientObjectHasSize($server, $containerName, $backupLocation, $size, $resolveOptions);
+        if ($isUploaded()) {
+            return $size;
+        }
+        foreach ($delays as $delay) {
+            Sleep::for($delay)->seconds();
+            if ($isUploaded()) {
+                return $size;
+            }
+        }
+
+        return null;
     }
 
     private function logCompressorInDevelopment(string $image, Server $server, int $compressionCpuPercentage): void
