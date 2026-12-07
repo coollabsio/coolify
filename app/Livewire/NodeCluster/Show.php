@@ -11,6 +11,7 @@ use App\Actions\Node\ManageNodeClusterSettings;
 use App\Actions\Node\RemoveNodeFromCluster;
 use App\Actions\Node\SetNodeBuilder;
 use App\Actions\Node\SetNodeIngress;
+use App\Actions\Node\SetNodeTlsIssuer;
 use App\Actions\Node\UpgradeSentinel;
 use App\Enums\NodeImageStorage;
 use App\Enums\NodeWorkloadState;
@@ -217,6 +218,21 @@ class Show extends Component
         }
         $this->cluster->refresh();
         $this->dispatch('success', $enabled ? "Ingress turned on for {$node->name}." : "Ingress turned off for {$node->name}.");
+    }
+
+    public function makeTlsIssuer(string $nodeUuid): void
+    {
+        $this->authorize('update', $this->cluster);
+        $node = Node::query()->where('team_id', $this->cluster->team_id)->where('node_cluster_id', $this->cluster->id)->where('uuid', $nodeUuid)->firstOrFail();
+        try {
+            SetNodeTlsIssuer::run($this->cluster, $node, auth()->user());
+        } catch (DomainException $exception) {
+            $this->dispatch('error', $exception->getMessage());
+
+            return;
+        }
+        $this->cluster->refresh();
+        $this->dispatch('success', "{$node->name} is now the certificate issuer.");
     }
 
     public function setBuilder(string $nodeUuid, bool $enabled): void

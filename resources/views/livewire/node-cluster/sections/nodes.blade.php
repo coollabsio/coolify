@@ -203,6 +203,16 @@
                                         <span class="whitespace-normal text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">{{ $node->is_ingress ? 'Stop serving public traffic on this server.' : 'Serve public traffic for cluster applications on ports 80 and 443 of this server.' }}</span>
                                     </span>
                                 </x-table.row-action>
+                                @if ($node->is_ingress && data_get($node->metadata, 'ingress_tls_enabled') === true && $cluster->ingress_tls_issuer_node_id !== $node->id)
+                                    <x-table.row-action class="items-start! gap-2.5! py-2!"
+                                        wire:click="makeTlsIssuer('{{ $node->uuid }}')">
+                                        <x-reicon name="keys" class="mt-0.5 size-3.5 shrink-0 opacity-70" />
+                                        <span class="flex min-w-0 flex-col text-left">
+                                            <span>Make certificate issuer</span>
+                                            <span class="whitespace-normal text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">Order HTTPS certificates from this server. It keeps the role until it goes offline.</span>
+                                        </span>
+                                    </x-table.row-action>
+                                @endif
                                 <x-table.row-action class="items-start! gap-2.5! py-2!"
                                     wire:click="setBuilder('{{ $node->uuid }}', {{ $node->is_builder ? 'false' : 'true' }})">
                                     <x-reicon name="layers" class="mt-0.5 size-3.5 shrink-0 opacity-70" />

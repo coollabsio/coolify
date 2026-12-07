@@ -470,8 +470,8 @@ class ReconcileNodeClusterNetwork
 
     /**
      * The HTTPS settings of this run, or null while a member Node cannot serve HTTPS. The issuer
-     * is the one SyncNodeReachability recorded: it is the only writer, and it queues a revision for
-     * every Node when the role moves, so the previous issuer always learns that it stopped.
+     * is the recorded one: SyncNodeReachability and SetNodeTlsIssuer are the only writers, and they queue
+     * a revision for every Node when the role moves, so the previous issuer always learns that it stopped.
      *
      * @return array{key: string, previous_key: ?string, issuer_id: ?int, public_ips: list<string>, acme_ca_pem: ?string}|null
      */

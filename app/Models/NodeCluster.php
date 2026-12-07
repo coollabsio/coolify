@@ -507,15 +507,28 @@ class NodeCluster extends BaseModel
         return BuildNodeClusterIngressRoutes::routedWorkloads($this)->contains(fn (NodeWorkload $workload): bool => $workload->hasProtectedIngressOptions());
     }
 
-    /** The ingress Node that orders certificates: the oldest ingress Node that can take commands now. */
+    /**
+     * The ingress Node that orders certificates. The current issuer keeps the role while it can
+     * issue, so a Node that comes back does not take the role back. Otherwise the oldest Node that can issue.
+     */
     public function tlsIssuerNode(): ?Node
     {
-        return $this->nodes()
+        $candidates = $this->nodes()
             ->where('is_ingress', true)
             ->orderBy('id')
             ->get()
-            ->first(fn (Node $node): bool => $node->canReceiveNetworkCommands()
-                && $node->supportsCapability(self::INGRESS_TLS_CAPABILITY) === true);
+            ->filter(fn (Node $node): bool => $this->canIssueTls($node));
+
+        return $candidates->firstWhere('id', $this->ingress_tls_issuer_node_id) ?? $candidates->first();
+    }
+
+    /** Whether the Node can order certificates now: an ingress Node of this cluster that takes commands. */
+    public function canIssueTls(Node $node): bool
+    {
+        return $node->node_cluster_id === $this->id
+            && $node->is_ingress
+            && $node->canReceiveNetworkCommands()
+            && $node->supportsCapability(self::INGRESS_TLS_CAPABILITY) === true;
     }
 
     /**
