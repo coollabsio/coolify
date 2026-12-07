@@ -92,7 +92,7 @@
                     <x-slot:actions><a href="{{ route('node.show', ['node_uuid' => $node?->uuid]) }}" {{ wireNavigate() }} class="button">View server</a><a href="{{ route('project.index') }}" {{ wireNavigate() }} class="button button-highlighted">Deploy an application</a></x-slot:actions>
                 @endif
                 <p class="mb-4 text-[13px] text-neutral-500 dark:text-fg-dim">{{ $status === 'ready' ? $node?->name.' is connected to '.$node?->cluster?->name.'.' : ($status === 'failed' ? 'Installation stopped at the highlighted step. Review the details and retry.' : 'You can leave this page. Installation continues in the background.') }}</p>
-                <div class="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-white/[0.08] dark:border-white/[0.08]">
+                <div class="-mx-4 divide-y divide-neutral-200 dark:divide-white/[0.08]">
                     @foreach ($steps as $key => [$title, $description])
                         @php $index = array_search($key, $keys, true); $itemStatus = $status === 'ready' || $index < $currentIndex ? 'success' : ($status === 'failed' && $key === $currentStep ? 'error' : ($key === $currentStep ? 'running' : 'pending')); @endphp
                         <x-checkpoint-item :title="$title" :description="$description" :status="$itemStatus" />
