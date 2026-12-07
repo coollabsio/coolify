@@ -141,7 +141,9 @@ return [
         // needs no Coolify release, and AutoUpgradeSentinelJob rolls it out to every cluster. This image is the fallback
         // when versions.json cannot be read. Set SENTINEL_HOST_IMAGE with a digest (and SENTINEL_HOST_VERSION to the
         // version that its binary reports) to pin one image and ignore versions.json.
-        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.1.11'),
+        // Pinned to the main build bbec73f until the next Sentinel release: discovery DNS without systemd-resolved, and
+        // Corrosion for glibc 2.34 (Ubuntu 22.04, Debian 12). Remove the digest to follow versions.json again.
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:main-bbec73f@sha256:b5970d0536d6f8accb52ef2ae818ad94af12a5568453224b40544cdc34192756'),
         'host_version' => env('SENTINEL_HOST_VERSION', '1.1.11'),
         // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
         'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),
