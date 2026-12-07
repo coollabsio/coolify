@@ -5,6 +5,10 @@
     $sentinelUpgradeRunning = in_array(data_get($sentinelUpgradeRun, 'status'), ['queued', 'running'], true);
     $canUpgradeSentinel = $canUpdateCluster && $sentinelUpgradeNodes->isNotEmpty() && ! $sentinelUpgradeRunning;
     $clusterRunsBuilds = $cluster->runsBuilds();
+    // Sentinel applies ingress, network, and builder changes later, so poll until every row is settled.
+    $nodesPending = $nodes->contains(fn ($node) => $cluster->nodeNetworkState($node) === 'pending'
+        || $cluster->nodeIngressState($node) === 'pending'
+        || ($clusterRunsBuilds && $node->canBuild() && ! data_get($node->metadata, 'builder_running') && ! data_get($node->metadata, 'build_error')));
 @endphp
 
 <x-application.settings-section id="node-cluster-nodes-section" title="Servers"
@@ -112,7 +116,7 @@
             </x-empty>
         </div>
     @else
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto" @if ($nodesPending) wire:poll.5s @endif>
             <div
                 class="{{ $nodeGridClasses }} border-b border-neutral-200 bg-neutral-50 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
                 <div>Server</div>
