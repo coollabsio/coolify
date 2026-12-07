@@ -109,3 +109,9 @@ path, and an internal API on the Docker network.
   keeps its own deployment and the environment overrides.
 - A hot reload of the Flux certificate.
 - Flux on a host other than the Coolify host.
+
+## Amendment (2026-12-07): removal with the Go application
+
+When the application is Go, it serves the Sentinel connections itself, and
+Flux is removed (decision [0047](0047-remove-flux-with-the-go-application.md)).
+Until then, this decision applies.

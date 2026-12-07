@@ -265,3 +265,9 @@ Built on 2026-11-16 (Sentinel `7a509e9`, `7574bf0`, `6774450`; Coolify
    with published ports keeps the command path (see the implementation notes).
 5. Remove the PHP convergence path when the pinned Sentinel has the
    capability. Not done: see the implementation notes.
+
+## Amendment (2026-12-07): Go, not Rust
+
+The long-term language of Coolify is Go, not Rust (decision
+[0046](0046-go-as-the-language.md)). The reasons of this decision for Horizon
+do not change.

@@ -193,3 +193,9 @@ sends the new fields only when every Node reports `ingress.routes.v2`
 
 The consequence "Only HTTP works until the HTTPS slice ships" no longer
 applies.
+
+## Amendment (2026-12-07): Corrosion stays
+
+Decision [0044](0044-keep-corrosion.md) records why Corrosion stays: Nodes
+write the endpoints, certificates, and challenges that the other Nodes read,
+also while Coolify is down.

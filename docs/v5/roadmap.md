@@ -7,6 +7,41 @@ decision. The accepted decisions are in [decisions/README.md](decisions/README.m
 Decision [0015](decisions/0015-node-release-criteria.md) defines what beta and
 stable need.
 
+v5.0 is the Go application, written when Laravel Go is ready (decision
+[0050](decisions/0050-v5-is-the-go-application.md)). The items below build the
+Nodes in the PHP application and are the reference for v5.0. How they ship
+before v5.0 is not decided (see "Open decisions").
+
+## Still to do
+
+The open items of this roadmap, in the recommended order. The details
+are in each item below.
+
+| Order | # | Work | Decision |
+| --- | --- | --- | --- |
+| 1 | R1 | Release Sentinel with the `main-bbec73f` changes and pin it | — |
+| 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
+| 3 | B17 | Replicas of workloads without volume data | [0042](decisions/0042-node-workload-replicas.md) |
+| 4 | L25 | Switch Sentinel and Flux to the Go build, with CertMagic for certificates | [0046](decisions/0046-go-as-the-language.md), [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
+| 5 | L24 | Test compose-go for stack Compose files | [0043](decisions/0043-parse-compose-with-compose-go.md) (proposed) |
+| 6 | S6 | **Move to cluster** for v4 resources | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
+| 7 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md) |
+| 8 | V1 | Start the Go application (v5.0) when Laravel Go has 2FA, passkeys, global scopes, and email verification | [0050](decisions/0050-v5-is-the-go-application.md) |
+| — | P3 to P6, P8 | Postponed: more Flux instances, log export, volume replication, combined mode, Flux removal and the SQLite install | See "Postponed" |
+
+## Open decisions
+
+| # | Question | Left open in |
+| --- | --- | --- |
+| D1 | Do the Nodes of the PHP application ship to users before v5.0, and with which version number? | [0050](decisions/0050-v5-is-the-go-application.md) |
+| D2 | Does v5.0 manage v4 servers? Decision 0004 supports them permanently, so the Go application would need its own v4 server path. | 0050, [0004](decisions/0004-support-legacy-servers-and-nodes-permanently.md) |
+| D3 | Which UI ships with v5.0: the new component library, or the current pages? | 0050 |
+| D4 | Do the old REST API endpoints keep working in v5.0? | 0050 |
+| D5 | How does an existing install move from Postgres 15 to 19? | [0048](decisions/0048-install-options.md) |
+| D6 | Record the Steward split and a non-root Sentinel as refused for now, with the reason. | — |
+| D7 | Team process: proposals before work, review by Andrin, v4 features marked experimental. | — |
+| D8 | Later: published ports with replicas, more than one replica on a Node (0042), a move from v4 without downtime (0041), DNS-01 and wildcard domains (0049). | 0041, 0042, 0049 |
+
 ## Before the first release
 
 | # | Work | Notes |
@@ -91,6 +126,8 @@ release, pin that release in `upstream.json` and remove the digest from
 | L22 | ~~Published ports in the Sentinel convergence~~ Done: other Nodes forward a published port to the mesh address of the Node that runs the workload, and Sentinel owns the local forward to the active slot (`network.published_ports.local.v1`, Sentinel `78b11ae`). A rolling deploy changes no other Node. A container that stops, fails, or starts again on a Node queues a network revision, also after a crash. A cluster where a usable Node does not have the capability keeps the rules of 0016 and the command path, so `ReconcileNodeWorkloads` and `RecoverStaleOperations` stay. Verified on dev cluster 1: rolling deploys with 0 failed connections, stop and start, a crash loop, source CIDRs, and a reboot with Flux stopped. A crash failover to a third Node is not tested (2 Nodes). | [0037](decisions/0037-node-published-ports-convergence.md) |
 | L23 | ~~Podman events wake the Sentinel convergence~~ Done (Sentinel `e161374`): one `podman events` watcher for each Sentinel process wakes the converger (only containers with the `coolify.workload` label; `died`, `exited`, `stop`, `start`, `remove`, `oom`, and `health_status` only on a change) and sends `RuntimeChanged` for every container change, both coalesced to the end of a 250 ms burst. The connection has no watcher of its own. The 15 s pass stays as the fallback. `system.info` reports `runtime_events` (`watching` or `unavailable`), and the Node page warns "Crash detection is slow" when it is `unavailable`. Verified on dev cluster 1 (Podman 6.1.4, journald, which sends `health_status` for each check): all 3 Nodes report `watching`; a killed workload container ran again after 1.4 s (before: up to 15 s), and Coolify had its `exited` state 0.4 s after the kill; a second kill within 60 s still waited for the backoff (13.7 s); with `events_logger = "none"` on Node 3, Sentinel logged the reason once, reported `unavailable`, and the Node page showed the warning, then went back to `watching` without a restart. The published-port failover time of 0037 is not measured again (no published port on dev). | [0038](decisions/0038-node-event-driven-convergence.md) |
 | L24 | Test compose-go for stack Compose files | [0043](decisions/0043-parse-compose-with-compose-go.md) (proposed). Golden test over all templates against `NodeStackComposeMapper`, error texts, parse time, and binary size. |
+| L25 | Switch the pinned Sentinel and Flux images to the Go build | [0046](decisions/0046-go-as-the-language.md). The `-go` images exist; compare behavior, memory, CPU, and binary size first, then remove the Rust code. The Go build gets CertMagic for certificates ([0049](decisions/0049-certmagic-for-cluster-certificates.md)). |
+| L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md). Pinned `runsc` on Nodes, capability `workload.runtime.gvisor.v1`, **Runtime** setting. |
 
 ## Small gaps
 
@@ -121,3 +158,4 @@ These items have no decision. Decide them after the first release.
 | P5 | Volume replication, shared volumes, quotas, and resize | 0007 |
 | P6 | Combined mode (control plane and Node on one host), and a join without SSH | 0002 amendment |
 | P7 | ~~Automatic placement and automatic failover~~ Built: [0039](decisions/0039-node-automatic-failover.md). Applications and stack services without volume data move after the offline grace plus the cluster delay, unless another Node still sees the offline Node. Verified on dev with a Node power-off (2026-11-30). | 0014 |
+| P8 | Remove Flux, and the single-container SQLite install | With the Go application: [0047](decisions/0047-remove-flux-with-the-go-application.md), [0048](decisions/0048-install-options.md) |
