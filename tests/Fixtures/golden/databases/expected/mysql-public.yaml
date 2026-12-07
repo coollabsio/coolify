@@ -101,7 +101,7 @@ files:
         container_name: goldenmysql0000000000001-proxy
         restart: unless-stopped
         labels:
-          coolify.databaseProxyConfigVersion: '2'
+          coolify.databaseProxyConfigVersion: '3'
         ports:
           - '13306:13306'
         networks:
@@ -121,7 +121,7 @@ files:
         attachable: true
   'golden-server:/data/coolify/databases/goldenmysql0000000000001/proxy/nginx.conf': |-
     user  nginx;
-    worker_processes  auto;
+    worker_processes  2;
 
     error_log  /var/log/nginx/error.log;
 

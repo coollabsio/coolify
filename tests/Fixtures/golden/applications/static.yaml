@@ -27,3 +27,5 @@ variants:
       - { match: 'docker buildx version', stdout: available }
       - { match: 'echo $HOME', stdout: /home/ubuntu }
       - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+  cpu-limit:
+    application: { limits_cpus: '2.5' }

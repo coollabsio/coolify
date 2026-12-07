@@ -251,6 +251,7 @@ files:
             RUN rm -f /usr/share/nginx/html/docker-compose.yaml
             RUN rm -f /usr/share/nginx/html/.env
             COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+    RUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf
   'helper:/artifacts/goldendeploy000000000001/static/docker-compose.yaml': |
     services:
         goldenstatic000000000001-20260101T000000:

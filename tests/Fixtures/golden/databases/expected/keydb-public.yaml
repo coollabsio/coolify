@@ -96,7 +96,7 @@ files:
         container_name: goldenkeydb0000000000001-proxy
         restart: unless-stopped
         labels:
-          coolify.databaseProxyConfigVersion: '2'
+          coolify.databaseProxyConfigVersion: '3'
         ports:
           - '16380:16380'
         networks:
@@ -116,7 +116,7 @@ files:
         attachable: true
   'golden-server:/data/coolify/databases/goldenkeydb0000000000001/proxy/nginx.conf': |-
     user  nginx;
-    worker_processes  auto;
+    worker_processes  2;
 
     error_log  /var/log/nginx/error.log;
 
