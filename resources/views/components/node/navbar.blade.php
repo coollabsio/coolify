@@ -18,7 +18,7 @@
         <span class="min-w-0 truncate px-2 font-semibold text-black dark:text-fg">
             {{ $node->name }}
         </span>
-        <x-experimental-badge class="shrink-0" />
+        <x-experimental-icon class="shrink-0" />
         <x-status-badge :status="$nodeStatus['status']" :type="$nodeStatus['type']" />
     </div>
 @endteleport
