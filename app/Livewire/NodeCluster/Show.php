@@ -3,6 +3,7 @@
 namespace App\Livewire\NodeCluster;
 
 use App\Actions\Node\AssignNodeToCluster;
+use App\Actions\Node\BuildNodeClusterIngressRoutes;
 use App\Actions\Node\DeleteNodeCluster;
 use App\Actions\Node\DetermineWorkloadState;
 use App\Actions\Node\FetchLatestSentinelRelease;
@@ -509,6 +510,8 @@ class Show extends Component
 
         return [
             'nodes' => $this->clusterNodes()->get(),
+            // The turn off confirmation of ingress names the applications whose domains it serves.
+            'routedWorkloadsCount' => auth()->user()->can('update', $this->cluster) ? BuildNodeClusterIngressRoutes::routedWorkloads($this->cluster)->count() : 0,
             'sentinelRelease' => $sentinelRelease,
             'sentinelUpgradeNodes' => UpgradeSentinel::clusterNodesToUpgrade($this->cluster, $sentinelRelease),
             'sentinelUpgradeRun' => $sentinelUpgradeRun,

@@ -1,10 +1,11 @@
 @php
     $canUpdateCluster = auth()->user()->can('update', $cluster);
     $canCreateNode = auth()->user()->can('create', App\Models\Node::class);
-    $nodeGridClasses = 'grid min-w-[640px] grid-cols-[minmax(0,1fr)_7rem_7rem_12rem_2.5rem] items-center gap-3 px-4';
+    $nodeGridClasses = 'grid min-w-[720px] grid-cols-[minmax(0,1fr)_7rem_7rem_9rem_9rem_2.5rem] items-center gap-3 px-4';
     $sentinelUpgradeRunning = in_array(data_get($sentinelUpgradeRun, 'status'), ['queued', 'running'], true);
     $canUpgradeSentinel = $canUpdateCluster && $sentinelUpgradeNodes->isNotEmpty() && ! $sentinelUpgradeRunning;
     $clusterRunsBuilds = $cluster->runsBuilds();
+    $ingressNodesCount = $nodes->where('is_ingress', true)->count();
     // Sentinel applies ingress, network, and builder changes later, so poll until every row is settled.
     $nodesPending = $nodes->contains(fn ($node) => $cluster->nodeNetworkState($node) === 'pending'
         || $cluster->nodeIngressState($node) === 'pending'
@@ -122,13 +123,26 @@
                 <div>Server</div>
                 <div>Status</div>
                 <div>Network</div>
-                <div>Roles</div>
+                <div>Ingress</div>
+                <div>Builds</div>
                 <div></div>
             </div>
             @foreach ($nodes as $node)
                 @php
                     $networkState = $cluster->nodeNetworkState($node);
                     $ingressState = $cluster->nodeIngressState($node);
+                    $buildError = data_get($node->metadata, 'build_error');
+                    $buildState = match (true) {
+                        ! $node->canBuild() => 'off',
+                        filled($buildError) => 'error',
+                        (bool) data_get($node->metadata, 'builder_running') => 'active',
+                        $clusterRunsBuilds => 'pending',
+                        default => 'ready',
+                    };
+                    $confirmIngressOff = $node->is_ingress && $routedWorkloadsCount > 0;
+                    $ingressClick = $confirmIngressOff
+                        ? "document.getElementById('cluster-node-{$node->uuid}-ingress-off-trigger')?.click()"
+                        : "\$wire.setIngress('{$node->uuid}', " . ($node->is_ingress ? 'false' : 'true') . ')';
                 @endphp
                 <div wire:key="cluster-node-{{ $node->uuid }}"
                     class="{{ $nodeGridClasses }} min-h-14 border-b border-neutral-200 py-2.5 text-[12px] last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
@@ -180,23 +194,50 @@
                             'pending' => 'warning',
                             default => 'neutral',
                         }" />
-                        @if ($clusterRunsBuilds && $node->canBuild())
-                            <p class="mt-1 truncate text-[11px] {{ data_get($node->metadata, 'build_error') ? 'text-red-500' : 'text-neutral-500 dark:text-fg-faint' }}"
-                                title="{{ data_get($node->metadata, 'build_error') }}">
-                                {{ data_get($node->metadata, 'build_error') ? 'Builder error' : (data_get($node->metadata, 'builder_running') ? 'Builder' : 'Builder pending') }}
-                            </p>
-                        @endif
                         @if ($node->is_ingress && data_get($node->metadata, 'ingress_tls_enabled') === true)
                             <p class="mt-1 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
                                 HTTPS{{ $cluster->ingress_tls_issuer_node_id === $node->id ? ' · Certificate issuer' : '' }}
                             </p>
                         @endif
                     </div>
+                    <div class="min-w-0">
+                        <x-status-badge :status="match ($buildState) {
+                            'active' => 'Active',
+                            'ready' => 'On',
+                            'pending' => 'Pending',
+                            'error' => 'Failed',
+                            default => 'Off',
+                        }" :type="match ($buildState) {
+                            'active', 'ready' => 'success',
+                            'pending' => 'warning',
+                            'error' => 'error',
+                            default => 'neutral',
+                        }" />
+                        @if ($buildState === 'error')
+                            <p class="mt-1 truncate text-[11px] text-neutral-500 dark:text-fg-faint" title="{{ $buildError }}">
+                                {{ $buildError }}
+                            </p>
+                        @endif
+                    </div>
                     <div class="flex justify-end">
                         @if ($canUpdateCluster)
+                            @if ($confirmIngressOff)
+                                <div class="hidden" aria-hidden="true" wire:key="cluster-node-ingress-off-{{ $node->uuid }}-{{ $routedWorkloadsCount }}-{{ $ingressNodesCount }}">
+                                    <x-modal-confirmation title="Turn off ingress on {{ $node->name }}?" buttonTitle="Turn off ingress"
+                                        submitAction="setIngress('{{ $node->uuid }}', false)" :actions="$ingressNodesCount > 1
+                                            ? [$routedWorkloadsCount . ' ' . Str::plural('application', $routedWorkloadsCount) . ' with domains run in this cluster.', 'This server stops serving their public traffic. The other ingress servers keep serving it.', 'Point DNS records that you manage yourself away from this server.']
+                                            : [$routedWorkloadsCount . ' ' . Str::plural('application', $routedWorkloadsCount) . ' with domains run in this cluster.', 'This is the only ingress server. All domains of the cluster stop working until you turn on ingress on another server.']"
+                                        :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Turn off ingress"
+                                        :warningMessage="$ingressNodesCount > 1 ? 'Visitors reach these applications only through the other ingress servers.' : 'The applications keep running, but visitors cannot reach them.'">
+                                        <x-slot:trigger>
+                                            <button id="cluster-node-{{ $node->uuid }}-ingress-off-trigger" type="button">Turn off ingress</button>
+                                        </x-slot:trigger>
+                                    </x-modal-confirmation>
+                                </div>
+                            @endif
                             <x-table.row-actions label="Server actions" panel-class="w-72!">
                                 <x-table.row-action class="items-start! gap-2.5! py-2!"
-                                    wire:click="setIngress('{{ $node->uuid }}', {{ $node->is_ingress ? 'false' : 'true' }})">
+                                    x-on:click="{{ $ingressClick }}">
                                     <x-reicon name="globe" class="mt-0.5 size-3.5 shrink-0 opacity-70" />
                                     <span class="flex min-w-0 flex-col text-left">
                                         <span>{{ $node->is_ingress ? 'Turn off ingress' : 'Turn on ingress' }}</span>
