@@ -5,19 +5,26 @@ use App\Livewire\Project\New\GithubPrivateRepositoryDeployKey;
 use App\Livewire\Project\New\PublicGitRepository;
 use App\Models\Application;
 use App\Models\ApplicationSetting;
+use App\Models\Environment;
+use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
+use App\Models\Project;
 use App\Models\Server;
+use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\RepositoryDetector;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
+use Livewire\Features\SupportTesting\Testable;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    InstanceSettings::forceCreate(['id' => 0]);
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
     $this->actingAs($this->user);
@@ -91,6 +98,67 @@ class RepositoryScanStateTestComponent extends PublicGitRepository
         return '<div></div>';
     }
 }
+
+/**
+ * A member of the team with the given grants, and a project environment with an application on a remote server.
+ *
+ * @return array{0: Environment, 1: StandaloneDocker}
+ */
+function repositoryScanMemberSetup(Team $team, User $user, callable $grants, bool $localhost = false): array
+{
+    $server = Server::factory()->create(array_filter([
+        'team_id' => $team->id,
+        'private_key_id' => PrivateKey::factory()->create(['team_id' => $team->id])->id,
+        'id' => $localhost ? 0 : null,
+    ], fn ($value) => $value !== null));
+    $destination = $server->standaloneDockers()->firstOrFail();
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $environment = Environment::factory()->create(['project_id' => $project->id]);
+    Application::factory()->create([
+        'environment_id' => $environment->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+    ]);
+    $team->members()->attach($user->id, ['role' => 'member', 'access' => json_encode($grants($project))]);
+
+    return [$environment, $destination];
+}
+
+function startRepositoryScan(Environment $environment, $destination): Testable
+{
+    fakeRemoteProcesses(['*' => Process::result()]);
+
+    return Livewire\Livewire::test(RepositoryScanStateTestComponent::class)
+        ->set('git_repository', 'https://github.com/test/repo')
+        ->set('git_branch', 'main')
+        ->set('parameters', ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid])
+        ->set('query', ['destination' => $destination->uuid])
+        ->call('detectRepository');
+}
+
+test('member with team-wide full access can scan on a remote server', function () {
+    [$environment, $destination] = repositoryScanMemberSetup($this->team, $this->user, fn () => [['scope' => 'team', 'levels' => ['root']]]);
+
+    startRepositoryScan($environment, $destination)->assertSet('detectionRan', true);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'https://github.com/test/repo'));
+});
+
+test('member with write access on the project can scan in that project', function () {
+    [$environment, $destination] = repositoryScanMemberSetup($this->team, $this->user, fn (Project $project) => [['scope' => 'project', 'uuid' => $project->uuid, 'levels' => ['write']]]);
+
+    startRepositoryScan($environment, $destination)->assertSet('detectionRan', true);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'https://github.com/test/repo'));
+});
+
+test('member with team-wide full access cannot scan on the server that runs Coolify', function () {
+    [$environment, $destination] = repositoryScanMemberSetup($this->team, $this->user, fn () => [['scope' => 'team', 'levels' => ['root']]], localhost: true);
+
+    startRepositoryScan($environment, $destination)->assertForbidden();
+
+    Process::assertNothingRan();
+});
 
 test('clients cannot change the detected Dockerfile allowlist', function () {
     expect(fn () => Livewire\Livewire::test(RepositoryScanStateTestComponent::class)
