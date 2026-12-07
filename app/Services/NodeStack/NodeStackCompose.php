@@ -533,7 +533,7 @@ class NodeStackCompose
             return ['kind' => 'named', 'source' => null, 'target' => $target, 'read_only' => $readOnly];
         }
 
-        return ['kind' => self::sourceKind($source), 'source' => resolveComposeVolumeSourceDefault($source), 'target' => $target, 'read_only' => $readOnly];
+        return ['kind' => self::sourceKind($source), 'source' => resolveComposeVolumeSourceVariables($source), 'target' => $target, 'read_only' => $readOnly];
     }
 
     /**
@@ -562,12 +562,12 @@ class NodeStackCompose
             return null;
         }
 
-        return ['kind' => self::sourceKind($source), 'source' => resolveComposeVolumeSourceDefault($source), 'target' => $target, 'read_only' => $readOnly];
+        return ['kind' => self::sourceKind($source), 'source' => resolveComposeVolumeSourceVariables($source), 'target' => $target, 'read_only' => $readOnly];
     }
 
     private static function sourceKind(string $source): string
     {
-        $source = resolveComposeVolumeSourceDefault($source);
+        $source = resolveComposeVolumeSourceVariables($source);
         if (Str::contains($source, ['docker.sock', 'podman.sock'])) {
             return 'socket';
         }
