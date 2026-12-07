@@ -2,7 +2,7 @@
 
 **Status:** Development only  
 **Feature gate:** the instance setting `is_nodes_enabled` (Settings > Advanced), off by default (beta)  
-**Last reviewed:** 2026-11-12
+**Last reviewed:** 2026-12-07
 
 ## Purpose
 
@@ -432,8 +432,8 @@ Cluster applications:
   ([decision 0011](../decisions/0011-node-git-sources.md));
 - volumes pinned to one Node, and moves with volumes
   ([decision 0007](../decisions/0007-node-volumes.md));
-- volume backups to S3 and restore
-  ([decision 0009](../decisions/0009-node-volume-backups.md));
+- volume backups to S3, without restore
+  ([decision 0009 amendment](../decisions/0009-node-volume-backups.md));
 - databases of 8 engines as typed cluster applications with one volume
   ([decision 0010](../decisions/0010-node-databases.md));
 - moves of stateless applications without downtime;
@@ -443,39 +443,85 @@ Cluster applications:
   `UpgradeSentinel`);
 - build-time variables as build arguments and secrets as BuildKit secret
   mounts ([decision 0012](../decisions/0012-node-build-secrets.md)), and
-  builds of a pasted Dockerfile without Git.
+  builds of a pasted Dockerfile without Git;
+- database dump backups and imports for 7 engines (`database.dump.v1`,
+  `database.restore.v1`), and SSL and import from an upload for all 8 engines
+  (decisions [0010](../decisions/0010-node-databases.md) and
+  [0034](../decisions/0034-node-database-ssl-and-upload-import.md));
+- offline Node notifications, recovery moves of workloads without volume data,
+  fencing, and automatic failover (decisions
+  [0014](../decisions/0014-node-placement-and-failure.md) and
+  [0039](../decisions/0039-node-automatic-failover.md));
+- revision rollback by image digest
+  ([decision 0017](../decisions/0017-node-revision-rollback.md));
+- exec for scheduled tasks and a container terminal through Flux
+  ([decision 0018](../decisions/0018-node-exec-and-terminal.md));
+- deployment without downtime on one Node with two container slots
+  ([decision 0022](../decisions/0022-node-rolling-deploys.md));
+- workload convergence in Sentinel (`workload.reconcile.v1`), woken by Podman
+  events (decisions
+  [0026](../decisions/0026-sentinel-workload-convergence.md) and
+  [0038](../decisions/0038-node-event-driven-convergence.md));
+- Docker Compose applications and one-click services as stacks, with shared
+  volumes, ignored Compose keys mapped, and isolation keys (decisions
+  [0023](../decisions/0023-node-compose-stacks.md),
+  [0024](../decisions/0024-node-stack-shared-volumes.md),
+  [0028](../decisions/0028-node-stack-ignored-compose-keys.md), and
+  [0036](../decisions/0036-node-stack-isolation-keys.md));
+- preview deployments for each pull request
+  ([decision 0025](../decisions/0025-node-preview-deployments.md));
+- watch paths, submodules, Git LFS, and clone depth
+  ([decision 0033](../decisions/0033-node-git-source-options.md));
+- builds and placement by CPU architecture
+  ([decision 0020](../decisions/0020-node-cpu-architecture.md)), and
+  concurrent builds with BuildKit limits
+  ([decision 0035](../decisions/0035-node-concurrent-builds.md));
+- container runtime options, GPU through CDI, pre- and post-deployment
+  commands, and labels
+  ([decision 0032](../decisions/0032-node-container-runtime-options.md));
+- cleanup of unused images
+  ([decision 0027](../decisions/0027-node-image-cleanup.md));
+- deploy notifications, and the REST API for cluster resources
+  ([decision 0029](../decisions/0029-node-api.md)).
 
-Ingress ([decision 0005](../decisions/0005-node-ingress.md)):
+Ingress and network:
 
-- Caddy on ingress Nodes, with routes and endpoints from Corrosion;
+- Caddy on ingress Nodes, with routes and endpoints from Corrosion
+  ([decision 0005](../decisions/0005-node-ingress.md));
 - the v4 domain settings: a port and a path per domain, www and HTTPS
   redirects, the redirect type, and search indexing (`ingress.routes.v2`);
 - HTTPS with ACME HTTP-01 certificates, stored in Corrosion and served by
   every ingress Node. The
   [0005 amendment](../decisions/0005-node-ingress.md#amendment-2026-11-12)
-  describes how it works.
+  describes how it works;
+- proxy options of domains: basic auth, an IP allow list, headers,
+  compression, and path strip
+  ([decision 0031](../decisions/0031-node-ingress-proxy-options.md));
+- managed DNS records of cluster domains
+  ([decision 0019](../decisions/0019-node-dns-records.md));
+- TCP and UDP port publishing on every Node, with the local forward in the
+  Sentinel convergence (decisions
+  [0016](../decisions/0016-node-port-publishing.md) and
+  [0037](../decisions/0037-node-published-ports-convergence.md)).
 
 ### Not implemented
 
-- database dump backups with `database.dump.v1`
-  ([decision 0010](../decisions/0010-node-databases.md));
-- recovery of an application with volumes from an offline Node
-  ([decision 0014](../decisions/0014-node-placement-and-failure.md)). A restore
-  to another Node still copies the other volumes from the source
-  (`MoveNodeWorkloadJob::copyVolumes()`);
-- revision rollback, exec and terminal, TCP and UDP port publishing, DNS
-  records, and placement by CPU architecture (decisions
-  [0017](../decisions/0017-node-revision-rollback.md),
-  [0018](../decisions/0018-node-exec-and-terminal.md),
-  [0016](../decisions/0016-node-port-publishing.md),
-  [0019](../decisions/0019-node-dns-records.md), and
-  [0020](../decisions/0020-node-cpu-architecture.md));
+- restore of volume backups, and recovery of a workload with volume data from
+  an offline Node: by decision, such a workload waits for its Node
+  (amendments of [0009](../decisions/0009-node-volume-backups.md) and
+  [0014](../decisions/0014-node-placement-and-failure.md));
+- ClickHouse dump backups (its `BACKUP` needs the S3 key on the Node);
 - DNS-01 certificates and wildcard domains;
-- preview deployments, a Dockerfile without Git, and deployment without
-  downtime on one Node;
-- Docker Compose and one-click services on Nodes;
-- automatic placement and automatic failover;
+- rollback of a whole stack (each service rolls back on its own page), and
+  conversion of a v4 service to a stack;
+- a cluster build timeout;
+- combined mode (control plane and Node on one host), and a join without SSH;
+- log export and retention, and volume replication, shared volumes across
+  Nodes, quotas, and resize;
 - multi-Flux routing and horizontal scaling.
+
+[The roadmap](../roadmap.md) has the status and the verification notes of
+each item.
 
 ## Next safe step
 
