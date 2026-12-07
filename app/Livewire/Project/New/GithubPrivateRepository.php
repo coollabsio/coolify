@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -271,6 +272,7 @@ class GithubPrivateRepository extends Component
 
             $application->name = generate_application_name($this->selected_repository_owner.'/'.$this->selected_repository_repo, $this->selected_branch_name, $application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             $this->importDetectedEnvironmentVariables($application);
 

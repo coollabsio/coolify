@@ -10,6 +10,7 @@ use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -228,6 +229,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             $application->fqdn = $fqdn;
             $application->name = generate_random_name($application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             $this->importDetectedEnvironmentVariables($application);
 
