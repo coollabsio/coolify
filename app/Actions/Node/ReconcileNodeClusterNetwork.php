@@ -41,6 +41,12 @@ class ReconcileNodeClusterNetwork
     /** The firewall accepts `stack_rules`: all ports between two addresses (decision 0023). */
     public const STACK_RULES_CAPABILITY = 'network.firewall.stack_rules.v1';
 
+    /** The firewall accepts `ingress_process_rules`: routed ports that only the Caddy process of an ingress Node can reach. */
+    public const INGRESS_PROCESS_CAPABILITY = 'network.firewall.ingress_process.v1';
+
+    /** The firewall accepts `outbound_blocked_ips`: workload addresses that cannot connect outside the cluster. */
+    public const OUTBOUND_CAPABILITY = 'network.firewall.outbound.v1';
+
     /** The firewall accepts `published_ports`: host ports that every Node forwards to a workload (decision 0016). */
     public const PUBLISHED_PORTS_CAPABILITY = 'network.firewall.published_ports.v1';
 
@@ -225,7 +231,8 @@ class ReconcileNodeClusterNetwork
             $firewallRules = $this->firewallRules($cluster);
             $stackRules = $this->stackRules($cluster);
             $publishedPortTargets = $this->publishedPortTargets($cluster);
-            $ingressRules = $this->ingressRules($cluster);
+            $ingressRules = self::ingressRules($cluster);
+            $outboundBlockedIps = $this->outboundBlockedIps($cluster);
             // The builder Nodes run BuildKit once the cluster has a workload that builds.
             $builds = $cluster->runsBuilds();
             $workloadCidrs = $members->pluck('workload_cidr')->filter()->values()->all();
@@ -265,8 +272,9 @@ class ReconcileNodeClusterNetwork
                         'local_node_ip' => $node->wireguard_ip,
                         'flux_probe_host' => $fluxProbeHost,
                         'workload_cidrs' => $workloadCidrs,
-                        'rules' => $firewallRules,
-                        'ingress_rules' => $ingressRules,
+                        ...self::ingressPayload($node, $firewallRules, $ingressRules),
+                        // An older Sentinel ignores the field; the setting cannot be turned off until every Node supports it.
+                        ...($node->supportsCapability(self::OUTBOUND_CAPABILITY) === true ? ['outbound_blocked_ips' => $outboundBlockedIps] : []),
                         // An older Sentinel ignores unknown fields; the services of a stack then cannot reach each other.
                         ...($node->supportsCapability(self::STACK_RULES_CAPABILITY) === true ? ['stack_rules' => $stackRules] : []),
                         // An older Sentinel would ignore the field and leave the ports closed.
@@ -716,22 +724,73 @@ class ReconcileNodeClusterNetwork
     }
 
     /**
-     * One allow for each container and domain port that an ingress route reaches,
-     * so Caddy on any ingress Node can connect to it.
+     * One allow from each ingress Node to each container and domain port that an ingress route
+     * reaches, so only Caddy on the ingress Nodes can connect to it (decision 0005).
      *
-     * @return list<array{destination_ip: string, protocol: string, port: int}>
+     * @return list<array{source_ip: string, destination_ip: string, protocol: string, port: int}>
      */
-    private function ingressRules(NodeCluster $cluster): array
+    private static function ingressRules(NodeCluster $cluster): array
     {
+        $sources = $cluster->nodes()->where('is_ingress', true)->whereNotNull('wireguard_ip')->orderBy('id')->pluck('wireguard_ip');
+
         return BuildNodeClusterIngressRoutes::routedWorkloads($cluster)
-            ->flatMap(fn (NodeWorkload $workload) => self::containerAddresses($workload->nodes)
-                ->crossJoin($workload->domainPorts())
-                ->map(fn (array $destination): array => [
-                    'destination_ip' => $destination[0],
+            ->flatMap(fn (NodeWorkload $workload) => $sources
+                ->crossJoin(self::containerAddresses($workload->nodes), $workload->domainPorts())
+                ->map(fn (array $rule): array => [
+                    'source_ip' => $rule[0],
+                    'destination_ip' => $rule[1],
                     'protocol' => 'tcp',
-                    'port' => $destination[1],
+                    'port' => $rule[2],
                 ]))
-            ->unique(fn (array $rule): string => "{$rule['destination_ip']}|{$rule['protocol']}|{$rule['port']}")
+            ->unique(fn (array $rule): string => "{$rule['source_ip']}|{$rule['destination_ip']}|{$rule['protocol']}|{$rule['port']}")
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The firewall rules of one Node. Ingress allows go in `rules` with the ingress Node as the source,
+     * so other Nodes accept them only from Caddy's Node; the wide `ingress_rules` field (any host
+     * source) stays unused. On an ingress Node that supports it, its own allows become
+     * `ingress_process_rules`, so only the Caddy process, not every process of the host, reaches them.
+     *
+     * @param  list<array{source_ip: string, destination_ip: string, protocol: string, port: int}>  $firewallRules
+     * @param  list<array{source_ip: string, destination_ip: string, protocol: string, port: int}>  $ingressRules
+     * @return array{rules: list<array{source_ip: string, destination_ip: string, protocol: string, port: int}>, ingress_process_rules?: list<array{destination_ip: string, protocol: string, port: int}>}
+     */
+    private static function ingressPayload(Node $node, array $firewallRules, array $ingressRules): array
+    {
+        if (! $node->is_ingress || $node->supportsCapability(self::INGRESS_PROCESS_CAPABILITY) !== true) {
+            return ['rules' => [...$firewallRules, ...$ingressRules]];
+        }
+        [$own, $others] = collect($ingressRules)->partition(fn (array $rule): bool => $rule['source_ip'] === $node->wireguard_ip);
+
+        return [
+            'rules' => [...$firewallRules, ...$others->values()->all()],
+            'ingress_process_rules' => $own->map(fn (array $rule): array => [
+                'destination_ip' => $rule['destination_ip'],
+                'protocol' => $rule['protocol'],
+                'port' => $rule['port'],
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * The container addresses of the workloads whose outbound traffic is blocked, with their previews.
+     *
+     * @return list<string>
+     */
+    private function outboundBlockedIps(NodeCluster $cluster): array
+    {
+        return app(AccessResolver::class)->withoutVisibilityScope(fn () => NodeWorkload::query()
+            ->where('team_id', $cluster->team_id)
+            ->where(fn ($query) => $query->where('is_outbound_enabled', false)
+                ->orWhereHas('previewOf', fn ($parent) => $parent->where('is_outbound_enabled', false)))
+            ->with(['nodes' => fn ($query) => $query->where('nodes.node_cluster_id', $cluster->id)])
+            ->orderBy('id')
+            ->get())
+            ->flatMap(fn (NodeWorkload $workload) => self::containerAddresses($workload->nodes))
+            ->unique()
+            ->sort()
             ->values()
             ->all();
     }

@@ -132,6 +132,8 @@ class Show extends Component
 
     public bool $isFailoverEnabled = true;
 
+    public bool $isOutboundEnabled = true;
+
     public bool $isAutoCancelQueuedDeploymentsEnabled = true;
 
     public bool $isAutoCancelBuildingDeploymentsEnabled = false;
@@ -403,6 +405,20 @@ class Show extends Component
             $this->authorize('update', $this->workload);
             UpdateNodeWorkloadSettings::make()->failover($this->workload, $this->isFailoverEnabled);
             $this->dispatch('success', 'Failover setting saved.');
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        } finally {
+            $this->loadConfiguration();
+        }
+    }
+
+    /** Saves whether the containers can open connections outside the cluster. */
+    public function saveOutbound(): void
+    {
+        try {
+            $this->authorize('update', $this->workload);
+            UpdateNodeWorkloadSettings::make()->outbound($this->workload, $this->isOutboundEnabled, auth()->user());
+            $this->dispatch('success', 'Outbound traffic setting saved. The cluster firewall applies it in a few seconds.');
         } catch (Throwable $exception) {
             handleError($exception, $this);
         } finally {
@@ -1155,7 +1171,7 @@ class Show extends Component
     /**
      * The published ports, and the servers whose addresses serve them: every server of the cluster.
      *
-     * @return array{publishedPorts: list<array{uuid: string, label: string, protocol: string, hostPort: int, containerPort: int, sources: list<string>}>, publishedPortServers: list<array{name: string, ip: string, runsApplication: bool}>, publishedPortsSupported: bool}
+     * @return array{publishedPorts: list<array{uuid: string, label: string, protocol: string, hostPort: int, containerPort: int, sources: list<string>}>, publishedPortServers: list<array{name: string, ip: string, runsApplication: bool}>, publishedPortsSupported: bool, outboundBlockingSupported: bool}
      */
     private function publishedPortsData(): array
     {
@@ -1180,6 +1196,7 @@ class Show extends Component
                 ->values()
                 ->all(),
             'publishedPortsSupported' => $cluster?->supportsPublishedPorts() ?? false,
+            'outboundBlockingSupported' => $cluster?->supportsOutboundBlocking() ?? false,
         ];
     }
 
@@ -1911,6 +1928,7 @@ class Show extends Component
         $this->publishDirectory = (string) $this->workload->publish_directory;
         $this->isAutoDeployEnabled = (bool) $this->workload->is_auto_deploy_enabled;
         $this->isFailoverEnabled = $this->workload->is_failover_enabled !== false;
+        $this->isOutboundEnabled = $this->workload->is_outbound_enabled !== false;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;
         $this->watchPaths = (string) $this->workload->watch_paths;

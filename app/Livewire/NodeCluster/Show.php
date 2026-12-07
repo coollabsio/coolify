@@ -537,10 +537,25 @@ class Show extends Component
 
     /**
      * @param  Collection<int, NodeFirewallRule>  $firewallRules
-     * @return list<array{uuid: string, sourceType: string, sourceUuid: string|null, destinationUuid: string, protocol: string, port: int}>
+     *                                                            The user rules, plus one read-only rule from each ingress Node to each domain port of an
+     *                                                            application, which the cluster network allows for its domain (decision 0005).
+     * @return list<array{uuid: string, sourceType: string, sourceUuid: string|null, destinationUuid: string, protocol: string, port: int, managed: bool}>
      */
     private function firewallCanvasRules(Collection $firewallRules): array
     {
+        $ingressNodes = $this->clusterNodes()->where('is_ingress', true)->pluck('uuid');
+        $ingressRules = $this->meshWorkloads()->whereNotNull('domain_routes')->orderBy('name')->get()
+            ->flatMap(fn (NodeWorkload $workload) => $ingressNodes->crossJoin($workload->domainPorts())
+                ->map(fn (array $rule): array => [
+                    'uuid' => "ingress:{$rule[0]}:{$workload->uuid}:{$rule[1]}",
+                    'sourceType' => 'node',
+                    'sourceUuid' => $rule[0],
+                    'destinationUuid' => $workload->uuid,
+                    'protocol' => 'tcp',
+                    'port' => $rule[1],
+                    'managed' => true,
+                ]));
+
         return $firewallRules->map(fn (NodeFirewallRule $rule): array => [
             'uuid' => $rule->uuid,
             'sourceType' => $rule->sourceNode !== null ? 'node' : 'workload',
@@ -548,7 +563,8 @@ class Show extends Component
             'destinationUuid' => $rule->destinationWorkload->uuid,
             'protocol' => $rule->protocol,
             'port' => $rule->port,
-        ])->values()->all();
+            'managed' => false,
+        ])->concat($ingressRules)->values()->all();
     }
 
     /**

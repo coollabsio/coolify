@@ -74,6 +74,8 @@ class IssueFluxCredential
             'workload.reconcile.v1',
             'network.firewall.stack_rules.v1',
             'network.firewall.published_ports.v1',
+            'network.firewall.ingress_process.v1',
+            'network.firewall.outbound.v1',
             'network.published_ports.local.v1',
             'discovery.names.underscore.v1',
             'image.build.v1',

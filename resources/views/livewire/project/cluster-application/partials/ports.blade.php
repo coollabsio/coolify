@@ -114,4 +114,20 @@
             </div>
         </x-application.settings-section>
     @endif
+
+    @unless ($workload->isPreview())
+        <x-application.settings-section id="cluster-application-outbound" title="Outbound traffic"
+            helper="Whether the containers can open connections outside the cluster: the internet, your LAN, and the server addresses. Connections to other applications of the cluster follow the traffic map. DNS and replies to incoming connections always work. Previews use this setting. The cluster firewall applies a change without a redeploy.">
+            <div class="grid w-full gap-4 sm:grid-cols-2">
+                <x-forms.listbox id="isOutboundEnabled" label="Outbound connections" onChange="saveOutbound"
+                    canGate="update" :canResource="$workload"
+                    :disabled="! $outboundBlockingSupported && $isOutboundEnabled"
+                    :helper="$outboundBlockingSupported ? null : 'Blocking outbound traffic needs the latest Sentinel on every server of the cluster.'"
+                    :options="[
+                        ['value' => true, 'label' => 'Allowed'],
+                        ['value' => false, 'label' => 'Blocked'],
+                    ]" />
+            </div>
+        </x-application.settings-section>
+    @endunless
 </div>

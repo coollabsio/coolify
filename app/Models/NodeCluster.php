@@ -326,6 +326,14 @@ class NodeCluster extends BaseModel
      * Whether every usable server of the cluster can publish ports (decision 0016). A server
      * without it would not open the ports of a stack.
      */
+    /** Whether every usable Node can block the outbound traffic of a workload. */
+    public function supportsOutboundBlocking(): bool
+    {
+        $nodes = $this->nodes()->where('is_usable', true)->get();
+
+        return $nodes->isNotEmpty() && $nodes->every(fn (Node $node): bool => $node->supportsCapability(ReconcileNodeClusterNetwork::OUTBOUND_CAPABILITY) === true);
+    }
+
     public function supportsPublishedPorts(): bool
     {
         $nodes = $this->nodes()->where('is_usable', true)->get();

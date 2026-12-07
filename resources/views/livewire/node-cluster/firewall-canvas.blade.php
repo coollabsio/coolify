@@ -41,7 +41,7 @@
                         <line
                             x-bind:class="selectedConnectionId === connection.id ? 'stroke-warning-300' : 'stroke-warning'"
                             stroke-width="2.5"
-                            stroke-dasharray="8 6"
+                            x-bind:stroke-dasharray="isManagedConnection(connection) ? null : '8 6'"
                             x-bind:marker-start="hasReverseConnection(connection) ? 'url(#firewall-canvas-arrow)' : null"
                             marker-end="url(#firewall-canvas-arrow)"
                             x-bind:x1="connectionPoints(connection).x1"
@@ -142,13 +142,22 @@
                         </dl>
                         <div class="flex flex-wrap gap-2">
                             <template x-for="rule in connection.rules" x-bind:key="rule.uuid">
-                                <button
-                                    type="button"
-                                    class="table-badge cursor-pointer"
-                                    x-bind:disabled="saving"
-                                    x-on:click="removeRule(rule.uuid)"
-                                    x-text="`${rule.protocol.toUpperCase()}${rule.protocol === 'icmp' ? '' : ` / ${rule.port}`} ×`"
-                                ></button>
+                                <span class="contents">
+                                    <span
+                                        x-show="rule.managed"
+                                        class="table-badge"
+                                        title="Open for the domain of the application. Remove the domain or the ingress role of the server to close it."
+                                        x-text="`${rule.protocol.toUpperCase()} / ${rule.port} · Domain`"
+                                    ></span>
+                                    <button
+                                        x-show="!rule.managed"
+                                        type="button"
+                                        class="table-badge cursor-pointer"
+                                        x-bind:disabled="saving"
+                                        x-on:click="removeRule(rule.uuid)"
+                                        x-text="`${rule.protocol.toUpperCase()}${rule.protocol === 'icmp' ? '' : ` / ${rule.port}`} ×`"
+                                    ></button>
+                                </span>
                             </template>
                             <span x-show="connection.rules.length === 0" class="text-xs text-neutral-500 dark:text-fg-dim">No allowed traffic in this direction.</span>
                         </div>

@@ -263,6 +263,28 @@ class UpdateNodeWorkloadSettings
         return $resource;
     }
 
+    /**
+     * Whether the containers of a workload can open connections outside the cluster. The cluster
+     * firewall applies it at the next network revision, without a redeploy. A preview uses the
+     * setting of its parent.
+     */
+    public function outbound(NodeWorkload $workload, bool $enabled, User $user): NodeWorkload
+    {
+        if ($workload->isPreview()) {
+            throw ValidationException::withMessages(['is_outbound_enabled' => 'A preview uses the outbound setting of its application.']);
+        }
+        $cluster = $workload->cluster();
+        if (! $enabled && $cluster !== null && ! $cluster->supportsOutboundBlocking()) {
+            throw ValidationException::withMessages(['is_outbound_enabled' => 'Blocking outbound traffic needs the latest Sentinel on every server of the cluster.']);
+        }
+        $workload->update(['is_outbound_enabled' => $enabled]);
+        if ($cluster !== null) {
+            QueueNodeClusterNetworkRevision::run($cluster, $user);
+        }
+
+        return $workload;
+    }
+
     public function deploymentSettings(NodeWorkload $workload, bool $autoDeploy, bool $autoCancelQueued, bool $autoCancelBuilding): NodeWorkload
     {
         $workload->update([

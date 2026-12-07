@@ -149,6 +149,7 @@ class NodeWorkload extends BaseModel
             'is_git_shallow_clone_enabled' => 'boolean',
             'enable_ssl' => 'boolean',
             'is_failover_enabled' => 'boolean',
+            'is_outbound_enabled' => 'boolean',
         ];
     }
 
@@ -282,13 +283,19 @@ class NodeWorkload extends BaseModel
     }
 
     /**
-     * Whether other containers call this workload through the cluster firewall, so a new address
-     * must be allowed on every Node before it takes traffic: ingress, the peers of its stack, or a
-     * published port.
+     * Whether the cluster firewall must know a new address of this workload before it starts: other
+     * containers call it (ingress, the peers of its stack, or a published port), or its outbound
+     * traffic is blocked.
      */
     public function receivesClusterTraffic(): bool
     {
-        return $this->hasIngressRoutes() || $this->node_stack_id !== null || $this->publishedPorts()->exists();
+        return $this->hasIngressRoutes() || $this->node_stack_id !== null || $this->publishedPorts()->exists() || $this->blocksOutbound();
+    }
+
+    /** Whether the firewall drops connections from its containers to addresses outside the cluster. A preview uses the setting of its parent. */
+    public function blocksOutbound(): bool
+    {
+        return $this->is_outbound_enabled === false || ($this->preview_of_id !== null && $this->previewOf?->is_outbound_enabled === false);
     }
 
     /**

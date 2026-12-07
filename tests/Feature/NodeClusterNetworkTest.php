@@ -162,7 +162,7 @@ it('reconciles a complete full mesh through durable typed operations', function 
                 'port' => 0,
             ],
         ])
-        ->and($request['data']['ingress_rules'])->toBe([]));
+        ->and($request['data'])->not->toHaveKey('ingress_rules'));
 });
 
 it('marks the cluster unhealthy when a staged host change fails on its only Node', function () {

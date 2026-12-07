@@ -352,6 +352,10 @@ export function firewallCanvas(config) {
             );
         },
 
+        isManagedConnection(connection) {
+            return connection.rules.length > 0 && connection.rules.every((rule) => rule.managed);
+        },
+
         hasReverseConnection(connection) {
             return this.connections.some((candidate) => (
                 candidate.source === connection.destination

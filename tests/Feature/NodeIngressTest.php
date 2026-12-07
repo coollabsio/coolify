@@ -315,8 +315,9 @@ describe('routes and firewall', function () {
         ]);
     });
 
-    it('adds a firewall allow for every container that a route reaches', function () {
+    it('allows only the ingress Nodes to every container that a route reaches', function () {
         [$cluster, [$first, $second]] = ingressCluster($this->user, 2);
+        $first->update(['is_ingress' => true]);
         $cluster->increment('desired_revision');
         $this->flux['alive'] = 1;
         $shop = routedWorkload($this->team, [...nodeDomainAttributes(['shop.example.com', 'www.example.com'], 8080)]);
@@ -328,10 +329,11 @@ describe('routes and firewall', function () {
         ReconcileNodeClusterNetwork::run($cluster->refresh(), $this->user);
 
         $firewall = $this->requests->firstWhere('command', 'network.firewall.reconcile');
-        expect($firewall['data']['ingress_rules'])->toEqualCanonicalizing([
-            ['destination_ip' => '100.64.0.10', 'protocol' => 'tcp', 'port' => 8080],
-            ['destination_ip' => '100.64.1.10', 'protocol' => 'tcp', 'port' => 8080],
-        ]);
+        // Only Caddy on the ingress Node may connect; the wide field that allows any host stays unused.
+        expect($firewall['data']['rules'])->toEqualCanonicalizing([
+            ['source_ip' => $first->wireguard_ip, 'destination_ip' => '100.64.0.10', 'protocol' => 'tcp', 'port' => 8080],
+            ['source_ip' => $first->wireguard_ip, 'destination_ip' => '100.64.1.10', 'protocol' => 'tcp', 'port' => 8080],
+        ])->and($firewall['data'])->not->toHaveKey('ingress_rules');
     });
 });
 
@@ -589,8 +591,8 @@ describe('make-before-break move', function () {
             // The job applies the revision itself, and the sync queue applies it again: every Node gets it before the deploy.
             ->and($allowed->pluck('server_id')->unique()->values()->all())->toBe([$this->source->uuid, $this->target->uuid])
             ->and($allowed->every(fn (array $request): bool => in_array(
-                ['destination_ip' => $targetIp, 'protocol' => 'tcp', 'port' => 80],
-                $request['data']['ingress_rules'],
+                ['source_ip' => $this->source->wireguard_ip, 'destination_ip' => $targetIp, 'protocol' => 'tcp', 'port' => 80],
+                $request['data']['rules'],
                 true,
             )))->toBeTrue()
             ->and($ingressApplied->pluck('server_id')->unique()->values()->all())->toBe([$this->source->uuid, $this->target->uuid])
@@ -609,7 +611,7 @@ describe('make-before-break move', function () {
             && $request['data']['revision'] === $this->baseRevision + 2);
         expect($after)->toHaveCount(2)
             ->and($after->keys()->min())->toBeGreaterThan($remove)
-            ->and(collect($after->first()['data']['ingress_rules'])->pluck('destination_ip')->all())->toBe([$targetIp]);
+            ->and(collect($after->first()['data']['rules'])->pluck('destination_ip')->unique()->values()->all())->toBe([$targetIp]);
     });
 
     it('fails without touching the source when the network does not apply the target in time', function () {
