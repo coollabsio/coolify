@@ -81,7 +81,9 @@ already drains an endpoint before the container stops (`removing` state).
 
 ## Not decided here
 
-- Rolling deploys across Nodes, or more than one replica.
+- Rolling deploys across Nodes, or more than one replica. (Decided by
+  [0042](0042-node-workload-replicas.md): one replica on each Node, updated
+  one at a time with the slots of this decision.)
 - A drain time that the user can set, like v4.
 - Published ports (decision 0016) target the container IP. When they are
   built, they must follow the running slot.

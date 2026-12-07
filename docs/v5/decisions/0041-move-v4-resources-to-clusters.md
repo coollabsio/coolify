@@ -1,0 +1,90 @@
+# Decision 0041: Move v4 resources to a cluster one at a time
+
+**Status: Accepted, not built**
+
+**Date: 2026-12-07**
+
+## Context
+
+Decision 0004 keeps v4 servers and Nodes as two permanent models, and a v4
+server does not join a cluster. Its first amendment of 2026-12-07 said that the
+operator creates every resource again on the cluster and moves the data by
+hand. For a team with many applications, this is a reason not to use clusters,
+or to leave Coolify. The move from v3 to v4 had no migration, and users did not
+accept it.
+
+Two other paths were discussed:
+
+- **Upgrade a v4 server in place to a Node.** The server gets the new engine,
+  firewall, and WireGuard while its containers run. A failure on a live host
+  stops every application on it, and Docker and the Node firewall both write
+  nftables rules on the same host. Refused.
+- **Move each resource on its own.** The v4 server keeps running. The user
+  moves one resource when it suits them, and can move it back. Accepted.
+
+Most of the parts exist: cluster resources for every v4 resource type,
+`placementNode()`, the database import of decision 0034 (`database.import.v1`
+through a one-time Flux download), and the column list of
+`ServerTransferCoverage`, which records every column of the v4 resources.
+
+## Decision
+
+- **A second server is necessary.** A Node is a new server. A v4 server stays a
+  v4 server, also when it is empty. A user with one server adds a Node, moves
+  the resources, and can then delete the v4 server.
+- **Move to cluster.** The page of a v4 application, database, or service gets
+  **Move to cluster**. The user selects the cluster, the project and
+  environment (default: the same), and the Node, or lets Coolify place it.
+  One resource moves at a time. Other resources of the v4 server keep running.
+- **Check before the move.** Coolify checks the resource against the rules of
+  the cluster before it changes anything: build pack, Compose keys (decisions
+  0028 and 0036), custom Docker options (0032), CPU architecture (0020), and
+  the capabilities of the target Nodes. When a check fails, the dialog lists
+  each reason, and nothing changes. Nixpacks applications cannot move; the
+  dialog tells the user to change the build pack first.
+- **Steps.**
+  1. Coolify creates the cluster resource, stopped, from the v4 settings:
+     source, build settings, environment variables, secrets, domains, health
+     check, scheduled tasks, backup schedules, tags, and access grants.
+  2. Coolify copies the data while the v4 resource still runs (first pass).
+  3. Coolify stops the v4 resource and copies the data again (second pass).
+     The downtime starts here.
+  4. Coolify deploys the cluster resource and waits until it is healthy.
+  5. Coolify moves the domains. With managed DNS records (decision 0019),
+     Coolify changes the records to the ingress Nodes. Without them, the move
+     shows the records that the user must change.
+  6. The v4 resource stays stopped, with its data, for 7 days. **Move back**
+     starts it again and stops the cluster resource. After 7 days, Coolify
+     deletes the v4 resource and its volumes.
+- **Data.** A database moves as a dump: a v4 backup dump through SSH, then
+  `database.import.v1` on the Node. Other volumes move as a `tar` stream from
+  the v4 server through SSH and a one-time Flux download to a new Sentinel
+  command `volume.import.v1`. Both passes go through the Coolify host,
+  because the v4 server is not in the WireGuard mesh. A failed copy stops the
+  move and starts the v4 resource again.
+- **Mapping.** One mapper for each v4 type writes the cluster resource. A
+  coverage test, like `ServerTransferCoverage`, fails when a column of a v4
+  resource has no decision: mapped, or not moved with a reason. Columns that
+  are not moved and that the user loses are listed in the move dialog.
+- **Authorization.** The user needs `update` and `delete` on the v4 resource,
+  `create` in the target environment, and `NodePolicy::placeResource` on the
+  target Node. The API gets the same action (decision 0029).
+- **Order of the work.** Docker image applications and databases first, then
+  Git applications, then Compose applications and one-click services (the
+  conversion that decision 0023 postponed).
+
+## Consequences
+
+- A user can move to clusters without creating resources again by hand.
+- Each resource has downtime from the second copy until the domains point to
+  the cluster, plus the DNS time when Coolify does not manage the records.
+- Large volumes are slow, because the data goes through the Coolify host.
+- Each new v4 column needs a move decision, the same as a server transfer.
+
+## Not decided here
+
+- A move without downtime, for example a temporary forward from the v4 proxy
+  to the ingress Nodes until DNS changes.
+- A direct copy from the v4 server to the Node, without the Coolify host.
+- A bulk move of all resources of a server or project.
+- Preview deployments and deployment history. A move starts with no history.

@@ -51,8 +51,9 @@ adds a new server as a Node and moves the resources to it.
 ## Amendment (2026-12-07): no v4 servers in clusters
 
 A v4 server does not join a cluster, also not as a network peer without
-workloads. Coolify does not add a "Move to cluster" tool. The operator creates
-the resources again on the cluster and moves the data by hand.
+workloads. To use a cluster, the operator adds a new server as a Node and
+moves each resource with **Move to cluster** (decision
+[0041](0041-move-v4-resources-to-clusters.md)).
 
 ## Consequences
 
