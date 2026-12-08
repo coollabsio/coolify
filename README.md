@@ -239,6 +239,8 @@ Thank you for your support!
 <a href="https://bragly.io"><img width="60px" alt="Bragly" src="https://cdn.coollabs.io/sponsors/bragly.png"/></a>
 <a href="https://github.com/vaultbase-sh"><img width="60px" alt="vaultbase.sh" src="https://github.com/vaultbase-sh.png"/></a>
 <a href="https://github.com/pckt-sh"><img width="60px" alt="pckt.sh" src="https://github.com/pckt-sh.png"/></a>
+<a href="https://www.blogseo.io"><img width="60px" alt="BlogSEO" src="https://cdn.coollabs.io/sponsors/blogseo.png"/></a>
+<a href="https://www.innovapps.de"><img width="60px" alt="Innovapps" src="https://github.com/Innovapps-de.png"/></a>
 
 ...and many more at [GitHub Sponsors](https://github.com/sponsors/coollabsio)
 
