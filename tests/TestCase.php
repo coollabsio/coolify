@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Container\Container;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Client\StrayRequestException;
@@ -21,6 +22,8 @@ abstract class TestCase extends BaseTestCase
     /**
      * A test must not reach a real server. Fake SSH commands with fakeRemoteProcesses() and HTTP requests with
      * Http::fake(). An unfaked SSH command or HTTP request throws at once instead of waiting for a timeout.
+     * The URL rules do not send DNS queries: a host name resolves to one public address, and the reserved names
+     * of RFC 6761 (.invalid, .test, .example) do not resolve. Give the rule a resolver for other answers.
      */
     protected function setUp(): void
     {
@@ -29,6 +32,11 @@ abstract class TestCase extends BaseTestCase
         Process::swap(new NoRealSshProcessFactory(function (string $command): void {
             $this->refusedConnections[] = $command;
         }));
+        SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => match (true) {
+            $host === 'localhost' => ['127.0.0.1', '::1'],
+            preg_match('/\.(invalid|test|example)$/', $host) === 1 => [],
+            default => ['93.184.216.34'],
+        });
         Http::preventStrayRequests();
         Http::globalMiddleware(fn (callable $handler) => function (RequestInterface $request, array $options) use ($handler) {
             try {

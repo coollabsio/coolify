@@ -142,6 +142,8 @@ it('rejects private and reserved network targets by default', function (string $
 ]);
 
 it('rejects hostname forms that resolve to loopback', function (string $url) {
+    // The system resolver reads these number forms without a DNS query.
+    SafeWebhookUrl::resolveHostsUsing(null);
     $rule = new SafeWebhookUrl;
 
     $validator = Validator::make(['url' => $url], ['url' => $rule]);
@@ -350,6 +352,9 @@ it('keeps public IPv6 allowed and NAT64 well-known prefix blocked', function () 
 });
 
 it('falls back to system DNS when custom DNS returns no answers', function () {
+    // This test checks the resolution code of the rule, so it turns off the fake resolver of TestCase.
+    SafeWebhookUrl::resolveHostsUsing(null);
+
     InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
         'custom_dns_servers' => '1.1.1.1',
         'webhook_allowed_internal_hosts' => ['coolify-minio'],
@@ -423,6 +428,9 @@ it('does not fall back to system DNS when custom DNS returns answers', function 
 });
 
 it('still rejects private targets after system DNS fallback when host is not allowlisted', function () {
+    // This test checks the resolution code of the rule, so it turns off the fake resolver of TestCase.
+    SafeWebhookUrl::resolveHostsUsing(null);
+
     InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
         'custom_dns_servers' => '1.1.1.1',
         'webhook_allowed_internal_hosts' => [],
