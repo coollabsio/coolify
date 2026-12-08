@@ -1,0 +1,263 @@
+<?php
+
+use App\Livewire\Security\ApiTokens;
+use App\Models\InstanceSettings;
+use App\Models\PersonalAccessToken;
+use App\Models\Team;
+use App\Models\TrustedPublisher;
+use App\Models\User;
+use App\Rules\SafeWebhookUrl;
+use Firebase\JWT\JWT;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+const TP_TEST_GITHUB_ISSUER = 'https://token.actions.githubusercontent.com';
+const TP_TEST_AUDIENCE = 'https://coolify.example.com';
+
+beforeEach(function () {
+    // firebase/php-jwt reads the real clock, so freeze the current time instead of a fixed date.
+    $this->freezeTime();
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->create(['id' => 0, 'is_api_enabled' => true]));
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => ['140.82.112.21']);
+
+    $this->signingKey = openssl_pkey_new(['private_key_bits' => 2048]);
+    $details = openssl_pkey_get_details($this->signingKey);
+    $base64Url = fn (string $value): string => rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+    Http::fake([
+        TP_TEST_GITHUB_ISSUER.'/.well-known/openid-configuration' => Http::response([
+            'issuer' => TP_TEST_GITHUB_ISSUER,
+            'jwks_uri' => TP_TEST_GITHUB_ISSUER.'/.well-known/jwks',
+        ]),
+        TP_TEST_GITHUB_ISSUER.'/.well-known/jwks' => Http::response(['keys' => [[
+            'kty' => 'RSA', 'kid' => 'key-1', 'alg' => 'RS256', 'use' => 'sig',
+            'n' => $base64Url($details['rsa']['n']), 'e' => $base64Url($details['rsa']['e']),
+        ]]]),
+    ]);
+
+    $this->team = Team::factory()->create();
+    $this->owner = User::factory()->create();
+    $this->team->members()->attach($this->owner->id, ['role' => 'owner']);
+    $this->publisher = TrustedPublisher::create([
+        'user_id' => $this->owner->id,
+        'team_id' => $this->team->id,
+        'name' => 'GitHub deploy',
+        'issuer' => TP_TEST_GITHUB_ISSUER,
+        'audience' => TP_TEST_AUDIENCE,
+        'subject' => 'repo:acme/shop:ref:refs/heads/*',
+        'claims' => ['repository_id' => '123456'],
+        'abilities' => ['read', 'deploy'],
+        'scopes' => null,
+        'token_ttl_minutes' => 15,
+    ]);
+});
+
+afterEach(function () {
+    SafeWebhookUrl::resolveHostsUsing(null);
+});
+
+function githubIdToken(array $overrides = [], $key = null): string
+{
+    return JWT::encode(array_merge([
+        'iss' => TP_TEST_GITHUB_ISSUER,
+        'aud' => TP_TEST_AUDIENCE,
+        'sub' => 'repo:acme/shop:ref:refs/heads/main',
+        'repository_id' => '123456',
+        'repository' => 'acme/shop',
+        'run_id' => '987',
+        'jti' => 'jti-'.uniqid(),
+        'iat' => now()->timestamp,
+        'exp' => now()->addMinutes(5)->timestamp,
+    ], $overrides), $key ?? test()->signingKey, 'RS256', 'key-1');
+}
+
+test('a matching CI ID token gets a short-lived token that authenticates API requests', function () {
+    $response = $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()]);
+
+    $response->assertOk()->assertJson(['token_type' => 'Bearer', 'expires_in' => 900]);
+    $token = PersonalAccessToken::sole();
+    expect($token->tokenable_id)->toBe($this->owner->id)
+        ->and((int) $token->team_id)->toBe($this->team->id)
+        ->and($token->abilities)->toBe(['read', 'deploy'])
+        ->and($token->trusted_publisher_id)->toBe($this->publisher->id)
+        ->and($token->expires_at->getTimestamp())->toBe(now()->addMinutes(15)->getTimestamp());
+
+    $this->withToken($response->json('access_token'))->getJson('/api/v1/version')->assertOk();
+});
+
+test('the issued token stops working after its lifetime', function () {
+    $accessToken = $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->json('access_token');
+
+    $this->travel(16)->minutes();
+
+    $this->withToken($accessToken)->getJson('/api/v1/version')->assertUnauthorized();
+});
+
+test('a token that no publisher accepts gets no API token', function (Closure $idToken) {
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken()])
+        ->assertUnauthorized()
+        ->assertJsonStructure(['message']);
+
+    expect(PersonalAccessToken::count())->toBe(0);
+})->with([
+    'other branch prefix' => fn () => githubIdToken(['sub' => 'repo:acme/shop:pull_request']),
+    'other repository' => fn () => githubIdToken(['sub' => 'repo:evil/shop:ref:refs/heads/main']),
+    'other repository id' => fn () => githubIdToken(['repository_id' => '999']),
+    'other audience' => fn () => githubIdToken(['aud' => 'https://other.example.com']),
+    'expired' => fn () => githubIdToken(['exp' => now()->subMinutes(5)->timestamp, 'iat' => now()->subMinutes(10)->timestamp]),
+    'signed by another key' => fn () => githubIdToken([], openssl_pkey_new(['private_key_bits' => 2048])),
+    'unknown issuer' => fn () => githubIdToken(['iss' => 'https://attacker.example.com']),
+    'no jti' => fn () => githubIdToken(['jti' => null]),
+    'not a JWT' => fn () => 'not-a-jwt',
+]);
+
+test('an unknown issuer is never fetched', function () {
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => 'https://attacker.example.com'])])
+        ->assertUnauthorized();
+
+    Http::assertNothingSent();
+});
+
+test('an ID token can be exchanged only once', function () {
+    $idToken = githubIdToken();
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertOk();
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertUnauthorized();
+
+    expect(PersonalAccessToken::count())->toBe(1);
+});
+
+test('a publisher whose owner left the team issues no token', function () {
+    $this->team->members()->detach($this->owner->id);
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->assertUnauthorized();
+
+    expect(PersonalAccessToken::count())->toBe(0);
+});
+
+test('the exchange is refused while the API is disabled', function () {
+    InstanceSettings::get()->is_api_enabled = false;
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->assertForbidden();
+});
+
+test('the exchange needs a token in the request', function () {
+    $this->postJson('/api/v1/auth/oidc/token', [])->assertUnprocessable()->assertJsonValidationErrors('token');
+});
+
+test('deleting a publisher revokes its issued tokens at once', function () {
+    $accessToken = $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->json('access_token');
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)->call('deleteTrustedPublisher', $this->publisher->id);
+
+    expect(TrustedPublisher::count())->toBe(0);
+    $this->app['auth']->forgetGuards();
+    $this->withToken($accessToken)->getJson('/api/v1/version')->assertUnauthorized();
+});
+
+test('a user creates a trusted publisher with deploy access', function () {
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)
+        ->set('publisherForm.description', 'GitLab deploy')
+        ->set('publisherForm.issuerPreset', 'gitlab')
+        ->set('publisherForm.audience', TP_TEST_AUDIENCE)
+        ->set('publisherForm.subject', 'project_path:acme/shop:ref_type:branch:ref:main')
+        ->set('publisherForm.claims', "project_id = 42\nnamespace_path=acme")
+        ->set('publisherForm.tokenTtlMinutes', 10)
+        ->set('publisherForm.permissions', ['deploy'])
+        ->call('addTrustedPublisher')
+        ->assertHasNoErrors();
+
+    $publisher = TrustedPublisher::query()->where('name', 'GitLab deploy')->sole();
+    expect($publisher->only(['user_id', 'team_id', 'issuer', 'audience', 'subject', 'claims', 'abilities', 'scopes', 'token_ttl_minutes']))->toBe([
+        'user_id' => $this->owner->id,
+        'team_id' => $this->team->id,
+        'issuer' => 'https://gitlab.com',
+        'audience' => TP_TEST_AUDIENCE,
+        'subject' => 'project_path:acme/shop:ref_type:branch:ref:main',
+        'claims' => ['project_id' => '42', 'namespace_path' => 'acme'],
+        'abilities' => ['deploy'],
+        'scopes' => null,
+        'token_ttl_minutes' => 10,
+    ]);
+});
+
+test('a trusted publisher cannot have unsafe settings', function (string $field, mixed $value) {
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)
+        ->set('publisherForm.description', 'Unsafe publisher')
+        ->set('publisherForm.subject', 'repo:acme/shop:ref:refs/heads/main')
+        ->set("publisherForm.{$field}", $value)
+        ->call('addTrustedPublisher')
+        ->assertDispatched('error');
+
+    expect(TrustedPublisher::query()->where('name', 'Unsafe publisher')->exists())->toBeFalse();
+})->with([
+    'root permission' => ['permissions', ['root']],
+    'terminal permission' => ['permissions', ['terminal']],
+    'subject that matches every workflow' => ['subject', '*'],
+    'subject claim in the extra claims' => ['claims', 'sub=repo:evil/*'],
+    'lifetime over one hour' => ['tokenTtlMinutes', 61],
+]);
+
+test('a custom issuer must not point to a private address', function () {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => ['127.0.0.1']);
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)
+        ->set('publisherForm.description', 'Loopback publisher')
+        ->set('publisherForm.issuerPreset', 'custom')
+        ->set('publisherForm.customIssuer', 'https://issuer.internal.example')
+        ->set('publisherForm.subject', 'repo:acme/shop:ref:refs/heads/main')
+        ->call('addTrustedPublisher')
+        ->assertDispatched('error', fn (string $event, array $params) => str_contains($params[0], 'local or private address'));
+
+    expect(TrustedPublisher::query()->where('name', 'Loopback publisher')->exists())->toBeFalse();
+});
+
+test('a user cannot delete a trusted publisher of another user', function () {
+    $admin = User::factory()->create();
+    $this->team->members()->attach($admin->id, ['role' => 'admin']);
+    $this->actingAs($admin);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)->call('deleteTrustedPublisher', $this->publisher->id);
+
+    expect(TrustedPublisher::whereKey($this->publisher->id)->exists())->toBeTrue();
+});
+
+test('a user cannot delete their trusted publisher of another team while the session is in their own team', function () {
+    $ownTeam = Team::factory()->create();
+    $ownTeam->members()->attach($this->owner->id, ['role' => 'owner']);
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $ownTeam]);
+
+    Livewire::test(ApiTokens::class)->call('deleteTrustedPublisher', $this->publisher->id);
+
+    expect(TrustedPublisher::whereKey($this->publisher->id)->exists())->toBeTrue();
+});
+
+test('a member cannot create a publisher with more access than the member has', function () {
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member', 'access' => json_encode([])]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)
+        ->set('publisherForm.description', 'Member publisher')
+        ->set('publisherForm.subject', 'repo:acme/shop:ref:refs/heads/main')
+        ->set('publisherForm.permissions', ['write'])
+        ->call('addTrustedPublisher')
+        ->assertDispatched('error');
+
+    expect(TrustedPublisher::query()->where('name', 'Member publisher')->exists())->toBeFalse();
+});

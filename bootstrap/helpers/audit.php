@@ -122,6 +122,7 @@ if (! function_exists('auditFailureDeduplicationWindow')) {
             $event === 'webhook.sentinel.signature_failed'
                 && in_array(data_get($context, 'reason'), ['server_not_found', 'subscription_unpaid'], true) => 3600,
             $event === 'api.auth.unauthenticated',
+            $event === 'api.trusted_publisher.token_rejected',
             preg_match('/^(api|mcp)\.auth\.(ability|scope)_denied$/', $event) === 1,
             preg_match('/^webhook\.[a-z0-9_-]+\.signature_failed$/i', $event) === 1 => 300,
             default => null,
