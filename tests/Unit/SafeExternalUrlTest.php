@@ -35,7 +35,7 @@ it('rejects allowlisted link-local targets', function () {
 });
 
 it('accepts valid public URLs', function () {
-    $rule = new SafeExternalUrl;
+    $rule = new SafeExternalUrl(fn (string $host): array => ['93.184.216.34']);
 
     $validUrls = [
         'https://api.github.com',
