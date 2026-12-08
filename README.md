@@ -156,7 +156,6 @@ Thank you for your support!
 | :--- | :--- |
 | [Vanaways](https://www.vanaways.co.uk) | New vans for sale and lease across the UK |
 | [Cloudways](https://www.cloudways.com/en/?id=2125302) | Managed cloud hosting platform by DigitalOcean |
-| [Ramnode](https://ramnode.com/) | High Performance Cloud VPS Hosting |
 | [23M](https://23m.com) | Your experts for high-availability hosting solutions! |
 | [Macarne](https://macarne.com) | Best IP Transit & Carrier Ethernet Solutions for Simplified Network Connectivity |
 | [Hetzner](http://htznr.li/CoolifyXHetzner) | Server, cloud, hosting, and data center solutions |
