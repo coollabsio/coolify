@@ -435,6 +435,11 @@ function collectDockerNetworksByServer(Server $server)
         'allNetworks' => $allNetworks,
     ];
 }
+
+/**
+ * On a standalone server, connects coolify-proxy to every network of the Coolify-managed containers.
+ * A network with the label coolify.proxy.connect=false is skipped, so the proxy stays out of internal networks.
+ */
 function connectProxyToNetworks(Server $server)
 {
     if ($server->isSwarm()) {
@@ -455,6 +460,9 @@ function connectProxyToNetworks(Server $server)
     return collect([
         'for network in $(docker inspect $(docker ps -a --filter label=coolify.managed=true --format "{{.ID}}") --format=\'{{range $network, $_ := .NetworkSettings.Networks}}{{println $network}}{{end}}\' 2>/dev/null | sort -u); do',
         '    if [ -z "$network" ] || [ "$network" = "bridge" ] || [ "$network" = "host" ] || [ "$network" = "none" ] || [ "$network" = "default" ]; then',
+        '        continue',
+        '    fi',
+        '    if [ "$(docker network inspect --format \'{{index .Labels "coolify.proxy.connect"}}\' "$network" 2>/dev/null)" = "false" ]; then',
         '        continue',
         '    fi',
         '    if docker network inspect "$network" >/dev/null 2>&1; then',

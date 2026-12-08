@@ -3,6 +3,7 @@
 use App\Models\Server;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 
 uses(RefreshDatabase::class);
 
@@ -50,4 +51,31 @@ it('preserves runtime reconciliation loops for non-root SSH users', function () 
         ->not->toContain('sudo while')
         ->not->toContain('sudo done')
         ->not->toContain('sudo continue');
+});
+
+it('does not connect the proxy to a network labelled coolify.proxy.connect=false', function () {
+    $server = Server::factory()->create(['team_id' => Team::factory()->create()->id]);
+
+    $bin = sys_get_temp_dir().'/proxy-reconcile-'.uniqid();
+    mkdir($bin);
+    file_put_contents("{$bin}/docker", <<<'SH'
+        #!/bin/sh
+        case "$*" in
+            "ps -a "*) echo c1 ;;
+            "inspect c1 "*) printf 'app-net\ninternal-only\nbridge\n' ;;
+            "network inspect --format "*internal-only) echo false ;;
+            "network inspect --format "*) echo ;;
+            "network inspect "*) exit 0 ;;
+            "network connect "*) echo "$*" >> "$DOCKER_LOG" ;;
+        esac
+        SH);
+    chmod("{$bin}/docker", 0755);
+
+    $result = Process::path($bin)
+        ->env(['PATH' => $bin.':'.getenv('PATH'), 'DOCKER_LOG' => "{$bin}/log"])
+        ->input(connectProxyToNetworks($server)->implode("\n"))
+        ->run('bash -se');
+
+    expect($result->exitCode())->toBe(0)
+        ->and(file("{$bin}/log", FILE_IGNORE_NEW_LINES))->toBe(['network connect app-net coolify-proxy']);
 });
