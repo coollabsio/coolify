@@ -59,7 +59,7 @@ class TrafficAnalytics extends Component
         $this->reset('overview', 'latencyApproximate', 'uniquesApproximate', 'series');
 
         foreach ($this->servers as $server) {
-            $this->authorize('view', $server);
+            $this->authorize('viewTrafficAnalytics', $server);
         }
 
         if ($this->servers->isEmpty()) {
