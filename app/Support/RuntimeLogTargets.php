@@ -14,6 +14,25 @@ use Illuminate\Support\Collection;
  */
 class RuntimeLogTargets
 {
+    /** The labels that select() reads. Other labels can hold credentials, such as basic auth hashes. */
+    private const SELECTION_LABELS = ['com.docker.compose.service', 'coolify.name', 'coolify.pullRequestId'];
+
+    /**
+     * Only the fields of a `docker ps` record that select() reads, for state that the browser receives.
+     *
+     * @param  array<string, mixed>  $container
+     * @return array{ID: mixed, Names: mixed, State: mixed, Labels: array<string, mixed>}
+     */
+    public static function containerFields(array $container): array
+    {
+        return [
+            'ID' => $container['ID'] ?? null,
+            'Names' => $container['Names'] ?? null,
+            'State' => $container['State'] ?? null,
+            'Labels' => self::labels($container)->only(self::SELECTION_LABELS)->all(),
+        ];
+    }
+
     /**
      * @param  list<array{uuid: string, name: string, containers: list<array<string, mixed>>}>  $servers
      * @return array{

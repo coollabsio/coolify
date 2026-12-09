@@ -147,7 +147,11 @@ class Logs extends Component
             };
 
             if ($containers && $containers->count() > 0) {
-                return $containers->sort()->toArray();
+                // The page state goes to the browser, so keep only what the log selection reads.
+                return $containers->sort()
+                    ->filter(fn ($container): bool => is_array($container))
+                    ->map(fn (array $container): array => RuntimeLogTargets::containerFields($container))
+                    ->toArray();
             }
 
             return [];
