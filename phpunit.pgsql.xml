@@ -65,6 +65,8 @@
   <php>
     <env name="APP_ENV" value="testing"/>
     <env name="BCRYPT_ROUNDS" value="4"/>
+    <!-- An SSH retry in a test does not wait; tests of the backoff set their own delay. -->
+    <env name="SSH_RETRY_BASE_DELAY" value="0"/>
     <env name="CACHE_DRIVER" value="array" force="true"/>
     <env name="DB_CONNECTION" value="pgsql" force="true"/>
     <env name="DB_DATABASE" value="coolify_testing" force="true"/>
