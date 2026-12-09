@@ -542,3 +542,78 @@ it('streams the remote command output to the writer in chunks', function () {
     expect(strlen($received))->toBe(200000);
     expect($chunks)->toBeGreaterThan(1);
 });
+
+it('accepts only a folder or a regular file for a download', function (string $kind, bool $accepted) {
+    $server = fsServer();
+    $directory = sys_get_temp_dir().'/fs-download-'.uniqid();
+    mkdir($directory);
+    file_put_contents("{$directory}/regular", 'data');
+    match ($kind) {
+        'named pipe' => posix_mkfifo("{$directory}/target", 0600),
+        'device' => symlink('/dev/zero', "{$directory}/target"),
+        'link to a regular file' => symlink("{$directory}/regular", "{$directory}/target"),
+    };
+    Process::fake(function ($process) {
+        $body = implode("\n", array_slice(explode("\n", remoteProcessScript($process)), 1, -1));
+        $local = new Symfony\Component\Process\Process(['bash', '-c', 'sudo() { "$@"; }; docker() { shift 2; "$@"; }; timeout() { shift 3; "$@"; }; export -f sudo docker timeout;'."\n".$body]);
+        $local->run();
+
+        return Process::result(output: $local->getOutput(), exitCode: $local->getExitCode());
+    });
+    try {
+        $download = fn () => (new ContainerFilesystemService($server, 'app-123'))->downloadInfo("{$directory}/target");
+        if ($accepted) {
+            expect($download())->toBe(['isDir' => false, 'size' => 4]);
+        } else {
+            expect($download)->toThrow(RuntimeException::class, 'File not found.');
+        }
+    } finally {
+        @unlink("{$directory}/target");
+        @unlink("{$directory}/regular");
+        @rmdir($directory);
+    }
+})->with([
+    'named pipe' => ['named pipe', false],
+    'device' => ['device', false],
+    'link to a regular file' => ['link to a regular file', true],
+]);
+
+it('ends a download when the container sends nothing', function () {
+    $svc = new class(fsServer(), 'app-123') extends ContainerFilesystemService
+    {
+        protected const DOWNLOAD_IDLE_TIMEOUT = 1;
+
+        protected function sshCommand(): string
+        {
+            return 'cat > /dev/null; printf abc; exec sleep 30';
+        }
+    };
+    $received = '';
+    $started = microtime(true);
+
+    $svc->streamDownload('/app/pipe', false, function (string $chunk) use (&$received) {
+        $received .= $chunk;
+    });
+
+    expect($received)->toBe('abc')
+        ->and(microtime(true) - $started)->toBeLessThan(10);
+});
+
+it('ends a download that grows past the download size limit', function () {
+    $svc = new class(fsServer(), 'app-123') extends ContainerFilesystemService
+    {
+        public const MAX_DOWNLOAD_SIZE = 100000;
+
+        protected function sshCommand(): string
+        {
+            return 'cat > /dev/null; head -c 5000000 /dev/zero';
+        }
+    };
+    $received = 0;
+
+    $svc->streamDownload('/app/zero', false, function (string $chunk) use (&$received) {
+        $received += strlen($chunk);
+    });
+
+    expect($received)->toBeLessThanOrEqual(100000);
+});
