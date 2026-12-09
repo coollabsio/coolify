@@ -2341,6 +2341,7 @@ class ApplicationsController extends Controller
                 return response()->json(['message' => 'Private Key not found.'], 404);
             }
             $this->authorize('useTeamCredentials', $environment);
+            $this->authorize('useAsDeployKey', $privateKey);
 
             $application = new Application;
             removeUnnecessaryFieldsFromRequest($request);

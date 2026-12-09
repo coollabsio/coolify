@@ -97,10 +97,12 @@ class GithubPrivateRepositoryDeployKey extends Component
         $this->query = request()->query();
         if (! Gate::allows('useTeamCredentials')) {
             $this->private_keys = [];
-        } elseif (isDev()) {
-            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->get();
         } else {
-            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->where('id', '!=', 0)->get();
+            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)
+                ->when(! isDev(), fn ($query) => $query->where('id', '!=', 0))
+                ->get()
+                ->filter(fn (PrivateKey $key): bool => Gate::allows('useAsDeployKey', $key))
+                ->values();
         }
     }
 
@@ -141,6 +143,7 @@ class GithubPrivateRepositoryDeployKey extends Component
 
         // The key column is an integer: PostgreSQL rejects another value with a query error (500), not a miss.
         $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail(filter_var($private_key_id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
+        $this->authorize('useAsDeployKey', $privateKey);
         $this->private_key_id = $privateKey->id;
         $this->current_step = 'repository';
     }
@@ -180,6 +183,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
             $this->authorize('create', [Application::class, $environment]);
             $this->authorize('useTeamCredentials');
+            $this->authorize('useAsDeployKey', $privateKey);
             if ($this->git_source === 'other') {
                 $application_init = [
                     'name' => generate_random_name(),

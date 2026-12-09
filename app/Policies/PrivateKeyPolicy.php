@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\PrivateKey;
 use App\Models\User;
+use Illuminate\Auth\Access\Response;
 
 class PrivateKeyPolicy
 {
@@ -62,6 +63,26 @@ class PrivateKeyPolicy
         // Regular resource: Must be admin/owner of the team
         return $user->isAdminOfTeam($privateKey->team_id)
             && $user->teams->contains('id', $privateKey->team_id);
+    }
+
+    /**
+     * Determine whether the user can make the key the deploy key of an application. A deployment copies the
+     * deploy key to the server of the application, so the key that Coolify uses to log in to its own host
+     * needs an admin of the key's team, like ServerPolicy::placeResource() for the localhost server.
+     */
+    public function useAsDeployKey(User $user, PrivateKey $privateKey): Response
+    {
+        if ($privateKey->team_id === null) {
+            return Response::deny();
+        }
+
+        $isKeyOfCoolifyHost = $privateKey->id === 0 || $privateKey->servers()
+            ->where(fn ($query) => $query->where('id', 0)->orWhere('ip', 'host.docker.internal'))
+            ->exists();
+
+        return ! $isKeyOfCoolifyHost || $user->isAdminOfTeam($privateKey->team_id)
+            ? Response::allow()
+            : Response::deny('Only an admin can use the private key of the server that runs Coolify as a deploy key.');
     }
 
     /**

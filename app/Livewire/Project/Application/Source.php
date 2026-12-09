@@ -282,7 +282,7 @@ class Source extends Component
         }
 
         $this->privateKeys = PrivateKey::where('team_id', $this->application->team()->id)->get()->reject(function ($key) {
-            return $key->id == $this->privateKeyId;
+            return $key->id == $this->privateKeyId || Gate::denies('useAsDeployKey', $key);
         });
     }
 
@@ -316,7 +316,9 @@ class Source extends Component
             $this->authorize('update', $this->application);
             $this->authorize('useTeamCredentials', $this->application);
             $key = PrivateKey::where('team_id', $this->application->team()->id)->findOrFail($privateKeyId);
-            $this->privateKeyId = $key->id;
+            $this->authorize('useAsDeployKey', $key);
+            // Only this method changes the key: Save does not write it, so a page opened before a key change cannot put the old key back.
+            $this->application->private_key_id = $key->id;
             $this->syncData(true);
             $this->getPrivateKeys();
             $this->application->refresh();
