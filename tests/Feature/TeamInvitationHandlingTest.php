@@ -315,3 +315,43 @@ test('sends a new magic link when the invitation of another team has expired', f
         ->and($this->pendingUser->refresh()->password)->not->toBe($passwordHash)
         ->and(Hash::check($newPassword, $this->pendingUser->password))->toBeTrue();
 });
+
+test('keeps the pending invitation list on the team it was opened for after a team switch', function () {
+    $this->teamA->members()->attach($this->ownerB, ['role' => 'member']);
+    $this->ownerB->refresh();
+    $invitationB = TeamInvitation::create([
+        'team_id' => $this->teamB->id,
+        'uuid' => 'team-b-invitation',
+        'email' => 'team-b-invitee@example.com',
+        'role' => 'member',
+        'link' => 'https://example.test/invite/team-b-invitation',
+        'via' => 'link',
+    ]);
+    $component = Livewire::test(Invitations::class, ['invitations' => TeamInvitation::ownedByCurrentTeam()->get()]);
+
+    // The user is only a member of team A, so the list of team B must not load the invitations of team A.
+    session(['currentTeam' => $this->teamA]);
+    $component->call('refreshInvitations');
+
+    session(['currentTeam' => $this->teamB]);
+    $component->call('setSort', 'email-asc')
+        ->assertSee($invitationB->email)
+        ->assertDontSee($this->pendingUser->email)
+        ->assertDontSee($this->invitationA->link);
+
+    session(['currentTeam' => $this->teamA]);
+    $component->call('deleteInvitation', $this->invitationA->id)
+        ->assertDispatched('error');
+
+    $this->assertDatabaseHas('team_invitations', ['id' => $this->invitationA->id]);
+});
+
+test('does not open the pending invitation list for a member', function () {
+    $memberA = User::factory()->create();
+    $this->teamA->members()->attach($memberA, ['role' => 'member']);
+    $this->actingAs($memberA);
+    session(['currentTeam' => $this->teamA]);
+
+    Livewire::test(Invitations::class, ['invitations' => TeamInvitation::ownedByCurrentTeam()->get()])
+        ->assertForbidden();
+});

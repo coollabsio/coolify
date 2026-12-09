@@ -3,6 +3,7 @@
 namespace App\Livewire\Team;
 
 use App\Enums\Role;
+use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -17,18 +18,34 @@ class Invitations extends Component
 
     public $invitations;
 
+    /** Team of the listed invitations. The session team can change while the page stays open. */
+    #[Locked]
+    public int $teamId;
+
     /** Sort value such as `email-asc`; null keeps the loaded order. */
     #[Locked]
     public ?string $sort = null;
 
     protected $listeners = ['refreshInvitations'];
 
+    public function mount(): void
+    {
+        $team = currentTeam();
+        $this->authorize('manageInvitations', $team);
+        $this->teamId = $team->id;
+    }
+
+    private function team(): Team
+    {
+        return Team::findOrFail($this->teamId);
+    }
+
     public function deleteInvitation(int $invitation_id)
     {
         try {
-            $this->authorize('manageInvitations', currentTeam());
+            $this->authorize('manageInvitations', $this->team());
 
-            $invitation = TeamInvitation::ownedByCurrentTeam()->findOrFail($invitation_id);
+            $invitation = TeamInvitation::where('team_id', $this->teamId)->findOrFail($invitation_id);
             $invitationEmail = $invitation->email;
             $invitationUuid = $invitation->uuid;
             DB::transaction(function () use ($invitation): void {
@@ -39,7 +56,7 @@ class Invitations extends Component
                 }
             });
             auditLog('ui.team_invitation.revoked', [
-                'team_id' => currentTeam()->id,
+                'team_id' => $this->teamId,
                 'invitation_uuid' => $invitationUuid,
                 'invitation_email' => $invitationEmail,
             ]);
@@ -62,6 +79,7 @@ class Invitations extends Component
     public function render()
     {
         return view('livewire.team.invitations', [
+            'team' => $this->team(),
             'sortedInvitations' => $this->sortedInvitations(),
         ]);
     }
@@ -88,6 +106,8 @@ class Invitations extends Component
 
     public function refreshInvitations()
     {
-        $this->invitations = TeamInvitation::ownedByCurrentTeam()->get();
+        $this->authorize('manageInvitations', $this->team());
+
+        $this->invitations = TeamInvitation::where('team_id', $this->teamId)->get();
     }
 }
