@@ -6280,16 +6280,48 @@ function redactLockedValuesInGeneratedCompose(string|array|Collection|null $comp
         ])
         ->filter(fn (string $value): bool => mb_strlen($value) >= 4)
         ->unique()
-        ->mapWithKeys(fn (string $value): array => [$value => '<locked>']);
+        ->values()
+        ->all();
 
-    if ($variants->isEmpty()) {
+    if ($variants === []) {
         return $compose;
     }
 
-    // strtr() replaces the longest match first and does not search the replaced text again.
-    $redact = function (mixed $value) use (&$redact, $variants): mixed {
+    // Overlapping locked values are masked together: every byte range that any variant covers is replaced, merged
+    // with the ranges that touch it. strtr() would mask only the leftmost of two overlapping values.
+    $mask = function (string $text) use ($variants): string {
+        $ranges = [];
+        foreach ($variants as $variant) {
+            for ($offset = strpos($text, $variant); $offset !== false; $offset = strpos($text, $variant, $offset + 1)) {
+                $ranges[] = [$offset, $offset + strlen($variant)];
+            }
+        }
+        if ($ranges === []) {
+            return $text;
+        }
+        usort($ranges, fn (array $a, array $b): int => $a[0] <=> $b[0]);
+
+        $merged = [array_shift($ranges)];
+        foreach ($ranges as [$start, $end]) {
+            $last = &$merged[count($merged) - 1];
+            if ($start <= $last[1]) {
+                $last[1] = max($last[1], $end);
+            } else {
+                $merged[] = [$start, $end];
+            }
+            unset($last);
+        }
+
+        foreach (array_reverse($merged) as [$start, $end]) {
+            $text = substr_replace($text, '<locked>', $start, $end - $start);
+        }
+
+        return $text;
+    };
+
+    $redact = function (mixed $value) use (&$redact, $mask): mixed {
         return match (true) {
-            is_string($value) => strtr($value, $variants->all()),
+            is_string($value) => $mask($value),
             is_array($value) => array_map($redact, $value),
             $value instanceof Collection => $value->map($redact),
             default => $value,
