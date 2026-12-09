@@ -49,6 +49,8 @@ class ServersController extends Controller
                 'logdrain_axiom_api_key',
                 'logdrain_custom_config',
                 'logdrain_custom_config_parser',
+                'patch_check_result',
+                'patch_check_error',
             ]);
         }
 
