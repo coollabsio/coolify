@@ -441,6 +441,8 @@ class Application extends BaseModel
                 if ($originalBuildPack === 'dockercompose') {
                     $application->docker_compose_domains = null;
                     $application->docker_compose_raw = null;
+                    // The generated compose holds resolved secrets and is not used by other build packs.
+                    $application->docker_compose = null;
 
                     // Remove SERVICE_FQDN_* and SERVICE_URL_* environment variables
                     $application->environment_variables()

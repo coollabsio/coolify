@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared\EnvironmentVariable;
 
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\Service;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
 use App\Traits\EnvironmentVariableProtection;
@@ -521,9 +522,24 @@ class All extends Component
         $this->clearEnvironmentVariableCaches();
     }
 
+    /**
+     * The raw compose, or else the generated compose with its locked values redacted, because it holds resolved values.
+     */
+    private function composeSource(): ?string
+    {
+        if (filled($this->resource->docker_compose_raw)) {
+            return $this->resource->docker_compose_raw;
+        }
+        if (! $this->resource instanceof Application && ! $this->resource instanceof Service) {
+            return null;
+        }
+
+        return redactLockedValuesInGeneratedCompose($this->resource->docker_compose, $this->resource);
+    }
+
     public function getServiceFilterOptionsProperty(): array
     {
-        $compose = $this->resource->docker_compose_raw ?? $this->resource->docker_compose;
+        $compose = $this->composeSource();
         if (blank($compose)) {
             return [];
         }
@@ -808,7 +824,7 @@ class All extends Component
             return collect([]);
         }
 
-        $dockerComposeRaw = $this->resource->docker_compose_raw ?? $this->resource->docker_compose;
+        $dockerComposeRaw = $this->composeSource();
 
         if (blank($dockerComposeRaw)) {
             return collect([]);
@@ -864,7 +880,7 @@ class All extends Component
             return [];
         }
 
-        $dockerComposeRaw = $this->resource->docker_compose_raw ?? $this->resource->docker_compose;
+        $dockerComposeRaw = $this->composeSource();
 
         if (blank($dockerComposeRaw)) {
             return [];
@@ -900,7 +916,7 @@ class All extends Component
     private function composeInfoFor(string $key): ?array
     {
         $composeInfo = dockerComposeEnvironmentVariableInfo(
-            $this->resource->docker_compose_raw ?? $this->resource->docker_compose,
+            $this->composeSource(),
             $key
         );
 
@@ -925,7 +941,7 @@ class All extends Component
             return $this->composeEnvironmentAssignments;
         }
 
-        $dockerCompose = $this->resource->docker_compose_raw ?? $this->resource->docker_compose;
+        $dockerCompose = $this->composeSource();
 
         return $this->composeEnvironmentAssignments = blank($dockerCompose)
             ? collect()
