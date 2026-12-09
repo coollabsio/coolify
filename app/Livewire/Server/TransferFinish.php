@@ -6,6 +6,7 @@ use App\Jobs\CheckTransferFinishStepsJob;
 use App\Models\Server;
 use App\Services\ServerTransfer\TransferFinishChecklist;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -59,13 +60,36 @@ class TransferFinish extends Component
     public function checkAllNow(): void
     {
         $this->authorize('update', $this->server);
+        if (! $this->throttleConnectionCheck()) {
+            return;
+        }
         CheckTransferFinishStepsJob::dispatch($this->server);
     }
 
     public function checkStep(TransferFinishChecklist $checklist, string $key): void
     {
         $this->authorize('update', $this->server);
+        if (str_starts_with($key, 'server_connection:') && ! $this->throttleConnectionCheck()) {
+            return;
+        }
         $checklist->check($this->server, $key);
+    }
+
+    /**
+     * A connection check logs in to the server like a validation, so a check that the user starts counts
+     * against the same limit. The background checks of an open list run at most every RECHECK_AFTER_SECONDS.
+     */
+    private function throttleConnectionCheck(): bool
+    {
+        try {
+            Server::throttleValidation($this->server->team_id, $this->server->ip);
+
+            return true;
+        } catch (ThrottleRequestsException $e) {
+            $this->dispatch('error', $e->getMessage());
+
+            return false;
+        }
     }
 
     public function fixStep(TransferFinishChecklist $checklist, string $key): void

@@ -342,8 +342,11 @@ class Index extends Component
         $this->authorizeCreatedServer();
 
         try {
-            // EC2 does not have `uptime` command, lol
-            instant_remote_process(['ls /'], $this->createdServer, true, disableMultiplexing: true);
+            Server::throttleValidation($this->createdServer->team_id, $this->createdServer->ip);
+            ['uptime' => $reachable, 'error' => $error] = $this->createdServer->validateConnection();
+            if (! $reachable) {
+                throw new \RuntimeException($error ?: 'The server is not reachable.');
+            }
 
             $this->createdServer->settings()->update([
                 'is_reachable' => true,
@@ -387,6 +390,10 @@ class Index extends Component
     public function handlePrerequisitesInstalled()
     {
         $this->authorizeCreatedServer();
+        // Only after validateServer() reached the server: this listener runs SSH commands without the validation limit.
+        if (! $this->createdServer->settings->is_reachable) {
+            return;
+        }
 
         try {
             // Revalidate prerequisites after installation completes

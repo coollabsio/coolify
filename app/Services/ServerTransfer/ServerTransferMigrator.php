@@ -87,6 +87,8 @@ class ServerTransferMigrator
         if ($this->hasRunningMigration($server->fresh())) {
             throw new RuntimeException('A transfer of this server is already running.');
         }
+        // The SSH check below logs in to the server like a validation, so it counts against the same limit.
+        Server::throttleValidation($server->team_id, $server->ip);
 
         $startedAt = now()->toIso8601String();
         $log = [$this->logEntry("Running checks before the transfer to {$targetUrl}.")];

@@ -1,6 +1,11 @@
 <?php
 
 use App\Actions\Server\ValidateServer;
+use App\Jobs\CheckTransferFinishStepsJob;
+use App\Jobs\ServerConnectionCheckJob;
+use App\Livewire\Boarding\Index as BoardingIndex;
+use App\Livewire\Server\Security\HostKey;
+use App\Livewire\Server\TransferFinish;
 use App\Livewire\Server\ValidateAndInstall;
 use App\Livewire\Settings\Advanced;
 use App\Models\InstanceSettings;
@@ -8,8 +13,10 @@ use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\ServerTransfer\TransferFinishChecklist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
@@ -187,4 +194,74 @@ it('skips the later validation steps when no connection succeeded', function () 
     $component->validatePrerequisites();
     $component->validateDockerEngine();
     $component->validateDockerVersion();
+});
+
+function useUpServerValidationLimit(Server $server): void
+{
+    foreach (range(1, 10) as $attempt) {
+        Server::throttleValidation($server->team_id, $server->ip);
+    }
+}
+
+it('does not log in to the server for a transfer when the validation limit is used up on cloud', function () {
+    Process::fake();
+    Http::fake(['*/api/v1/servers/import/check*' => Http::response(['message' => 'ok', 'checks' => []])]);
+    useUpServerValidationLimit($this->server);
+    $token = $this->user->createToken('transfer', ['*', 'read:sensitive'])->plainTextToken;
+
+    $this->withHeaders(['Authorization' => 'Bearer '.$token])
+        ->postJson("/api/v1/servers/{$this->server->uuid}/migrate", ['target_url' => 'https://8.8.8.8', 'target_token' => 'target-token'])
+        ->assertStatus(429)
+        ->assertHeader('Retry-After');
+
+    Process::assertNothingRan();
+    expect(data_get($this->server->fresh()->server_metadata, 'migration'))->toBeNull();
+});
+
+it('does not check the connection after a host key reset when the validation limit is used up on cloud', function () {
+    useUpServerValidationLimit($this->server);
+
+    $this->withHeaders(['Authorization' => 'Bearer '.$this->token])
+        ->postJson("/api/v1/servers/{$this->server->uuid}/host-key/reset")
+        ->assertStatus(429);
+
+    Queue::assertNotPushed(ServerConnectionCheckJob::class);
+});
+
+it('does not check the connection after a host key change on the page when the validation limit is used up on cloud', function () {
+    useUpServerValidationLimit($this->server);
+    $this->actingAs($this->user);
+
+    Livewire::test(HostKey::class, ['server_uuid' => $this->server->uuid])
+        ->call('setHostKeyCheckMode', 'warn');
+
+    Queue::assertNotPushed(ServerConnectionCheckJob::class);
+});
+
+it('does not log in to the server from onboarding when the validation limit is used up on cloud', function () {
+    Process::fake();
+    useUpServerValidationLimit($this->server);
+    $this->actingAs($this->user);
+
+    Livewire::test(BoardingIndex::class, ['selectedServerType' => 'remote', 'selectedExistingServer' => $this->server->id])
+        ->call('validateServer')
+        ->call('handlePrerequisitesInstalled');
+
+    Process::assertNothingRan();
+});
+
+it('does not check the connection of a transferred server when the validation limit is used up on cloud', function () {
+    Process::fake();
+    app(TransferFinishChecklist::class)->start($this->server);
+    Server::flushIdentityMap();
+    useUpServerValidationLimit($this->server);
+    $this->actingAs($this->user);
+
+    Livewire::test(TransferFinish::class, ['server' => $this->server->fresh()])
+        ->call('checkStep', 'server_connection:server')
+        ->call('checkAllNow')
+        ->assertDispatched('error');
+
+    Process::assertNothingRan();
+    Queue::assertNotPushed(CheckTransferFinishStepsJob::class);
 });

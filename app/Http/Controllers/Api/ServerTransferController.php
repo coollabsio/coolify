@@ -104,6 +104,8 @@ class ServerTransferController extends Controller
                 targetUrl: $request->string('target_url')->toString(),
                 targetToken: $request->string('target_token')->toString(),
             );
+        } catch (ThrottleRequestsException $e) {
+            throw $e;
         } catch (Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }

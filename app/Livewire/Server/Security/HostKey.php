@@ -108,6 +108,8 @@ class HostKey extends Component
             if ($confirmPassword && ! verifyPasswordConfirmation($password, $this)) {
                 return 'The provided password is incorrect.';
             }
+            // The change ends with a connection check, which logs in to the server like a validation.
+            Server::throttleValidation($this->server->team_id, $this->server->ip);
 
             $settings = $this->server->settings->refresh();
             $previousFingerprints = ServerSetting::sshHostKeyFingerprints($settings->ssh_host_key);
