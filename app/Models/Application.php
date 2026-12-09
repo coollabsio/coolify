@@ -3175,9 +3175,12 @@ class Application extends BaseModel
      * Reads the Compose file from the repository and saves it only after validateDockerComposeForInjection()
      * accepts it, because the parser and the deployment build shell commands from parts of it.
      *
+     * $loadedOnPageOpen is true when the user only opened a page: the file is then loaded only without new shared
+     * variable references, because the user has not seen the content that the repository author wrote.
+     *
      * @throws DeploymentException If the Compose file is not safe to use (the message is HTML-escaped)
      */
-    public function loadComposeFile($isInit = false, ?string $restoreBaseDirectory = null, ?string $restoreDockerComposeLocation = null)
+    public function loadComposeFile($isInit = false, ?string $restoreBaseDirectory = null, ?string $restoreDockerComposeLocation = null, bool $loadedOnPageOpen = false)
     {
         // Use provided restore values or capture current values as fallback
         $initialDockerComposeLocation = $restoreDockerComposeLocation ?? $this->docker_compose_location;
@@ -3241,7 +3244,7 @@ class Application extends BaseModel
             try {
                 validateDockerComposeForInjection($composeFileContent);
                 // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true);
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true, denyEveryNewReference: $loadedOnPageOpen);
             } catch (ValidationException $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;

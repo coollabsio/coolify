@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\DeploymentException;
+use App\Livewire\Project\Application\Heading;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -14,6 +15,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -91,4 +93,38 @@ it('does not load a new shared variable reference from the repository for a memb
         ->toThrow(DeploymentException::class, 'You cannot reference the shared variable team.TEAM_KEY');
 
     expect($this->application->fresh()->docker_compose_raw)->toBe(STORED_COMPOSE_WITHOUT_REFERENCE);
+});
+
+it('does not load a new shared variable reference when an owner only opens the page, but loads it on the button', function () {
+    $owner = User::factory()->create();
+    $this->team->members()->attach($owner, ['role' => 'owner']);
+    $this->actingAs($owner);
+    session(['currentTeam' => $this->team]);
+    $this->application->forceFill(['docker_compose_raw' => null])->saveQuietly();
+
+    $heading = Livewire::test(Heading::class, ['application' => $this->application, 'activeRouteName' => 'project.application.configuration'])
+        ->call('loadComposeFile', true)
+        ->assertDispatched('error')
+        ->assertNotDispatched('composeFileLoaded');
+
+    expect($this->application->fresh()->docker_compose_raw)->toBeNull();
+
+    $heading->call('loadComposeFile')->assertDispatched('composeFileLoaded');
+
+    expect($this->application->fresh()->docker_compose_raw)->toContain('{{team.TEAM_KEY}}');
+});
+
+it('loads a Compose file without shared variable references when an owner opens the page', function () {
+    Process::fake(fn ($process) => Process::result(output: str_contains(implode(' ', (array) remoteProcessScript($process)), 'git ls-tree') ? STORED_COMPOSE_WITHOUT_REFERENCE : ''));
+    $owner = User::factory()->create();
+    $this->team->members()->attach($owner, ['role' => 'owner']);
+    $this->actingAs($owner);
+    session(['currentTeam' => $this->team]);
+    $this->application->forceFill(['docker_compose_raw' => null])->saveQuietly();
+
+    Livewire::test(Heading::class, ['application' => $this->application, 'activeRouteName' => 'project.application.configuration'])
+        ->call('loadComposeFile', true)
+        ->assertDispatched('composeFileLoaded');
+
+    expect($this->application->fresh()->docker_compose_raw)->toBe(trim(STORED_COMPOSE_WITHOUT_REFERENCE));
 });

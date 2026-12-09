@@ -91,7 +91,7 @@ class Heading extends Component
                 return;
             }
 
-            $loaded = $this->application->loadComposeFile();
+            $loaded = $this->application->loadComposeFile(loadedOnPageOpen: $isInit);
             if (is_null(data_get($loaded, 'parsedServices'))) {
                 $this->dispatch('error', 'Failed to parse your docker-compose file. Please check the syntax and try again.');
 

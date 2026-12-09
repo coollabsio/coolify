@@ -764,12 +764,15 @@ class EnvironmentVariable extends BaseModel
      *
      * Without a logged-in user, nobody can be checked. $denyWithoutUser rejects every new reference then: use it
      * for content that a user did not save, such as a Compose file that a deployment reads from the repository.
+     * $denyEveryNewReference rejects every new reference also with a user: use it for content that is saved
+     * without an action of the user, such as a Compose file that is loaded when the user opens a page.
      *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false): void
+    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false, bool $denyEveryNewReference = false): void
     {
-        $user = auth()->user();
+        $user = $denyEveryNewReference ? null : auth()->user();
+        $denyWithoutUser = $denyWithoutUser || $denyEveryNewReference;
         if (! str_contains((string) $value, '{{') || (! $user instanceof User && ! $denyWithoutUser)) {
             return;
         }
@@ -780,6 +783,11 @@ class EnvironmentVariable extends BaseModel
                 continue;
             }
 
+            if ($denyEveryNewReference) {
+                throw ValidationException::withMessages([
+                    $field => "It adds a reference to the shared variable {$reference['type']}.{$reference['key']}. Check the Docker Compose file, then load it with the Load compose button.",
+                ]);
+            }
             if (! $user instanceof User) {
                 throw ValidationException::withMessages([
                     $field => "It adds a reference to the shared variable {$reference['type']}.{$reference['key']}, and no user is logged in to check that the reference is allowed. Load the Docker Compose file in Coolify as a user who can read the variable, then deploy again.",
@@ -805,9 +813,9 @@ class EnvironmentVariable extends BaseModel
      *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false): void
+    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false, bool $denyEveryNewReference = false): void
     {
-        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser);
+        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser, $denyEveryNewReference);
     }
 
     /**
