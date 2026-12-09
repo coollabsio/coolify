@@ -414,12 +414,28 @@ class StandaloneRedis extends BaseModel
     }
 
     /**
-     * Whether the password variable is locked (shown once) or reads a locked shared variable.
-     * The form, the connection URLs, and the API must then not show the password.
+     * Whether the password or the username variable is locked (shown once) or reads a locked
+     * shared variable. The connection URLs and the API must then not show the URLs.
      */
     public function isCredentialLocked(): bool
     {
+        return $this->isPasswordLocked() || $this->isUsernameLocked();
+    }
+
+    /**
+     * Whether the password variable is locked. The form must then not show or overwrite the password.
+     */
+    public function isPasswordLocked(): bool
+    {
         return (bool) $this->runtimeEnvironmentVariable('REDIS_PASSWORD')?->isLockedForLogs();
+    }
+
+    /**
+     * Whether the username variable is locked. The form must then not show or overwrite the username.
+     */
+    public function isUsernameLocked(): bool
+    {
+        return (bool) $this->runtimeEnvironmentVariable('REDIS_USERNAME')?->isLockedForLogs();
     }
 
     /**

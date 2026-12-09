@@ -27,7 +27,10 @@
                     @endif
                 </x-callout>
                 <div class="mt-4 grid gap-4 lg:grid-cols-2">
-                    @if (version_compare($redisVersion, '6.0', '>='))
+                    @if (version_compare($redisVersion, '6.0', '>=') && $isUsernameLocked)
+                        <x-forms.input label="Username" disabled value="Locked (shown once)"
+                            helper="REDIS_USERNAME is locked. Its value is never shown again." />
+                    @elseif (version_compare($redisVersion, '6.0', '>='))
                         <x-forms.input label="Username" id="redisUsername" :required="!$database->started_at"
                             helper="{{ $database->started_at ? 'You can only change this in the database.' : 'Shared REDIS_USERNAME values make this field read-only.' }}"
                             :disabled="!$database->started_at && $this->isSharedVariable('REDIS_USERNAME')"

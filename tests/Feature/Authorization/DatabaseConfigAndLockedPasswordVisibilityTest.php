@@ -255,6 +255,68 @@ it('still returns the connection url of an unlocked redis password in the api', 
         ->assertJsonPath('internal_db_url', "redis://default:visible-redis-secret@{$redis->uuid}:6379/0");
 });
 
+function lockRedisUsername(StandaloneRedis $redis, string $value): void
+{
+    $redis->runtime_environment_variables()->updateOrCreate(
+        ['key' => 'REDIS_USERNAME'],
+        ['value' => $value, 'resourceable_id' => $redis->id],
+    )->forceFill(['is_shown_once' => true])->save();
+}
+
+it('does not show a locked redis username in the form or the connection urls', function (string $role) {
+    $redis = create_standalone_redis($this->environment->id, $this->destination, ['redis_password' => 'visible-redis-secret']);
+    lockRedisUsername($redis, 'locked-redis-user');
+
+    $this->actingAs($role === 'owner' ? $this->owner : $this->member);
+    session(['currentTeam' => $this->team]);
+
+    $general = Livewire::test(RedisGeneral::class, ['database' => $redis->fresh()])
+        ->assertSet('redisUsername', null);
+    expect(json_encode($general->snapshot))->not->toContain('locked-redis-user')
+        ->and($general->html())->not->toContain('locked-redis-user');
+
+    $statusInfo = Livewire::test(RedisStatusInfo::class, ['database' => $redis->fresh()])
+        ->assertSet('dbUrl', null)
+        ->assertSet('dbUrlPublic', null);
+    expect(json_encode($statusInfo->snapshot))->not->toContain('locked-redis-user')
+        ->and($statusInfo->html())->not->toContain('locked-redis-user');
+})->with(['owner', 'member']);
+
+it('keeps a locked redis username when an owner saves the form', function () {
+    $redis = create_standalone_redis($this->environment->id, $this->destination, ['redis_password' => 'visible-redis-secret']);
+    lockRedisUsername($redis, 'locked-redis-user');
+
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(RedisGeneral::class, ['database' => $redis->fresh()])
+        ->set('name', 'renamed-redis')
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    $redis = $redis->fresh();
+    expect($redis->name)->toBe('renamed-redis')
+        ->and($redis->runtime_environment_variables()->where('key', 'REDIS_USERNAME')->firstOrFail()->value)
+        ->toBe('locked-redis-user')
+        ->and($redis->runtime_environment_variables()->where('key', 'REDIS_PASSWORD')->firstOrFail()->value)
+        ->toBe('visible-redis-secret');
+});
+
+it('redacts the connection urls of a locked redis username in the api', function () {
+    $redis = create_standalone_redis($this->environment->id, $this->destination, ['redis_password' => 'visible-redis-secret']);
+    lockRedisUsername($redis, 'locked-redis-user');
+
+    session(['currentTeam' => $this->team]);
+    $token = $this->owner->createToken('locked-test', ['read', 'read:sensitive']);
+    DB::table('personal_access_tokens')->where('id', $token->accessToken->id)->update(['team_id' => $this->team->id]);
+
+    $single = $this->withHeaders(['Authorization' => 'Bearer '.$token->plainTextToken])
+        ->getJson("/api/v1/databases/{$redis->uuid}")
+        ->assertOk();
+    expect($single->getContent())->not->toContain('locked-redis-user')
+        ->and($single->json('internal_db_url'))->toBeNull();
+});
+
 dataset('database-api-config', [
     'postgresql' => ['create_standalone_postgresql', 'postgresqls', ['postgres_conf' => "primary_conninfo = 'password=secret-config-value'"]],
     'mysql' => ['create_standalone_mysql', 'mysqls', ['mysql_conf' => 'password=secret-config-value']],
