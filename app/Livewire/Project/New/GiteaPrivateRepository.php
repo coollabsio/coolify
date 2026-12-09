@@ -169,6 +169,7 @@ class GiteaPrivateRepository extends Component
         try {
             $this->authorize('create', Application::class);
             $this->base_directory = ValidationPatterns::normalizeDirectoryPath($this->base_directory);
+            $this->publish_directory = filled($this->publish_directory) ? ValidationPatterns::normalizeDirectoryPath($this->publish_directory) : null;
 
             $validator = validator([
                 'selected_repository_path' => $this->selected_repository_path,
