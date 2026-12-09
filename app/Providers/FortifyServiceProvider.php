@@ -11,9 +11,13 @@ use App\Support\PasskeyRelyingParty;
 use App\Support\RootSetupWindow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\ValidationException;
+use Laravel\Fortify\Contracts\FailedPasswordResetResponse as FailedPasswordResetResponseContract;
 use Laravel\Fortify\Contracts\RegisterResponse;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Responses\FailedPasswordResetResponse;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -34,6 +38,13 @@ class FortifyServiceProvider extends ServiceProvider
                 return redirect(RouteServiceProvider::HOME);
             }
         });
+
+        // The broker reports an unknown address and a wrong token separately. Answer both alike,
+        // so that the reset form does not reveal which addresses have an account.
+        $this->app->bind(
+            FailedPasswordResetResponseContract::class,
+            fn () => new FailedPasswordResetResponse(Password::INVALID_TOKEN)
+        );
     }
 
     /**
