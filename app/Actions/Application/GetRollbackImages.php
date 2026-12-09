@@ -37,8 +37,9 @@ class GetRollbackImages
             ], $server);
             $images = str($output)->trim()->explode("\n")
                 ->map(fn (string $line) => explode('#', $line))
-                // Exact repository match only, so other images with a similar name are not listed.
-                ->filter(fn (array $parts) => in_array($parts[0], $repositories, true) && filled($parts[1] ?? null))
+                // Exact repository match only, so other images with a similar name are not listed. Preview deployments
+                // tag their images `pr-<id>-...` in the same repository; they run code that production never ran.
+                ->filter(fn (array $parts) => in_array($parts[0], $repositories, true) && filled($parts[1] ?? null) && preg_match('/\Apr-\d+(-|\z)/', $parts[1]) !== 1)
                 ->map(fn (array $parts) => [
                     'tag' => $parts[1],
                     'created_at' => $parts[2] ?? null,
