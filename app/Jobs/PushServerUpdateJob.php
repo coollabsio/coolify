@@ -120,6 +120,9 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
     private ?array $cachedDestinationIds = null;
 
+    /** Databases whose TCP proxy was already checked in this snapshot, keyed by UUID. */
+    private array $proxyCheckedDatabaseUuids = [];
+
     public function middleware(): array
     {
         return [(new WithoutOverlapping('push-server-update-'.$this->server->uuid))->expireAfter(30)->dontRelease()];
@@ -887,10 +890,15 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
                 'last_restart_type' => 'crash',
             ]);
         }
-        if (! $this->isCompleteSnapshot()) {
+        if (! $this->isCompleteSnapshot() || ! $this->isRunning($containerStatus)) {
             return;
         }
-        if ($this->isRunning($containerStatus) && $tcpProxy) {
+        // A snapshot can list the container of a database more than once; its TCP proxy is checked once.
+        if (isset($this->proxyCheckedDatabaseUuids[$databaseUuid])) {
+            return;
+        }
+        $this->proxyCheckedDatabaseUuids[$databaseUuid] = true;
+        if ($tcpProxy) {
             $tcpProxyContainerFound = $this->containers->filter(function ($value, $key) use ($databaseUuid) {
                 return data_get($value, 'name') === "$databaseUuid-proxy" && data_get($value, 'state') === 'running';
             })->first();
@@ -900,7 +908,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             } elseif (StartDatabaseProxy::claimOutdatedRefresh($databaseUuid, data_get($tcpProxyContainerFound, 'labels'))) {
                 StartDatabaseProxy::dispatch($database);
             }
-        } elseif ($this->isRunning($containerStatus) && ! $tcpProxy) {
+        } else {
             // Clean up orphaned proxy containers when is_public=false
             $orphanedProxy = $this->containers->filter(function ($value, $key) use ($databaseUuid) {
                 return data_get($value, 'name') === "$databaseUuid-proxy" && data_get($value, 'state') === 'running';
