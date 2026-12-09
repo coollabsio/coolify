@@ -1727,7 +1727,7 @@ test('team members cannot retrieve logs with sensitive read ability', function (
         ->toMatch('/more access than you have/');
 });
 
-test('get_logs returns structured next_tools when application is not running', function () {
+test('get_logs returns structured next_tools when the server of the application is not reachable', function () {
     $this->application->update(['status' => 'exited:unhealthy']);
 
     $response = mcpSensitiveReadCall('get_logs', [
@@ -1738,7 +1738,7 @@ test('get_logs returns structured next_tools when application is not running', f
     $body = mcpReadJson($response);
 
     expect($body['data']['ok'])->toBeFalse();
-    expect($body['data']['reason'])->toBe('not_running');
+    expect($body['data']['reason'])->toBe('server_unreachable');
     expect($body['data']['next_tools'])->not->toBeEmpty();
     expect(collect($body['data']['next_tools'])->pluck('tool'))->toContain('list_deployments', 'list_unhealthy_resources')
         ->not->toContain('control');

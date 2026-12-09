@@ -8,6 +8,7 @@ use App\Mcp\Concerns\ResolvesResource;
 use App\Mcp\Concerns\ResolvesTeam;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -22,7 +23,7 @@ class GetLogs extends Tool
 {
     protected string $name = 'get_logs';
 
-    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Requires a running container on a reachable server. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
+    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Reads any existing container (running, restarting, or exited) on a reachable server. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
 
     use BuildsResponse;
     use ChecksTokenAbilities;
@@ -94,6 +95,17 @@ class GetLogs extends Tool
             $payload['choices'] = $e->choices;
 
             return $this->mcpSuccess($request, $this->respond($payload), ['resource_uuid' => $uuid, 'outcome' => 'multiple_containers']);
+        } catch (NoContainerException $e) {
+            return $this->mcpSuccess($request, $this->respond(
+                $this->failurePayload(
+                    reason: 'no_container',
+                    message: $e->getMessage(),
+                    resourceType: $resourceType,
+                    uuid: $uuid,
+                    status: $resource->status ?? null,
+                    server: $this->resolveServerMeta($resource, $resourceType),
+                )
+            ), ['resource_uuid' => $uuid, 'outcome' => 'unavailable']);
         } catch (\Throwable $e) {
             return $this->mcpSuccess($request, $this->respond(
                 $this->failurePayload(
@@ -138,19 +150,6 @@ class GetLogs extends Tool
     {
         $status = $resource->status ?? null;
         $serverMeta = $this->resolveServerMeta($resource, $resourceType);
-
-        // Prefer status-based failure (DB-only) before host reachability so agents
-        // can continue with deploy history without needing a live SSH path.
-        if (is_string($status) && $status !== '' && ! str_starts_with(strtolower($status), 'running')) {
-            return $this->failurePayload(
-                reason: 'not_running',
-                message: 'Resource is not running; live container logs are unavailable.',
-                resourceType: $resourceType,
-                uuid: $uuid,
-                status: $status,
-                server: $serverMeta,
-            );
-        }
 
         if ($serverMeta === null) {
             return $this->failurePayload(
@@ -254,13 +253,9 @@ class GetLogs extends Tool
             }
             $containers = getCurrentApplicationContainerStatus($server, $resource);
             if ($containers->count() === 0) {
-                throw new \RuntimeException('Application has no running containers.');
+                throw new NoContainerException('Application has no container on the server.');
             }
-            $container = $containers->first();
-            $status = getContainerStatus($server, $container['Names']);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Application container is not running.');
-            }
+            $container = $containers->firstWhere('State', 'running') ?? $containers->first();
 
             return (string) getContainerLogs($server, $container['ID'], $lines, $showTimestamps);
         }
@@ -270,10 +265,7 @@ class GetLogs extends Tool
             if (! $server) {
                 throw new \RuntimeException('Database has no server destination.');
             }
-            $status = getContainerStatus($server, $resource->uuid);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Database is not running.');
-            }
+            $this->ensureContainerExists($server, $resource->uuid);
 
             return (string) getContainerLogs($server, $resource->uuid, $lines, $showTimestamps);
         }
@@ -312,10 +304,7 @@ class GetLogs extends Tool
 
             $child = $apps->first() ?? $dbs->first();
             $containerName = $child->name.'-'.$resource->uuid;
-            $status = getContainerStatus($server, $containerName);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Service container is not running.');
-            }
+            $this->ensureContainerExists($server, $containerName);
 
             return (string) getContainerLogs($server, $containerName, $lines, $showTimestamps);
         }
@@ -327,15 +316,22 @@ class GetLogs extends Tool
                 throw new \RuntimeException('Service child has no server.');
             }
             $containerName = $resource->name.'-'.$service->uuid;
-            $status = getContainerStatus($server, $containerName);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Container is not running.');
-            }
+            $this->ensureContainerExists($server, $containerName);
 
             return (string) getContainerLogs($server, $containerName, $lines, $showTimestamps);
         }
 
         throw new \RuntimeException('Unsupported resource type for logs.');
+    }
+
+    /**
+     * `docker logs` reads a container in any state, so only a missing container stops the fetch.
+     */
+    private function ensureContainerExists(Server $server, string $containerName): void
+    {
+        if (! is_array(getContainerStatus($server, $containerName, all_data: true))) {
+            throw new NoContainerException('No container exists on the server.');
+        }
     }
 
     public function schema(JsonSchema $schema): array
@@ -365,3 +361,8 @@ class MultipleContainersException extends \RuntimeException
         parent::__construct($message);
     }
 }
+
+/**
+ * The resource has no container on its server, so there are no logs to read.
+ */
+class NoContainerException extends \RuntimeException {}
