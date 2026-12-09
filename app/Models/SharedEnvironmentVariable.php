@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 
@@ -64,6 +65,47 @@ class SharedEnvironmentVariable extends Model
                 ValidationPatterns::rejectNulByteInEnvironmentVariableValue($sharedVariable->value);
             }
         });
+        static::updated(function (SharedEnvironmentVariable $sharedVariable) {
+            if ($sharedVariable->is_shown_once && $sharedVariable->wasChanged(['key', 'value', 'is_shown_once'])) {
+                $sharedVariable->forgetGeneratedComposeInScope();
+            }
+        });
+        static::deleted(function (SharedEnvironmentVariable $sharedVariable) {
+            if ($sharedVariable->is_shown_once) {
+                $sharedVariable->forgetGeneratedComposeInScope();
+            }
+        });
+    }
+
+    /**
+     * The generated Compose files of the applications and services in the scope of this variable hold its previous
+     * value, which the display redaction no longer knows. They are cleared, and the next parse writes them again.
+     */
+    public function forgetGeneratedComposeInScope(): void
+    {
+        if ($this->type === 'server') {
+            $destinations = fn (Builder $query) => $query
+                ->where(fn (Builder $query) => $query->where('destination_type', (new StandaloneDocker)->getMorphClass())
+                    ->whereIn('destination_id', StandaloneDocker::query()->where('server_id', $this->server_id)->select('id')))
+                ->orWhere(fn (Builder $query) => $query->where('destination_type', (new SwarmDocker)->getMorphClass())
+                    ->whereIn('destination_id', SwarmDocker::query()->where('server_id', $this->server_id)->select('id')));
+            Application::query()->where($destinations)->whereNotNull('docker_compose')->update(['docker_compose' => null]);
+            Service::forgetGeneratedCompose(Service::query()->where('server_id', $this->server_id));
+
+            return;
+        }
+
+        $environmentIds = match ($this->type) {
+            'team' => Environment::query()->whereIn('project_id', Project::query()->where('team_id', $this->team_id)->select('id'))->select('id'),
+            'project' => Environment::query()->where('project_id', $this->project_id)->select('id'),
+            'environment' => [$this->environment_id],
+            default => null,
+        };
+        if ($environmentIds === null) {
+            return;
+        }
+        Application::query()->whereIn('environment_id', $environmentIds)->whereNotNull('docker_compose')->update(['docker_compose' => null]);
+        Service::forgetGeneratedCompose(Service::query()->whereIn('environment_id', $environmentIds));
     }
 
     /**

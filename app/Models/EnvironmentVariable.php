@@ -199,6 +199,29 @@ class EnvironmentVariable extends BaseModel
             $environmentVariable->authorizeAddedSharedVariableReferences();
             $environmentVariable->updateIsShared();
         });
+        static::updated(function (ModelsEnvironmentVariable $environmentVariable) {
+            if ($environmentVariable->is_shown_once && $environmentVariable->wasChanged(['key', 'value', 'is_shown_once'])) {
+                $environmentVariable->forgetGeneratedComposeOfResource();
+            }
+        });
+        static::deleted(function (ModelsEnvironmentVariable $environmentVariable) {
+            if ($environmentVariable->is_shown_once) {
+                $environmentVariable->forgetGeneratedComposeOfResource();
+            }
+        });
+    }
+
+    /**
+     * The generated Compose file of the resource holds the previous value of this locked variable, which the display
+     * redaction no longer knows. It is cleared, and the next parse writes it again.
+     */
+    public function forgetGeneratedComposeOfResource(): void
+    {
+        match ($this->resourceable_type) {
+            (new Application)->getMorphClass() => Application::query()->whereKey($this->resourceable_id)->whereNotNull('docker_compose')->update(['docker_compose' => null]),
+            (new Service)->getMorphClass() => Service::forgetGeneratedCompose(Service::query()->whereKey($this->resourceable_id)),
+            default => null,
+        };
     }
 
     public function isGeneratedMagicVariable(): bool

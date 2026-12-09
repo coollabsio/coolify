@@ -384,6 +384,10 @@ class Application extends BaseModel
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
+            // The generated compose holds the shared variable values of the old scope, which the display redaction no longer knows.
+            if ($application->exists && $application->isDirty(['environment_id', 'destination_id', 'destination_type']) && ! $application->isDirty('docker_compose')) {
+                $application->docker_compose = null;
+            }
             $payload = [];
             if ($application->isDirty('fqdn')) {
                 if ($application->fqdn === '') {
