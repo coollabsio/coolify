@@ -69,6 +69,15 @@ function reconcileDisabledTestServer(Team $team, GithubApp $githubApp, bool $ena
     return $server->fresh();
 }
 
+/**
+ * Runs the scheduled reconcile, then the reconcile of each server that it queued.
+ */
+function reconcileDisabledTestRun(): void
+{
+    (new ReconcileGithubRunnersJob)->handle();
+    Queue::pushed(ReconcileGithubRunnersJob::class)->each(fn (ReconcileGithubRunnersJob $job) => $job->handle());
+}
+
 function reconcileDisabledTestCommandFor(Server $server): Closure
 {
     return fn (PendingProcess $process) => str_contains($process->command, $server->ip);
@@ -77,7 +86,7 @@ function reconcileDisabledTestCommandFor(Server $server): Closure
 it('reconciles a server with enabled runners', function () {
     $server = reconcileDisabledTestServer($this->team, $this->githubApp, enabled: true);
 
-    (new ReconcileGithubRunnersJob)->handle();
+    reconcileDisabledTestRun();
 
     Process::assertRan(reconcileDisabledTestCommandFor($server));
 });
@@ -92,7 +101,7 @@ it('does not connect to a server whose runners are disabled and have no active r
         'status' => GithubRunnerStatus::Completed,
     ]);
 
-    (new ReconcileGithubRunnersJob)->handle();
+    reconcileDisabledTestRun();
 
     Process::assertDidntRun(reconcileDisabledTestCommandFor($server));
 });
@@ -109,7 +118,7 @@ it('keeps reconciling a disabled server until its running jobs finish', function
         'started_at' => now(),
     ]);
 
-    (new ReconcileGithubRunnersJob)->handle();
+    reconcileDisabledTestRun();
 
     Process::assertRan(reconcileDisabledTestCommandFor($server));
     expect($running->fresh()->status)->toBe(GithubRunnerStatus::Failed);
@@ -208,4 +217,29 @@ it('uses the default queue wait for queued executions of an app without configur
 
     expect($waiting->fresh()->status)->toBe(GithubRunnerStatus::Queued)
         ->and($expired->fresh()->status)->toBe(GithubRunnerStatus::TimedOut);
+});
+
+it('queues one reconcile for each runner server and times out queued jobs without waiting for any server', function () {
+    $silent = reconcileDisabledTestServer($this->team, $this->githubApp, enabled: true);
+    $other = reconcileDisabledTestServer(Team::factory()->create(), $this->githubApp, enabled: true);
+    $expired = reconcileDisabledTestExecution($this->githubApp, $other, GithubRunnerStatus::Queued);
+    $expired->update(['queued_at' => now()->subMinutes(61)]);
+
+    (new ReconcileGithubRunnersJob)->handle();
+
+    Process::assertNothingRan();
+    expect($expired->fresh()->status)->toBe(GithubRunnerStatus::TimedOut);
+    Queue::assertPushed(ReconcileGithubRunnersJob::class, 2);
+    Queue::assertPushed(ReconcileGithubRunnersJob::class, fn (ReconcileGithubRunnersJob $job) => $job->serverId === $silent->id);
+    Queue::assertPushed(ReconcileGithubRunnersJob::class, fn (ReconcileGithubRunnersJob $job) => $job->serverId === $other->id);
+});
+
+it('lists the runner containers of a server with a time limit and one attempt', function () {
+    $server = reconcileDisabledTestServer($this->team, $this->githubApp, enabled: true);
+    Process::fake(['*' => Process::result(errorOutput: 'Connection timed out', exitCode: 255)]);
+
+    (new ReconcileGithubRunnersJob($server->id))->handle();
+
+    Process::assertRanTimes(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'docker ps'), 1);
+    Process::assertRan(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'timeout -k 5s 20s docker ps') && $process->timeout <= 30);
 });
