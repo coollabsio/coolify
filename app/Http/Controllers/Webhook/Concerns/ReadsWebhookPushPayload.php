@@ -62,11 +62,15 @@ trait ReadsWebhookPushPayload
 
     /**
      * Branch name from a ref such as "refs/heads/main", or null when the ref is
-     * missing or not a string.
+     * missing, not a string or not a branch.
+     *
+     * Git hosts send push events for tags too. A ref outside "refs/heads/" is
+     * not a branch, also when its name contains "refs/heads/": the tag
+     * "refs/tags/refs/heads/main" does not move the branch "main".
      */
     protected function webhookPushBranch(mixed $ref): ?string
     {
-        if (! is_string($ref) || $ref === '') {
+        if (! is_string($ref) || ! Str::startsWith($ref, 'refs/heads/')) {
             return null;
         }
 
