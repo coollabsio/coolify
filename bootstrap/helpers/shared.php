@@ -2853,11 +2853,17 @@ function checkIPAgainstAllowlist($ip, $allowlist)
 
         // Check if it's a CIDR notation
         if (str_contains($allowed, '/')) {
-            [$subnet, $mask] = explode('/', $allowed);
+            [$subnet, $mask] = explode('/', $allowed, 2);
 
             // Special case: 0.0.0.0 with any subnet means allow all
             if ($subnet === '0.0.0.0') {
                 return true;
+            }
+
+            // An empty or non-integer mask must not become /0, which matches every address
+            $mask = trim($mask);
+            if (! ctype_digit($mask)) {
+                continue;
             }
 
             $mask = (int) $mask;

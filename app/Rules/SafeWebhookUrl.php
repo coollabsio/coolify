@@ -840,7 +840,7 @@ class SafeWebhookUrl implements ValidationRule
     private function ipInCidr(string $ip, string $cidr): bool
     {
         [$network, $prefix] = array_pad(explode('/', $cidr, 2), 2, null);
-        if ($network === null || $prefix === null || ! is_numeric($prefix)) {
+        if ($network === null || $prefix === null || ! ctype_digit($prefix)) {
             return false;
         }
 
@@ -869,7 +869,7 @@ class SafeWebhookUrl implements ValidationRule
     private function ipv4InCidr(string $ip, string $cidr): bool
     {
         [$network, $prefix] = array_pad(explode('/', $cidr, 2), 2, null);
-        if ($network === null || $prefix === null || ! is_numeric($prefix)) {
+        if ($network === null || $prefix === null || ! ctype_digit($prefix)) {
             return false;
         }
 
