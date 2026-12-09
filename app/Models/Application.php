@@ -3457,7 +3457,9 @@ class Application extends BaseModel
     {
         $regex = self::globToRegex($pattern);
 
-        return preg_match($regex, $path) === 1;
+        // A pattern that is still not a valid regex (e.g. the reversed range "[z-a]") matches nothing.
+        // It must not raise a warning: that would abort a webhook for every application of the push.
+        return @preg_match($regex, $path) === 1;
     }
 
     /**
@@ -3496,6 +3498,11 @@ class Application extends BaseModel
                     break;
 
                 case '[':
+                    // A bracket that is never closed is a literal character
+                    if (! $inGroup && strpos($pattern, ']', $i + 1) === false) {
+                        $regex .= '\\[';
+                        break;
+                    }
                     // Character class
                     $inGroup = true;
                     $regex .= '[';
@@ -3524,8 +3531,9 @@ class Application extends BaseModel
                 case '$':
                 case '^':
                 case '|':
+                case '#':
                 case '\\':
-                    // Escape regex special characters
+                    // Escape regex special characters and the delimiter
                     $regex .= '\\'.$c;
                     break;
 

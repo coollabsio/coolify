@@ -164,3 +164,16 @@ it('does not call the compare API when no application has watch paths', function
     expect(deployedApplicationIds())->toBe([$this->payments->id, $this->dashboard->id]);
     Http::assertNothingSent();
 });
+
+it('does not let the watch path of one application stop the other applications of the push', function (string $watchPaths) {
+    $this->payments->update(['watch_paths' => $watchPaths]);
+    fakeGithubAppPushApi(['status' => 'ahead', 'files' => [['filename' => 'apps/dashboard/page.tsx']]]);
+
+    sendGithubAppMergePush($this)->assertOk();
+
+    expect(deployedApplicationIds())->toBe([$this->dashboard->id]);
+})->with([
+    'unclosed bracket' => 'docs/[draft',
+    'hash' => 'docs/#1.md',
+    'reversed range' => 'docs/[z-a].md',
+]);
