@@ -256,7 +256,11 @@ class ApplicationConfigurationSnapshot
             ->get()
             ->sortBy('key', SORT_NATURAL | SORT_FLAG_CASE)
             ->values()
-            ->map(fn (EnvironmentVariable $environmentVariable): array => $this->environmentItem($environmentVariable))
+            // The uuid is not compared or hashed. It tells the differ whether a key still belongs to the same variable.
+            ->map(fn (EnvironmentVariable $environmentVariable): array => [
+                ...$this->environmentItem($environmentVariable),
+                'variable_uuid' => $environmentVariable->uuid,
+            ])
             ->all();
     }
 

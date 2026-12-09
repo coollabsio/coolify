@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\Team;
 use App\Services\DeploymentConfiguration\ConfigurationDiffer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -431,6 +432,98 @@ it('hides the old value of an environment variable that was locked after the dep
         ->and($change['sensitive'])->toBeTrue()
         ->and($change['old_display_value'])->toBe('••••••••')
         ->and($change['new_display_value'])->toBe('-')
+        ->and(json_encode($diff->toArray()))->not->toContain('deployed-secret');
+});
+
+it('hides the old value of an environment variable that was locked after the deployment and then replaced by a new variable with the same key', function () {
+    $application = snapshotTestApplication();
+    $attributes = [
+        'key' => 'API_TOKEN',
+        'is_buildtime' => false,
+        'is_runtime' => true,
+        'is_preview' => false,
+        'is_shown_once' => false,
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $application->id,
+    ];
+    $variable = EnvironmentVariable::create([...$attributes, 'value' => 'deployed-secret']);
+    markSnapshotTestApplicationDeployed($application->refresh());
+    $deployedHash = $application->deploymentConfigurationHash();
+
+    $variable->update(['is_shown_once' => true]);
+    $variable->delete();
+    EnvironmentVariable::create([...$attributes, 'value' => 'placeholder']);
+    $diff = $application->refresh()->pendingDeploymentConfigurationDiff();
+    $change = collect($diff->changes())->firstWhere('label', 'API_TOKEN');
+
+    expect($change)->not->toBeNull()
+        ->and($change['type'])->toBe('changed')
+        ->and($change['sensitive'])->toBeTrue()
+        ->and($change['old_display_value'])->toBe('••••••••')
+        ->and($change['old_full_value'])->toBeNull()
+        ->and(json_encode($diff->toArray()))->not->toContain('deployed-secret');
+
+    // The variable uuid only identifies the variable: the same value in a new row is not a configuration change.
+    EnvironmentVariable::where('resourceable_id', $application->id)->where('key', 'API_TOKEN')->delete();
+    EnvironmentVariable::create([...$attributes, 'value' => 'deployed-secret']);
+
+    expect($application->refresh()->deploymentConfigurationHash())->toBe($deployedHash)
+        ->and($application->pendingDeploymentConfigurationDiff()->isChanged())->toBeFalse();
+});
+
+it('hides the old value of an environment variable that was locked after the deployment and then renamed to free its key', function () {
+    $application = snapshotTestApplication();
+    $attributes = [
+        'key' => 'API_TOKEN',
+        'is_buildtime' => false,
+        'is_runtime' => true,
+        'is_preview' => false,
+        'is_shown_once' => false,
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $application->id,
+    ];
+    $variable = EnvironmentVariable::create([...$attributes, 'value' => 'deployed-secret']);
+    markSnapshotTestApplicationDeployed($application->refresh());
+
+    $variable->update(['is_shown_once' => true]);
+    $variable->update(['key' => 'API_TOKEN_RENAMED']);
+    EnvironmentVariable::create([...$attributes, 'value' => 'placeholder']);
+    $diff = $application->refresh()->pendingDeploymentConfigurationDiff();
+    $changes = collect($diff->changes())->keyBy('label');
+
+    expect($changes->get('API_TOKEN')['type'])->toBe('changed')
+        ->and($changes->get('API_TOKEN')['sensitive'])->toBeTrue()
+        ->and($changes->get('API_TOKEN_RENAMED')['type'])->toBe('added')
+        ->and($changes->get('API_TOKEN_RENAMED')['sensitive'])->toBeTrue()
+        ->and(json_encode($diff->toArray()))->not->toContain('deployed-secret');
+});
+
+it('hides a changed environment variable value when the deployed snapshot does not record which variable had the key', function () {
+    $application = snapshotTestApplication();
+    $variable = EnvironmentVariable::create([
+        'key' => 'API_TOKEN',
+        'value' => 'deployed-secret',
+        'is_buildtime' => false,
+        'is_runtime' => true,
+        'is_preview' => false,
+        'is_shown_once' => false,
+        'resourceable_type' => Application::class,
+        'resourceable_id' => $application->id,
+    ]);
+    $deployment = markSnapshotTestApplicationDeployed($application->refresh());
+    $snapshot = $deployment->configuration_snapshot;
+    $snapshot['sections']['environment']['items'] = collect($snapshot['sections']['environment']['items'])
+        ->map(fn (array $item): array => Arr::except($item, 'variable_uuid'))
+        ->all();
+    $deployment->update(['configuration_snapshot' => $snapshot]);
+
+    $variable->update(['value' => 'placeholder']);
+    $diff = $application->refresh()->pendingDeploymentConfigurationDiff();
+    $change = collect($diff->changes())->firstWhere('label', 'API_TOKEN');
+
+    expect($change)->not->toBeNull()
+        ->and($change['type'])->toBe('changed')
+        ->and($change['sensitive'])->toBeTrue()
         ->and(json_encode($diff->toArray()))->not->toContain('deployed-secret');
 });
 
