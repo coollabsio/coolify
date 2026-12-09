@@ -131,8 +131,9 @@ if (! function_exists('auditFailureDeduplicationWindow')) {
 
 if (! function_exists('shouldRecordAuditEvent')) {
     /**
-     * Keep only the first failure per event, source IP, reason, server, attempted email, token and
-     * required abilities in each deduplication window. All other events are always recorded.
+     * Keep only the first failure per event, source IP, reason, server, webhook target, attempted
+     * email, token and required abilities in each deduplication window. All other events are always
+     * recorded.
      *
      * @param  array<string, mixed>  $context
      */
@@ -152,6 +153,9 @@ if (! function_exists('shouldRecordAuditEvent')) {
                 $tokenId === null && $request ? client_ip($request) : null,
                 data_get($context, 'reason'),
                 data_get($context, 'server_uuid'),
+                // Webhook targets can belong to different teams, so they must not share a window.
+                data_get($context, 'application_uuid'),
+                data_get($context, 'github_app_id'),
                 Str::lower(trim((string) data_get($context, 'attempted_email'))),
                 $tokenId,
                 data_get($context, 'required_abilities'),
