@@ -67,3 +67,19 @@ it('does not save replicas together with a setting that needs one container', fu
     'host ports' => [fn (Application $application) => $application->update(['ports_mappings' => '8080:80']), 'Remove the port mappings'],
     'Docker Compose' => [fn (Application $application) => $application->update(['build_pack' => 'dockercompose']), 'in the Compose file'],
 ]);
+
+it('lets the user set the replicas back to 1 after a setting that needs one container', function () {
+    $this->application->update(['replicas' => 3]);
+    $this->application->update(['ports_mappings' => '8080:80']);
+
+    Livewire::test(Scaling::class, ['application' => $this->application->fresh()])
+        ->assertSet('replicas', 3)
+        ->set('replicas', 2)
+        ->call('submit')
+        ->assertDispatched('error')
+        ->set('replicas', 1)
+        ->call('submit')
+        ->assertDispatched('success');
+
+    expect($this->application->fresh()->replicas)->toBe(1);
+});

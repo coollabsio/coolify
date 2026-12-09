@@ -11,7 +11,12 @@
             <p class="text-[13px] text-neutral-500 dark:text-fg-dim">{{ $unavailableReason }}</p>
         @else
             @if ($unavailableReason)
-                <x-callout type="info" title="Replicas are unavailable" class="mb-4">{{ $unavailableReason }}</x-callout>
+                <x-callout :type="$application->replicas > 1 ? 'warning' : 'info'" title="Replicas are unavailable" class="mb-4">
+                    {{ $unavailableReason }}
+                    @if ($application->replicas > 1)
+                        Only one container runs. Set the replicas to 1.
+                    @endif
+                </x-callout>
             @elseif ($application->persistentStorages()->exists())
                 <x-callout type="warning" title="Replicas share persistent storage" class="mb-4">
                     All replicas use the same volumes. Make sure that your application supports this.
@@ -20,7 +25,7 @@
 
             <div class="grid gap-4 lg:grid-cols-2">
                 <x-forms.input id="replicas" type="number" min="1" :max="\App\Models\Application::MAX_REPLICAS" required
-                    label="Replicas" :disabled="filled($unavailableReason)" canGate="update"
+                    label="Replicas" :disabled="filled($unavailableReason) && $application->replicas <= 1" canGate="update"
                     :canResource="$application" />
             </div>
             <p class="mt-3 text-[13px] text-neutral-500 dark:text-fg-dim">
