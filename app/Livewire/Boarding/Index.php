@@ -199,6 +199,7 @@ class Index extends Component
 
             return $this->validateServer('localhost');
         } elseif ($this->selectedServerType === 'remote') {
+            $this->authorize('create', Server::class);
             $this->privateKeys = PrivateKey::ownedAndOnlySShKeys(['name'])->where('id', '!=', 0)->get();
             // Auto-select first key if available for better UX
             if ($this->privateKeys->count() > 0) {

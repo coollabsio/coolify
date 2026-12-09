@@ -266,3 +266,20 @@ test('members cannot directly create projects through onboarding', function () {
 
     expect($this->rootTeam->projects()->count())->toBe(0);
 });
+
+test('a member cannot list the private keys of the team through the remote server step', function () {
+    actAsBoardingUser($this->rootMember, $this->rootTeam);
+    $component = boardingPageOpenedBeforeDemotion($this->rootMember, $this->rootTeam);
+
+    $component->call('setServerType', 'remote')
+        ->assertForbidden();
+});
+
+test('an owner lists the private keys of the team through the remote server step', function () {
+    actAsBoardingUser($this->otherOwner, $this->otherTeam);
+
+    Livewire::test(Index::class)
+        ->call('setServerType', 'remote')
+        ->assertOk()
+        ->assertSet('selectedExistingPrivateKey', $this->otherKey->id);
+});

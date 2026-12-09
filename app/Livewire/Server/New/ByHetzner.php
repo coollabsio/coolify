@@ -5,6 +5,7 @@ namespace App\Livewire\Server\New;
 use App\Enums\ProxyTypes;
 use App\Exceptions\CloudProviderApiException;
 use App\Jobs\ValidateNewCloudServerJob;
+use App\Livewire\Server\New\Concerns\AuthorizesCloudProviderAccess;
 use App\Livewire\Server\New\Concerns\SetsImageScanning;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
@@ -24,6 +25,7 @@ use Livewire\Component;
 
 class ByHetzner extends Component
 {
+    use AuthorizesCloudProviderAccess;
     use AuthorizesRequests;
     use SetsImageScanning;
 
