@@ -408,10 +408,6 @@ class Change extends Component
         try {
             $this->authorize('update', $this->github_app);
 
-            $this->github_app->app_id = $this->appId;
-            $this->github_app->private_key_id = $this->privateKeyId;
-            $this->github_app->unsetRelation('privateKey');
-
             if (! $this->appId) {
                 $this->dispatch('error', 'App ID is required before synchronizing the GitHub App name.');
 
@@ -423,6 +419,11 @@ class Change extends Component
 
                 return;
             }
+
+            // Set the pending values only after the checks: a later call in the same request can save or delete the model.
+            $this->github_app->app_id = $this->appId;
+            $this->github_app->private_key_id = $this->privateKeyId;
+            $this->github_app->unsetRelation('privateKey');
 
             $appSlug = syncGithubAppName($this->github_app, true);
 

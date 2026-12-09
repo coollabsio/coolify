@@ -106,10 +106,11 @@ class GithubApp extends BaseModel
                 throw new \Exception('You cannot delete this GitHub App because servers use it for GitHub Actions runners. Disable the runners on these servers and wait for running jobs to finish first.');
             }
 
-            $privateKey = $github_app->privateKey;
+            $privateKey = githubAppPrivateKey($github_app);
             if ($privateKey) {
                 // Check if key is used by anything EXCEPT this GitHub app
                 $isUsedElsewhere = $privateKey->servers()->exists()
+                    || $privateKey->s3Storages()->exists()
                     || $privateKey->applications()->exists()
                     || $privateKey->githubApps()->where('id', '!=', $github_app->id)->exists()
                     || $privateKey->gitlabApps()->exists()
