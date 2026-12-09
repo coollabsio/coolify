@@ -23465,7 +23465,7 @@
                                     },
                                     "docker_compose_raw": {
                                         "type": "string",
-                                        "description": "The base64 encoded Docker Compose content."
+                                        "description": "The base64 encoded Docker Compose content. New or changed inline content of a file mount (`content`) needs a token with the deploy permission."
                                     },
                                     "urls": {
                                         "type": "array",

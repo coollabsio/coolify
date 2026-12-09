@@ -129,6 +129,38 @@ class ServicesController extends Controller
      *
      * @return array<int, array<int, string>>
      */
+    /**
+     * Saving the Compose file writes the inline `content` of a new file mount on the server at once.
+     * A mount whose file storage already has the same content is not written again.
+     */
+    private function composeHasNewFileContent(Service $service, string $dockerComposeRaw): bool
+    {
+        foreach ((array) data_get(parseDockerComposeYaml($dockerComposeRaw), 'services') as $serviceName => $container) {
+            foreach ((array) data_get($container, 'volumes') as $volume) {
+                if (! is_array($volume) || in_array($volume['content'] ?? null, [null, ''], true)) {
+                    continue;
+                }
+                $storedContent = null;
+                $subResource = $service->applications()->where('name', $serviceName)->first()
+                    ?? $service->databases()->where('name', $serviceName)->first();
+                if ($subResource && is_string($volume['source'] ?? null) && is_string($volume['target'] ?? null)) {
+                    $isBind = ($volume['type'] ?? null) === 'bind';
+                    try {
+                        $source = $isBind ? resolveComposeLongBindSource($volume['source'], $service) : $volume['source'];
+                        $storedContent = findLocalFileVolumeConfig($subResource, str($source), str($volume['target']), isLongFormBind: $isBind)?->content;
+                    } catch (\Exception) {
+                        $storedContent = null;
+                    }
+                }
+                if ($storedContent !== (string) $volume['content']) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private function serviceApplicationDnsHostnames(Service $service): array
     {
         $cleanup = app(ManagedDnsRecordCleanup::class);
@@ -1143,7 +1175,7 @@ class ServicesController extends Controller
                             'description' => ['type' => 'string', 'description' => 'The service description.'],
                             'instant_deploy' => ['type' => 'boolean', 'description' => 'The flag to indicate if the service should be deployed instantly.'],
                             'connect_to_docker_network' => ['type' => 'boolean', 'default' => false, 'description' => 'Connect the service to the predefined docker network.'],
-                            'docker_compose_raw' => ['type' => 'string', 'description' => 'The base64 encoded Docker Compose content.'],
+                            'docker_compose_raw' => ['type' => 'string', 'description' => 'The base64 encoded Docker Compose content. New or changed inline content of a file mount (`content`) needs a token with the deploy permission.'],
                             'urls' => [
                                 'type' => 'array',
                                 'description' => 'Array of URLs to be applied to containers of a service.',
@@ -1321,6 +1353,10 @@ class ServicesController extends Controller
                         'docker_compose_raw' => [$e->getMessage()],
                     ],
                 ], 422);
+            }
+
+            if ($this->composeHasNewFileContent($service, $dockerComposeRaw) && ($forbidden = $this->deployAbilityForbiddenResponse($request, 'Coolify writes the file content on the server immediately, so it needs a token with the deploy permission.'))) {
+                return $forbidden;
             }
 
             $service->docker_compose_raw = $dockerComposeRaw;
