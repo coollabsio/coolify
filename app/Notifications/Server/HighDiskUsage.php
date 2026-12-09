@@ -29,6 +29,11 @@ class HighDiskUsage extends CustomEmailNotification implements ThrottledNotifica
         $this->onQueue('high');
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->server;
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('server_disk_usage');

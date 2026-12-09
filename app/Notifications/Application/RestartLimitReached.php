@@ -11,6 +11,7 @@ use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class RestartLimitReached extends CustomEmailNotification
@@ -65,6 +66,11 @@ class RestartLimitReached extends CustomEmailNotification
         };
 
         return base_url()."/project/{$this->project_uuid}/environment/{$this->environment_uuid}/{$type}/{$uuid}";
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->resource;
     }
 
     public function via(object $notifiable): array

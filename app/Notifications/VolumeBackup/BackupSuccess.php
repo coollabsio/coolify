@@ -47,6 +47,16 @@ class BackupSuccess extends CustomEmailNotification implements ThrottledNotifica
         return NotificationThrottle::FAILURE_REMINDER_INTERVAL_MINUTES;
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->backup->targetResource();
+    }
+
+    public function mailAbility(): string
+    {
+        return $this->warning ? 'viewSensitive' : 'view';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels($this->warning ? 'backup_failure' : 'backup_success');
@@ -73,18 +83,29 @@ class BackupSuccess extends CustomEmailNotification implements ThrottledNotifica
         };
     }
 
-    public function summary(): string
+    public function summary(bool $withWarning = true): string
     {
+        $warning = $withWarning ? $this->warning : null;
         if ($this->uploadFailed) {
-            return "Storage backup of {$this->target} ({$this->resourceName}) was created on the server, but the upload to the backup storage failed. The local archive is kept. {$this->warning}";
+            return rtrim("Storage backup of {$this->target} ({$this->resourceName}) was created on the server, but the upload to the backup storage failed. The local archive is kept. {$warning}");
         }
 
         $summary = "Storage backup of {$this->target} ({$this->resourceName}) was successful.";
 
-        return $this->warning ? $summary." Warning: {$this->warning}" : $summary;
+        return $warning ? $summary." Warning: {$warning}" : $summary;
     }
 
     public function toMail(): MailMessage
+    {
+        return $this->mail(withWarning: true);
+    }
+
+    public function toMailWithoutOutput(object $notifiable): MailMessage
+    {
+        return $this->mail(withWarning: false);
+    }
+
+    private function mail(bool $withWarning): MailMessage
     {
         $mail = new MailMessage;
         $mail->subject(match ($this->level()) {
@@ -93,7 +114,7 @@ class BackupSuccess extends CustomEmailNotification implements ThrottledNotifica
             'success' => "Coolify: Storage backup successfully done for {$this->resourceName}",
         });
         $mail->view('emails.volume-backup-result', [
-            'summary' => $this->summary(),
+            'summary' => $this->summary($withWarning),
             'frequency' => $this->frequency,
             'url' => $this->url,
         ]);

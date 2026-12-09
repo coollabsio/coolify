@@ -7,6 +7,7 @@ use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class TaskSuccess extends CustomEmailNotification
@@ -19,6 +20,16 @@ class TaskSuccess extends CustomEmailNotification
         $this->url = $task->url();
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->task->application ?? $this->task->service;
+    }
+
+    public function mailAbility(): string
+    {
+        return 'update';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('scheduled_task_success');
@@ -26,12 +37,22 @@ class TaskSuccess extends CustomEmailNotification
 
     public function toMail(): MailMessage
     {
+        return $this->mail($this->output);
+    }
+
+    public function toMailWithoutOutput(object $notifiable): MailMessage
+    {
+        return $this->mail(null);
+    }
+
+    private function mail(?string $output): MailMessage
+    {
         $mail = new MailMessage;
         $mail->subject("Coolify: Scheduled task ({$this->task->name}) succeeded.");
         $mail->view('emails.scheduled-task-success', [
             'task' => $this->task,
             'url' => $this->url,
-            'output' => $this->output,
+            'output' => $output,
         ]);
 
         return $mail;

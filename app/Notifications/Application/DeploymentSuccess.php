@@ -10,6 +10,7 @@ use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use App\Traits\IncludesDeploymentCommitDetails;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class DeploymentSuccess extends CustomEmailNotification
@@ -47,6 +48,11 @@ class DeploymentSuccess extends CustomEmailNotification
         $this->fqdn = $application->publicUrls()[0] ?? null;
         $this->deployment_url = base_url()."/project/{$this->project_uuid}/environment/{$this->environment_uuid}/application/{$this->application->uuid}/deployment/{$this->deployment_uuid}";
         $this->resolveDeploymentCommitDetails($application, $deployment, $preview);
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->application;
     }
 
     public function via(object $notifiable): array

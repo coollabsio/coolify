@@ -21,6 +21,11 @@ class ContainerRestarted extends CustomEmailNotification implements ThrottledNot
         $this->onQueue('high');
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->restartedResource ?? $this->server;
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('status_change');

@@ -42,12 +42,32 @@ class BackupFailed extends CustomEmailNotification implements ThrottledNotificat
         return NotificationThrottle::FAILURE_REMINDER_INTERVAL_MINUTES;
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->database instanceof Model ? $this->database : null;
+    }
+
+    public function mailAbility(): string
+    {
+        return 'viewSensitive';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('backup_failure');
     }
 
     public function toMail(): MailMessage
+    {
+        return $this->mail($this->output);
+    }
+
+    public function toMailWithoutOutput(object $notifiable): MailMessage
+    {
+        return $this->mail(null);
+    }
+
+    private function mail(?string $output): MailMessage
     {
         $mail = new MailMessage;
         $mail->subject("Coolify: [ACTION REQUIRED] Database Backup FAILED for {$this->database->name}");
@@ -56,7 +76,7 @@ class BackupFailed extends CustomEmailNotification implements ThrottledNotificat
             'database_name' => $this->database_name,
             'frequency' => $this->frequency,
             'trigger' => $this->trigger->label(),
-            'output' => $this->output,
+            'output' => $output,
             'reminder' => NotificationThrottle::FAILURE_REMINDER_TEXT,
         ]);
 

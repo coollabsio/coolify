@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -336,7 +337,7 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         return app(ChangelogService::class)->getUnreadCountForUser($this);
     }
 
-    public function getRecipients(): array
+    public function getRecipients(?Notification $notification = null): array
     {
         return [$this->email];
     }

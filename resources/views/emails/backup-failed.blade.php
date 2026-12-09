@@ -5,9 +5,11 @@ Database backup for {{ $name }} @if($database_name)(db:{{ $database_name }})@end
 Trigger: {{ $trigger }}
 @endisset
 
+@isset($output)
 ### Reason
 
 {{ $output }}
+@endisset
 
 @isset($reminder)
 {{ $reminder }}

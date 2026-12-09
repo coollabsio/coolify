@@ -6,6 +6,7 @@ use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Collection;
 
@@ -14,6 +15,14 @@ class TraefikVersionOutdated extends CustomEmailNotification
     public function __construct(public Collection $servers)
     {
         $this->onQueue('high');
+    }
+
+    /**
+     * The email names records of the whole team, so it goes to the members with access to the whole team.
+     */
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $notifiable;
     }
 
     public function via(object $notifiable): array

@@ -8,6 +8,7 @@ use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class RecoveryFailed extends CustomEmailNotification
@@ -38,6 +39,11 @@ class RecoveryFailed extends CustomEmailNotification
         $this->containersStopped = (bool) $execution->stop_recovery_pending;
 
         $this->url = $backup?->resourceUrl();
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->execution->scheduledVolumeBackup?->targetResource();
     }
 
     public function via(object $notifiable): array

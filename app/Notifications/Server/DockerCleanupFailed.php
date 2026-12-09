@@ -32,6 +32,11 @@ class DockerCleanupFailed extends CustomEmailNotification implements ThrottledNo
         return NotificationThrottle::FAILURE_REMINDER_INTERVAL_MINUTES;
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->server;
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('docker_cleanup_failure');

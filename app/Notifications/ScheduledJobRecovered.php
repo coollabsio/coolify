@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
@@ -13,6 +14,9 @@ use Illuminate\Notifications\Messages\MailMessage;
  */
 class ScheduledJobRecovered extends CustomEmailNotification
 {
+    /** The record of the job (a resource or a server): the email goes only to the members who may see it. */
+    public ?Model $resource = null;
+
     /**
      * @param  string  $failureEvent  The notification setting of the failure, for example `backup_failure`.
      * @param  string  $webhookEvent  The `event` value of the webhook payload.
@@ -24,8 +28,15 @@ class ScheduledJobRecovered extends CustomEmailNotification
         public string $webhookEvent,
         public ?string $url = null,
         public array $webhookData = [],
+        ?Model $resource = null,
     ) {
         $this->onQueue('high');
+        $this->resource = $resource;
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->resource;
     }
 
     public function via(object $notifiable): array

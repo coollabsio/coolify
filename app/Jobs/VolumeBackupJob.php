@@ -325,6 +325,7 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
             webhookEvent: 'volume_backup_recovered',
             url: $this->backup->resourceUrl(),
             webhookData: ['backup_uuid' => $this->backup->uuid],
+            resource: $this->backup->targetResource(),
         ));
     }
 

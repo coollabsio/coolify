@@ -222,6 +222,7 @@ class ScheduledTaskJob implements ShouldBeEncrypted, ShouldQueue
                             webhookEvent: 'task_recovered',
                             url: $this->task->url(),
                             webhookData: ['task_name' => $this->task->name, 'task_uuid' => $this->task->uuid],
+                            resource: $this->resource,
                         ));
                     }
 

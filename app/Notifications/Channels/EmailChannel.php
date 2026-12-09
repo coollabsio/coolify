@@ -6,6 +6,7 @@ use App\Exceptions\NonReportableException;
 use App\Models\EmailNotificationSettings;
 use App\Models\InstanceSettings;
 use App\Models\Team;
+use App\Notifications\CustomEmailNotification;
 use App\Rules\SafeSmtpHost;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\SmtpTransportFactory;
@@ -55,17 +56,30 @@ class EmailChannel
             if ($customEmails) {
                 $recipients = [$customEmails];
             } else {
-                $recipients = $notifiable->getRecipients();
+                $recipients = $notifiable->getRecipients($notification);
+            }
+
+            // The members who may see the resource but not the output get the email without the output.
+            $mailWithoutOutput = ! $customEmails && $notifiable instanceof Team && $notification instanceof CustomEmailNotification
+                ? $notification->toMailWithoutOutput($notifiable)
+                : null;
+            $recipientsWithoutOutput = $mailWithoutOutput
+                ? array_values(array_diff($notifiable->getRecipients($notification, 'view'), $recipients))
+                : [];
+
+            // No member may see the record that the email is about.
+            if (count($recipients) === 0 && count($recipientsWithoutOutput) === 0 && $notification instanceof CustomEmailNotification && $notification->mailResource($notifiable) !== null) {
+                return;
             }
 
             // Validate team membership for all recipients
-            if (count($recipients) === 0) {
+            if (count($recipients) === 0 && count($recipientsWithoutOutput) === 0) {
                 throw new Exception('No email recipients found');
             }
 
             // Skip team membership validation for test notifications
             if (! $isTestNotification) {
-                foreach ($recipients as $recipient) {
+                foreach ([...$recipients, ...$recipientsWithoutOutput] as $recipient) {
                     // Check if the recipient is part of the team
                     if (! $members->contains('email', $recipient)) {
                         $emailSettings = $notifiable->emailNotificationSettings;
@@ -84,60 +98,65 @@ class EmailChannel
                 }
             }
 
-            $mailMessage = $notification->toMail($notifiable);
+            $emails = array_filter([
+                [$recipients, count($recipients) > 0 ? $notification->toMail($notifiable) : null],
+                [$recipientsWithoutOutput, $mailWithoutOutput],
+            ], fn (array $email): bool => count($email[0]) > 0);
 
-            if ($isResendEnabled) {
-                $resend = Resend::client($settings->resend_api_key);
-                $response = $resend->emails->send([
-                    'from' => mail_from_formatted($settings, $asNotification),
-                    'to' => $recipients,
-                    'subject' => $mailMessage->subject,
-                    'html' => (string) $mailMessage->render(),
-                ]);
+            foreach ($emails as [$recipients, $mailMessage]) {
+                if ($isResendEnabled) {
+                    $resend = Resend::client($settings->resend_api_key);
+                    $response = $resend->emails->send([
+                        'from' => mail_from_formatted($settings, $asNotification),
+                        'to' => $recipients,
+                        'subject' => $mailMessage->subject,
+                        'html' => (string) $mailMessage->render(),
+                    ]);
 
-                // The Resend SDK only throws for error names it knows; any other API error is returned as a response.
-                if (blank($response->getAttribute('id'))) {
-                    $error = $response->toArray();
-                    $error['message'] = $error['message'] ?? 'Resend did not accept the email.';
+                    // The Resend SDK only throws for error names it knows; any other API error is returned as a response.
+                    if (blank($response->getAttribute('id'))) {
+                        $error = $response->toArray();
+                        $error['message'] = $error['message'] ?? 'Resend did not accept the email.';
 
-                    throw new ErrorException($error);
-                }
-            } elseif ($isSmtpEnabled) {
-                // The team's own SMTP host: check it again and connect to the checked address.
-                $connectAddress = null;
-                if ($settings instanceof EmailNotificationSettings) {
-                    try {
-                        $connectAddress = SafeSmtpHost::connectionAddress((string) $settings->smtp_host);
-                    } catch (RuntimeException $e) {
-                        if ($isTestNotification) {
-                            throw NonReportableException::fromException($e);
-                        }
-
-                        // A blocked host fails on every send. A host that did not resolve can be a
-                        // temporary DNS failure, so the job is retried and nothing is counted.
-                        if ($e->getCode() === SafeSmtpHost::HOST_NOT_ALLOWED) {
-                            $settings->recordDeliveryFailure($e->getMessage());
-
-                            return;
-                        }
-
-                        throw $e;
+                        throw new ErrorException($error);
                     }
+                } elseif ($isSmtpEnabled) {
+                    // The team's own SMTP host: check it again and connect to the checked address.
+                    $connectAddress = null;
+                    if ($settings instanceof EmailNotificationSettings) {
+                        try {
+                            $connectAddress = SafeSmtpHost::connectionAddress((string) $settings->smtp_host);
+                        } catch (RuntimeException $e) {
+                            if ($isTestNotification) {
+                                throw NonReportableException::fromException($e);
+                            }
+
+                            // A blocked host fails on every send. A host that did not resolve can be a
+                            // temporary DNS failure, so the job is retried and nothing is counted.
+                            if ($e->getCode() === SafeSmtpHost::HOST_NOT_ALLOWED) {
+                                $settings->recordDeliveryFailure($e->getMessage());
+
+                                return;
+                            }
+
+                            throw $e;
+                        }
+                    }
+
+                    $transport = SmtpTransportFactory::fromSettings(
+                        $settings,
+                        config('mail.mailers.smtp.local_domain'),
+                        $connectAddress,
+                    );
+                    $mailer = new Mailer($transport);
+
+                    $email = mail_from_email(new Email, $settings, $asNotification)
+                        ->to(...$recipients)
+                        ->subject($mailMessage->subject)
+                        ->html((string) $mailMessage->render());
+
+                    $mailer->send($email);
                 }
-
-                $transport = SmtpTransportFactory::fromSettings(
-                    $settings,
-                    config('mail.mailers.smtp.local_domain'),
-                    $connectAddress,
-                );
-                $mailer = new Mailer($transport);
-
-                $email = mail_from_email(new Email, $settings, $asNotification)
-                    ->to(...$recipients)
-                    ->subject($mailMessage->subject)
-                    ->html((string) $mailMessage->render());
-
-                $mailer->send($email);
             }
 
             if (! $isTestNotification && $settings instanceof EmailNotificationSettings) {
