@@ -106,6 +106,8 @@ it('marks a host that points to a blocked address as not allowed', function (str
 })->with([
     'loopback IP' => ['127.0.0.1', []],
     'metadata IP' => ['169.254.169.254', []],
+    'metadata IP in the CGNAT range' => ['100.100.100.200', []],
+    'resolves to a unique local metadata IP' => ['smtp.example.com', ['fd00:ec2::254']],
     'resolves to loopback' => ['smtp.example.com', ['127.0.0.1']],
     'invalid stored host' => ['mail;example.com', ['93.184.216.34']],
 ]);

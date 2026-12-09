@@ -9,8 +9,8 @@ use RuntimeException;
 /**
  * The SMTP host of team email settings. Coolify connects to it from its own container, so it
  * gets the same targets as git sources: private networks are allowed on self-hosted instances
- * and blocked on Coolify Cloud. Loopback and link-local (cloud metadata) addresses are always
- * blocked, unless an instance admin allowlists them.
+ * and blocked on Coolify Cloud. Loopback addresses are blocked unless an instance admin allowlists
+ * them. Link-local and cloud metadata addresses are always blocked.
  */
 class SafeSmtpHost implements ValidationRule
 {

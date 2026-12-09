@@ -21,6 +21,21 @@ class SafeWebhookUrl implements ValidationRule
 {
     private const DEFAULT_PORTS = ['https' => 443, 'http' => 80, 'sftp' => 22, 'ftps' => 21];
 
+    /**
+     * Cloud metadata and instance service endpoints outside the link-local ranges. They are in ranges
+     * that private networks use (CGNAT, unique local) or are public, so they are blocked by address,
+     * also when private networks are allowed or an instance admin allowlists the range.
+     */
+    private const CLOUD_METADATA_CIDRS = [
+        '100.100.100.200/32', // Alibaba Cloud
+        '168.63.129.16/32', // Azure WireServer
+        'fd00:ec2::/32', // AWS: metadata (::254), container credentials, DNS, time
+        'fd20:ce::254/128', // Google Cloud
+        'fd00:c1::a9fe:a9fe/128', // Oracle Cloud
+        'fd00:42::42/128', // Scaleway
+        'fd00:a9fe:a9fe::1/128', // Akamai (Linode)
+    ];
+
     /** @var (Closure(string): array<int, string>)|null */
     private static ?Closure $fakeResolver = null;
 
@@ -28,7 +43,7 @@ class SafeWebhookUrl implements ValidationRule
      * @param  (Closure(string): array<int, string>)|null  $resolver
      * @param  array<int, string>  $trustedInternalHosts
      * @param  bool  $allowPrivateNetworks  Allow private, CGNAT, and unique local addresses and internal hostnames.
-     *                                      Loopback, link-local (cloud metadata), and reserved targets stay blocked.
+     *                                      Loopback, link-local, cloud metadata, and reserved targets stay blocked.
      * @param  array<int, string>  $schemes  The URL schemes to accept, for example sftp for a backup storage.
      * @param  bool  $preferSystemDns  Ask the system resolver before the custom DNS servers.
      * @param  int  $customDnsTimeout  Seconds to wait for each custom DNS server query.
@@ -85,7 +100,7 @@ class SafeWebhookUrl implements ValidationRule
      * Run the validation rule.
      *
      * Validates that a webhook URL is safe for server-side requests.
-     * Blocks loopback addresses, cloud metadata endpoints (link-local),
+     * Blocks loopback addresses, link-local and cloud metadata endpoints,
      * private/reserved ranges, and dangerous hostnames unless the
      * instance operator explicitly allowlists the intranet target.
      */
@@ -555,7 +570,7 @@ class SafeWebhookUrl implements ValidationRule
             $ip = $embeddedIpv4;
         }
 
-        if ($this->isLinkLocalIp($ip)) {
+        if ($this->isLinkLocalIp($ip) || $this->isCloudMetadataIp($ip)) {
             return false;
         }
 
@@ -586,6 +601,17 @@ class SafeWebhookUrl implements ValidationRule
         }
 
         return $this->ipInCidr($ip, 'fe80::/10');
+    }
+
+    private function isCloudMetadataIp(string $ip): bool
+    {
+        foreach (self::CLOUD_METADATA_CIDRS as $cidr) {
+            if ($this->ipInCidr($ip, $cidr)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isPublicIp(string $ip): bool

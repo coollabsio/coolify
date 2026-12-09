@@ -65,6 +65,39 @@ it('rejects link-local targets even when allowlisted', function () {
     expect($validator->fails())->toBeTrue();
 });
 
+it('rejects cloud metadata addresses outside the link-local ranges even when allowlisted', function (string $url, array $resolvedIps) {
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
+        'webhook_allowed_internal_hosts' => ['100.64.0.0/10', 'fc00::/7', '168.63.129.16', 'metadata.example.test'],
+    ]));
+
+    $validator = Validator::make(['url' => $url], ['url' => new SafeWebhookUrl(fn (string $host): array => $resolvedIps)]);
+
+    expect($validator->fails())->toBeTrue("Expected rejection: {$url}");
+})->with([
+    'Alibaba Cloud' => ['http://100.100.100.200/latest/meta-data', []],
+    'AWS IPv6' => ['http://[fd00:ec2::254]/latest/meta-data', []],
+    'Google Cloud IPv6' => ['http://[fd20:ce::254]/computeMetadata/v1', []],
+    'Oracle Cloud IPv6' => ['http://[fd00:c1::a9fe:a9fe]/opc/v2/instance', []],
+    'Scaleway IPv6' => ['http://[fd00:42::42]/conf', []],
+    'Akamai IPv6' => ['http://[fd00:a9fe:a9fe::1]/v1/instance', []],
+    'Azure WireServer' => ['http://168.63.129.16/machine?comp=goalstate', []],
+    'allowlisted hostname to a metadata IP' => ['http://metadata.example.test/', ['100.100.100.200']],
+]);
+
+it('still allows allowlisted CGNAT and unique local addresses next to the metadata addresses', function (string $url) {
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
+        'webhook_allowed_internal_hosts' => ['100.64.0.0/10', 'fc00::/7'],
+    ]));
+
+    $validator = Validator::make(['url' => $url], ['url' => new SafeWebhookUrl]);
+
+    expect($validator->passes())->toBeTrue("Expected valid: {$url}");
+})->with([
+    'CGNAT neighbor' => 'http://100.100.100.201/',
+    'unique local neighbor' => 'http://[fd00:ec3::254]/',
+    'Google Cloud unique local neighbor' => 'http://[fd20:ce::253]/',
+]);
+
 it('rejects hostnames that resolve to blocked addresses', function (string $url, array $resolvedIps) {
     $rule = new SafeWebhookUrl(fn (string $host): array => $resolvedIps);
 
