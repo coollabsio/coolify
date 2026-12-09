@@ -10,7 +10,6 @@ use App\Actions\User\DeleteUserAccount;
 use App\Models\Team;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Stripe\StripeClient;
@@ -135,8 +134,8 @@ class Actions extends Component
     {
         $team = $this->authorizedTeam();
 
-        if (! shouldSkipPasswordConfirmation() && ! Hash::check($password, auth()->user()->password)) {
-            return 'Invalid password.';
+        if (! shouldSkipPasswordConfirmation() && ! checkCurrentUserPassword($password)) {
+            return currentUserPasswordThrottleMessage() ?? 'Invalid password.';
         }
 
         $result = app(RefundSubscription::class)->execute($team);
@@ -158,8 +157,8 @@ class Actions extends Component
     {
         $team = $this->authorizedTeam();
 
-        if (! shouldSkipPasswordConfirmation() && ! Hash::check($password, auth()->user()->password)) {
-            return 'Invalid password.';
+        if (! shouldSkipPasswordConfirmation() && ! checkCurrentUserPassword($password)) {
+            return currentUserPasswordThrottleMessage() ?? 'Invalid password.';
         }
 
         $deleteAccount = in_array('deleteAccount', $selectedActions, true);
@@ -188,8 +187,8 @@ class Actions extends Component
     {
         $team = $this->authorizedTeam();
 
-        if (! shouldSkipPasswordConfirmation() && ! Hash::check($password, auth()->user()->password)) {
-            return 'Invalid password.';
+        if (! shouldSkipPasswordConfirmation() && ! checkCurrentUserPassword($password)) {
+            return currentUserPasswordThrottleMessage() ?? 'Invalid password.';
         }
 
         $result = (new CancelSubscriptionAtPeriodEnd)->execute($team);

@@ -127,6 +127,15 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
 
+        // The password confirmation shares the limit on wrong guesses with the other checks of the current password.
+        Fortify::confirmPasswordsUsing(function (User $user, ?string $password): bool {
+            if ($throttleMessage = currentUserPasswordThrottleMessage()) {
+                throw ValidationException::withMessages(['password' => $throttleMessage])->status(429);
+            }
+
+            return checkCurrentUserPassword($password);
+        });
+
         Fortify::confirmPasswordView(function () {
             return view('auth.confirm-password', [
                 'can_confirm_with_passkey' => PasskeyRelyingParty::isAvailable()

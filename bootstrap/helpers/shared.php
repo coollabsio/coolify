@@ -5685,13 +5685,54 @@ function verifyPasswordConfirmation(mixed $password, ?Component $component = nul
     }
 
     // Verify the password
-    if (! is_string($password) || ! Hash::check($password, Auth::user()->password)) {
-        $component?->addError('password', 'The provided password is incorrect.');
+    if (! checkCurrentUserPassword($password)) {
+        $component?->addError('password', currentUserPasswordThrottleMessage() ?? 'The provided password is incorrect.');
 
         return false;
     }
 
     return true;
+}
+
+/**
+ * Check a password against the password of the signed-in user.
+ * Wrong guesses are limited to 5 per user and minute, like at the login form, so a session
+ * whose holder does not know the password cannot try candidates without limit. While the
+ * limit is reached, every password is refused, the right one included.
+ */
+function checkCurrentUserPassword(mixed $password): bool
+{
+    $user = Auth::user();
+    if (! $user) {
+        return false;
+    }
+
+    // Count the attempt before the check, so that parallel requests cannot get past the limit.
+    $rateLimitKey = 'current-password:'.$user->id;
+    if (RateLimiter::tooManyAttempts($rateLimitKey, 5) || RateLimiter::hit($rateLimitKey) > 5) {
+        return false;
+    }
+
+    if (! is_string($password) || ! Hash::check($password, $user->password)) {
+        return false;
+    }
+
+    RateLimiter::clear($rateLimitKey);
+
+    return true;
+}
+
+/**
+ * The message to show while checkCurrentUserPassword() refuses every password, null otherwise.
+ */
+function currentUserPasswordThrottleMessage(): ?string
+{
+    $rateLimitKey = 'current-password:'.Auth::id();
+    if (! RateLimiter::tooManyAttempts($rateLimitKey, 5)) {
+        return null;
+    }
+
+    return 'Too many attempts. Try again in '.RateLimiter::availableIn($rateLimitKey).' seconds.';
 }
 
 /**

@@ -324,8 +324,8 @@ class Index extends Component
                 'current_password' => ['required'],
                 'new_password' => ['required', Password::defaults(), 'confirmed'],
             ]);
-            if (! Hash::check($this->current_password, auth()->user()->password)) {
-                $this->dispatch('error', 'Current password is incorrect.');
+            if (! checkCurrentUserPassword($this->current_password)) {
+                $this->dispatch('error', currentUserPasswordThrottleMessage() ?? 'Current password is incorrect.');
 
                 return;
             }
