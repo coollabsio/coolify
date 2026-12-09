@@ -20,6 +20,7 @@ use App\Notifications\Database\BackupSuccessWithS3Warning;
 use App\Notifications\ImageScan\VulnerabilityDigest;
 use App\Notifications\ScheduledTask\TaskFailed;
 use App\Notifications\ScheduledTask\TaskSuccess;
+use App\Notifications\Server\ServerPatchCheck;
 use App\Notifications\Server\Unreachable;
 use App\Notifications\Test;
 use App\Notifications\VolumeBackup\BackupFailed as VolumeBackupFailed;
@@ -218,6 +219,17 @@ it('mails server and team-wide notifications only to the members with access to 
     expect(capturedRecipients($this->mailLog))->toBe([
         ['owner@example.com', 'team-reader@example.com'],
         ['owner@example.com', 'team-reader@example.com'],
+    ]);
+});
+
+it('mails the server patch report and its error only to the admins of the team', function () {
+    $updates = ['total_updates' => 1, 'updates' => [['package' => 'patch-report-package', 'current_version' => '1', 'new_version' => '2']], 'osId' => 'ubuntu', 'package_manager' => 'apt'];
+    (new EmailChannel)->send($this->team, new ServerPatchCheck($this->server, $updates));
+    (new EmailChannel)->send($this->team, new ServerPatchCheck($this->server, ['error' => 'patch-report-error', 'osId' => 'ubuntu', 'package_manager' => 'apt']));
+
+    expect(capturedRecipients($this->mailLog))->toBe([
+        ['owner@example.com'],
+        ['owner@example.com'],
     ]);
 });
 

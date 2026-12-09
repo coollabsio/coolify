@@ -27,6 +27,14 @@ class ServerPatchCheck extends CustomEmailNotification
         return $this->server;
     }
 
+    /**
+     * The patch report is shown only to admins on the server security pages and in the API.
+     */
+    public function mailAbility(): string
+    {
+        return 'viewSecurity';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('server_patch');

@@ -287,13 +287,16 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
      * The members who get the email of a notification: every member, or for a notification about a record
      * (CustomEmailNotification::mailResource()) only the members who may see that record. A preview and the
      * parts of a service use their application or service, and a server uses its team, because the server
-     * pages need access to the whole team. $ability replaces the mailAbility() of the notification.
+     * pages need access to the whole team, and also the mailAbility() on the server when it is not `view`. $ability
+     * replaces the mailAbility() of the notification.
      *
      * @return list<string>
      */
     public function getRecipients(?Notification $notification = null, ?string $ability = null): array
     {
         $resource = $notification instanceof CustomEmailNotification ? $notification->mailResource($this) : null;
+        $ability ??= $notification instanceof CustomEmailNotification ? $notification->mailAbility() : 'view';
+        $server = $resource instanceof Server ? $resource : null;
         $resource = match (true) {
             $resource instanceof ApplicationPreview => $resource->application,
             $resource instanceof ServiceApplication, $resource instanceof ServiceDatabase => $resource->service,
@@ -306,7 +309,8 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
             $resolver = app(AccessResolver::class);
             $members = $members->filter(fn (User $member): bool => $resource instanceof Team
                 ? $resource->is($this) && $resolver->coversWholeTeam($member, $this->id)
-                : Gate::forUser($member)->allows($ability ?? $notification->mailAbility(), $resource));
+                    && ($server === null || $ability === 'view' || Gate::forUser($member)->allows($ability, $server))
+                : Gate::forUser($member)->allows($ability, $resource));
         }
 
         $recipients = $members->pluck('email')->toArray();
