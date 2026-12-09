@@ -718,6 +718,9 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
         'destination_type' => $destination->getMorphClass(),
         'server_id' => $destination->server_id,
     ]);
+    // replicate() copies the loaded relations of the source, such as its environment. The clone must check and
+    // resolve its shared variable references in its own environment and on its own server.
+    $newService->unsetRelations();
     $newService->save();
 
     foreach ($source->tags as $tag) {

@@ -587,6 +587,8 @@ function clone_application(Application $source, $destination, array $overrides =
         'updated_at',
         'additional_servers_count',
         'additional_networks_count',
+        // The generated compose holds values resolved in the scope of the source; the clone generates its own.
+        'docker_compose',
         // A manual webhook secret authenticates pushes for one application, so the clone gets its own in Application::booted().
         'manual_webhook_secret_github',
         'manual_webhook_secret_gitlab',
@@ -600,6 +602,9 @@ function clone_application(Application $source, $destination, array $overrides =
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
     ], $overrides));
+    // replicate() copies the loaded relations of the source. The clone must check and resolve its shared variable
+    // references in its own environment and on its own server.
+    $newApplication->unsetRelation('environment')->unsetRelation('destination');
     $newApplication->save();
 
     // Update custom labels if needed
