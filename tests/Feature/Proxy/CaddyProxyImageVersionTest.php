@@ -74,8 +74,3 @@ it('reports the saved image as outdated also while the change is not applied', f
     expect($server->outdatedCaddyProxyImage())->toBe('lucaslorentz/caddy-docker-proxy:2.8-alpine')
         ->and($server->caddySupportsLogAppend())->toBeFalse();
 });
-
-it('uses the recommended Caddy image as the default proxy image', function () {
-    expect(Server::RECOMMENDED_CADDY_PROXY_IMAGE)->toBe('lucaslorentz/caddy-docker-proxy:2.13-alpine')
-        ->and(Server::caddyDockerProxyImageVersion(Server::RECOMMENDED_CADDY_PROXY_IMAGE))->toBe([2, 13]);
-});

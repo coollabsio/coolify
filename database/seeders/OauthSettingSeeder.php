@@ -37,9 +37,7 @@ class OauthSettingSeeder extends Seeder
             $isOauthAuthentik = OauthSetting::where('provider', 'authentik')->exists();
             if (! $isOauthSeeded || $isOauthAuthentik) {
                 foreach ($providers as $provider) {
-                    OauthSetting::updateOrCreate([
-                        'provider' => $provider,
-                    ]);
+                    OauthSetting::firstOrCreate(['provider' => $provider], $this->defaults($provider));
                 }
 
                 return;
@@ -58,14 +56,23 @@ class OauthSettingSeeder extends Seeder
                 });
 
                 foreach ($notFoundProviders as $provider) {
-                    OauthSetting::create([
-                        'provider' => $provider,
-                    ]);
+                    OauthSetting::create(['provider' => $provider, ...$this->defaults($provider)]);
                 }
             });
 
         } catch (\Exception $e) {
             Log::error('OauthSettingSeeder failed: '.$e->getMessage());
         }
+    }
+
+    /**
+     * authentik sends email_verified=false by default since 2025.10, so its
+     * sign-ups do not require a verified email unless the operator turns it on.
+     *
+     * @return array<string, mixed>
+     */
+    private function defaults(string $provider): array
+    {
+        return $provider === 'authentik' ? ['require_email_verified' => false] : [];
     }
 }

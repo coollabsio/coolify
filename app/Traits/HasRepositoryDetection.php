@@ -105,7 +105,11 @@ trait HasRepositoryDetection
 
     public function detectRepository(): void
     {
-        $this->authorize('create', Application::class);
+        // The scan needs the same access as the creation of the application: create in the environment, and
+        // placeResource on the server (authorized in find_resource_destination_for_current_team()).
+        $environment = Project::ownedByCurrentTeam()->where('uuid', data_get($this->parameters, 'project_uuid'))->first()
+            ?->environments()->where('uuid', data_get($this->parameters, 'environment_uuid'))->first();
+        $this->authorize('create', [Application::class, $environment]);
         try {
             $application = $this->applicationForDetection();
         } catch (\Throwable $e) {
@@ -127,7 +131,6 @@ trait HasRepositoryDetection
 
             return;
         }
-        $this->authorize('update', $destination->server);
 
         $this->detectionRan = false;
         $this->detectionFailed = false;

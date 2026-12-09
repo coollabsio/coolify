@@ -4,6 +4,7 @@ use App\Livewire\Server\Index as ServerIndex;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ResourceLink;
 use App\Models\Server;
@@ -11,8 +12,12 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ServerCanvas;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -47,6 +52,34 @@ function serverCanvasApp(Environment $environment, Server $server, string $name)
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
     ]);
+}
+
+/** Sentinel metrics on the web server, read over SSH with the time fixed. */
+function serverCanvasMetricsServer(object $test): void
+{
+    config(['constants.ssh.mux_enabled' => false]);
+    $test->travelTo(Carbon::parse('2026-12-06 08:57:00', 'UTC'));
+    $key = PrivateKey::factory()->create(['team_id' => $test->team->id]);
+    $test->web->forceFill(['private_key_id' => $key->id])->saveQuietly();
+}
+
+/**
+ * Sentinel history endpoints over SSH: each requested type returns its rows from the `from`
+ * time of the request on, as Sentinel does.
+ *
+ * @param  array<string, array<int, array<string, mixed>>>  $rows  rows per metric type
+ */
+function fakeSentinelHistory(array $rows): void
+{
+    fakeRemoteProcesses(['*' => function (PendingProcess $process) use ($rows) {
+        preg_match_all('#/api/(\w+)/history\?from=([^&"]+)#', remoteProcessScript($process), $requests, PREG_SET_ORDER);
+
+        return Process::result(implode("\x1e", array_map(function (array $request) use ($rows) {
+            $from = Carbon::parse($request[2])->getTimestampMs();
+
+            return json_encode(array_values(array_filter($rows[$request[1]] ?? [], fn (array $row) => $row['time'] >= $from)));
+        }, $requests)));
+    }]);
 }
 
 function serverCanvasSession(object $test, User $user, Team $team): object
@@ -182,7 +215,7 @@ test('members see the server canvas without server IPs and cannot edit it', func
         ->assertJsonPath('zones.0.ip', '203.0.113.20');
 });
 
-test('the server canvas never shows another team servers or resources', function () {
+test('the server canvas API never shows another team servers or resources, and a direct link switches to the server team', function () {
     $otherTeam = Team::factory()->create(['show_boarding' => false]);
     $outsider = User::factory()->create();
     $otherTeam->members()->attach($outsider->id, ['role' => 'owner']);
@@ -198,9 +231,11 @@ test('the server canvas never shows another team servers or resources', function
         ->assertOk();
     expect($all->json('zones'))->toBe([])->and($all->json('nodes'))->toBe([]);
 
+    // A direct link switches the session to the server team, because the user is a member of it (#12669).
     serverCanvasSession($this, $outsider, $otherTeam)
         ->get(route('server.canvas', ['server_uuid' => $this->web->uuid]))
-        ->assertNotFound();
+        ->assertOk();
+    expect(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
 });
 
 test('the canvas pages open for team members', function () {
@@ -383,15 +418,21 @@ test('server zones show host facts, the proxy and a usage endpoint only when met
 });
 
 test('the usage endpoint returns the latest Sentinel values and never another team server', function () {
-    $server = Mockery::mock($this->web)->makePartial();
-    $server->shouldReceive('prefetchMetrics')->once()->with(['cpu', 'memory', 'disk'], 1);
-    $server->shouldReceive('getCpuMetrics')->andReturn([[1, 10.0], [2, 12.34]]);
-    $server->shouldReceive('getMemoryMetrics')->andReturn([[2, 40.0]]);
-    $server->shouldReceive('getDiskMetrics')->andThrow(new RuntimeException('no disk data'));
+    serverCanvasMetricsServer($this);
+    $this->web->settings->forceFill(['is_metrics_enabled' => true, 'is_ssh_host_key_check_disabled' => true])->saveQuietly();
+    $at = fn (int $secondsAgo) => now()->subSeconds($secondsAgo)->getTimestampMs();
+    // Sentinel stores CPU and memory every 10 seconds, but disk only every 5 minutes (issue #12794).
+    fakeSentinelHistory([
+        'cpu' => [['time' => $at(20), 'percent' => 10.0], ['time' => $at(10), 'percent' => 12.34]],
+        'memory' => [['time' => $at(10), 'usedPercent' => 40.0]],
+        'disk' => [['time' => $at(240), 'mount' => '/', 'usedPercent' => 21.24], ['time' => $at(240), 'mount' => '/boot', 'usedPercent' => 80.0]],
+    ]);
 
-    expect(app(ServerCanvas::class)->usage($server))->toBe(['cpu' => 12.3, 'memory' => 40.0, 'disk' => null]);
+    serverCanvasSession($this, $this->admin, $this->team)->getJson("/canvas/api/servers/{$this->web->uuid}/canvas/usage")
+        ->assertOk()->assertExactJson(['cpu' => 12.3, 'memory' => 40.0, 'disk' => 21.2]);
 
     $this->web->settings->forceFill(['is_metrics_enabled' => false])->saveQuietly();
+    Cache::flush();
     serverCanvasSession($this, $this->admin, $this->team)->getJson("/canvas/api/servers/{$this->web->uuid}/canvas/usage")
         ->assertOk()->assertExactJson(['cpu' => null, 'memory' => null, 'disk' => null]);
 
@@ -399,6 +440,20 @@ test('the usage endpoint returns the latest Sentinel values and never another te
     $foreign = Server::factory()->create(['team_id' => $otherTeam->id]);
     serverCanvasSession($this, $this->admin, $this->team)->getJson("/canvas/api/servers/{$foreign->uuid}/canvas/usage")
         ->assertNotFound();
+});
+
+test('the usage endpoint hides CPU and memory samples older than a minute', function () {
+    serverCanvasMetricsServer($this);
+    $this->web->settings->forceFill(['is_metrics_enabled' => true, 'is_ssh_host_key_check_disabled' => true])->saveQuietly();
+    $at = fn (int $secondsAgo) => now()->subSeconds($secondsAgo)->getTimestampMs();
+    fakeSentinelHistory([
+        'cpu' => [['time' => $at(120), 'percent' => 12.0]],
+        'memory' => [['time' => $at(120), 'usedPercent' => 40.0]],
+        'disk' => [['time' => $at(1800), 'mount' => '/', 'usedPercent' => 21.0]],
+    ]);
+
+    serverCanvasSession($this, $this->admin, $this->team)->getJson("/canvas/api/servers/{$this->web->uuid}/canvas/usage")
+        ->assertOk()->assertExactJson(['cpu' => null, 'memory' => null, 'disk' => null]);
 });
 
 test('only admins may move the environment groups on the server canvas', function () {

@@ -157,7 +157,9 @@ test('markTransferred keeps the DNS records of the server resources as not owned
     Http::fake();
     $destination = StandaloneDocker::where('server_id', $this->server->id)->firstOrFail();
     $application = Application::factory()->create(['destination_id' => $destination->id, 'destination_type' => $destination->getMorphClass()]);
-    $otherApplication = Application::factory()->create();
+    $otherServer = Server::factory()->create(['team_id' => $this->team->id, 'private_key_id' => $this->privateKey->id, 'ip' => '10.77.0.12']);
+    $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
+    $otherApplication = Application::factory()->create(['destination_id' => $otherDestination->id, 'destination_type' => $otherDestination->getMorphClass()]);
     $token = IntegrationToken::factory()->for($this->team)->create(['provider' => 'cloudflare']);
     $zone = DnsProviderZone::factory()->create(['integration_token_id' => $token->id]);
     $onlyThisServer = ManagedDnsRecord::factory()->owned()->create(['dns_provider_zone_id' => $zone->id]);

@@ -97,7 +97,7 @@
           <span class={sep}></span>
           {#each USAGE as [key, label] (key)}
             {#if usage[key] !== null && usage[key] !== undefined}
-              <span class="shrink-0" title="{label} usage (last minute)">{label} <span class="font-medium tabular-nums {usageTone(usage[key])}">{Math.round(usage[key])}%</span></span>
+              <span class="shrink-0" title="{label} usage">{label} <span class="font-medium tabular-nums {usageTone(usage[key])}">{Math.round(usage[key])}%</span></span>
             {/if}
           {/each}
         {/if}

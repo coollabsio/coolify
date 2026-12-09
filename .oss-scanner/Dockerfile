@@ -22,7 +22,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     GIT_TERMINAL_PROMPT=0 \
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
-# Node 24 matches docker/production/Dockerfile. The extension installer is
+# Node 24 matches docker/production/Dockerfile. The full Pest suite needs more
+# than the default 128M memory_limit, so the CLI has no memory limit.
+# The extension installer is
 # pinned so the PHP package set does not drift with an unpinned download.
 ARG NODE_VERSION=24.22.1
 ARG PHP_EXTENSION_INSTALLER_VERSION=2.12.3
@@ -70,6 +72,7 @@ RUN set -eux; \
     npm --version; \
     composer --version; \
     git config --global --add safe.directory /src; \
+    echo 'memory_limit=-1' > "$PHP_INI_DIR/conf.d/zz-oss-scanner.ini"; \
     rm -rf /var/lib/apt/lists/*
 
 COPY . /src

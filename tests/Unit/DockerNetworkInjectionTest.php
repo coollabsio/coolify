@@ -39,7 +39,7 @@ it('connects the proxy to a new standalone destination network', function () {
     $model->network = 'test-network';
 
     expect($model->proxyConnectCommand())
-        ->toBe("docker network connect 'test-network' coolify-proxy >/dev/null 2>&1 || true");
+        ->toBe("docker network connect --gw-priority -1 'test-network' coolify-proxy >/dev/null 2>&1 || docker network connect 'test-network' coolify-proxy >/dev/null 2>&1 || true");
 });
 
 it('SwarmDocker rejects network names with shell metacharacters', function (string $network) {

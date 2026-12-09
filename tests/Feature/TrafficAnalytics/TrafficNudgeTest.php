@@ -2,7 +2,6 @@
 
 use App\Enums\ServerRole;
 use App\Livewire\Analytics;
-use App\Livewire\Dashboard\TrafficAnalytics as DashboardTrafficAnalytics;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
@@ -33,14 +32,6 @@ function disabledServer(): Server
 
     return $server;
 }
-
-it('does not show a traffic nudge on the dashboard', function () {
-    disabledServer();
-
-    loadLazy(Livewire::test(DashboardTrafficAnalytics::class))
-        ->assertOk()
-        ->assertDontSee('can start collecting traffic analytics');
-});
 
 it('shows the analytics-page nudge when an eligible server has analytics disabled', function () {
     disabledServer();

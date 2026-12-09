@@ -1,0 +1,329 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'resolve() {
+          path=$1
+          rest=
+          case $path in /*) ;; *) return 1 ;; esac
+          while [ ! -e "$path" ]; do
+              if [ -L "$path" ]; then return 1; fi
+              rest=/${path##*/}$rest
+              path=${path%/*}
+              [ -n "$path" ] || path=/
+          done
+          case "$rest/" in */./*|*/../*) return 1 ;; esac
+          path=$(readlink -f "$path") || return 1
+          printf "%s\n" "${path%/}$rest"
+      }
+      base=$(resolve "$1") || exit 1
+      target=$(resolve "$2") || exit 1
+      case $target in "$base"|"$base"/*) echo OK ;; *) echo NOK ;; esac' sh '/data/coolify/databases/goldenmariadb00000000001' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done' sh '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+  - via: batch
+    host: golden-server
+    script: |-
+      mkdir -p '/data/coolify/databases/goldenmariadb00000000001/ssl' > /dev/null 2>&1 || true
+      echo '<file /data/coolify/databases/goldenmariadb00000000001/ssl/server.crt>' | base64 -d | tee '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt' > /dev/null
+      chmod a+rx '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+      chmod -- '644' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'resolve() {
+          path=$1
+          rest=
+          case $path in /*) ;; *) return 1 ;; esac
+          while [ ! -e "$path" ]; do
+              if [ -L "$path" ]; then return 1; fi
+              rest=/${path##*/}$rest
+              path=${path%/*}
+              [ -n "$path" ] || path=/
+          done
+          case "$rest/" in */./*|*/../*) return 1 ;; esac
+          path=$(readlink -f "$path") || return 1
+          printf "%s\n" "${path%/}$rest"
+      }
+      base=$(resolve "$1") || exit 1
+      target=$(resolve "$2") || exit 1
+      case $target in "$base"|"$base"/*) echo OK ;; *) echo NOK ;; esac' sh '/data/coolify/databases/goldenmariadb00000000001' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done' sh '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      mkdir -p '/data/coolify/databases/goldenmariadb00000000001/ssl' > /dev/null 2>&1 || true
+      echo '<file /data/coolify/databases/goldenmariadb00000000001/ssl/server.key>' | base64 -d | tee '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key' > /dev/null
+      chmod a+rx '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+      chmod -- '600' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done' sh '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'resolve() {
+          path=$1
+          rest=
+          case $path in /*) ;; *) return 1 ;; esac
+          while [ ! -e "$path" ]; do
+              if [ -L "$path" ]; then return 1; fi
+              rest=/${path##*/}$rest
+              path=${path%/*}
+              [ -n "$path" ] || path=/
+          done
+          case "$rest/" in */./*|*/../*) return 1 ;; esac
+          path=$(readlink -f "$path") || return 1
+          printf "%s\n" "${path%/}$rest"
+      }
+      base=$(resolve "$1") || exit 1
+      target=$(resolve "$2") || exit 1
+      case $target in "$base"|"$base"/*) echo OK ;; *) echo NOK ;; esac' sh '/data/coolify/databases/goldenmariadb00000000001' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done' sh '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+  - via: batch
+    host: golden-server
+    script: |-
+      mkdir -p '/data/coolify/databases/goldenmariadb00000000001/ssl' > /dev/null 2>&1 || true
+      echo '<file /data/coolify/databases/goldenmariadb00000000001/ssl/server.crt>' | base64 -d | tee '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt' > /dev/null
+      chmod a+rx '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+      chmod -- '644' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'resolve() {
+          path=$1
+          rest=
+          case $path in /*) ;; *) return 1 ;; esac
+          while [ ! -e "$path" ]; do
+              if [ -L "$path" ]; then return 1; fi
+              rest=/${path##*/}$rest
+              path=${path%/*}
+              [ -n "$path" ] || path=/
+          done
+          case "$rest/" in */./*|*/../*) return 1 ;; esac
+          path=$(readlink -f "$path") || return 1
+          printf "%s\n" "${path%/}$rest"
+      }
+      base=$(resolve "$1") || exit 1
+      target=$(resolve "$2") || exit 1
+      case $target in "$base"|"$base"/*) echo OK ;; *) echo NOK ;; esac' sh '/data/coolify/databases/goldenmariadb00000000001' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      sh -c 'i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done' sh '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      mkdir -p '/data/coolify/databases/goldenmariadb00000000001/ssl' > /dev/null 2>&1 || true
+      echo '<file /data/coolify/databases/goldenmariadb00000000001/ssl/server.key>' | base64 -d | tee '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key' > /dev/null
+      chmod a+rx '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+      chmod -- '600' '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key'
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      echo 'Creating directories.'
+      mkdir -p /data/coolify/databases/goldenmariadb00000000001
+      echo 'Directories created successfully.'
+      echo 'Setting up SSL for this database.'
+      mkdir -p /data/coolify/databases/goldenmariadb00000000001/ssl
+      mkdir -p /data/coolify/ssl
+      chown 9999:root /data/coolify/ssl
+      chmod 700 /data/coolify/ssl
+      find /data/coolify/ssl -mindepth 1 -maxdepth 1 -name coolify-ca.crt -type d -exec rm -rf {} +
+      echo '<file /data/coolify/ssl/coolify-ca.crt>' | base64 -d | tee /data/coolify/ssl/coolify-ca.crt > /dev/null
+      chmod 644 /data/coolify/ssl/coolify-ca.crt
+      echo 'No SSL certificate found, generating new SSL certificate for this database.'
+      echo 'Writing 2 missing configuration files.'
+      echo '<file /data/coolify/databases/goldenmariadb00000000001/docker-compose.yml>' | base64 -d | tee /data/coolify/databases/goldenmariadb00000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldenmariadb00000000001/README.md>' | tee /data/coolify/databases/goldenmariadb00000000001/README.md > /dev/null
+      echo 'Pulling mariadb:11 image.'
+      docker compose -f /data/coolify/databases/goldenmariadb00000000001/docker-compose.yml pull
+      docker compose -f /data/coolify/databases/goldenmariadb00000000001/docker-compose.yml run --rm --no-deps --user root --entrypoint chown goldenmariadb00000000001 mysql:mysql /etc/mysql/certs/server.key /etc/mysql/certs/server.crt < /dev/null
+      docker stop --time=30 goldenmariadb00000000001 2>/dev/null || true
+      docker rm -f goldenmariadb00000000001 2>/dev/null || true
+      docker compose -f /data/coolify/databases/goldenmariadb00000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "docker container inspect 'goldenmariadb00000000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldenmariadb00000000001/README.md': |
+    Resource name: golden-mariadb
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldenmariadb00000000001/docker-compose.yml': |
+    services:
+        goldenmariadb00000000001:
+            image: 'mariadb:11'
+            container_name: goldenmariadb00000000001
+            environment:
+                - MARIADB_ROOT_PASSWORD=fixture-root-password
+                - MARIADB_DATABASE=golden
+                - MARIADB_USER=golden
+                - MARIADB_PASSWORD=fixture-mariadb-password
+                - COOLIFY_RESOURCE_UUID=goldenmariadb00000000001
+                - COOLIFY_CONTAINER_NAME=goldenmariadb00000000001
+                - COOLIFY_APP_NAME=golden-mariadb
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldenmariadb00000000001
+                - coolify.resourceName=golden-mariadb
+                - coolify.serviceName=golden-mariadb
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-mariadb
+            healthcheck:
+                test:
+                    - CMD
+                    - healthcheck.sh
+                    - '--connect'
+                    - '--innodb_initialized'
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'mariadb-data-goldenmariadb00000000001:/var/lib/mysql'
+                - '/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt:/etc/mysql/certs/server.crt'
+                - '/data/coolify/databases/goldenmariadb00000000001/ssl/server.key:/etc/mysql/certs/server.key'
+                -
+                    type: bind
+                    source: /data/coolify/ssl/coolify-ca.crt
+                    target: /etc/mysql/certs/coolify-ca.crt
+                    read_only: true
+            command:
+                - mariadbd
+                - '--ssl-cert=/etc/mysql/certs/server.crt'
+                - '--ssl-key=/etc/mysql/certs/server.key'
+                - '--ssl-ca=/etc/mysql/certs/coolify-ca.crt'
+                - '--require-secure-transport=1'
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        mariadb-data-goldenmariadb00000000001:
+            name: mariadb-data-goldenmariadb00000000001
+            external: false
+  'golden-server:/data/coolify/databases/goldenmariadb00000000001/ssl/server.crt': |
+    <pem:CERTIFICATE:1>
+  'golden-server:/data/coolify/databases/goldenmariadb00000000001/ssl/server.key': |
+    <pem:PRIVATE_KEY:1>
+  'golden-server:/data/coolify/ssl/coolify-ca.crt': |
+    <pem:CERTIFICATE:2>
+http: []
+error: null

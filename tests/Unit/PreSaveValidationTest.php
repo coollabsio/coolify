@@ -321,3 +321,24 @@ test('validateDockerComposeForInjection accepts network names that mix variables
     'variable with default inside text' => ['app-${APP_ENV:-prod}-net'],
     'bare variable' => ['$PREFIX.edge'],
 ]);
+
+test('validateDockerComposeForInjection names the service of a rejected volume', function (string $volume) {
+    $compose = <<<YAML
+services:
+  web:
+    image: nginx:latest
+    volumes:
+      - data:/data
+  updater:
+    image: nginx:latest
+    volumes:
+      - {$volume}
+YAML;
+
+    expect(fn () => validateDockerComposeForInjection($compose))
+        ->toThrow(Exception::class, 'Service updater: Invalid Docker volume definition');
+})->with([
+    'variable in the container path' => ['"${REPO_DIR:-${PWD}}:${REPO_DIR:-${PWD}}"'],
+    'variable in the container path (array syntax)' => ['{ type: bind, source: /srv/repo, target: "${REPO_DIR:-/repo}" }'],
+    'shell metacharacter in the host path' => ["'/tmp/a;b:/app'"],
+]);

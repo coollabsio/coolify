@@ -5,6 +5,7 @@ namespace App\Livewire\Fleet;
 use App\Livewire\Concerns\BuildsMetricsChartPayload;
 use App\Models\Application;
 use App\Models\Server;
+use App\Models\ServerSetting;
 use App\Models\Service;
 use App\Models\ServiceDatabase;
 use App\Services\FleetMetricsAggregator;
@@ -145,7 +146,8 @@ class Metrics extends Component
                 try {
                     $server->settings->is_metrics_enabled = true;
                     // Saved quietly: Sentinel is started below, so the settings hook must not start it a second time.
-                    $server->settings->saveQuietly();
+                    // In an open transaction, a savepoint keeps a failed write from stopping the other servers on PostgreSQL.
+                    ServerSetting::query()->withSavepointIfNeeded(fn () => $server->settings->saveQuietly());
                     auditLog('ui.server.sentinel.updated', [
                         'team_id' => $server->team_id,
                         'server_uuid' => $server->uuid,

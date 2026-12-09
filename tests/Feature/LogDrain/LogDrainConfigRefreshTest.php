@@ -154,7 +154,7 @@ it('pulls the new image before it removes the running log drain', function () {
 });
 
 it('keeps the running log drain when the custom config is not allowed', function () {
-    $this->server->settings->update([
+    $this->server->settings->refresh()->update([
         'logdrain_type' => LogDrainType::Custom,
         'logdrain_config' => ['custom' => ['config' => "[OUTPUT]\n    Name exec\n"]],
     ]);

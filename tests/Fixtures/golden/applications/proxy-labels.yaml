@@ -1,0 +1,33 @@
+# The proxy labels of an application with two domains (one with a path and a port) and a www redirect.
+# Base: Traefik with exact labels on (only the labels of the proxy that the server runs).
+# Traefik with exact labels off is in every other case of this area.
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server:
+  uuid: goldenserver000000000001
+  name: golden-server
+  ip: 10.0.0.1
+  user: root
+  proxy: TRAEFIK
+  settings: { generate_exact_labels: true }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldenlabels000000000001
+  name: golden-labels
+  build_pack: dockerimage
+  docker_registry_image_name: nginx
+  docker_registry_image_tag: alpine
+  ports_exposes: '80'
+  domains: 'https://labels.example.com,http://api.example.com:8080/v1'
+  redirect: www
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+variants:
+  caddy-exact:
+    server: { proxy: CADDY }
+  caddy:
+    server: { proxy: CADDY, settings: { generate_exact_labels: false } }

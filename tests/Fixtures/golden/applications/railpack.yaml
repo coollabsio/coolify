@@ -1,0 +1,29 @@
+# Deploy an application that Railpack builds from a public Git repository.
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldenrailpack0000000001
+  name: golden-railpack
+  build_pack: railpack
+  git_repository: 'https://github.com/coollabsio/coolify-examples'
+  git_branch: main
+  base_directory: /nodejs
+  ports_exposes: '3000'
+  domains: 'https://railpack.example.com'
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+variants:
+  non-root:
+    server: { user: ubuntu }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /home/ubuntu }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }

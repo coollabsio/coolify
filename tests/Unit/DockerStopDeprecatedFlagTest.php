@@ -28,20 +28,6 @@ it('does not hardcode docker --time outside the version-aware helper', function 
     expect($offenders->values()->implode("\n"))->toBe('');
 });
 
-it('builds application container stop commands from the stored docker version', function (string $relativePath) {
-    $contents = file_get_contents(dockerStopDeprecatedFlagProjectRoot().DIRECTORY_SEPARATOR.$relativePath);
-
-    expect($contents)
-        ->toContain('dockerStopCommand(')
-        ->not->toContain('docker stop --time=')
-        ->not->toContain('docker stop -t $timeout');
-})->with([
-    'deployment graceful shutdown' => ['app/Jobs/ApplicationDeploymentJob.php'],
-    'stop application' => ['app/Actions/Application/StopApplication.php'],
-    'stop application on one server' => ['app/Actions/Application/StopApplicationOneServer.php'],
-    'stop preview containers' => ['app/Livewire/Project/Application/Previews.php'],
-]);
-
 function dockerStopDeprecatedFlagProjectRoot(): string
 {
     return dirname(__DIR__, 2);

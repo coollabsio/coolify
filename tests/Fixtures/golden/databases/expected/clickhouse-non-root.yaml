@@ -1,0 +1,89 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: "sudo docker inspect --format '{{range .Mounts}}{{if eq .Destination \"/var/lib/clickhouse\"}}{{.Type}} {{.Name}}{{end}}{{end}}' 'goldenclickhouse00000001' 2>/dev/null || sudo true"
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      sudo mkdir -p /data/coolify/databases/goldenclickhouse00000001 && sudo find /data/coolify/databases/goldenclickhouse00000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldenclickhouse00000001
+      echo '<file /data/coolify/databases/goldenclickhouse00000001/docker-compose.yml>' | sudo base64 -d | sudo tee /data/coolify/databases/goldenclickhouse00000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldenclickhouse00000001/README.md>' | sudo tee /data/coolify/databases/goldenclickhouse00000001/README.md > /dev/null
+      echo 'Pulling clickhouse/clickhouse-server:25.8 image.'
+      sudo DOCKER_CONTEXT=default DOCKER_CONFIG="$(sudo find "$HOME/.docker/config.json" -maxdepth 0 -exec dirname {} \; 2>/dev/null)" docker compose -f /data/coolify/databases/goldenclickhouse00000001/docker-compose.yml pull
+      sudo docker stop --time=30 goldenclickhouse00000001 2>/dev/null || sudo true
+      sudo docker rm -f goldenclickhouse00000001 2>/dev/null || sudo true
+      sudo docker compose -f /data/coolify/databases/goldenclickhouse00000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "sudo docker container inspect 'goldenclickhouse00000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldenclickhouse00000001/README.md': |
+    Resource name: golden-clickhouse
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldenclickhouse00000001/docker-compose.yml': |
+    services:
+        goldenclickhouse00000001:
+            image: 'clickhouse/clickhouse-server:25.8'
+            container_name: goldenclickhouse00000001
+            environment:
+                - CLICKHOUSE_USER=default
+                - CLICKHOUSE_PASSWORD=fixture-clickhouse-password
+                - CLICKHOUSE_DB=default
+                - COOLIFY_RESOURCE_UUID=goldenclickhouse00000001
+                - COOLIFY_CONTAINER_NAME=goldenclickhouse00000001
+                - COOLIFY_APP_NAME=golden-clickhouse
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            ulimits:
+                nofile:
+                    soft: 262144
+                    hard: 262144
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldenclickhouse00000001
+                - coolify.resourceName=golden-clickhouse
+                - coolify.serviceName=golden-clickhouse
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-clickhouse
+            healthcheck:
+                test:
+                    - CMD
+                    - clickhouse-client
+                    - '--user'
+                    - default
+                    - '--password'
+                    - fixture-clickhouse-password
+                    - '--query'
+                    - 'SELECT 1'
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'clickhouse-data-goldenclickhouse00000001:/var/lib/clickhouse'
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        clickhouse-data-goldenclickhouse00000001:
+            name: clickhouse-data-goldenclickhouse00000001
+            external: false
+http: []
+error: null

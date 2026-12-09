@@ -14,7 +14,11 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\DatabaseImport\UploadByteQuota;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
@@ -218,3 +222,20 @@ test('restricts database import output to authorized sensitive readers', functio
     'member legacy sensitive token' => ['member', ['read', 'read:sensitive'], false, 403, false],
     'member sensitive without ability middleware' => ['member', ['read', 'read:sensitive'], true, 200, false],
 ]);
+
+test('refuses API import upload chunks when the received bytes pass the user quota', function () {
+    Storage::fake('local');
+    $database = StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $this->environment->id, 'destination_id' => $this->destination->id, 'destination_type' => $this->destination->getMorphClass()]);
+    RateLimiter::clear(UploadByteQuota::key($this->user->id));
+    RateLimiter::increment(UploadByteQuota::key($this->user->id), 3600, UploadByteQuota::BYTES_PER_HOUR - 100);
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => (string) Str::uuid(),
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
+        'dzchunkindex' => 0,
+        'dztotalchunkcount' => 1000000,
+        'dzTotalFilesize' => 1,
+    ], ['Accept' => 'application/json'])->assertStatus(429);
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty();
+});

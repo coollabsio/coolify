@@ -19,6 +19,7 @@ beforeEach(function () {
     if (! InstanceSettings::query()->whereKey(0)->exists()) {
         $settings = new InstanceSettings;
         $settings->id = 0;
+        $settings->is_api_enabled = true;
         $settings->save();
     }
     Once::flush();

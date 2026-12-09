@@ -18,6 +18,9 @@
     empty-lists:
       exclude_from_status: false
       ports: ''
+    extended:
+      exclude_from_status: false
+      ports: ''
     gateway:
       fqdn: 'http://gateway-referenceservice00000001.10.0.0.1.sslip.io'
       exclude_from_status: false
@@ -42,6 +45,9 @@
       ports: ''
     sidecar:
       exclude_from_status: true
+      ports: ''
+    slow-stop:
+      exclude_from_status: false
       ports: ''
     web:
       fqdn: 'http://web-referenceservice00000001.10.0.0.1.sslip.io'
@@ -228,6 +234,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -285,6 +293,7 @@
           - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
       api:
@@ -321,6 +330,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         ports:
           - '3000:3000'
           -
@@ -372,6 +383,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=http://api-referenceservice00000001.10.0.0.1.sslip.io'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -402,6 +414,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -431,6 +445,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=http://my_app-referenceservice00000001.10.0.0.1.sslip.io'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -461,6 +476,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -490,6 +507,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=http://www-referenceservice00000001.10.0.0.1.sslip.io'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -520,6 +538,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -549,6 +569,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=http://blog-referenceservice00000001.10.0.0.1.sslip.io'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -579,6 +600,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -608,6 +631,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=http://gateway-referenceservice00000001.10.0.0.1.sslip.io'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -638,6 +662,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -667,6 +693,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=http://gateway-referenceservice00000001.10.0.0.1.sslip.io'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -772,6 +799,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -788,6 +817,7 @@
           - 'coolify.service.subUuid=<uuid:worker>'
           - coolify.service.subType=application
           - coolify.service.subName=worker
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -818,6 +848,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -834,6 +866,7 @@
           - 'coolify.service.subUuid=<uuid:scheduler>'
           - coolify.service.subType=application
           - coolify.service.subName=scheduler
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -865,6 +898,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -892,6 +927,7 @@
           - 'coolify.service.subUuid=<uuid:db>'
           - coolify.service.subType=database
           - coolify.service.subName=db
+        stop_grace_period: 30s
         env_file:
           - .coolify.db.env
       cache:
@@ -916,6 +952,7 @@
           - 'coolify.service.subUuid=<uuid:cache>'
           - coolify.service.subType=database
           - coolify.service.subName=cache
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: cache-referenceservice00000001
@@ -937,6 +974,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.cache.env
       sidecar:
@@ -960,6 +999,7 @@
           - 'coolify.service.subUuid=<uuid:sidecar>'
           - coolify.service.subType=application
           - coolify.service.subName=sidecar
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: sidecar-referenceservice00000001
@@ -981,6 +1021,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.sidecar.env
       empty-lists:
@@ -1001,6 +1043,7 @@
           - 'coolify.service.subUuid=<uuid:empty-lists>'
           - coolify.service.subType=application
           - coolify.service.subName=empty-lists
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         environment:
@@ -1024,6 +1067,98 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .env
+      slow-stop:
+        image: 'nginx:alpine'
+        stop_grace_period: 2m
+        container_name: slow-stop-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=slow-stop-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=slow-stop
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:slow-stop>'
+          - coolify.service.subType=application
+          - coolify.service.subName=slow-stop
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: slow-stop-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .env
+      extended:
+        extends:
+          service: slow-stop
+        container_name: extended-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=extended-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=extended
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:extended>'
+          - coolify.service.subType=application
+          - coolify.service.subName=extended
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: extended-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.empty-lists.env
     volumes:
@@ -1076,6 +1211,9 @@
     empty-lists:
       exclude_from_status: false
       ports: ''
+    extended:
+      exclude_from_status: false
+      ports: ''
     gateway:
       fqdn: 'https://gateway.example.com'
       exclude_from_status: false
@@ -1100,6 +1238,9 @@
       ports: ''
     sidecar:
       exclude_from_status: true
+      ports: ''
+    slow-stop:
+      exclude_from_status: false
       ports: ''
     web:
       fqdn: 'https://web.example.com'
@@ -1286,6 +1427,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -1343,6 +1486,7 @@
           - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
       api:
@@ -1379,6 +1523,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         ports:
           - '3000:3000'
           -
@@ -1430,6 +1576,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://api.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1460,6 +1607,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1489,6 +1638,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://my_app.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1519,6 +1669,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1548,6 +1700,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://www.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1578,6 +1731,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1607,6 +1762,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://blog.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1637,6 +1793,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1666,6 +1824,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://gateway.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1696,6 +1855,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1725,6 +1886,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://gateway.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1830,6 +1992,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1846,6 +2010,7 @@
           - 'coolify.service.subUuid=<uuid:worker>'
           - coolify.service.subType=application
           - coolify.service.subName=worker
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1876,6 +2041,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1892,6 +2059,7 @@
           - 'coolify.service.subUuid=<uuid:scheduler>'
           - coolify.service.subType=application
           - coolify.service.subName=scheduler
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1923,6 +2091,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -1950,6 +2120,7 @@
           - 'coolify.service.subUuid=<uuid:db>'
           - coolify.service.subType=database
           - coolify.service.subName=db
+        stop_grace_period: 30s
         env_file:
           - .coolify.db.env
       cache:
@@ -1974,6 +2145,7 @@
           - 'coolify.service.subUuid=<uuid:cache>'
           - coolify.service.subType=database
           - coolify.service.subName=cache
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: cache-referenceservice00000001
@@ -1995,6 +2167,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.cache.env
       sidecar:
@@ -2018,6 +2192,7 @@
           - 'coolify.service.subUuid=<uuid:sidecar>'
           - coolify.service.subType=application
           - coolify.service.subName=sidecar
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: sidecar-referenceservice00000001
@@ -2039,6 +2214,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.sidecar.env
       empty-lists:
@@ -2059,6 +2236,7 @@
           - 'coolify.service.subUuid=<uuid:empty-lists>'
           - coolify.service.subType=application
           - coolify.service.subName=empty-lists
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         environment:
@@ -2082,6 +2260,98 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .env
+      slow-stop:
+        image: 'nginx:alpine'
+        stop_grace_period: 2m
+        container_name: slow-stop-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=slow-stop-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=slow-stop
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:slow-stop>'
+          - coolify.service.subType=application
+          - coolify.service.subName=slow-stop
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: slow-stop-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .env
+      extended:
+        extends:
+          service: slow-stop
+        container_name: extended-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=extended-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=extended
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:extended>'
+          - coolify.service.subType=application
+          - coolify.service.subName=extended
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: extended-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.empty-lists.env
     volumes:
@@ -2135,6 +2405,10 @@
       fqdn: 'https://empty-lists-extra.example.com'
       exclude_from_status: false
       ports: ''
+    extended:
+      fqdn: 'https://extended-extra.example.com'
+      exclude_from_status: false
+      ports: ''
     gateway:
       fqdn: 'https://gateway.example.com'
       exclude_from_status: false
@@ -2161,6 +2435,10 @@
     sidecar:
       fqdn: 'https://sidecar-extra.example.com'
       exclude_from_status: true
+      ports: ''
+    slow-stop:
+      fqdn: 'https://slow-stop-extra.example.com'
+      exclude_from_status: false
       ports: ''
     web:
       fqdn: 'https://web.example.com'
@@ -2348,6 +2626,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -2405,6 +2685,7 @@
           - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
       api:
@@ -2441,6 +2722,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         ports:
           - '3000:3000'
           -
@@ -2492,6 +2775,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://api.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2522,6 +2806,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2551,6 +2837,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://my_app.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2581,6 +2868,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2610,6 +2899,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://www.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2640,6 +2930,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2669,6 +2961,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://blog.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2699,6 +2992,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2728,6 +3023,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://gateway.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2758,6 +3054,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2787,6 +3085,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://gateway.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2894,6 +3193,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2923,6 +3224,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://worker-extra.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2955,6 +3257,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2984,6 +3288,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://scheduler-extra.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -3015,6 +3320,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -3042,6 +3349,7 @@
           - 'coolify.service.subUuid=<uuid:db>'
           - coolify.service.subType=database
           - coolify.service.subName=db
+        stop_grace_period: 30s
         env_file:
           - .coolify.db.env
       cache:
@@ -3066,6 +3374,7 @@
           - 'coolify.service.subUuid=<uuid:cache>'
           - coolify.service.subType=database
           - coolify.service.subName=cache
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: cache-referenceservice00000001
@@ -3087,6 +3396,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.cache.env
       sidecar:
@@ -3123,6 +3434,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://sidecar-extra.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: sidecar-referenceservice00000001
@@ -3146,6 +3458,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.sidecar.env
       empty-lists:
@@ -3179,6 +3493,7 @@
           - 'caddy_0.try_files={path} /index.html /index.php'
           - 'caddy_0=https://empty-lists-extra.example.com'
           - caddy_ingress_network=referenceservice00000001
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         environment:
@@ -3204,6 +3519,128 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .env
+      slow-stop:
+        image: 'nginx:alpine'
+        stop_grace_period: 2m
+        container_name: slow-stop-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=slow-stop-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=slow-stop
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:slow-stop>'
+          - coolify.service.subType=application
+          - coolify.service.subName=slow-stop
+          - 'caddy_0.encode=zstd gzip'
+          - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
+          - 'caddy_0.handle_path.0_reverse_proxy={{upstreams}}'
+          - 'caddy_0.handle_path=/*'
+          - caddy_0.header=-Server
+          - caddy_0.log.format=json
+          - caddy_0.log.output.roll_keep=5
+          - caddy_0.log.output.roll_keep_for=168h
+          - caddy_0.log.output.roll_size=20MiB
+          - 'caddy_0.log.output=file /traffic/access.log'
+          - 'caddy_0.try_files={path} /index.html /index.php'
+          - 'caddy_0=https://slow-stop-extra.example.com'
+          - caddy_ingress_network=referenceservice00000001
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: slow-stop-referenceservice00000001
+          COOLIFY_FQDN: slow-stop-extra.example.com
+          COOLIFY_URL: 'https://slow-stop-extra.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .env
+      extended:
+        extends:
+          service: slow-stop
+        container_name: extended-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=extended-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=extended
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:extended>'
+          - coolify.service.subType=application
+          - coolify.service.subName=extended
+          - 'caddy_0.encode=zstd gzip'
+          - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
+          - 'caddy_0.handle_path.0_reverse_proxy={{upstreams}}'
+          - 'caddy_0.handle_path=/*'
+          - caddy_0.header=-Server
+          - caddy_0.log.format=json
+          - caddy_0.log.output.roll_keep=5
+          - caddy_0.log.output.roll_keep_for=168h
+          - caddy_0.log.output.roll_size=20MiB
+          - 'caddy_0.log.output=file /traffic/access.log'
+          - 'caddy_0.try_files={path} /index.html /index.php'
+          - 'caddy_0=https://extended-extra.example.com'
+          - caddy_ingress_network=referenceservice00000001
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: extended-referenceservice00000001
+          COOLIFY_FQDN: extended-extra.example.com
+          COOLIFY_URL: 'https://extended-extra.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.empty-lists.env
     volumes:

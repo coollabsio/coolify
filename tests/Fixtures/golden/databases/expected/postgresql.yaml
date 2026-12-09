@@ -1,0 +1,92 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      echo 'Creating directories.'
+      mkdir -p /data/coolify/databases/goldenpostgres0000000001
+      mkdir -p /data/coolify/databases/goldenpostgres0000000001/docker-entrypoint-initdb.d/
+      echo 'Directories created successfully.'
+      rm -rf /data/coolify/databases/goldenpostgres0000000001/ssl
+      find /data/coolify/databases/goldenpostgres0000000001/docker-entrypoint-initdb.d -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+      rm -f /data/coolify/databases/goldenpostgres0000000001/custom-postgres.conf
+      echo '<file /data/coolify/databases/goldenpostgres0000000001/docker-compose.yml>' | base64 -d | tee /data/coolify/databases/goldenpostgres0000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldenpostgres0000000001/README.md>' | tee /data/coolify/databases/goldenpostgres0000000001/README.md > /dev/null
+      echo 'Pulling postgres:18-alpine image.'
+      docker compose -f /data/coolify/databases/goldenpostgres0000000001/docker-compose.yml pull
+      docker stop --time=30 goldenpostgres0000000001 2>/dev/null || true
+      docker rm -f goldenpostgres0000000001 2>/dev/null || true
+      docker compose -f /data/coolify/databases/goldenpostgres0000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "docker container inspect 'goldenpostgres0000000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldenpostgres0000000001/README.md': |
+    Resource name: golden-postgres
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldenpostgres0000000001/docker-compose.yml': |
+    services:
+        goldenpostgres0000000001:
+            image: 'postgres:18-alpine'
+            container_name: goldenpostgres0000000001
+            environment:
+                - POSTGRES_USER=postgres
+                - PGUSER=postgres
+                - POSTGRES_PASSWORD=fixture-postgres-password
+                - PGPASSWORD=fixture-postgres-password
+                - POSTGRES_DB=postgres
+                - COOLIFY_RESOURCE_UUID=goldenpostgres0000000001
+                - COOLIFY_CONTAINER_NAME=goldenpostgres0000000001
+                - COOLIFY_APP_NAME=golden-postgres
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldenpostgres0000000001
+                - coolify.resourceName=golden-postgres
+                - coolify.serviceName=golden-postgres
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-postgresql
+            healthcheck:
+                test:
+                    - CMD
+                    - psql
+                    - '-U'
+                    - postgres
+                    - '-d'
+                    - postgres
+                    - '-c'
+                    - 'SELECT 1'
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: 512m
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            ports:
+                - '5433:5432'
+            volumes:
+                - 'postgres-data-goldenpostgres0000000001:/var/lib/postgresql'
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        postgres-data-goldenpostgres0000000001:
+            name: postgres-data-goldenpostgres0000000001
+            external: false
+http: []
+error: null

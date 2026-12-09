@@ -543,6 +543,15 @@ describe('states', function () {
             ->assertSee('Turn on');
     });
 
+    it('shows a server name with an apostrophe once escaped in the off state', function () {
+        $this->server->forceFill(['name' => "O'Brien's server"])->saveQuietly();
+        $this->server->settings->forceFill(['is_image_scan_enabled' => false])->saveQuietly();
+
+        vulnerabilitiesPage($this->admin, $this->application)
+            ->assertSee("Image scanning is off for O'Brien's server.")
+            ->assertDontSee('&amp;#039;', false);
+    });
+
     it('asks members to ask an admin when scanning is off', function () {
         $this->server->settings->forceFill(['is_image_scan_enabled' => false])->saveQuietly();
 

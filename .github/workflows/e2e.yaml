@@ -1,0 +1,168 @@
+name: E2E
+
+# Black-box API and UI tests (e2e/) against the image of the pull request, installed with scripts/install.sh
+# on a fresh runner. The localhost server of that install is the runner itself (SSH and Docker).
+# Non-blocking for now: the job does not fail the pull request until it is stable.
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: 'Tag of ghcr.io/coollabsio/coolify to test, for example pr-1234 or 4.5.0'
+        required: true
+
+permissions: {}
+
+cache-mode: none
+
+concurrency:
+  group: e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  e2e:
+    name: Black-box tests (shard ${{ matrix.shard }})
+    # The image of a pull request is published only for branches of this repository (pull-request.yaml).
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
+    continue-on-error: true
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each shard installs its own instance, because the setup sweep owns the e2e- data of an instance.
+        shard: [1]
+    env:
+      IMAGE_TAG: ${{ inputs.image-tag || format('pr-{0}', github.event.pull_request.number) }}
+      BASE_URL: http://localhost:8000
+      ROOT_USER_EMAIL: e2e-root@example.com
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for the image of this commit
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          REVISION: ${{ github.sha }}
+        run: |
+          image="ghcr.io/coollabsio/coolify:$IMAGE_TAG"
+          for attempt in $(seq 1 90); do
+            found="$(docker buildx imagetools inspect --raw "$image" 2>/dev/null \
+              | jq -r '.annotations["org.opencontainers.image.revision"] // empty' || true)"
+            if [ "$found" = "$REVISION" ]; then
+              echo "$image is built from $REVISION"
+              exit 0
+            fi
+            echo "Waiting for $image of $REVISION (found: ${found:-none}, attempt $attempt)"
+            sleep 30
+          done
+          echo "::error::$image of $REVISION was not published in 45 minutes"
+          exit 1
+
+      - name: Install Coolify with the install script
+        run: |
+          # A new random value for each run. The root user seeder needs upper and lower case, a digit, and a symbol.
+          generated="$(openssl rand -hex 12)Q$(openssl rand -hex 12 | tr 'a-f' 'A-F')z_9"
+          echo "::add-mask::$generated"
+          echo "ROOT_USER_PASSWORD=$generated" >> "$GITHUB_ENV"
+          # All tokens of the suite belong to the root user, and the API allows API_RATE_LIMIT (default 200)
+          # requests per minute for each user. The suite sends about 300 requests in its first minute, so raise
+          # the limit for this instance only. The installer keeps the values of an existing .env.
+          sudo mkdir -p /data/coolify/source
+          echo 'API_RATE_LIMIT=1000' | sudo tee /data/coolify/source/.env > /dev/null
+          sudo env ROOT_USERNAME=e2e-root ROOT_USER_EMAIL="$ROOT_USER_EMAIL" ROOT_USER_PASSWORD="$generated" \
+            REGISTRY_URL=ghcr.io AUTOUPDATE=false bash scripts/install.sh "$IMAGE_TAG"
+
+      - name: Wait for the instance
+        run: |
+          # The health check can answer before the configuration is ready, so the rate limit check retries too.
+          output='/api/health did not answer'
+          for attempt in $(seq 1 60); do
+            if curl -fsS "$BASE_URL/api/health"; then
+              output=$(sudo docker exec coolify php artisan config:show api.rate_limit 2>&1) || true
+              if [ "$(awk '$1 == "api.rate_limit" { print $NF }' <<<"$output")" = 1000 ]; then
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "::error::The instance is not ready, or API_RATE_LIMIT is not 1000"
+          echo "$output"
+          sudo docker ps -a
+          exit 1
+
+      - name: Start an SSH target for the server journeys
+        # A Docker-in-Docker container with sshd on the network of the instance, with its own Docker daemon.
+        # The tests add it as a server; it does not share the proxy or Sentinel of the localhost server.
+        run: bash e2e/ssh-target.sh start coolify >> "$GITHUB_ENV"
+
+      - name: Install the test dependencies
+        working-directory: e2e
+        run: |
+          node --version
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run the tests
+        working-directory: e2e
+        env:
+          CI: 'true'
+        run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Show the Coolify logs
+        if: ${{ failure() }}
+        run: |
+          sudo docker ps -a
+          sudo docker logs --tail 300 coolify || true
+          sudo tail -n 100 /data/coolify/source/upgrade-*.log || true
+
+      - name: Upload the blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: e2e/blob-report
+          retention-days: 7
+
+  report:
+    name: Merge the reports
+    needs: e2e
+    if: ${{ !cancelled() && needs.e2e.result != 'skipped' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the blob reports
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: blob-report-*
+          path: e2e/all-blob-reports
+          merge-multiple: true
+
+      - name: Merge into one HTML report
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - name: Upload the HTML report
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: e2e-report
+          path: e2e/playwright-report
+          retention-days: 14
