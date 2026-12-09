@@ -3,12 +3,14 @@
 namespace App\Jobs;
 
 use App\Actions\Shared\DeleteScheduledVolumeBackup;
+use App\Models\Application;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledTask;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Server;
 use App\Models\ServerSetting;
+use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -17,6 +19,7 @@ use Cron\CronExpression;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,6 +46,31 @@ class ScheduledJobManager implements ShouldQueue
      * Bounds the volume backup recovery jobs dispatched in one scheduler run.
      */
     private const VOLUME_BACKUP_RECOVERY_MAX_DISPATCHES = 100;
+
+    /**
+     * The columns the dispatcher reads of a schedule and of its resource. The other columns hold content of
+     * any size (command, Dockerfile, Compose file, labels, database configuration), and one chunk of full
+     * rows can exceed the memory limit. Add a column here before the dispatcher reads it.
+     * Queued jobs load the full models again.
+     */
+    private const SCHEDULED_TASK_COLUMNS = ['id', 'name', 'frequency', 'application_id', 'service_id'];
+
+    private const SCHEDULED_BACKUP_COLUMNS = ['id', 'frequency', 'database_id', 'database_type', 'team_id'];
+
+    private const VOLUME_COLUMNS = ['id', 'resource_id', 'resource_type'];
+
+    private const APPLICATION_COLUMNS = ['id', 'status', 'destination_id', 'destination_type'];
+
+    private const STANDALONE_DATABASE_COLUMNS = ['id', 'destination_id', 'destination_type'];
+
+    private const SERVICE_RESOURCE_MODELS = [ServiceApplication::class, ServiceDatabase::class];
+
+    private const SERVICE_RESOURCE_COLUMNS = ['id', 'service_id'];
+
+    /**
+     * Service::getStatusAttribute() reads the uuid.
+     */
+    private const SERVICE_COLUMNS = ['id', 'uuid', 'server_id', 'destination_id', 'destination_type'];
 
     /**
      * The cleanup of a storage backup schedule without a volume or directory is dispatched at most once in this interval.
@@ -306,27 +334,47 @@ class ScheduledJobManager implements ShouldQueue
      */
     private function scheduledBackupQuery(?int $lastBackupId): Builder
     {
-        return ScheduledDatabaseBackup::with([
-            'team.subscription',
-            'database' => fn (MorphTo $morphTo) => $morphTo->morphWith([
-                ServiceDatabase::class => ['service.destination.server.settings', 'service.destination.server.team.subscription'],
-                ...array_fill_keys(STANDALONE_DATABASE_MODELS, ['destination.server.settings', 'destination.server.team.subscription']),
-            ]),
-        ])
+        return ScheduledDatabaseBackup::select(self::SCHEDULED_BACKUP_COLUMNS)
+            ->with([
+                'team.subscription',
+                'database' => fn (MorphTo $morphTo) => $this->selectResourceColumns($morphTo)->morphWith([
+                    ServiceDatabase::class => [
+                        'service' => fn (BelongsTo $query) => $query->select(self::SERVICE_COLUMNS),
+                        'service.destination.server.settings',
+                        'service.destination.server.team.subscription',
+                    ],
+                    ...array_fill_keys(STANDALONE_DATABASE_MODELS, ['destination.server.settings', 'destination.server.team.subscription']),
+                ]),
+            ])
             ->where('enabled', true)
             ->when($lastBackupId !== null, fn (Builder $query) => $query->where('id', '>', $lastBackupId))
             ->orderBy('id')
             ->limit(self::CHUNK_SIZE);
     }
 
+    /**
+     * Select the columns the dispatcher reads of a database or of the resource of a volume.
+     */
+    private function selectResourceColumns(MorphTo $morphTo): MorphTo
+    {
+        return $morphTo->constrain([
+            Application::class => fn (Builder $query) => $query->select(self::APPLICATION_COLUMNS),
+            ...array_fill_keys(STANDALONE_DATABASE_MODELS, fn (Builder $query) => $query->select(self::STANDALONE_DATABASE_COLUMNS)),
+            ...array_fill_keys(self::SERVICE_RESOURCE_MODELS, fn (Builder $query) => $query->select(self::SERVICE_RESOURCE_COLUMNS)),
+        ]);
+    }
+
     private function scheduledTaskQuery(?int $lastTaskId): Builder
     {
-        return ScheduledTask::with([
-            'service.destination.server.settings',
-            'service.destination.server.team.subscription',
-            'application.destination.server.settings',
-            'application.destination.server.team.subscription',
-        ])
+        return ScheduledTask::select(self::SCHEDULED_TASK_COLUMNS)
+            ->with([
+                'service' => fn (BelongsTo $query) => $query->select(self::SERVICE_COLUMNS),
+                'service.destination.server.settings',
+                'service.destination.server.team.subscription',
+                'application' => fn (BelongsTo $query) => $query->select(self::APPLICATION_COLUMNS),
+                'application.destination.server.settings',
+                'application.destination.server.team.subscription',
+            ])
             ->where('enabled', true)
             ->when($lastTaskId !== null, fn (Builder $query) => $query->where('id', '>', $lastTaskId))
             ->orderBy('id')
@@ -494,13 +542,30 @@ class ScheduledJobManager implements ShouldQueue
     private function processScheduledVolumeBackups(): void
     {
         ScheduledVolumeBackup::query()
-            ->with(['backupable', 'team.subscription'])
+            ->with([...$this->volumeBackupResourceRelations('backupable'), 'team.subscription'])
             ->where('enabled', true)
             ->chunkById(self::CHUNK_SIZE, function ($backups): void {
                 foreach ($backups as $backup) {
                     $this->processScheduledVolumeBackup($backup);
                 }
             });
+    }
+
+    /**
+     * Load the volume, its resource, and the service of the resource with each chunk of volume backups.
+     * Otherwise $backup->server() loads the full row of each for every backup.
+     *
+     * @return array<string, \Closure>
+     */
+    private function volumeBackupResourceRelations(string $backupable): array
+    {
+        return [
+            $backupable => fn (MorphTo $morphTo) => $morphTo->select(self::VOLUME_COLUMNS),
+            "{$backupable}.resource" => fn (MorphTo $morphTo) => $this->selectResourceColumns($morphTo)->morphWith(array_fill_keys(
+                self::SERVICE_RESOURCE_MODELS,
+                ['service' => fn (BelongsTo $query) => $query->select(self::SERVICE_COLUMNS)],
+            )),
+        ];
     }
 
     private function recoverStoppedVolumeBackupContainers(): void
@@ -512,7 +577,7 @@ class ScheduledJobManager implements ShouldQueue
                 ->where('stop_recovery_pending', true)
                 ->orWhere('s3_cleanup_pending', true))
             ->where('recovery_needs_attention', false)
-            ->with('scheduledVolumeBackup.backupable.resource')
+            ->with($this->volumeBackupResourceRelations('scheduledVolumeBackup.backupable'))
             ->chunkById(self::CHUNK_SIZE, function ($executions) use (&$dispatched): bool {
                 foreach ($executions as $execution) {
                     if ($dispatched >= self::VOLUME_BACKUP_RECOVERY_MAX_DISPATCHES) {
