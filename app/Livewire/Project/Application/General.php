@@ -682,37 +682,6 @@ class General extends Component
         $this->parsedServiceDomains = $this->sanitizeParsedServiceDomainsForForm($this->parsedServiceDomains);
     }
 
-    public function generateDomain(string $serviceName)
-    {
-        try {
-            $this->authorize('update', $this->application);
-
-            $uuid = new_public_id();
-            $domain = generateUrl(server: $this->application->destination->server, random: $uuid);
-            $sanitizedKey = normalizeComposeServiceName($serviceName);
-            $this->parsedServiceDomains[$sanitizedKey]['domain'] = $domain;
-
-            // Convert back to original service names for storage
-            $originalDomains = [];
-            $composeServiceNames = collect(data_get($this->parsedServices, 'services', []))->keys()->map(fn ($name) => (string) $name)->values()->all();
-            foreach ($this->parsedServiceDomains as $key => $value) {
-                $originalServiceName = findComposeServiceName((string) $key, $composeServiceNames) ?? (string) $key;
-                $originalDomains[$originalServiceName] = $value;
-            }
-
-            $this->application->docker_compose_domains = json_encode($originalDomains);
-            $this->application->save();
-            $this->dispatch('success', 'Domain generated.');
-            if ($this->application->build_pack === 'dockercompose') {
-                $this->loadComposeFile(showToast: false);
-            }
-
-            return $domain;
-        } catch (\Throwable $e) {
-            return handleError($e, $this);
-        }
-    }
-
     public function updatedIsStatic($value)
     {
         if ($value) {

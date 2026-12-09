@@ -107,7 +107,7 @@ function applicationDomainEntries(Application $application): Collection
     }
 
     foreach ($composeDomains as $serviceName => $domainConfig) {
-        foreach (explode(',', (string) data_get($domainConfig, 'domain')) as $domain) {
+        foreach (explode(',', (string) composeDomainEntryString($domainConfig)) as $domain) {
             if ($domain === '') {
                 continue;
             }
