@@ -335,6 +335,9 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 $fileVolume->save();
                 if ($fileVolume->is_based_on_git) {
                     $fileVolume->loadStorageOnServer();
+                } elseif (is_null($content)) {
+                    // Without saved content, a clone or a new server would get an empty file.
+                    rescue(fn () => $isOutsideResourceDirectory() ? null : $fileVolume->loadStorageOnServer(), report: false);
                 }
             } elseif ($isDir && ! $fileVolume->is_directory && filled($content)) {
                 // A configured file must not lose its content because a directory is at its path.
@@ -760,6 +763,10 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
             $sourceFilesByMount = $sourceResource->fileStorages()->get()->keyBy('mount_path');
             foreach ($newResource->fileStorages()->get() as $fileStorage) {
                 $sourceFile = $sourceFilesByMount->get($fileStorage->mount_path);
+                if ($sourceFile && ! $sourceFile->is_directory && is_null($sourceFile->content)) {
+                    // Without saved content, the clone would get an empty file: read the file of the source server.
+                    rescue(fn () => $sourceFile->isOutsideResourceDirectory() ? null : $sourceFile->loadStorageOnServer(), report: false);
+                }
                 if ($sourceFile) {
                     $fileStorage->forceFill($sourceFile->only(['content', 'is_directory', 'chown', 'chmod']))->save();
                 }
