@@ -62,6 +62,10 @@ function fakeIncludeRepository(array $files, string $flattened = ''): void
         if (str_contains($command, 'for path in "$@"')) {
             return Process::result(output: '1:missing');
         }
+        // The bind mounts inside the resource directory resolve inside it on the server.
+        if (str_contains($command, 'readlink -f')) {
+            return Process::result(output: 'OK');
+        }
         if (str_contains($command, 'docker compose version --short')) {
             return Process::result(output: $composeVersion);
         }

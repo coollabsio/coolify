@@ -206,6 +206,8 @@ class LocalFileVolume extends BaseModel
                 $this->assertRemotePathIsConfined($resourceDirectory, $hostPath, $server);
             }
             $path = str($hostPath);
+        } else {
+            $this->assertRemotePathStaysInResourceDirectory($path->value(), $server);
         }
 
         // Validate and escape path to prevent command injection
@@ -291,6 +293,8 @@ class LocalFileVolume extends BaseModel
         if (! $this->isAdminControlledComposeMount()) {
             $path = str(confinePathToBase($workdir, $path->value(), 'storage path'));
             $this->assertRemotePathIsConfined($workdir, $path->value(), $server);
+        } else {
+            $this->assertRemotePathStaysInResourceDirectory($path->value(), $server);
         }
 
         // Validate and escape path to prevent command injection
@@ -345,6 +349,8 @@ class LocalFileVolume extends BaseModel
                 $this->assertRemotePathIsConfined($resourceDirectory, $hostPath, $server);
             }
             $path = str($hostPath);
+        } else {
+            $this->assertRemotePathStaysInResourceDirectory($path->value(), $server);
         }
         $isOutsideResourceDirectory = $this->isOutsideResourceDirectory();
 
@@ -645,6 +651,22 @@ class LocalFileVolume extends BaseModel
 
         if (trim((string) $result) !== 'OK') {
             throw new \RuntimeException('Invalid storage path: resolved path must stay inside the resource configuration directory.');
+        }
+    }
+
+    /**
+     * An administrator can point a Compose bind mount outside the resource directory, and Coolify uses
+     * that path as written. A path inside the resource directory must also resolve inside it on the
+     * server: a container that mounts a parent directory can replace a part of the path with a link.
+     *
+     * @throws \RuntimeException If a symbolic link takes the path out of the resource directory
+     */
+    public function assertRemotePathStaysInResourceDirectory(string $path, Server $server): void
+    {
+        $resourceDirectories = array_map(normalizeUnixPath(...), $this->contentBaseDirectories());
+        $resourceDirectory = self::resourceDirectoryContaining(normalizeUnixPath($path), $resourceDirectories);
+        if ($resourceDirectory !== null) {
+            self::assertRemotePathIsConfined($resourceDirectory, $path, $server);
         }
     }
 

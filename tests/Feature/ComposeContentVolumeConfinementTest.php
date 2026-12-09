@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Service\FileStorage;
 use App\Livewire\Project\Service\StackForm;
 use App\Models\Application;
 use App\Models\Environment;
@@ -439,4 +440,78 @@ test('loading files for a service does not create directories outside the resour
     getFilesystemVolumesFromServer($fileVolume->resource, true);
 
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), '/etc/cron.d/coolify-test') && str_contains(remoteProcessScript($process), 'mkdir'));
+});
+
+const CONTENT_NESTED_IN_WRITABLE_FOLDER_COMPOSE = <<<'YAML'
+services:
+  functions:
+    image: denoland/deno
+    volumes:
+      - ./volumes/functions:/home/deno/functions
+      - type: bind
+        source: ./volumes/functions/main/index.ts
+        target: /home/deno/functions/main/index.ts
+        content: 'console.log("main");'
+YAML;
+
+/**
+ * Fakes the server for a content file whose parent directory a container replaced with a symbolic
+ * link out of the resource directory: the confinement check fails, the file exists.
+ */
+function contentHostPathFakeEscapingServer(string $fileState = 'file'): void
+{
+    Process::fake(fn ($process) => Process::result(output: match (true) {
+        str_contains(remoteProcessScript($process), 'empty-directory') => remoteFileStatesOutput($fileState),
+        str_contains(remoteProcessScript($process), 'readlink -f') => '',
+        str_contains(remoteProcessScript($process), 'test -') => 'OK',
+        default => '',
+    }));
+}
+
+function contentHostPathNestedFileVolume(): LocalFileVolume
+{
+    $service = contentHostPathService(CONTENT_NESTED_IN_WRITABLE_FOLDER_COMPOSE);
+    serviceParser($service);
+
+    return LocalFileVolume::query()->where('mount_path', '/home/deno/functions/main/index.ts')->sole();
+}
+
+function contentHostPathAssertNoAccessThroughLink(): void
+{
+    Process::assertNotRan(fn ($process) => preg_match('/\b(tee|head -c|rm -rf|chmod a\+rx)\b.*main\/index\.ts/', remoteProcessScript($process)) === 1);
+}
+
+test('a content file inside the resource directory is not written, read or deleted when a link takes its path out', function (string $operation, string $user) {
+    contentHostPathUseServerUser($user);
+    $fileVolume = contentHostPathNestedFileVolume();
+    contentHostPathFakeEscapingServer();
+
+    expect(fn () => $fileVolume->{$operation}())->toThrow(RuntimeException::class);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'readlink -f'));
+    contentHostPathAssertNoAccessThroughLink();
+})->with(['saveStorageOnServer', 'loadStorageOnServer', 'deleteStorageOnServer'])->with(['root', 'coolify']);
+
+test('loading files for a service writes nothing through a link that takes a content path out', function (string $user) {
+    contentHostPathUseServerUser($user);
+    $fileVolume = contentHostPathNestedFileVolume();
+    contentHostPathFakeEscapingServer('missing');
+
+    getFilesystemVolumesFromServer($fileVolume->resource, true);
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), base64_encode('console.log("main");')));
+    contentHostPathAssertNoAccessThroughLink();
+})->with(['root', 'coolify']);
+
+test('the file storage editor keeps the stored content when the save is refused', function () {
+    $fileVolume = contentHostPathNestedFileVolume();
+    contentHostPathFakeEscapingServer();
+    $this->actingAs($this->user);
+
+    Livewire::test(FileStorage::class, ['fileStorage' => $fileVolume])
+        ->set('content', 'edited')
+        ->call('submit');
+
+    expect($fileVolume->fresh()->content)->toBe('console.log("main");');
+    contentHostPathAssertNoAccessThroughLink();
 });
