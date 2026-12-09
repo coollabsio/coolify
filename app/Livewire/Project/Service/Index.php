@@ -542,27 +542,6 @@ class Index extends Component
         }
     }
 
-    public function instantSaveApplicationAdvanced()
-    {
-        try {
-            $this->authorize('update', $this->serviceApplication);
-            if (! $this->serviceApplication->service->destination->server->isLogDrainEnabled()) {
-                $this->isLogDrainEnabled = false;
-                $this->dispatch('error', 'Log drain is not enabled on the server. Please enable it first.');
-
-                return;
-            }
-            $this->validateCertificateResolver();
-            $this->syncApplicationData(true);
-            $changedFields = auditChangedFields($this->serviceApplication);
-            $this->serviceApplication->save();
-            $this->auditServiceSubResourceUpdate($this->serviceApplication, $changedFields);
-            $this->dispatch('success', 'You need to restart the service for the changes to take effect.');
-        } catch (\Throwable $e) {
-            return handleError($e, $this);
-        }
-    }
-
     public function deleteApplication($password, $selectedActions = [])
     {
         try {
