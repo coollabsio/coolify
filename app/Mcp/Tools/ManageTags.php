@@ -23,7 +23,7 @@ class ManageTags extends RestActionTool
                 'application' => 'applications/{uuid}/tags',
                 'database' => 'databases/{uuid}/tags',
                 'service' => 'services/{uuid}/tags',
-            ], 'ability' => 'write', 'description' => 'attach tags by name, missing team tags are created (data: tag_name or tag_names)'],
+            ], 'ability' => 'write', 'description' => 'attach tags by name, missing team tags are created, which needs team-wide write (data: tag_name or tag_names)'],
             'detach' => ['method' => 'DELETE', 'paths' => [
                 'application' => 'applications/{uuid}/tags/{tag_uuid}',
                 'database' => 'databases/{uuid}/tags/{tag_uuid}',

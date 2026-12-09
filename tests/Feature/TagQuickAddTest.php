@@ -80,6 +80,43 @@ test('member cannot create a tag through resource settings', function () {
     expect(Tag::where('name', 'member-tag')->exists())->toBeFalse();
 });
 
+test('member with write on the resource attaches existing team tags but cannot create new ones', function () {
+    Tag::create(['name' => 'existing-tag', 'team_id' => $this->team->id]);
+    $writer = User::factory()->create();
+    $writer->teams()->attach($this->team, ['role' => 'member', 'access' => json_encode([
+        ['scope' => 'resource', 'uuid' => $this->application->uuid, 'levels' => ['write']],
+    ])]);
+    $this->actingAs($writer);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(Tags::class, ['resource' => $this->application])
+        ->set('newTags', 'Existing-Tag writer-tag')
+        ->call('submit')
+        ->assertDispatched('error');
+
+    expect($this->application->tags()->pluck('name')->all())->toBe(['existing-tag'])
+        ->and(Tag::where('name', 'writer-tag')->exists())->toBeFalse();
+});
+
+test('creating a tag through resource settings needs team-wide write in the team of the resource', function () {
+    // Owner of another team, which is the session team, and writer of this one application only.
+    $otherTeam = Team::factory()->create();
+    $writer = User::factory()->create();
+    $writer->teams()->attach($otherTeam, ['role' => 'owner']);
+    $writer->teams()->attach($this->team, ['role' => 'member', 'access' => json_encode([
+        ['scope' => 'resource', 'uuid' => $this->application->uuid, 'levels' => ['write']],
+    ])]);
+    $this->actingAs($writer);
+    session(['currentTeam' => $otherTeam]);
+
+    Livewire::test(Tags::class, ['resource' => $this->application])
+        ->set('newTags', 'writer-tag')
+        ->call('submit')
+        ->assertDispatched('error');
+
+    expect(Tag::where('name', 'writer-tag')->exists())->toBeFalse();
+});
+
 test('typing the name of an existing team tag attaches that tag', function () {
     $existing = Tag::create(['name' => 'existing-tag', 'team_id' => $this->team->id]);
 

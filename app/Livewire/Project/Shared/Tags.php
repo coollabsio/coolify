@@ -41,8 +41,9 @@ class Tags extends Component
             $this->authorize('update', $this->resource);
             $this->validate();
             $tags = str($this->newTags)->trim()->explode(' ');
+            $canCreateTags = auth()->user()->can('create', [Tag::class, $this->resource->team()]);
             foreach ($tags as $tag) {
-                $tag = strip_tags($tag);
+                $tag = strtolower(strip_tags($tag));
                 if (strlen($tag) < 2) {
                     $this->dispatch('error', 'Invalid tag.', "Tag <span class='dark:text-warning'>$tag</span> is invalid. Min length is 2.");
 
@@ -53,11 +54,16 @@ class Tags extends Component
 
                     continue;
                 }
-                $found = $this->resourceTags()->where('name', $tag)->first()
-                    ?? Tag::create([
-                        'name' => $tag,
-                        'team_id' => $this->resource->team()->id,
-                    ]);
+                $found = $this->resourceTags()->where('name', $tag)->first();
+                if (! $found && ! $canCreateTags) {
+                    $this->dispatch('error', 'Insufficient permissions.', "Tag <span class='dark:text-warning'>".e($tag).'</span> does not exist, and you do not have permission to create team tags.');
+
+                    continue;
+                }
+                $found ??= Tag::create([
+                    'name' => $tag,
+                    'team_id' => $this->resource->team()->id,
+                ]);
                 $this->resource->tags()->attach($found->id);
             }
             $this->refresh();
