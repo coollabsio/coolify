@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security\PrivateKey;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\PrivateKey;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -10,6 +11,7 @@ use Livewire\Component;
 class Create extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     public string $name = '';
 
@@ -56,11 +58,12 @@ class Create extends Component
 
         try {
             $this->authorize('create', PrivateKey::class);
+            $teamId = $this->mountedTeamId();
             $privateKey = PrivateKey::createAndStore([
                 'name' => $this->name,
                 'description' => $this->description,
                 'private_key' => trim($this->value)."\n",
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
             ]);
 
             // In modal mode, close the dialog with an empty form for the next key, and don't redirect

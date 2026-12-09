@@ -3,6 +3,7 @@
 namespace App\Livewire\Security;
 
 use App\Actions\IntegrationToken\CreateIntegrationToken;
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\IntegrationToken;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -12,6 +13,7 @@ use Livewire\Component;
 class IntegrationTokenForm extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     public bool $modal_mode = false;
 
@@ -83,8 +85,9 @@ class IntegrationTokenForm extends Component
         $validated = $this->validate();
 
         try {
+            $teamId = $this->mountedTeamId();
             $integrationToken = CreateIntegrationToken::run(
-                currentTeam()->id,
+                $teamId,
                 $validated['provider'],
                 $validated['name'],
                 $validated['token'],
@@ -95,7 +98,7 @@ class IntegrationTokenForm extends Component
             );
 
             auditLog('ui.integration_token.created', [
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
                 'integration_token_uuid' => $integrationToken->uuid,
                 'integration_token_name' => $integrationToken->name,
                 'provider' => $integrationToken->provider,

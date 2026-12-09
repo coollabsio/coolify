@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Source\Github;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\GithubApp;
 use App\Rules\SafeExternalUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -11,6 +12,7 @@ use Livewire\Component;
 class Create extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     public string $name;
 
@@ -54,6 +56,7 @@ class Create extends Component
     {
         try {
             $this->authorize('create', GithubApp::class);
+            $teamId = $this->mountedTeamId();
 
             $this->organization = normalizeGithubOrganization($this->organization);
             $this->api_url = filled($this->api_url)
@@ -81,7 +84,7 @@ class Create extends Component
                 'custom_user' => $this->custom_user,
                 'custom_port' => $this->custom_port,
                 'is_system_wide' => $this->is_system_wide,
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
             ];
             if ($this->is_system_wide) {
                 $this->authorize('makeSystemWide', GithubApp::class);
