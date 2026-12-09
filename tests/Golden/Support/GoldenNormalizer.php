@@ -11,7 +11,7 @@ namespace Tests\Golden\Support;
  * - PEM blocks (generated certificates and keys): <pem:TYPE:N>, N by first appearance per type
  * - salted password hashes: <bcrypt>, <argon2>
  * - the build secrets hash (an HMAC with the key of the instance): COOLIFY_BUILD_SECRETS_HASH=<hash>
- * - random temporary names: /tmp/coolify-upload-<tmp>
+ * - random temporary names: /tmp/coolify-upload-<tmp>, /tmp/<checkout>
  */
 final class GoldenNormalizer
 {
@@ -21,6 +21,8 @@ final class GoldenNormalizer
         '/\$2[aby]\$\d\d\$[.\/A-Za-z0-9]{53}/' => '<bcrypt>',
         '/\$argon2(?:id|i|d)\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+\/]+\$[A-Za-z0-9+\/]+/' => '<argon2>',
         '/\/tmp\/coolify-upload-[A-Za-z0-9]+/' => '/tmp/coolify-upload-<tmp>',
+        // The server checkout that reads the Compose file of the base branch (Application::loadComposeFile()).
+        '/\/tmp\/(?!golden)[a-z0-9]{24}\b/' => '/tmp/<checkout>',
         '/COOLIFY_BUILD_SECRETS_HASH=[0-9a-f]{64}/' => 'COOLIFY_BUILD_SECRETS_HASH=<hash>',
     ];
 

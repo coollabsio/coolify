@@ -2129,6 +2129,64 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             // Deployment logs escape HTML themselves, so undo the escaping that error toasts need.
             $this->stopComposeDeployment(lcfirst(html_entity_decode($e->getMessage(), ENT_QUOTES | ENT_HTML5)), $e);
         }
+        if ($this->previewMayComeFromFork()) {
+            $this->ensureComposeFileReadsNoServiceFilesFromPullRequest();
+        }
+    }
+
+    /**
+     * Docker Compose reads the `extends.file` and `label_file` of a service relative to the checkout, which is the
+     * pull request. The Compose file of the base branch therefore cannot name them for a preview that can come
+     * from a fork, or the fork would set the privileges, mounts, or labels of the service.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureComposeFileReadsNoServiceFilesFromPullRequest(): void
+    {
+        try {
+            $compose = Yaml::parse((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS);
+        } catch (Throwable) {
+            return;
+        }
+        foreach (is_array($compose['services'] ?? null) ? $compose['services'] : [] as $name => $service) {
+            $key = match (true) {
+                ! is_array($service) => null,
+                is_array($service['extends'] ?? null) && filled($service['extends']['file'] ?? null) => 'extends.file',
+                filled($service['label_file'] ?? null) => 'label_file',
+                default => null,
+            };
+            if ($key !== null) {
+                $this->stopComposeDeployment("the service {$name} in the Docker Compose file of the {$this->application->git_branch} branch uses {$key}. Docker Compose would read that file from the pull request, which can come from a fork. Define the service and its labels in the Docker Compose file itself.");
+            }
+        }
+    }
+
+    /**
+     * The custom build and start commands run in the checkout, which is the pull request. For a preview that can
+     * come from a fork, each must be one `docker compose` command that reads only the Compose file and the .env
+     * file that Coolify passes to it, or the fork would supply the Compose configuration.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureCustomComposeCommandsReadOnlyCoolifyFiles(): void
+    {
+        foreach ([
+            'Custom Build Command' => $this->application->docker_compose_custom_build_command,
+            'Custom Start Command' => $this->application->docker_compose_custom_start_command,
+        ] as $field => $command) {
+            if (filled($command) && ! dockerComposeCommandReadsOnlyInjectedFiles($command)) {
+                $this->stopComposeDeployment("the {$field} is not one docker compose command without -f, --file, --env-file, or --project-directory. It would read files from the pull request, which can come from a fork. Clear the command, or turn off public PR deployments.");
+            }
+        }
+    }
+
+    /**
+     * A preview whose branch is not known to be in the repository itself. Its files are untrusted: they can come
+     * from a fork (public PR deployments, or a preview added by hand or through the API).
+     */
+    private function previewMayComeFromFork(): bool
+    {
+        return $this->pull_request_id !== 0 && $this->preview?->is_same_repository !== true;
     }
 
     /**
@@ -4332,7 +4390,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             git_type: $this->git_type,
             commit: $this->commit,
             // Only the webhooks and the pull request list know that a branch is in the repository; every other preview is untrusted.
-            untrusted_source: $this->pull_request_id !== 0 && $this->preview?->is_same_repository !== true,
+            untrusted_source: $this->previewMayComeFromFork(),
         );
 
         return $commands;

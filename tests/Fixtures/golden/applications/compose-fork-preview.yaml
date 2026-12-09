@@ -1,0 +1,46 @@
+# Deploy pull request #7 of a Docker Compose application as a preview, with public PR deployments on. The pull
+# request can come from a fork, so the preview uses the Compose file of the base branch, and every file that
+# Docker Compose reads must come from that file as well.
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001, pull_request_id: 7 }
+application:
+  uuid: goldencompose00000000001
+  name: golden-compose
+  build_pack: dockercompose
+  git_repository: 'https://github.com/coollabsio/coolify-examples'
+  git_branch: main
+  docker_compose_location: /docker-compose.yaml
+  settings: { is_preview_deployments_enabled: true, is_pr_deployments_public_enabled: true }
+preview:
+  uuid: goldenpreviewpr000000007
+  pull_request_id: 7
+  pull_request_html_url: 'https://github.com/coollabsio/coolify-examples/pull/7'
+  is_same_repository: false
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+  # The Compose file of the base branch.
+  - { match: 'git cat-file blob', stdout: "services:\n  web:\n    image: nginx:alpine\n" }
+variants:
+  # The service extends a service of another file, which Docker Compose would read from the pull request.
+  extends-file:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+      - { match: 'git cat-file blob', stdout: "services:\n  web:\n    extends:\n      file: common.yml\n      service: base\n" }
+  label-file:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+      - { match: 'git cat-file blob', stdout: "services:\n  web:\n    image: nginx:alpine\n    label_file: ./labels\n" }
+  # A second Compose file of the custom command would come from the pull request.
