@@ -307,6 +307,53 @@ test('postgresql backup safety scanner blocks program execution hidden in dynami
     'mid-statement psql shell' => ["SELECT 1; \\! id\n"],
 ]);
 
+// Separators between the tokens: whitespace, block comments (one may end at any later comment
+// end) and line comments (one needs a line end).
+test('postgresql backup safety scanner follows the separators between tokens', function (string $payload, bool $blocked) {
+    expect(DatabaseBackupFileValidator::containsPostgresqlProgramExecution($payload))->toBe($blocked);
+})->with([
+    'block comment that ends at a later comment end' => ["COPY t TO /* a */ x /* b */ PROGRAM 'id';", true],
+    'comment end that overlaps a second comment start' => ["COPY t TO /* a */ COPY t TO /*/ PROGRAM 'id';", true],
+    'comment start that overlaps its comment end' => ["COPY t TO /*/ PROGRAM 'id';", false],
+    'unclosed block comment' => ["COPY t TO /* PROGRAM 'id';", false],
+    'line comments on the following lines' => ["COPY t TO -- a\n  -- b\r\n\n PROGRAM 'id';", true],
+    'line comment without a line end' => ["COPY t TO -- PROGRAM 'id'", false],
+    'statement inside the line comment of another' => ["SELECT 1 FROM -- COPY t TO PROGRAM 'id'\nt;", true],
+    'program after the line comments of two keywords' => ["SELECT 1 FROM -- a TO -- b\nPROGRAM;", true],
+    'keyword at the end of a line comment' => ["SELECT 1 FROM -- a TO\nPROGRAM;", true],
+    'line comment inside a block comment' => ["COPY t TO /* a -- b */\nPROGRAM 'id';", true],
+    'large object export behind comments' => ["SELECT lo_export /* a */ -- b\n (1, '/tmp/x');", true],
+    'alter system behind comments' => ["ALTER /* a */ SYSTEM -- b\nRESET ALL;", true],
+    'alter system without a separator' => ['ALTER SYSTEMSET x = 1; ALTERSYSTEM SET x = 1;', false],
+    'alter table' => ['ALTER TABLE system SET (fillfactor = 70);', false],
+    'psql copy program on the line after a psql copy' => ["\\copy a from 'x'\n\\copy b from program 'id'\n", true],
+    'psql copy program after a psql copy on the same line' => ["\\copy a from 'x' \\copy b from program 'id'\n", true],
+    'psql copy program after an escaped backslash' => ["\\copy a from 'x\\\\copy b' program 'id'\n", true],
+    'psql copy program after words that start with p' => ["\\copy public.pets (paws) from program 'id'\n", true],
+    'psql copy before a line with program' => ["\\copy a from 'x'\nSELECT 'program';\n", false],
+]);
+
+// The scan has to stay linear: from every keyword, a regex read the rest of the input (or of
+// the line) again for the end of a comment or for "program", so 320 KB took many seconds.
+test('postgresql backup safety scanner reads repeated keywords in linear time', function (string $repeated) {
+    $sql = str_repeat($repeated, intdiv(320_000, strlen($repeated)));
+
+    $started = hrtime(true);
+    $blocked = DatabaseBackupFileValidator::containsPostgresqlProgramExecution($sql);
+    $seconds = (hrtime(true) - $started) / 1e9;
+
+    expect($blocked)->toBeFalse()
+        ->and($seconds)->toBeLessThan(2.0);
+})->with([
+    'unclosed block comments' => ["to/*\n"],
+    'closed block comments' => ["to/**/\n"],
+    'line comments on one line' => ['from--'],
+    'line comments on every line' => ["--to--\n"],
+    'large object calls' => ['lo_import/*'],
+    'alter system' => ['alter system/*'],
+    'psql copy on one line' => ['\\copy x '],
+]);
+
 // The upload does not know the target database type, so it does not run the PostgreSQL scan:
 // a MySQL dump can hold the same words. A PostgreSQL import scans the whole file when it starts.
 test('backup validator accepts SQL uploads that the PostgreSQL scan would block', function () {
