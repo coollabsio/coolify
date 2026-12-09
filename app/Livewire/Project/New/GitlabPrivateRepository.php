@@ -146,7 +146,7 @@ class GitlabPrivateRepository extends Component
             $this->total_branches_count = count($branches);
             $this->branches = $this->branches->concat(collect($branches));
 
-            while ($this->total_branches_count === 100) {
+            while ($this->total_branches_count === 100 && $this->page < 50) {
                 $this->page++;
                 $branches = loadGitlabBranches($gitlab_app, $this->selected_project_id, $this->page);
                 $this->total_branches_count = count($branches);

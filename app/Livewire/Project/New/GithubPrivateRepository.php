@@ -65,6 +65,9 @@ class GithubPrivateRepository extends Component
     public ?string $docker_compose_location = '/docker-compose.yaml';
     // End of docker compose
 
+    // Safety limit, same as GithubController::load_repositories(): the GitHub host must not decide how many pages one request loads.
+    private const MAX_PAGES = 100;
+
     protected int $page = 1;
 
     public $build_pack = 'railpack';
@@ -139,10 +142,13 @@ class GithubPrivateRepository extends Component
             $repositories = loadRepositoryByPage($this->github_app, $token, $this->page);
             $this->total_repositories_count = $repositories['total_count'];
             $this->repositories = $this->repositories->concat(collect($repositories['repositories']));
-            while ($this->repositories->count() < $this->total_repositories_count) {
+            while ($this->repositories->count() < $this->total_repositories_count && $this->page < self::MAX_PAGES) {
                 $this->page++;
                 $repositories = loadRepositoryByPage($this->github_app, $token, $this->page);
                 $this->total_repositories_count = $repositories['total_count'];
+                if (empty($repositories['repositories'])) {
+                    break; // No more repositories to load
+                }
                 $this->repositories = $this->repositories->concat(collect($repositories['repositories']));
             }
         } catch (\Throwable $e) {
@@ -169,7 +175,7 @@ class GithubPrivateRepository extends Component
             do {
                 $this->loadBranchByPage();
                 $this->page++;
-            } while ($this->total_branches_count === 100);
+            } while ($this->total_branches_count === 100 && $this->page <= self::MAX_PAGES);
         } catch (\Throwable $e) {
             $this->branches = collect();
             $this->total_branches_count = 0;
