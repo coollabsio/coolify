@@ -825,6 +825,9 @@ class Application extends BaseModel
      */
     public function additionalServersUnavailableReason(?Server $server = null): ?string
     {
+        if ($this->destination_type === SwarmDocker::class) {
+            return 'Applications on Docker Swarm cannot use multiple servers.';
+        }
         if ($this->build_pack === 'dockercompose') {
             return 'Docker Compose applications cannot use multiple servers.';
         }

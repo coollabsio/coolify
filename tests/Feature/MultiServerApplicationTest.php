@@ -18,6 +18,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneSqlite;
+use App\Models\SwarmDocker;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Application\DeploymentFailed;
@@ -645,5 +646,58 @@ describe('adding a volume to an application with additional servers', function (
             ->assertNotDispatched('error');
 
         expect($this->application->persistentStorages()->count())->toBe(1);
+    });
+});
+
+describe('applications on Docker Swarm', function () {
+    beforeEach(function () {
+        $this->extraServer->settings->update(['is_reachable' => true, 'is_usable' => true]);
+        Server::flushIdentityMap();
+        session(['currentTeam' => $this->team]);
+    });
+
+    test('making an additional server primary does not attach a Swarm destination as a standalone network', function () {
+        // Swarm and standalone destinations number their ids separately, so a Swarm id can be the id of an unrelated standalone network.
+        $otherServer = Server::factory()->create(['team_id' => $this->team->id, 'name' => 'other-server']);
+        $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
+        $swarmDestination = SwarmDocker::forceCreate(['id' => $otherDestination->id, 'server_id' => $this->mainServer->id, 'name' => 'swarm', 'network' => 'swarm-overlay']);
+        $this->application->update(['destination_id' => $swarmDestination->id, 'destination_type' => SwarmDocker::class]);
+
+        Livewire::actingAs($this->user)->test(Destination::class, ['resource' => $this->application->fresh()])
+            ->call('promote', $this->extraDestination->id, $this->extraServer->id)
+            ->assertDispatched('error');
+
+        $application = $this->application->fresh();
+        expect($application->destination_type)->toBe(SwarmDocker::class)
+            ->and($application->destination_id)->toBe($swarmDestination->id)
+            ->and($application->additional_networks->pluck('id')->all())->toBe([$this->extraDestination->id]);
+    });
+
+    test('the UI rejects an additional server', function () {
+        $this->application->additional_networks()->detach();
+        $swarmDestination = SwarmDocker::create(['server_id' => $this->mainServer->id, 'name' => 'swarm', 'network' => 'swarm-overlay']);
+        $this->application->update(['destination_id' => $swarmDestination->id, 'destination_type' => SwarmDocker::class]);
+
+        Livewire::actingAs($this->user)->test(Destination::class, ['resource' => $this->application->fresh()])
+            ->call('addServer', $this->extraDestination->id, $this->extraServer->id)
+            ->assertDispatched('error');
+
+        expect($this->application->fresh()->additional_networks)->toHaveCount(0);
+    });
+
+    test('the API rejects an additional server', function () {
+        $this->application->additional_networks()->detach();
+        config(['app.maintenance.store' => 'array']);
+        $token = $this->user->createToken('test-token', ['*']);
+        $swarmDestination = SwarmDocker::create(['server_id' => $this->mainServer->id, 'name' => 'swarm', 'network' => 'swarm-overlay']);
+        $this->application->update(['destination_id' => $swarmDestination->id, 'destination_type' => SwarmDocker::class]);
+
+        $this->withHeader('Authorization', 'Bearer '.$token->plainTextToken)
+            ->postJson("/api/v1/applications/{$this->application->uuid}/destinations", [
+                'destination_uuid' => $this->extraDestination->uuid,
+            ])
+            ->assertStatus(422);
+
+        expect($this->application->fresh()->additional_networks)->toHaveCount(0);
     });
 });
