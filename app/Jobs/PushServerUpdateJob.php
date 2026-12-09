@@ -297,6 +297,10 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
                 try {
                     if ($pullRequestId === '0') {
                         $application = $this->applicationsById->get((string) $applicationId);
+                        // An additional server reports only its own replica, see updateAdditionalServersStatus().
+                        if ($application && ! $this->isPrimaryServerOf($application)) {
+                            continue;
+                        }
                         if ($application && $application->container_present !== true) {
                             $application->update(['container_present' => true]);
                         }
@@ -489,7 +493,10 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
     private function loadPreviews(): Collection
     {
-        $applicationIds = $this->applications->pluck('id');
+        // Previews run only on the primary server of their application.
+        $applicationIds = $this->applications
+            ->filter(fn (Application $application) => $this->isPrimaryServerOf($application))
+            ->pluck('id');
 
         if ($applicationIds->isEmpty()) {
             return collect();
@@ -576,6 +583,20 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             StandaloneDocker::where('server_id', $this->server->id)->pluck('id'),
             SwarmDocker::where('server_id', $this->server->id)->pluck('id'),
         ];
+    }
+
+    /**
+     * Whether the primary destination of the application is on this server, not only an additional one.
+     */
+    private function isPrimaryServerOf(Application $application): bool
+    {
+        [$standaloneDockerIds, $swarmDockerIds] = $this->serverDestinationIds();
+
+        return match ($application->destination_type) {
+            StandaloneDocker::class => $standaloneDockerIds->contains($application->destination_id),
+            SwarmDocker::class => $swarmDockerIds->contains($application->destination_id),
+            default => false,
+        };
     }
 
     private function scopeDestination($query, Collection $standaloneDockerIds, Collection $swarmDockerIds): void
