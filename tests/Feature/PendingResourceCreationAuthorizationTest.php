@@ -125,3 +125,11 @@ test('pending creation denies an environment write grant that was revoked after 
     $component->call('createResource')->assertForbidden();
     expect(StandaloneRedis::count())->toBe(0);
 });
+
+test('pending creation rejects a database image with an invalid format', function () {
+    Livewire::withQueryParams(['type' => 'redis', 'destination' => $this->destination->uuid, 'database_image' => 'a b$(id)'])
+        ->test(Create::class)
+        ->assertStatus(422);
+
+    expect(StandaloneRedis::count())->toBe(0);
+});

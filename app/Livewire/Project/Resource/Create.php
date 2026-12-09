@@ -3,8 +3,10 @@
 namespace App\Livewire\Project\Resource;
 
 use App\Models\Service;
+use App\Rules\DockerImageFormat;
 use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -29,11 +31,45 @@ class Create extends Component
     #[Locked]
     public ?string $databaseImage = null;
 
+    /**
+     * The user chose this resource on a Coolify page, so the page creates it as soon as it loads.
+     * Any other link to this page only shows the resource and waits for the user to confirm it.
+     */
+    #[Locked]
+    public bool $createOnLoad = false;
+
+    private const CHOSEN_CREATION_SESSION_KEY = 'resource_creation_chosen';
+
+    /**
+     * Remember the resource that the user chose on the select page or in the global search.
+     *
+     * @param  array<string, mixed>  $parameters  The route parameters and the query of the create page.
+     */
+    public static function rememberChosenCreation(array $parameters): void
+    {
+        session([self::CHOSEN_CREATION_SESSION_KEY => self::creationKey($parameters)]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @return array<string, string>
+     */
+    private static function creationKey(array $parameters): array
+    {
+        return collect(['project_uuid', 'environment_uuid', 'type', 'destination', 'database_image'])
+            ->mapWithKeys(fn (string $key): array => [$key => (string) data_get($parameters, $key)])
+            ->all();
+    }
+
     public function mount()
     {
         $type = str(request()->query('type'));
         $destination_uuid = request()->query('destination');
         $database_image = request()->query('database_image');
+        $chosenCreation = session()->pull(self::CHOSEN_CREATION_SESSION_KEY);
+        if (filled($database_image) && Validator::make(['database_image' => $database_image], ['database_image' => new DockerImageFormat])->fails()) {
+            abort(422, 'The database image format is invalid.');
+        }
 
         $project = currentTeam()->load(['projects'])->projects->where('uuid', request()->route('project_uuid'))->first();
         if (! $project) {
@@ -70,11 +106,30 @@ class Create extends Component
                 $this->environment = $environment;
                 $this->destination = $destination;
                 $this->databaseImage = $database_image;
+                $this->createOnLoad = $chosenCreation === self::creationKey([
+                    'project_uuid' => $project->uuid,
+                    'environment_uuid' => $environment->uuid,
+                    'type' => $type->value(),
+                    'destination' => $destination_uuid,
+                    'database_image' => $database_image,
+                ]);
 
                 return;
             }
             $this->type = $type->value();
         }
+    }
+
+    /**
+     * Runs when the page loads. It creates only a resource that the user chose on a Coolify page.
+     */
+    public function createChosenResource()
+    {
+        if (! $this->createOnLoad) {
+            return null;
+        }
+
+        return $this->createResource();
     }
 
     public function createResource()
@@ -90,6 +145,7 @@ class Create extends Component
         abort_unless((int) $environment->project_id === (int) $project->id, 403);
         abort_unless((int) $destination->server->team_id === (int) $project->team_id, 403);
         $this->pendingType = null;
+        $this->createOnLoad = false;
 
         if (in_array($type, DATABASE_TYPES)) {
             if ($type->value() === 'postgresql') {
