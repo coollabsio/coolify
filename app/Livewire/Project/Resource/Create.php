@@ -144,6 +144,8 @@ class Create extends Component
         $this->authorize('createAnyResource', [$environment]);
         abort_unless((int) $environment->project_id === (int) $project->id, 403);
         abort_unless((int) $destination->server->team_id === (int) $project->team_id, 403);
+        abort_unless($destination->server->canHostResources(), 403);
+        $this->authorize('placeResource', $destination->server);
         $this->pendingType = null;
         $this->createOnLoad = false;
 
