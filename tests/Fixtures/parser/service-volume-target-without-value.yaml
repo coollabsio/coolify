@@ -1,0 +1,9 @@
+# Reference compose for the service parser error path: a variable in the container path of a volume needs a value or a default.
+services:
+  web:
+    image: nginx:alpine
+    volumes:
+      - data:${DATA_TARGET_DIR}
+
+volumes:
+  data:
