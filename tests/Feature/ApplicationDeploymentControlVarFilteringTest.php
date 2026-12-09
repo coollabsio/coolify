@@ -805,17 +805,18 @@ it('bounds every deployment log entry for long invalid Nixpacks variable keys', 
     expect($longestLogEntryLength)->toBeLessThanOrEqual(200);
 });
 
-it('keeps shell-safe Nixpacks plan variables in the build-time env file', function () {
+it('keeps Nixpacks plan variables that the team did not set out of the build-time env file', function (string $key) {
     [$application, $server] = makeDeploymentControlVarFixture([
         'build_pack' => 'nixpacks',
     ]);
 
+    createApplicationEnvironmentVariable($application, ['key' => 'APP_NAME', 'value' => 'coolify']);
+
     [$job, $reflection] = makeControlVarFilteringJob($application, $server, [
         'nixpacks_plan_json' => collect([
             'variables' => [
+                $key => '/app/bin',
                 'APP_NAME' => 'coolify',
-                '_PRIVATE_VALUE' => 'secret',
-                'X.VALUE' => 'dotted',
             ],
         ]),
     ]);
@@ -823,10 +824,9 @@ it('keeps shell-safe Nixpacks plan variables in the build-time env file', functi
     /** @var Collection $buildtimeEnvs */
     $buildtimeEnvs = invokeDeploymentJobMethod($job, $reflection, 'generate_buildtime_environment_variables');
 
-    expect($buildtimeEnvs)->toContain("APP_NAME='coolify'")
-        ->toContain("_PRIVATE_VALUE='secret'")
-        ->toContain("X.VALUE='dotted'");
-});
+    expect($buildtimeEnvs->contains(fn (string $env) => str($env)->startsWith($key.'=')))->toBeFalse()
+        ->and($buildtimeEnvs->contains(fn (string $env) => str($env)->startsWith('APP_NAME=')))->toBeTrue();
+})->with(['PATH', 'LD_PRELOAD', 'DOCKER_HOST', '_PRIVATE_VALUE', 'X.VALUE']);
 
 it('does not let preview docker compose service names override generated build-time service names', function () {
     $compose = <<<'YAML'

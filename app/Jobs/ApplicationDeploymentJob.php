@@ -2800,6 +2800,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $planVariables = data_get($this->nixpacks_plan_json, 'variables', []);
 
             if (! empty($planVariables)) {
+                $planOnlyVariables = $this->nixpacksPlanOnlyVariables();
+
                 if (isDev()) {
                     $this->application_deployment_queue->addLogEntry('[DEBUG] Adding '.count($planVariables).' nixpacks plan variables to buildtime.env');
                 }
@@ -2813,6 +2815,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     }
 
                     $key = $this->validatedBuildtimeEnvironmentVariableKey($key, 'the Nixpacks plan');
+
+                    // The shell that starts the Docker CLI sources this file, so it gets only the names that Coolify
+                    // or the team chose. The other plan variables reach the build as build arguments with a value.
+                    if ($planOnlyVariables->has($key)) {
+                        continue;
+                    }
+
                     $escapedValue = escapeBashEnvValue($value);
                     $envs_dict[$key] = $escapedValue;
 
@@ -3359,7 +3368,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 if (isDev()) {
                     $this->logEnvironmentFileKeys(self::BUILD_TIME_ENV_PATH, $environment_variables);
                 }
-            } elseif (in_array($this->build_pack, ['dockercompose', 'dockerfile', 'railpack'], true)) {
+            } elseif (in_array($this->build_pack, ['dockercompose', 'dockerfile', 'railpack', 'nixpacks'], true)) {
                 $this->application_deployment_queue->addLogEntry('Creating empty build-time .env file in /artifacts (no build-time variables defined).', hidden: true);
                 $this->execute_remote_command([
                     executeInDocker($this->deployment_uuid, 'touch '.self::BUILD_TIME_ENV_PATH),
@@ -4654,6 +4663,26 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         });
 
         $this->env_nixpacks_args = $this->env_nixpacks_args->implode(' ');
+    }
+
+    /**
+     * Plan variables that are not build-time variables of Coolify or of the team: the defaults of the
+     * Nixpacks provider, the NIXPACKS_* settings, and the [variables] table of nixpacks.toml.
+     *
+     * The repository can choose these names, so the shell that starts the Docker CLI in the helper must not
+     * get them as environment variables. The build gets each of them as a build argument with its value.
+     *
+     * @return Collection<string, mixed>
+     */
+    private function nixpacksPlanOnlyVariables(): Collection
+    {
+        // Generate env variables if not already done
+        if (! $this->env_args || $this->env_args->isEmpty()) {
+            $this->generate_env_variables();
+        }
+
+        return collect($this->nixpacks_plan_json->get('variables'))
+            ->reject(fn ($value, $key): bool => $this->env_args->has($key) || str((string) $key)->startsWith(['COOLIFY_', 'SERVICE_']));
     }
 
     private function is_reserved_docker_client_env_key(?string $key): bool
@@ -6426,8 +6455,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
     private function generate_build_env_variables()
     {
+        $planOnlyVariables = collect([]);
         if ($this->application->build_pack === 'nixpacks') {
             $variables = collect($this->nixpacks_plan_json->get('variables'));
+            $planOnlyVariables = $this->nixpacksPlanOnlyVariables();
         } else {
             $this->generate_env_variables();
             $variables = collect([])->merge($this->env_args);
@@ -6437,8 +6468,19 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $this->analyzeBuildTimeVariables($variables);
         }
 
+        // The build-time .env file does not have the plan-only variables, so each build argument carries its value
+        $variables = $variables->diffKeys($planOnlyVariables);
+        $planOnlyBuildArgs = $planOnlyVariables->map(function ($value, $key) {
+            $key = $this->validatedBuildtimeEnvironmentVariableKey((string) $key, 'the Nixpacks plan');
+
+            return '--build-arg '.escapeShellValue("{$key}={$value}");
+        });
+
         if ($this->dockerSecretsSupported) {
             $this->generate_build_secrets($variables);
+            if ($planOnlyBuildArgs->isNotEmpty()) {
+                $this->build_secrets = trim("{$this->build_secrets} ".$planOnlyBuildArgs->implode(' '));
+            }
             $this->build_args = '';
         } else {
             $secrets_hash = '';
@@ -6461,7 +6503,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
                 ];
             });
 
-            $this->build_args = generateDockerBuildArgs($vars_with_metadata);
+            $this->build_args = generateDockerBuildArgs($vars_with_metadata)->merge($planOnlyBuildArgs);
 
             if ($secrets_hash) {
                 $this->build_args->push('--build-arg '.escapeshellarg("COOLIFY_BUILD_SECRETS_HASH={$secrets_hash}"));
@@ -6798,7 +6840,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         }
 
         $variables = $this->application->build_pack === 'nixpacks'
-            ? collect($this->nixpacks_plan_json->get('variables'))
+            ? collect($this->nixpacks_plan_json->get('variables'))->diffKeys($this->nixpacksPlanOnlyVariables())
             : $this->env_args;
         if ($variables->isEmpty()) {
             return;
