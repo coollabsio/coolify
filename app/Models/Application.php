@@ -744,14 +744,25 @@ class Application extends BaseModel
         return collect(preg_split("/\r\n|\n|\r/", $labels))
             ->map(fn (string $label) => trim($label))
             ->filter(function (string $label) {
-                $key = str($label)->before('=')->trim()->lower()->value();
+                $key = str($label)->before('=')->trim()->value();
 
-                return $key !== ''
-                    && ! str_starts_with($key, 'traefik.')
-                    && ! str_starts_with($key, 'caddy')
-                    && ! str_starts_with($key, 'coolify.');
+                return $key !== '' && ! self::isReservedContainerLabelKey($key);
             })
             ->values();
+    }
+
+    /**
+     * Whether the proxy (Traefik, Caddy) or Coolify reads a container label with this key. A preview gets these
+     * labels only from Coolify: not from the custom labels of the application, and not from an image that an
+     * untrusted pull request built.
+     */
+    public static function isReservedContainerLabelKey(string $key): bool
+    {
+        $key = str($key)->trim()->lower()->value();
+
+        return str_starts_with($key, 'traefik.')
+            || str_starts_with($key, 'caddy')
+            || str_starts_with($key, 'coolify.');
     }
 
     /**

@@ -68,9 +68,6 @@ calls:
     script: 'sudo mkdir -p /data/coolify/applications/goldenpreview00000000001-pr-7 && sudo  find /data/coolify/applications/goldenpreview00000000001-pr-7 -user root -exec chown -h ubuntu:ubuntu {} + && sudo  chmod o-rwx /data/coolify/applications/goldenpreview00000000001-pr-7'
   - via: batch
     host: golden-server
-    script: "sudo docker exec goldendeploy000000000001 bash -c 'cat /artifacts/goldendeploy000000000001/Dockerfile'"
-  - via: batch
-    host: golden-server
     script: "sudo docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/build-time.env>'\\'' | base64 -d | tee /artifacts/build-time.env > /dev/null'"
   - via: batch
     host: golden-server
@@ -96,6 +93,9 @@ calls:
   - via: batch
     host: golden-server
     script: "sudo echo '<file /data/coolify/applications/goldenpreview00000000001-pr-7/.env>' | sudo base64 -d | sudo tee /data/coolify/applications/goldenpreview00000000001-pr-7/.env > /dev/null"
+  - via: batch
+    host: golden-server
+    script: "sudo docker image inspect --format '{{json .Config.Labels}}' 'goldenpreview00000000001:pr-7-goldendeploy000000000001' 2>/dev/null"
   - via: batch
     host: golden-server
     script: 'sudo docker exec goldendeploy000000000001 rm -f /artifacts/goldendeploy000000000001/docker-compose.yaml'

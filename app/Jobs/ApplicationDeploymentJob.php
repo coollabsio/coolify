@@ -26,6 +26,7 @@ use App\Notifications\Application\DeploymentSuccess;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\ImageScan\DeploymentImageScan;
+use App\Services\ImageScan\ResourceScans;
 use App\Support\RemoteSecretReferences;
 use App\Support\RemoteSecretValueFormatter;
 use App\Support\ValidationPatterns;
@@ -1016,6 +1017,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->force_rebuild = $this->force_rebuild || $this->disableBuildCache;
             $this->build_docker_compose_images($composeFile, $buildEnvironment);
         }
+        $this->ensurePreviewImagesHaveNoReservedLabels();
 
         // Save runtime environment variables AFTER the build
         // This overwrites the build-time .env with ALL variables (build-time + runtime)
@@ -3470,8 +3472,80 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         return [$nixpacks_php_fallback_path, $nixpacks_php_root_dir];
     }
 
+    /**
+     * Docker gives a container the labels of its image, and the proxy reads every label of a container that it routes.
+     * A pull request controls the images that its preview builds (Dockerfile, base image), so their labels could route
+     * the domains of the application, or of another resource on the server, to the preview. The deployment stops before
+     * such an image starts. The branch of a pull request in the repository itself is as trusted as the base branch (see
+     * usesPullRequestComposeFile()), and a Docker image preview builds nothing, so those are not checked.
+     *
+     * @throws DeploymentException
+     */
+    private function ensurePreviewImagesHaveNoReservedLabels(): void
+    {
+        $isTrustedBranch = $this->preview?->is_same_repository === true && ! $this->application->settings->hasPublicPrDeployments();
+        if ($this->pull_request_id === 0 || $isTrustedBranch || $this->application->build_pack === 'dockerimage') {
+            return;
+        }
+        $images = $this->application->build_pack === 'dockercompose' ? $this->builtComposeImages() : [$this->production_image_name];
+        if ($images === []) {
+            return;
+        }
+
+        $this->saved_outputs->forget('preview_image_labels');
+        $this->execute_remote_command([
+            'docker image inspect --format '.escapeshellarg('{{json .Config.Labels}}').' '.collect($images)->map(fn (string $image) => escapeshellarg($image))->implode(' ').' 2>/dev/null',
+            'hidden' => true,
+            'ignore_errors' => true,
+            'save' => 'preview_image_labels',
+        ]);
+        // One line for each image: its labels as a JSON object, or null when it has none.
+        $labels = str((string) $this->saved_outputs->get('preview_image_labels'))->trim()->explode("\n")
+            ->map(fn (string $line) => trim($line) === 'null' ? [] : json_decode($line, true));
+        // Labels that Coolify puts on the images that it builds.
+        $ownLabels = ['coolify.deploymentId', self::BUILD_FINGERPRINT_LABEL];
+        $reservedLabels = $labels->flatMap(fn (mixed $imageLabels) => array_keys((array) $imageLabels))
+            ->map(fn (int|string $key) => (string) $key)
+            ->unique()
+            ->filter(fn (string $key) => Application::isReservedContainerLabelKey($key) && ! in_array($key, $ownLabels, true))
+            ->take(5)
+            ->map(fn (string $key) => Str::limit($key, 100))
+            ->implode(', ');
+
+        $problem = match (true) {
+            // A missing image, or output that is not the labels, must not count as an image without labels.
+            $labels->count() !== count($images) || $labels->contains(fn (mixed $imageLabels) => ! is_array($imageLabels)) => 'Coolify could not read the labels of the images that this preview starts ('.implode(', ', $images).'), so it cannot check them.',
+            $reservedLabels !== '' => "an image that this preview starts has labels that configure the proxy or Coolify ({$reservedLabels}). A preview gets these labels only from Coolify. Remove them from the Dockerfile and the base image of the pull request.",
+            default => null,
+        };
+        if ($problem !== null) {
+            $message = "Deployment stopped: {$problem}";
+            $this->application_deployment_queue->addLogEntry($message, 'stderr');
+
+            throw DeploymentException::alreadyLogged($message);
+        }
+    }
+
+    /**
+     * The images of the Compose services with a build section, which the deployment builds from the repository.
+     * A service without an image gets the name that Docker Compose gives its build.
+     *
+     * @return list<string>
+     */
+    private function builtComposeImages(): array
+    {
+        $images = collect(data_get(Yaml::parse((string) $this->generated_docker_compose), 'services', []))
+            ->filter(fn ($service) => filled(data_get($service, 'build')))
+            ->map(fn ($service, $name) => (string) (data_get($service, 'image') ?: "{$this->composeProjectName()}-{$name}"))
+            ->all();
+
+        // An image with a variable that Coolify cannot resolve keeps its text, so the label check cannot read it.
+        return array_values(array_unique(array_replace($images, ResourceScans::resolveComposeImages($this->application, $images, $this->pull_request_id !== 0))));
+    }
+
     private function rolling_update()
     {
+        $this->ensurePreviewImagesHaveNoReservedLabels();
         $this->imageScan()->applyStartPin();
         $this->imageScan()->checkGate($this->production_image_name);
 
