@@ -87,8 +87,13 @@ class LocalFileVolume extends BaseModel
         'is_preview_suffix_enabled' => 'boolean',
     ];
 
+    /**
+     * The owner relations stay out of serialized storages: the owner carries its server with the proxy configuration.
+     */
     protected $hidden = [
         'content',
+        'resource',
+        'service',
     ];
 
     use HasFactory;

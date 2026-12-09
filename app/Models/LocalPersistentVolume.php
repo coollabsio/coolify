@@ -52,6 +52,17 @@ class LocalPersistentVolume extends BaseModel
             ->exists();
     }
 
+    /**
+     * The owner relations stay out of serialized storages: the owner carries its server with the proxy configuration.
+     */
+    protected $hidden = [
+        'resource',
+        'application',
+        'service',
+        'database',
+        'standaloneSqlite',
+    ];
+
     public function resource()
     {
         return $this->morphTo('resource');
