@@ -12,6 +12,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Collection;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -22,7 +23,7 @@ class GetLogs extends Tool
 {
     protected string $name = 'get_logs';
 
-    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Requires a running container on a reachable server. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
+    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Docker Compose applications with more than one service require service_name (the compose service name); without it the tool returns reason=multiple_containers with the choices. Requires a running container on a reachable server. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
 
     use BuildsResponse;
     use ChecksTokenAbilities;
@@ -48,12 +49,19 @@ class GetLogs extends Tool
         $resourceType = $request->get('resource');
         $uuid = $request->get('uuid');
         $parentUuid = $request->get('parent_uuid');
+        $serviceName = $request->get('service_name');
 
         if (! is_string($resourceType) || ! $this->isValidResourceType($resourceType, $this->logResourceTypes)) {
             return $this->mcpError($request, 'resource must be one of: application, database, service, service_application, service_database.');
         }
         if (! is_string($uuid) || $uuid === '') {
             return $this->mcpError($request, 'uuid argument is required.');
+        }
+        if (! is_null($serviceName) && (! is_string($serviceName) || $serviceName === '')) {
+            return $this->mcpError($request, 'service_name must be a non-empty string.');
+        }
+        if (is_string($serviceName) && $resourceType !== 'application') {
+            return $this->mcpError($request, 'service_name is only supported for resource=application.');
         }
 
         $resource = $this->resolveTeamLogResource(
@@ -79,12 +87,12 @@ class GetLogs extends Tool
 
         try {
             $logs = $this->redactLogText(
-                $this->fetchLogs($resource, $resourceType, $lines, $showTimestamps),
+                $this->fetchLogs($resource, $resourceType, $lines, $showTimestamps, $serviceName),
                 $secrets,
             );
         } catch (MultipleContainersException $e) {
             $payload = $this->failurePayload(
-                reason: 'multiple_containers',
+                reason: $e->reason,
                 message: $this->redactLogText($e->getMessage(), $secrets),
                 resourceType: $resourceType,
                 uuid: $uuid,
@@ -93,7 +101,7 @@ class GetLogs extends Tool
             );
             $payload['choices'] = $e->choices;
 
-            return $this->mcpSuccess($request, $this->respond($payload), ['resource_uuid' => $uuid, 'outcome' => 'multiple_containers']);
+            return $this->mcpSuccess($request, $this->respond($payload), ['resource_uuid' => $uuid, 'outcome' => $e->reason]);
         } catch (\Throwable $e) {
             return $this->mcpSuccess($request, $this->respond(
                 $this->failurePayload(
@@ -111,6 +119,7 @@ class GetLogs extends Tool
             'ok' => true,
             'resource' => $resourceType,
             'uuid' => $uuid,
+            ...(is_string($serviceName) ? ['service_name' => $serviceName] : []),
             'lines' => $lines,
             'logs' => $logs,
             'redacted' => true,
@@ -245,7 +254,7 @@ class GetLogs extends Tool
         ];
     }
 
-    private function fetchLogs(mixed $resource, string $resourceType, int $lines, bool $showTimestamps): string
+    private function fetchLogs(mixed $resource, string $resourceType, int $lines, bool $showTimestamps, ?string $serviceName = null): string
     {
         if ($resource instanceof Application) {
             $server = $resource->destination?->server;
@@ -256,7 +265,7 @@ class GetLogs extends Tool
             if ($containers->count() === 0) {
                 throw new \RuntimeException('Application has no running containers.');
             }
-            $container = $containers->first();
+            $container = $this->pickApplicationContainer($resource, $containers, $serviceName);
             $status = getContainerStatus($server, $container['Names']);
             if ($status !== 'running') {
                 throw new \RuntimeException('Application container is not running.');
@@ -338,12 +347,50 @@ class GetLogs extends Tool
         throw new \RuntimeException('Unsupported resource type for logs.');
     }
 
+    /**
+     * Picks the container of a compose service by its `com.docker.compose.service` label.
+     * A Docker Compose application with more than one service needs an explicit service_name.
+     *
+     * @param  Collection<int, array<string, mixed>>  $containers
+     * @return array<string, mixed>
+     */
+    private function pickApplicationContainer(Application $application, Collection $containers, ?string $serviceName): array
+    {
+        $serviceOf = function ($container): ?string {
+            $labels = data_get($container, 'Labels');
+
+            return filled($labels) ? format_docker_labels_to_json($labels)->get('com.docker.compose.service') : null;
+        };
+        $choices = fn () => $containers->map($serviceOf)->filter()->unique()->sort()->values()
+            ->map(fn (string $name) => ['resource' => 'application', 'uuid' => $application->uuid, 'service_name' => $name])
+            ->all();
+
+        if (is_string($serviceName)) {
+            $container = $containers->first(fn ($container) => $serviceOf($container) === $serviceName);
+            if (! $container) {
+                throw new MultipleContainersException("No container found for service_name '{$serviceName}'.", $choices(), 'service_not_found');
+            }
+
+            return $container;
+        }
+
+        if ($application->build_pack === 'dockercompose' && count($choices()) > 1) {
+            throw new MultipleContainersException(
+                'Application has multiple compose services. Call get_logs with resource=application, the uuid, and service_name.',
+                $choices(),
+            );
+        }
+
+        return $containers->firstWhere('State', 'running') ?? $containers->first();
+    }
+
     public function schema(JsonSchema $schema): array
     {
         return [
             'resource' => $schema->string()->description('application | database | service | service_application | service_database')->required(),
             'uuid' => $schema->string()->description('Resource UUID.')->required(),
             'parent_uuid' => $schema->string()->description('Optional parent service UUID for service_application / service_database.'),
+            'service_name' => $schema->string()->description('Compose service name for a Docker Compose application (resource=application). Required when the application runs more than one service.'),
             'lines' => $schema->integer()->description('Number of log lines (default 100, max 500).'),
             'show_timestamps' => $schema->boolean()->description('Include timestamps in log output.'),
         ];
@@ -351,16 +398,17 @@ class GetLogs extends Tool
 }
 
 /**
- * Service has more than one child container; caller must pick service_application or service_database.
+ * The resource has more than one container, or the requested one does not exist; the caller must pick one of the choices.
  */
 class MultipleContainersException extends \RuntimeException
 {
     /**
-     * @param  list<array{resource: string, uuid: string, name: mixed}>  $choices
+     * @param  list<array<string, mixed>>  $choices
      */
     public function __construct(
         string $message,
         public readonly array $choices,
+        public readonly string $reason = 'multiple_containers',
     ) {
         parent::__construct($message);
     }
