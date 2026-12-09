@@ -26,6 +26,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\File\Exception\FileNotFoundException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -323,6 +324,12 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
             'http' => array_merge($s3->httpClientOptions(), [
                 'connect_timeout' => S3Storage::CONNECTION_TIMEOUT_SECONDS,
                 'timeout' => S3Storage::REQUEST_TIMEOUT_SECONDS,
+                // Redirects are not followed, and the S3 client reads an unfollowed redirect as a deleted file.
+                'on_headers' => function (ResponseInterface $response): void {
+                    if ($response->getStatusCode() >= 300 && $response->getStatusCode() < 400) {
+                        throw new RuntimeException("The S3 endpoint answered the delete with a redirect (HTTP {$response->getStatusCode()}).");
+                    }
+                },
             ]),
             'throw' => true,
         ]);
