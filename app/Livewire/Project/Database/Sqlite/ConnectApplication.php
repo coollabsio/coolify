@@ -133,7 +133,8 @@ class ConnectApplication extends Component
      *
      * @return Collection<int, LocalPersistentVolume>
      */
-    public function getConnectionsProperty(): Collection
+    #[Computed]
+    public function connections(): Collection
     {
         return $this->database->connectedVolumes()->with('resource')->orderBy('id')->get();
     }

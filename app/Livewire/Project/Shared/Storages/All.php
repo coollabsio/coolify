@@ -12,6 +12,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Computed;
 use Livewire\Component;
 
 class All extends Component
@@ -222,7 +223,8 @@ class All extends Component
     /**
      * @return array<int, LocalPersistentVolume>
      */
-    public function getStoragesProperty(): array
+    #[Computed]
+    public function storages(): array
     {
         return $this->resource->persistentStorages
             ->sortBy('id')

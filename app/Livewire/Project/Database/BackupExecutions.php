@@ -235,7 +235,7 @@ class BackupExecutions extends Component
         $this->loadExecutions();
     }
 
-    public function server()
+    protected function server()
     {
         if ($this->database) {
             $server = null;
