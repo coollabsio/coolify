@@ -129,3 +129,24 @@ test('a numeric branch name is matched as a string', function () {
 
     expect(bitbucketQueuedCommit($release))->toBe('ddddddd4');
 });
+
+test('a pushed tag with the name of a branch does not deploy that branch', function () {
+    $main = ($this->createBitbucketApplication)('main');
+    $tag = bitbucketBranchChange('main', 'eeeeeee5');
+    $tag['new']['type'] = 'tag';
+
+    sendBitbucketMultiBranchPush($this, [$tag])
+        ->assertOk()->assertJson(['message' => 'Nothing to do. No branch found in the request.']);
+
+    expect(bitbucketQueuedCommit($main))->toBeNull();
+});
+
+test('a tag pushed together with the branch of the same name does not replace the commit of the branch', function () {
+    $main = ($this->createBitbucketApplication)('main');
+    $tag = bitbucketBranchChange('main', 'eeeeeee5');
+    $tag['new']['type'] = 'tag';
+
+    sendBitbucketMultiBranchPush($this, [$tag, bitbucketBranchChange('main', 'aaaaaaa1')])->assertOk();
+
+    expect(bitbucketQueuedCommit($main))->toBe('aaaaaaa1');
+});

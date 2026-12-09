@@ -70,7 +70,7 @@ function sendManualLookupPush(TestCase $test, string $provider, string $secret, 
 
     if ($provider === 'bitbucket') {
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => $branch, 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => $branch, 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => $repository],
         ]);
 

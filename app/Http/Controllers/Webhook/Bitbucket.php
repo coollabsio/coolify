@@ -315,6 +315,10 @@ class Bitbucket extends Controller
      * branches sends one change for each branch. A deleted branch has no "new"
      * state and is ignored.
      *
+     * Bitbucket sends repo:push for tags too, with the tag name in "new.name".
+     * Only a change of type "branch" is a branch: a tag can have the name of a
+     * branch, but does not move that branch.
+     *
      * Bitbucket sends up to 5 commits for each change. A larger push is checked
      * for [skip ci] / [skip cd] only on the 5 commits that it sends.
      *
@@ -327,6 +331,9 @@ class Bitbucket extends Controller
         $changes = data_get($payload, 'push.changes');
         $branches = collect();
         foreach (is_array($changes) ? $changes : [] as $index => $change) {
+            if (data_get($change, 'new.type') !== 'branch') {
+                continue;
+            }
             $branch = $this->webhookString(data_get($change, 'new.name'));
             if ($branch === null || $branches->has($branch)) {
                 continue;

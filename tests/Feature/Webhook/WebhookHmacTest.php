@@ -59,7 +59,7 @@ function sendManualWebhookPush(TestCase $test, string $provider, Application $ap
 
     if ($provider === 'bitbucket') {
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => $branch, 'target' => ['hash' => $commit]]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => $branch, 'target' => ['hash' => $commit]]]]],
             'repository' => ['full_name' => $repository],
         ]);
 
@@ -668,7 +668,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         ]);
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -687,7 +687,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         $secret = $app->manual_webhook_secret_bitbucket;
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -705,7 +705,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         $app = createApplicationWithWebhook();
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -724,7 +724,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         $secret = $app->manual_webhook_secret_bitbucket;
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -960,7 +960,7 @@ describe('Manual Webhook Repository Matching', function () {
             'bitbucket',
             '/webhooks/source/bitbucket/events/manual',
             [
-                'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+                'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
                 'repository' => ['full_name' => ''],
             ],
             ['HTTP_X-Event-Key' => 'repo:push', 'HTTP_X-Hub-Signature' => 'sha256=forgedhashvalue'],
@@ -1011,7 +1011,7 @@ describe('Manual Webhook Repository Matching', function () {
             'bitbucket',
             '/webhooks/source/bitbucket/events/manual',
             [
-                'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+                'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
                 'repository' => ['full_name' => 'test-org/test'],
             ],
             ['HTTP_X-Event-Key' => 'repo:push', 'HTTP_X-Hub-Signature' => 'sha256=forgedhashvalue'],
@@ -1234,9 +1234,11 @@ describe('Manual Webhook Malformed Payloads', function () {
         'bitbucket without changes' => ['bitbucket', ['push' => [], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
         'bitbucket with null changes' => ['bitbucket', ['push' => ['changes' => null], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
         'bitbucket branch deletion' => ['bitbucket', ['push' => ['changes' => [['new' => null, 'old' => ['name' => 'main']]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
-        'bitbucket with an array branch' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => ['main']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
-        'bitbucket without repository' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => 'main']]]]], 'Invalid repository'],
-        'bitbucket with malformed commits' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']], 'commits' => [['message' => ['x']], 'text']]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'Deployment queued'],
+        'bitbucket with an array branch' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => ['main']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'bitbucket with a tag named like the branch' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'tag', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'bitbucket without a change type' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'bitbucket without repository' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main']]]]], 'Invalid repository'],
+        'bitbucket with malformed commits' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']], 'commits' => [['message' => ['x']], 'text']]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'Deployment queued'],
     ]);
 
     test('gitea deliveries for unsupported events get a clean response', function () {
