@@ -3,6 +3,7 @@
 namespace App\Livewire\Notifications;
 
 use App\Jobs\SendMessageToTelegramJob;
+use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\Team;
 use App\Models\TelegramNotificationSettings;
@@ -14,7 +15,7 @@ use Livewire\Component;
 
 class Telegram extends Component
 {
-    use AuthorizesRequests, TogglesNotificationEvents;
+    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
 
     protected $listeners = ['refresh' => '$refresh'];
 
@@ -318,25 +319,27 @@ class Telegram extends Component
         try {
             $this->authorize('sendTest', $this->settings);
 
-            // Send synchronously so that the user sees the error from Telegram (a queued test always "succeeds").
-            $message = (new Test(channel: 'telegram'))->toTelegram();
-            $response = (new SendMessageToTelegramJob(
-                text: $message['message'],
-                buttons: $message['buttons'],
-                token: (string) $this->settings->telegram_token,
-                chatId: (string) $this->settings->telegram_chat_id,
-            ))->sendMessage();
+            $this->throttleTestNotification('telegram', function () {
+                // Send synchronously so that the user sees the error from Telegram (a queued test always "succeeds").
+                $message = (new Test(channel: 'telegram'))->toTelegram();
+                $response = (new SendMessageToTelegramJob(
+                    text: $message['message'],
+                    buttons: $message['buttons'],
+                    token: (string) $this->settings->telegram_token,
+                    chatId: (string) $this->settings->telegram_chat_id,
+                ))->sendMessage();
 
-            if ($response->failed()) {
-                $reason = in_array($response->status(), [401, 404], true)
-                    ? 'The Bot API token is not valid. Copy it again from @BotFather.'
-                    : ($response->json('description') ?? "HTTP {$response->status()}");
-                $this->dispatch('error', 'Telegram rejected the test notification.', e($reason));
+                if ($response->failed()) {
+                    $reason = in_array($response->status(), [401, 404], true)
+                        ? 'The Bot API token is not valid. Copy it again from @BotFather.'
+                        : ($response->json('description') ?? "HTTP {$response->status()}");
+                    $this->dispatch('error', 'Telegram rejected the test notification.', e($reason));
 
-                return;
-            }
+                    return;
+                }
 
-            $this->dispatch('success', 'Test notification sent.');
+                $this->dispatch('success', 'Test notification sent.');
+            });
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
