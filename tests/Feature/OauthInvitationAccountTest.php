@@ -300,3 +300,37 @@ it('keeps the passkeys, two-factor authentication, and team members on a passwor
         ->and(TeamInvitation::where('team_id', $personalTeam->id)->exists())->toBeTrue();
 });
 
+it('removes the access that the inviter planted in the personal team when sso links an invitation account that left the team', function () {
+    $invitation = inviteByInviter();
+    parse_str((string) parse_url($invitation->link, PHP_URL_QUERY), $query);
+    $this->post(route('auth.link.accept'), ['token' => $query['token']])->assertRedirect(route('dashboard'));
+    auth()->logout();
+    session()->flush();
+    $user = User::whereEmail('victim@example.com')->sole();
+    $user->teams()->detach($this->inviterTeam->id);
+    $personalTeam = $user->teams()->where('personal_team', true)->wherePivot('role', 'owner')->sole();
+    TeamInvitation::create([
+        'team_id' => $personalTeam->id,
+        'uuid' => (string) Str::uuid(),
+        'email' => 'inviter@example.com',
+        'role' => 'owner',
+        'link' => 'https://coolify.example.com/invitations/planted',
+        'via' => 'link',
+    ]);
+
+    signInWithOidcAsVictim()->assertRedirect('/');
+
+    $this->assertAuthenticatedAs($user);
+    expect(TeamInvitation::where('team_id', $personalTeam->id)->exists())->toBeFalse()
+        ->and($personalTeam->members()->pluck('users.id')->all())->toBe([$user->id]);
+});
+
+it('removes the team access that the inviter planted when an instance admin allows the sso link', function () {
+    $user = redeemAndSetPassword(inviteByInviter(), 'chosen-password');
+    plantSignInMethodsOn($user);
+    [$personalTeam, $plantedMember] = plantAccessInPersonalTeamOf($user);
+
+    $this->artisan('user:allow-sso-link', ['email' => 'victim@example.com', '--force' => true])->assertSuccessful();
+
+    expectNoAccessLeftFromBeforeTheHandover($user, $personalTeam, $plantedMember);
+});
