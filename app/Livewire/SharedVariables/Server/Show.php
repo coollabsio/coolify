@@ -132,10 +132,8 @@ class Show extends Component
             return 0;
         }
 
-        $this->server->environment_variables()
-            ->whereNotIn('key', array_keys($variables))
-            ->whereNotIn('key', ['COOLIFY_SERVER_UUID', 'COOLIFY_SERVER_NAME'])
-            ->delete();
+        // Delete each model, so the audit log records each deletion.
+        $variablesToDelete->each->delete();
 
         return $variablesToDelete->count();
     }

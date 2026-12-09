@@ -1221,8 +1221,9 @@ class All extends Component
             }
         }
 
-        // If we get here, no variables are used in Docker Compose, so we can delete them
-        $this->resource->$method()->whereKey($variablesToDelete->modelKeys())->delete();
+        // If we get here, no variables are used in Docker Compose, so we can delete them.
+        // Delete each model, so the audit log records each deletion.
+        $variablesToDelete->each->delete();
 
         return $variablesToDelete->count();
     }
