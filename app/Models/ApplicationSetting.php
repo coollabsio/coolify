@@ -22,7 +22,7 @@ use Symfony\Component\Yaml\Yaml;
         'is_preview_deployments_enabled' => ['type' => 'boolean'],
         'is_log_drain_enabled' => ['type' => 'boolean'],
         'is_gpu_enabled' => ['type' => 'boolean'],
-        'gpu_driver' => ['type' => 'string', 'nullable' => true],
+        'gpu_driver' => ['type' => 'string'],
         'gpu_count' => ['type' => 'string', 'nullable' => true],
         'gpu_device_ids' => ['type' => 'string', 'nullable' => true],
         'gpu_options' => ['type' => 'string', 'nullable' => true],

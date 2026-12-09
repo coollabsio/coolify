@@ -925,7 +925,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -1597,7 +1596,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -2272,7 +2270,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -2944,7 +2941,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -3506,7 +3502,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -4048,7 +4043,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -4879,7 +4873,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -29311,8 +29304,7 @@
                         "type": "boolean"
                     },
                     "gpu_driver": {
-                        "type": "string",
-                        "nullable": true
+                        "type": "string"
                     },
                     "gpu_count": {
                         "type": "string",

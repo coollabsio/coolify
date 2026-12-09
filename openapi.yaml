@@ -610,7 +610,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -1058,7 +1057,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -1508,7 +1506,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -1956,7 +1953,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -2341,7 +2337,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -2712,7 +2707,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -3271,7 +3265,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -18638,7 +18631,6 @@ components:
           type: boolean
         gpu_driver:
           type: string
-          nullable: true
         gpu_count:
           type: string
           nullable: true
