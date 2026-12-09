@@ -146,6 +146,26 @@ describe('Gitea App webhook authentication', function () {
     });
 });
 
+describe('Gitea App webhook AGit pull request', function () {
+    // Gitea reports the base repository as the head repository of a push to refs/for/<branch>.
+    test('is handled like a fork and not like a branch of the repository', function (bool $publicPreviews) {
+        $application = giteaAppWebhookApplication($this->team, $this->giteaApp->id);
+        $application->settings->update(['is_pr_deployments_public_enabled' => $publicPreviews]);
+        $payload = giteaAppWebhookPayload('pull_request');
+        $payload['pull_request']['head']['ref'] = 'refs/pull/7/head';
+
+        sendGiteaAppWebhook($this, 'pull_request', $payload)->assertOk();
+
+        $preview = ApplicationPreview::query()->where('application_id', $application->id)->where('pull_request_id', 7)->first();
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBe($publicPreviews);
+        if ($publicPreviews) {
+            expect($preview?->is_same_repository)->toBeFalse();
+        } else {
+            expect($preview)->toBeNull();
+        }
+    })->with(['public previews off' => [false], 'public previews on' => [true]]);
+});
+
 describe('Gitea App webhook push', function () {
     test('queues a deployment only for applications of the signing Gitea App', function () {
         $application = giteaAppWebhookApplication($this->team, $this->giteaApp->id);

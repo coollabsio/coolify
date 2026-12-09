@@ -71,9 +71,9 @@ function forkTrustApplication(string $delivery): Application
 
 /**
  * Sends a signed "pull request opened" delivery. The head repository is the base repository,
- * or another repository (a fork) when $fromFork is true.
+ * or another repository (a fork) when $fromFork is true. $giteaHeadRef is the head ref of the Gitea delivery.
  */
-function sendForkTrustPullRequest(TestCase $test, string $delivery, Application $application, bool $fromFork): TestResponse
+function sendForkTrustPullRequest(TestCase $test, string $delivery, Application $application, bool $fromFork, string $giteaHeadRef = 'feature'): TestResponse
 {
     $server = ['REMOTE_ADDR' => '203.0.113.20', 'CONTENT_TYPE' => 'application/json'];
 
@@ -131,7 +131,7 @@ function sendForkTrustPullRequest(TestCase $test, string $delivery, Application 
         'pull_request' => [
             'html_url' => 'https://gitea.example.com/acme/app/pulls/7',
             'title' => 'Add feature',
-            'head' => ['ref' => 'feature', 'sha' => FORK_TRUST_SHA, 'repo' => ['id' => $fromFork ? 999 : 55]],
+            'head' => ['ref' => $giteaHeadRef, 'sha' => FORK_TRUST_SHA, 'repo' => ['id' => $fromFork ? 999 : 55]],
             'base' => ['ref' => 'main', 'repo' => ['id' => 55]],
         ],
     ], JSON_THROW_ON_ERROR);
@@ -184,3 +184,19 @@ it('records whether the pull request branch is in the repository, so only such a
     'same repository' => [false],
     'fork' => [true],
 ]);
+
+// Gitea reports the base repository as the head repository of an AGit pull request (a push to refs/for/<branch>).
+it('handles a Gitea AGit pull request like a fork and not like a branch of the repository', function (bool $publicPreviews) {
+    $application = forkTrustApplication('gitea-manual');
+    $application->settings->update(['is_pr_deployments_public_enabled' => $publicPreviews]);
+
+    sendForkTrustPullRequest($this, 'gitea-manual', $application, fromFork: false, giteaHeadRef: 'refs/pull/7/head')->assertOk();
+
+    $preview = ApplicationPreview::query()->where('application_id', $application->id)->where('pull_request_id', 7)->first();
+    expect(forkTrustPreviewQueued($application))->toBe($publicPreviews);
+    if ($publicPreviews) {
+        expect($preview?->is_same_repository)->toBeFalse();
+    } else {
+        expect($preview)->toBeNull();
+    }
+})->with(['public previews off' => [false], 'public previews on' => [true]]);

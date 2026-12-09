@@ -270,7 +270,7 @@ class Gitea extends Controller
                         }
 
                         if (! $this->isPreviewDeploymentRepositoryTrusted(
-                            data_get($payload, 'pull_request.head.repo.id'),
+                            $this->pullRequestHeadRepository($payload),
                             data_get($payload, 'pull_request.base.repo.id'),
                             data_get($payload, 'repository.id'),
                             $application->settings->is_pr_deployments_public_enabled,
@@ -315,7 +315,7 @@ class Gitea extends Controller
                         }
 
                         ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
-                            data_get($payload, 'pull_request.head.repo.id'),
+                            $this->pullRequestHeadRepository($payload),
                             data_get($payload, 'pull_request.base.repo.id'),
                         ));
 
@@ -552,7 +552,7 @@ class Gitea extends Controller
                     if ($action === 'opened' || $action === 'synchronized' || $action === 'reopened') {
                         if ($application->isPRDeployable()) {
                             if (! $this->isPreviewDeploymentRepositoryTrusted(
-                                data_get($payload, 'pull_request.head.repo.id'),
+                                $this->pullRequestHeadRepository($payload),
                                 data_get($payload, 'pull_request.base.repo.id'),
                                 data_get($payload, 'repository.id'),
                                 $application->settings->is_pr_deployments_public_enabled,
@@ -592,7 +592,7 @@ class Gitea extends Controller
                                 }
                             }
                             ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
-                                data_get($payload, 'pull_request.head.repo.id'),
+                                $this->pullRequestHeadRepository($payload),
                                 data_get($payload, 'pull_request.base.repo.id'),
                             ));
 
@@ -657,6 +657,26 @@ class Gitea extends Controller
         } catch (Exception $e) {
             return handleError($e);
         }
+    }
+
+    /**
+     * The repository that holds the branch of a pull request, for the preview trust checks.
+     *
+     * An AGit pull request (a push to refs/for/<branch>, which needs only read access) has no branch. Gitea
+     * and Forgejo keep its commits in the base repository, so they report the base repository as the head
+     * repository, and refs/pull/<n>/head instead of a branch name as the head ref. Such a pull request is as
+     * untrusted as a fork: the ref stands in for the repository id, which never equals the base repository.
+     */
+    private function pullRequestHeadRepository(mixed $payload): mixed
+    {
+        $head_repository = data_get($payload, 'pull_request.head.repo.id');
+        $head_ref = data_get($payload, 'pull_request.head.ref');
+
+        if (is_scalar($head_repository) && is_string($head_ref) && str_starts_with(trim($head_ref), 'refs/pull/')) {
+            return trim($head_ref);
+        }
+
+        return $head_repository;
     }
 
     /**
