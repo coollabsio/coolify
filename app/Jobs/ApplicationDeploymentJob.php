@@ -5466,7 +5466,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $this->application->parseHealthcheckFromDockerfile($this->saved_outputs->get('dockerfile_from_repo'));
         }
         $custom_network_aliases = [];
-        if (! empty($this->application->custom_network_aliases_array)) {
+        // A preview runs the code of a pull request, so it must not answer to the network aliases of the application.
+        if ($this->pull_request_id === 0 && ! empty($this->application->custom_network_aliases_array)) {
             $custom_network_aliases = $this->application->custom_network_aliases_array;
         }
         $docker_compose = [
