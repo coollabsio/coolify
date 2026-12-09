@@ -1680,6 +1680,25 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
     }
 
+    /**
+     * Docker Compose runs in the folder of the preview on the server and reads the files that the Compose file
+     * names there (for example the `file` of configs and secrets, which it bind mounts). `docker cp` copies the
+     * symbolic links of the checkout, so for a pull request that can come from a fork, every link that resolves
+     * outside of the folder is removed, also one that an earlier deployment left there.
+     */
+    private function removeLinksOutOfPreviewFolder(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $removeLinks = 'root=$1; shift; for link; do case "$(readlink -f "$link")" in "$root"|"$root"/*) ;; *) rm -f "$link" ;; esac; done';
+        // One `sh -c` script without arguments, which the sudo parser of non-root servers leaves unchanged.
+        $this->execute_remote_command([
+            'sh -c '.escapeshellarg('dir='.escapeshellarg($this->configuration_dir).'; root=$(readlink -f "$dir") && [ "$root" != / ] || exit 1; find "$dir" -type l -exec sh -c '.escapeshellarg($removeLinks).' sh "$root" {} +'),
+            'hidden' => true,
+        ]);
+    }
+
     private function write_deployment_configurations()
     {
         if ($this->preserveRepository) {
@@ -1695,6 +1714,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         "docker cp {$this->deployment_uuid}:{$this->workdir}/. {$this->configuration_dir}",
                     ],
                 );
+                $this->removeLinksOutOfPreviewFolder();
                 $this->copyRepositoryFilesToPreviewMounts();
             }
             foreach ($this->application->fileStorages as $fileStorage) {

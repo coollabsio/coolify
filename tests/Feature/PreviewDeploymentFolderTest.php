@@ -255,3 +255,57 @@ test('the copy script copies nested folders, hidden files and links of the check
         ->and(readlink("{$mounts}/config-pr-1/link.conf"))->toBe('a/b/deep.conf');
     exec('rm -rf '.escapeshellarg($root));
 });
+
+test('a preview that can come from a fork removes the links of its folder that resolve outside of it', function () {
+    writePreviewDeploymentConfigurations($this->application, $this->server, 3);
+    $command = $this->commands->first(fn (string $command) => str_contains($command, 'find "$dir" -type l'));
+    expect($command)->not->toBeNull();
+
+    // Run the command that the server gets on a local copy of the folder of the preview.
+    $root = sys_get_temp_dir().'/preview-links-'.bin2hex(random_bytes(4));
+    $folder = "{$root}/app-pr-3";
+    mkdir("{$folder}/config", recursive: true);
+    file_put_contents("{$folder}/config/inside.yml", 'inside');
+    symlink('/etc/hostname', "{$folder}/config/app.yml");
+    symlink('/etc', "{$folder}/linked-folder");
+    symlink('/nonexistent/file', "{$folder}/dangling");
+    symlink('inside.yml', "{$folder}/config/relative.yml");
+    symlink($folder, "{$folder}/self");
+    $script = substr($command, strpos($command, "sh -c 'dir="));
+    exec(str_replace("{$this->workdir}-pr-3", $folder, $script).' 2>&1', $output, $exitCode);
+
+    expect($exitCode)->toBe(0)
+        ->and(is_link("{$folder}/config/app.yml"))->toBeFalse()
+        ->and(is_link("{$folder}/linked-folder"))->toBeFalse()
+        ->and(is_link("{$folder}/dangling"))->toBeFalse()
+        ->and(readlink("{$folder}/config/relative.yml"))->toBe('inside.yml')
+        ->and(is_link("{$folder}/self"))->toBeTrue();
+    exec('rm -rf '.escapeshellarg($root));
+});
+
+test('a preview from the repository itself keeps the links of its folder', function () {
+    writePreviewDeploymentConfigurations($this->application, $this->server, 3);
+    ApplicationPreview::query()->update(['is_same_repository' => true]);
+    $this->commands = collect();
+
+    $deployment = ApplicationDeploymentQueue::query()->where('pull_request_id', 3)->firstOrFail();
+    $job = new ApplicationDeploymentJob($deployment->id);
+    (new ReflectionProperty($job, 'generated_docker_compose'))->setValue($job, "services: {}\n");
+    (new ReflectionMethod($job, 'write_deployment_configurations'))->invoke($job);
+
+    expect($this->commands->implode("\n"))->toContain('docker cp')
+        ->not->toContain('find "$dir" -type l');
+});
+
+test('a non-root server gets the link removal and the copy script unchanged under one sudo', function () {
+    $this->server->update(['user' => 'deploy']);
+    writePreviewDeploymentConfigurations($this->application, $this->server->fresh(), 3);
+
+    $scripts = $this->commands->filter(fn (string $command) => str_contains($command, 'find "$dir" -type l') || str_contains($command, 'readlink -f "$src"'));
+    expect($scripts)->toHaveCount(2);
+    foreach ($scripts as $command) {
+        $line = collect(explode("\n", $command))->first(fn (string $line) => str_contains($line, ' -c \'dir=') || str_contains($line, ' -c \'base='));
+        expect($line)->toStartWith("sudo sh -c '")
+            ->and(substr_count($line, 'sudo'))->toBe(1);
+    }
+});
