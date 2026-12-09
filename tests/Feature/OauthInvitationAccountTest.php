@@ -7,6 +7,7 @@ use App\Livewire\Team\InviteLink;
 use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
+use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Services\Auth\OauthLoginService;
@@ -14,8 +15,10 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Once;
+use Illuminate\Support\Str;
 use Laravel\Socialite\Facades\Socialite;
 use Livewire\Livewire;
 
@@ -211,3 +214,89 @@ it('backfills only accounts with a pending invitation password, not older passwo
     signInWithOidcAsVictim()->assertRedirect('/');
     $this->assertAuthenticatedAs($legacySignUp);
 });
+
+function plantAccessInPersonalTeamOf(User $user): array
+{
+    $personalTeam = $user->teams()->where('personal_team', true)->wherePivot('role', 'owner')->sole();
+    TeamInvitation::create([
+        'team_id' => $personalTeam->id,
+        'uuid' => (string) Str::uuid(),
+        'email' => 'inviter@example.com',
+        'role' => 'owner',
+        'link' => 'https://coolify.example.com/invitations/planted',
+        'via' => 'link',
+    ]);
+    $plantedMember = User::factory()->create(['email' => 'planted@example.com']);
+    $plantedMember->teams()->attach($personalTeam->id, ['role' => 'admin']);
+    $plantedMember->createToken('planted', teamId: $personalTeam->id);
+
+    return [$personalTeam, $plantedMember];
+}
+
+function plantSignInMethodsOn(User $user): void
+{
+    $user->createToken('planted', teamId: $user->teams()->where('personal_team', true)->wherePivot('role', 'owner')->sole()->id);
+    $user->passkeys()->create([
+        'name' => 'Planted laptop',
+        'credential_id' => 'planted-credential-'.$user->id,
+        'credential' => ['aaguid' => '00000000-0000-0000-0000-000000000000'],
+    ]);
+    $user->forceFill([
+        'two_factor_secret' => encrypt('planted-secret'),
+        'two_factor_recovery_codes' => encrypt(json_encode(['planted-code'])),
+        'two_factor_confirmed_at' => now(),
+    ])->save();
+}
+
+function resetPasswordThroughEmailLink(User $user): void
+{
+    $token = Password::broker(config('fortify.passwords'))->createToken($user);
+
+    test()->post('/reset-password', [
+        'email' => $user->email,
+        'token' => $token,
+        'password' => 'Owner-Password-123!',
+        'password_confirmation' => 'Owner-Password-123!',
+    ])->assertSessionHasNoErrors();
+    auth()->logout();
+    session()->flush();
+}
+
+function expectNoAccessLeftFromBeforeTheHandover(User $user, Team $personalTeam, User $plantedMember): void
+{
+    $user->refresh();
+    expect($user->passkeys()->count())->toBe(0)
+        ->and($user->two_factor_secret)->toBeNull()
+        ->and($user->two_factor_confirmed_at)->toBeNull()
+        ->and($user->tokens()->count())->toBe(0)
+        ->and(TeamInvitation::where('team_id', $personalTeam->id)->exists())->toBeFalse()
+        ->and($personalTeam->members()->pluck('users.id')->all())->toBe([$user->id])
+        ->and($plantedMember->tokens()->where('team_id', $personalTeam->id)->count())->toBe(0);
+}
+
+it('removes the sign-in methods and team access that the inviter set up when the owner resets the password of an invitation account', function () {
+    $user = redeemAndSetPassword(inviteByInviter(), 'chosen-password');
+    plantSignInMethodsOn($user);
+    [$personalTeam, $plantedMember] = plantAccessInPersonalTeamOf($user);
+
+    resetPasswordThroughEmailLink($user);
+
+    expectNoAccessLeftFromBeforeTheHandover($user, $personalTeam, $plantedMember);
+    expect($user->created_by_invitation)->toBeFalse()
+        ->and(Hash::check('Owner-Password-123!', $user->password))->toBeTrue();
+});
+
+it('keeps the passkeys, two-factor authentication, and team members on a password reset of an account that no invitation created', function () {
+    $user = User::factory()->create(['email' => 'victim@example.com']);
+    plantSignInMethodsOn($user);
+    [$personalTeam, $member] = plantAccessInPersonalTeamOf($user);
+
+    resetPasswordThroughEmailLink($user);
+
+    $user->refresh();
+    expect($user->passkeys()->count())->toBe(1)
+        ->and($user->two_factor_confirmed_at)->not->toBeNull()
+        ->and($personalTeam->members()->where('users.id', $member->id)->exists())->toBeTrue()
+        ->and(TeamInvitation::where('team_id', $personalTeam->id)->exists())->toBeTrue();
+});
+
