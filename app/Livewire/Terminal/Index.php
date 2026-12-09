@@ -27,6 +27,18 @@ class Index extends Component
         });
     }
 
+    /**
+     * The server list comes from the snapshot of the page. Each update needs admin in the team of every listed server,
+     * as the terminal of a resource does, also after a demotion or a switch of the session team.
+     */
+    public function hydrate(): void
+    {
+        $user = auth()->user();
+        $isAdminOfEveryServer = collect($this->servers)->every(fn (Server $server) => $user->isAdminOfTeam((int) $server->team_id));
+
+        abort_unless($isAdminOfEveryServer, 403, 'Access to terminal functionality is restricted to team administrators');
+    }
+
     public function loadContainers()
     {
         try {

@@ -303,6 +303,32 @@ describe('ExecuteContainerCommand', function () {
             ->assertNotDispatched('send-terminal-command');
     });
 
+    it('does not list the containers of an open terminal page to a user who lost the admin role', function () {
+        fakeTerminalContainer('running', runningContainers: ['app-container']);
+        $application = createTerminalApplication($this->server, $this->team);
+        bindTerminalRouteParameters(['application_uuid' => $application->uuid]);
+        $component = Livewire::test(ExecuteContainerCommand::class);
+
+        $this->owner->teams()->updateExistingPivot($this->team->id, ['role' => 'member']);
+        $this->owner->unsetRelation('teams');
+
+        $component->call('loadContainers')->assertForbidden();
+        Process::assertNothingRan();
+    });
+
+    it('does not list the containers of an open terminal page to a user removed from the team', function () {
+        fakeTerminalContainer('running', runningContainers: ['app-container']);
+        $application = createTerminalApplication($this->server, $this->team);
+        bindTerminalRouteParameters(['application_uuid' => $application->uuid]);
+        $component = Livewire::test(ExecuteContainerCommand::class);
+
+        $this->team->members()->detach($this->owner->id);
+        $this->owner->unsetRelation('teams');
+
+        $component->call('loadContainers')->assertForbidden();
+        Process::assertNothingRan();
+    });
+
     it('auto-connects when exactly one container is running', function () {
         fakeTerminalContainer('running', runningContainers: ['app-container']);
         $application = createTerminalApplication($this->server, $this->team);

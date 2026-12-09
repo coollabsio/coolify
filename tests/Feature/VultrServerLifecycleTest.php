@@ -355,7 +355,7 @@ it('does not refresh Vultr status for a user outside the server team', function 
     $this->actingAs($outsider);
 
     $component->call('checkVultrInstanceStatus', true)
-        ->assertDispatched('error')
+        ->assertForbidden()
         ->assertNotDispatched('success');
 
     expect($this->server->fresh()->vultr_instance_status)->toBe('pending');

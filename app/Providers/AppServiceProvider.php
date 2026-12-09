@@ -10,6 +10,7 @@ use App\Models\PersonalAccessToken;
 use App\Models\Server;
 use App\Rules\SafeExternalUrl;
 use App\Services\Access\AccessResolver;
+use App\Services\Access\AuthorizeLivewireRecords;
 use App\Support\AtomicFilesystem;
 use App\Support\RetryHttpConnectionFailures;
 use Illuminate\Database\Eloquent\Model;
@@ -27,8 +28,11 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\Sanctum;
 use Laravel\Socialite\Contracts\Factory as SocialiteFactory;
+use Livewire\Component;
 use Livewire\Livewire;
 use Stripe\StripeClient;
+
+use function Livewire\before;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -60,10 +64,15 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Livewire updates skip route middleware. Run the team-wide access check again on each update,
      * so a page that is already open stops working when an admin limits the member to some projects.
+     * Each component of an update also checks `view` again on its records (AuthorizeLivewireRecords),
+     * so a page stops working for a user who was removed from the team or lost the grant.
      */
     private function configureLivewire(): void
     {
         Livewire::addPersistentMiddleware([EnsureTeamWideAccess::class]);
+
+        // Before the component's own hydrate(): no hook, action, or render of an update runs for a lost record.
+        before('hydrate', fn (Component $component) => app(AuthorizeLivewireRecords::class)($component));
     }
 
     /**

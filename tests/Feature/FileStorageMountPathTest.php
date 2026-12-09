@@ -149,9 +149,7 @@ test('an administrator cannot create storage on a cross-team resource', function
 
     Livewire::test(Storage::class, ['resource' => $otherApplication])
         ->set('file_storage_directory_source', application_configuration_dir().'/'.$otherApplication->uuid.'/data')
-        ->set('file_storage_directory_destination', '/data')
-        ->call('submitFileStorageDirectory')
-        ->assertDispatched('error');
+        ->assertForbidden();
 
     expect(LocalFileVolume::query()->count())->toBe(0);
 });

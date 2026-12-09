@@ -128,6 +128,8 @@ test('unauthorized users cannot invoke localhost onboarding actions directly', f
         $component->call($method, 'none')->assertForbidden();
     } elseif ($method === 'setServerType') {
         $component->call($method, 'localhost')->assertForbidden();
+    } elseif ($role !== 'member') {
+        $component->call($method)->assertForbidden();
     } else {
         $component->set('remoteServerPort', 2222)
             ->set('remoteServerUser', 'attacker')
@@ -249,13 +251,11 @@ test('a hydrated private key model from another team is rejected before use', fu
 
     Livewire::test(Index::class)
         ->set('createdPrivateKey', $this->otherKey)
-        ->set('privateKey', $this->otherKey->private_key)
-        ->set('remoteServerName', 'Injected key server')
-        ->set('remoteServerHost', '192.0.2.50')
-        ->set('remoteServerPort', 22)
-        ->set('remoteServerUser', 'root')
-        ->call('saveServer');
-})->throws(ModelNotFoundException::class);
+        ->call('saveServer')
+        ->assertForbidden();
+
+    expect(Server::query()->where('private_key_id', $this->otherKey->id)->where('team_id', $this->rootTeam->id)->exists())->toBeFalse();
+});
 
 test('members cannot directly create projects through onboarding', function () {
     actAsBoardingUser($this->rootMember, $this->rootTeam);

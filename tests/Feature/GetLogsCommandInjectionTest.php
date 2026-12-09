@@ -3,6 +3,7 @@
 use App\Livewire\Project\Shared\GetLogs;
 use App\Models\Application;
 use App\Models\Environment;
+use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
@@ -18,6 +19,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    InstanceSettings::forceCreate(['id' => 0]);
     $this->user = User::factory()->create();
     $this->team = Team::factory()->create();
     $this->user->teams()->attach($this->team, ['role' => 'owner']);
@@ -133,7 +135,7 @@ describe('GetLogs Livewire action validation', function () {
             'container' => 'test-container',
         ])
             ->call('getLogs')
-            ->assertReturned('Unauthorized.');
+            ->assertForbidden();
     });
 
     test('downloadAllLogs returns empty for invalid container name', function () {
@@ -163,7 +165,7 @@ describe('GetLogs Livewire action validation', function () {
             'container' => 'test-container',
         ])
             ->call('downloadAllLogs')
-            ->assertReturned('');
+            ->assertForbidden();
     });
 });
 
@@ -261,7 +263,7 @@ describe('GetLogs browser-rendered output', function () {
             'container' => 'test-container',
         ])
             ->call('copyLogs')
-            ->assertReturned('');
+            ->assertForbidden();
     });
 
     test('streaming does not render log lines or poll through Livewire', function () {
