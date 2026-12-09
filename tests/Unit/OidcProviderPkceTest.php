@@ -146,3 +146,14 @@ it('throws a session expired error for an expired oidc pkce verifier during toke
 
     $provider->getAccessTokenResponse('authorization-code');
 })->throws(OidcException::class, 'OIDC login session expired. Please try again.');
+
+it('keeps only the flow values of the latest oidc login attempt', function () {
+    $session = oidc_provider_session();
+    $provider = oidc_provider(oidc_provider_request($session));
+
+    $provider->authUrlForState('first-state');
+    $provider->authUrlForState('second-state');
+
+    expect(array_keys($session->get('oidc.nonce')))->toBe(['second-state'])
+        ->and(array_keys($session->get('oidc.code_verifier')))->toBe(['second-state']);
+});
