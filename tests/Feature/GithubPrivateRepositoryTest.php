@@ -404,3 +404,27 @@ describe('GitHub App of a repository picker that was opened earlier', function (
         Http::assertSentCount(2);
     });
 });
+
+test('loading branches before a repository is loaded shows an error instead of failing', function () {
+    Http::fake();
+
+    Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+        ->call('loadBranches')
+        ->assertOk()
+        ->assertHasErrors('selected_repository_id')
+        ->assertDispatched('error')
+        ->assertSet('branches', collect());
+
+    Http::assertNothingSent();
+});
+
+test('loading branches of a repository that is not in the loaded list shows an error instead of failing', function () {
+    fakeGithubHttp([['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']]]);
+
+    Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+        ->call('loadRepositories', $this->githubApp->id)
+        ->set('selected_repository_id', 999)
+        ->assertOk()
+        ->assertHasErrors('selected_repository_id')
+        ->assertDispatched('error');
+});

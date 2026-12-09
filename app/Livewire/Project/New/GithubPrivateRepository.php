@@ -166,7 +166,17 @@ class GithubPrivateRepository extends Component
 
     public function loadBranches()
     {
-        $repository = $this->repositories->firstWhere('id', $this->selected_repository_id);
+        $repository = isset($this->github_app, $this->selected_repository_id)
+            ? collect($this->repositories)->firstWhere('id', $this->selected_repository_id)
+            : null;
+        if (! filled(data_get($repository, 'owner.login')) || ! filled(data_get($repository, 'name'))) {
+            $this->branches = collect();
+            $this->total_branches_count = 0;
+            $this->addError('selected_repository_id', 'Select a repository first.');
+            $this->dispatch('error', 'Select a repository first.');
+
+            return;
+        }
         $this->selected_repository_owner = data_get($repository, 'owner.login');
         $this->selected_repository_repo = data_get($repository, 'name');
         $this->branches = collect();
