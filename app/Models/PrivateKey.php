@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
+use phpseclib3\Common\Functions\Strings;
 use phpseclib3\Crypt\DSA;
 use phpseclib3\Crypt\EC;
 use phpseclib3\Crypt\PublicKeyLoader;
@@ -129,6 +130,7 @@ class PrivateKey extends BaseModel
     public function keyInfo(): ?array
     {
         try {
+            self::rejectEncryptedKey($this->private_key);
             $key = PublicKeyLoader::loadPrivateKey((string) $this->private_key);
         } catch (\Throwable) {
             return null;
@@ -216,6 +218,7 @@ class PrivateKey extends BaseModel
     public static function validationError(?string $privateKey, bool $strict = true): ?string
     {
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::loadPrivateKey((string) $privateKey);
         } catch (\Throwable $e) {
             return 'The private key is invalid. Paste an unencrypted private key, not a public key or a certificate.';
@@ -244,6 +247,37 @@ class PrivateKey extends BaseModel
         }
 
         return null;
+    }
+
+    /**
+     * Throws for an encrypted PuTTY or OpenSSH key. phpseclib derives the decryption key of these formats with the
+     * memory and CPU cost that the key text names, also without a password, so they must not reach PublicKeyLoader.
+     */
+    private static function rejectEncryptedKey(mixed $privateKey): void
+    {
+        if (! is_string($privateKey)) {
+            return;
+        }
+
+        // phpseclib joins the lines of an SSH2 public key block and reads them as an OpenSSH key, so the OpenSSH
+        // check below would not see the text that is parsed. Such a block is never a private key.
+        if (str_contains($privateKey, 'BEGIN SSH2 PUBLIC KEY')) {
+            throw new \UnexpectedValueException('SSH2 public key blocks are not supported.');
+        }
+
+        // Both checks read the cipher name the same way as the phpseclib loaders.
+        $lines = preg_split('#\r\n|\r|\n#', trim($privateKey));
+        $isEncrypted = str_starts_with($lines[0], 'PuTTY-User-Key-File-')
+            && trim(preg_replace('#Encryption: (.+)#', '$1', $lines[1] ?? '')) !== 'none';
+
+        if (str_contains($privateKey, 'BEGIN OPENSSH PRIVATE KEY')) {
+            $decoded = Strings::base64_decode(preg_replace('#(?:^-.*?-[\r\n]*$)|\s#ms', '', $privateKey));
+            $isEncrypted = $isEncrypted || ! str_starts_with($decoded, "openssh-key-v1\0".pack('N', 4).'none');
+        }
+
+        if ($isEncrypted) {
+            throw new \UnexpectedValueException('Encrypted private keys are not supported.');
+        }
     }
 
     public static function createAndStore(array $data)
@@ -296,6 +330,7 @@ class PrivateKey extends BaseModel
     public static function extractPublicKeyFromPrivate($privateKey)
     {
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::load($privateKey);
 
             return $key->getPublicKey()->toString('OpenSSH', ['comment' => '']);
@@ -477,6 +512,7 @@ class PrivateKey extends BaseModel
     public static function generateFingerprint($privateKey)
     {
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::load($privateKey);
 
             return $key->getPublicKey()->getFingerprint('sha256');
@@ -488,6 +524,7 @@ class PrivateKey extends BaseModel
     public static function generateMd5Fingerprint($privateKey)
     {
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::load($privateKey);
 
             return $key->getPublicKey()->getFingerprint('md5');
