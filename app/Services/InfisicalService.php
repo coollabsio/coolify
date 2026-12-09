@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Rules\SafeExternalUrl;
+use App\Support\LimitResponseBody;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -102,6 +103,7 @@ class InfisicalService
     {
         return Http::acceptJson()
             ->withOptions($this->httpClientOptions)
+            ->withMiddleware(new LimitResponseBody)
             ->connectTimeout($this->timeout ?? 5)
             ->timeout($this->timeout ?? 10);
     }
