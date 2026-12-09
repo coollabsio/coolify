@@ -332,3 +332,18 @@ YAML;
         'NORMAL_VAR' => 'Regular variable',
     ]);
 });
+
+test('extractYamlEnvironmentComments does not return text of a value as a comment', function (string $environment) {
+    $yaml = "services:\n  web:\n    image: nginx:latest\n    environment:\n".$environment."\n      PLAIN: value # real comment\n";
+
+    $result = extractYamlEnvironmentComments($yaml);
+
+    expect(implode("\n", $result))->not->toContain('s3cr3t')
+        ->and($result['PLAIN'] ?? null)->toBe('real comment');
+})->with([
+    'escaped single quote' => ["      TOKEN: 'abc''# s3cr3t'"],
+    'anchored double-quoted value' => ['      TOKEN: &tok "abc # s3cr3t"'],
+    'anchored single-quoted value' => ["      TOKEN: &tok 'abc # s3cr3t'"],
+    'block scalar' => ["      CONFIG: |\n        password: hunter # s3cr3t"],
+    'multi-line double-quoted value' => ["      TOKEN: \"first line\n        password: x # s3cr3t\""],
+]);

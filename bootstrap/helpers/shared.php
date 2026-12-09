@@ -1480,7 +1480,48 @@ function extractYamlEnvironmentComments(string $rawYaml): array
         }
     }
 
-    return $comments;
+    return withoutCommentsInsideYamlValues($comments, $rawYaml);
+}
+
+/**
+ * Drops each comment that the YAML parser reads as a part of a value. The line scanner can mistake the text of a
+ * multi-line or quoted value for a comment, and comments are shown where values are hidden.
+ *
+ * @param  array<string, string>  $comments
+ * @return array<string, string>
+ */
+function withoutCommentsInsideYamlValues(array $comments, string $rawYaml): array
+{
+    if ($comments === []) {
+        return $comments;
+    }
+
+    try {
+        $decoded = Yaml::parse($rawYaml);
+    } catch (Throwable) {
+        return [];
+    }
+
+    $values = [];
+    $budget = 100_000;
+    $collect = function (mixed $node) use (&$collect, &$values, &$budget): void {
+        if (--$budget < 0) {
+            return;
+        }
+        if (is_string($node)) {
+            $values[] = $node;
+        } elseif (is_array($node)) {
+            array_walk($node, fn ($value) => $collect($value));
+        }
+    };
+    $collect($decoded);
+    if ($budget < 0) {
+        return [];
+    }
+    $text = implode("\n", $values);
+
+    // The scanner can keep the closing quote of a value at the end of the comment.
+    return array_filter($comments, fn (string $comment): bool => preg_match('/#\s*'.preg_quote(rtrim($comment, "\"' \t"), '/').'/u', $text) !== 1);
 }
 
 /**
@@ -1549,6 +1590,11 @@ function extractCommentAfterValue(string $valueAndComment): ?string
         return $comment !== '' ? $comment : null;
     }
 
+    // An anchor or a tag comes before the value: `&name "value"`, `!!str value`.
+    if (($firstChar === '&' || $firstChar === '!') && preg_match('/^[&!]\S*\s+(.*)$/s', $valueAndComment, $matches)) {
+        return extractCommentAfterValue($matches[1]);
+    }
+
     // Handle double-quoted value
     if ($firstChar === '"') {
         // Find closing quote (handle escaped quotes)
@@ -1575,10 +1621,9 @@ function extractCommentAfterValue(string $valueAndComment): ?string
 
     // Handle single-quoted value
     if ($firstChar === "'") {
-        // Find closing quote (single quotes don't have escapes in YAML)
-        $closingPos = strpos($valueAndComment, "'", 1);
-        if ($closingPos !== false) {
-            $remainder = substr($valueAndComment, $closingPos + 1);
+        // Find the closing quote; '' is an escaped quote inside single quotes
+        if (preg_match("/^'(?:[^']|'')*'/", $valueAndComment, $matches)) {
+            $remainder = substr($valueAndComment, strlen($matches[0]));
 
             return extractCommentFromRemainder($remainder);
         }
