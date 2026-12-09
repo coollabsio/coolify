@@ -40,8 +40,8 @@ use OpenApi\Attributes as OA;
         'email_verified_at' => ['type' => 'string', 'nullable' => true, 'description' => 'The date when the user email was verified.'],
         'created_at' => ['type' => 'string', 'description' => 'The date when the user was created.'],
         'updated_at' => ['type' => 'string', 'description' => 'The date when the user was updated.'],
-        'two_factor_confirmed_at' => ['type' => 'string', 'nullable' => true, 'description' => 'The date when the user two factor was confirmed.'],
-        'force_password_reset' => ['type' => 'boolean', 'description' => 'The flag to force the user to reset the password.'],
+        'two_factor_confirmed_at' => ['type' => 'string', 'nullable' => true, 'description' => 'The date when the user two factor was confirmed. Only returned to team admins and owners.'],
+        'force_password_reset' => ['type' => 'boolean', 'description' => 'The flag to force the user to reset the password. Only returned to team admins and owners.'],
         'marketing_emails' => ['type' => 'boolean', 'description' => 'The flag to receive marketing emails.'],
     ],
 )]

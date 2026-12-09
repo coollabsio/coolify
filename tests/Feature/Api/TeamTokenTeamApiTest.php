@@ -140,6 +140,37 @@ describe('token team endpoints', function () {
         expect($alias)->toBe($preferred);
     });
 
+    test('team members endpoints return only the account fields the caller may see', function (string $role, bool $seesAccountSecurityState) {
+        $teammate = User::factory()->create([
+            'two_factor_confirmed_at' => now(),
+            'pending_email' => 'teammate@next.example',
+        ]);
+        $this->team->members()->attach($teammate->id, ['role' => 'owner']);
+        $this->team->members()->updateExistingPivot($this->user->id, ['role' => $role]);
+        $readToken = $this->user->createToken('read-team-token', ['read'])->plainTextToken;
+
+        $expected = ['id', 'name', 'email', 'email_verified_at', 'created_at', 'updated_at', 'marketing_emails'];
+        if ($seesAccountSecurityState) {
+            array_push($expected, 'two_factor_confirmed_at', 'force_password_reset');
+        }
+
+        foreach (['/api/v1/team/members', '/api/v1/teams/current/members', "/api/v1/teams/{$this->team->id}/members"] as $path) {
+            $members = $this->withHeaders(teamTokenApiHeaders($readToken))
+                ->getJson($path)
+                ->assertOk()
+                ->json();
+
+            expect($members)->toHaveCount(2);
+            foreach ($members as $member) {
+                expect(array_keys($member))->toEqualCanonicalizing($expected);
+            }
+        }
+    })->with([
+        'member' => ['member', false],
+        'admin' => ['admin', true],
+        'owner' => ['owner', true],
+    ]);
+
     test('deprecated GET /teams/current/members aliases GET /team/members', function () {
         $preferred = $this->withHeaders(teamTokenApiHeaders($this->bearerToken))
             ->getJson('/api/v1/team/members')
