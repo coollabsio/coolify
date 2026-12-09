@@ -599,6 +599,38 @@ describe('GitHub App Webhook HMAC', function () {
         $response->assertOk();
         expect($response->getContent())->toContain('Invalid signature');
     });
+
+    test('answers an unknown app like a wrong signature', function () {
+        $team = Team::factory()->create();
+        GithubApp::create([
+            'uuid' => (string) str()->uuid(),
+            'name' => 'github-app-webhook-unknown-test',
+            'api_url' => 'https://api.github.com',
+            'html_url' => 'https://github.com',
+            'app_id' => 1234567890,
+            'webhook_secret' => 'app-secret',
+            'team_id' => $team->id,
+        ]);
+
+        $payload = json_encode([
+            'ref' => 'refs/heads/main',
+            'repository' => ['id' => 987654321],
+            'after' => 'abc1234',
+            'commits' => [],
+        ]);
+        $deliver = fn (string $appId) => $this->call('POST', '/webhooks/source/github/events', [], [], [], [
+            'HTTP_X-GitHub-Event' => 'push',
+            'HTTP_X-GitHub-Hook-Installation-Target-Id' => $appId,
+            'HTTP_X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $payload, 'wrong-secret'),
+            'CONTENT_TYPE' => 'application/json',
+        ], $payload);
+
+        $known = $deliver('1234567890');
+        $unknown = $deliver('1234567891');
+
+        expect($unknown->getStatusCode())->toBe($known->getStatusCode());
+        expect($unknown->getContent())->toBe($known->getContent())->toBe('Invalid signature.');
+    });
 });
 
 describe('GitLab Manual Webhook HMAC', function () {

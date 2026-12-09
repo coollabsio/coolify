@@ -409,7 +409,13 @@ class Github extends Controller
             $installation_id = data_get($payload, 'installation.id');
             $github_app = $this->githubAppForWebhook($x_github_hook_installation_target_id, $installation_id, $request->getContent(), $x_hub_signature_256);
             if (is_null($github_app)) {
-                return response('Nothing to do. No GitHub App found.');
+                // Same response as a wrong signature, so it does not reveal which GitHub Apps are connected.
+                auditLogWebhookFailure('github', 'github_app_not_found', [
+                    'mode' => 'app',
+                    'installation_target_id' => $x_github_hook_installation_target_id,
+                ]);
+
+                return response('Invalid signature.');
             }
             $webhook_secret = data_get($github_app, 'webhook_secret');
             if (empty($webhook_secret)) {
