@@ -107,7 +107,7 @@ class Index extends Component
         'humanName' => 'nullable',
         'description' => 'nullable',
         'excludeFromStatus' => 'required|boolean',
-        'publicPort' => 'nullable|integer|min:1|max:65535',
+        'publicPort' => 'nullable|required_if:isPublic,true|integer|min:1|max:65535',
         'publicPortTimeout' => 'nullable|integer|min:1',
         'isPublic' => 'required|boolean',
         'isLogDrainEnabled' => 'required|boolean',
@@ -123,6 +123,10 @@ class Index extends Component
     protected $validationAttributes = [
         'certificateResolverMode' => 'certificate resolver',
         'certificateResolverName' => 'certificate resolver name',
+    ];
+
+    protected $messages = [
+        'publicPort.required_if' => 'The Public Port is required when the database is public.',
     ];
 
     public function mount(

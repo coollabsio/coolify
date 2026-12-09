@@ -724,6 +724,16 @@ class DatabasesController extends Controller
             }
         }
 
+        // Check the state that the update leaves behind, so a public database always keeps its port.
+        $isPublic = $request->has('is_public') ? (bool) $request->is_public : (bool) $database->is_public;
+        $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
+        if ($isPublic && ! $publicPort) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['public_port' => ['A public port is required when the database is public.']],
+            ], 422);
+        }
+
         if ($request->is_public && $request->public_port) {
             if (isPublicPortAlreadyUsed($database->destination->server, $request->public_port, $database->id)) {
                 return response()->json(['message' => 'Public port already used by another database.'], 400);

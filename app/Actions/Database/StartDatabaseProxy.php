@@ -51,6 +51,12 @@ class StartDatabaseProxy
 
     public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|ServiceDatabase $database)
     {
+        // Without a public port there is nothing to publish. The server status checks run this for
+        // every database marked public, so a row without a port must not fail them.
+        if (blank($database->public_port)) {
+            return;
+        }
+
         $databaseType = $database->database_type;
         $network = data_get($database, 'destination.network');
         $server = data_get($database, 'destination.server');

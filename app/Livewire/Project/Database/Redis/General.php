@@ -64,7 +64,7 @@ class General extends Component
             'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'isPublic' => 'nullable|boolean',
-            'publicPort' => 'nullable|integer|min:1|max:65535',
+            'publicPort' => 'nullable|required_if:isPublic,true|integer|min:1|max:65535',
             'publicPortTimeout' => 'nullable|integer|min:1',
             'isLogDrainEnabled' => 'nullable|boolean',
             'customDockerRunOptions' => 'nullable',
@@ -87,6 +87,7 @@ class General extends Component
             [
                 'name.required' => 'The Name field is required.',
                 'image.required' => 'The Docker Image field is required.',
+                'publicPort.required_if' => 'The Public Port is required when the database is public.',
                 'publicPort.integer' => 'The Public Port must be an integer.',
                 'publicPort.min' => 'The Public Port must be at least 1.',
                 'publicPort.max' => 'The Public Port must not exceed 65535.',

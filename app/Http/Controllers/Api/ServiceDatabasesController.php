@@ -332,7 +332,8 @@ class ServiceDatabasesController extends Controller
         }
 
         $isPublic = $payload['is_public'] ?? $serviceDatabase->is_public;
-        $publicPort = $payload['public_port'] ?? $serviceDatabase->public_port;
+        // An explicit null clears the stored port, so it must not fall back to it here.
+        $publicPort = array_key_exists('public_port', $payload) ? $payload['public_port'] : $serviceDatabase->public_port;
         if ($isPublic && ! $publicPort) {
             return response()->json([
                 'message' => 'Validation failed.',
