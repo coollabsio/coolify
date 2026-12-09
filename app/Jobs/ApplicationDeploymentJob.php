@@ -212,20 +212,35 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private ?string $build_pack = null;
 
     /**
-     * Copies one file or folder of the checkout of a preview ($2, inside $1) to its mount path ($3). An empty
-     * folder that Docker created at the path of a file is replaced; a path of another type is left alone.
+     * Copies one file or folder of the checkout of a preview ($src, inside $base) to its mount path ($dest). An
+     * empty folder that Docker created at the path of a file is replaced; a path of another type is left alone.
+     *
+     * The containers of the preview can write to the mount folder, also while this script runs, so it can hold
+     * symbolic links. `merge` therefore copies a folder one level at a time from inside the mount folder: it
+     * enters each folder with `cd -P`, checks with `pwd -P` that this did not follow a link out of its parent,
+     * and lets `cp` replace the entries of that one folder instead of writing through them.
      */
-    private const PREVIEW_REPOSITORY_FILE_COPY_SCRIPT = 'base=$1; src=$2; dest=$3; '
+    private const PREVIEW_REPOSITORY_FILE_COPY_SCRIPT = 'merge() { '
+        .'here=$(pwd -P); '
+        .'find "$1" -mindepth 1 -maxdepth 1 ! -type d -exec cp -a --remove-destination {} . \; || return 1; '
+        .'for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do '
+        .'[ -d "$entry" ] && [ ! -L "$entry" ] || continue; '
+        .'name=${entry##*/}; '
+        .'if [ -L "./$name" ] || { [ -e "./$name" ] && [ ! -d "./$name" ]; }; then rm -f "./$name"; fi; '
+        .'[ -d "./$name" ] || mkdir "./$name" || return 1; '
+        .'(cd -P "./$name" && [ "$(pwd -P)" = "$here/$name" ] && merge "$entry") || { echo "$here/$name is a symbolic link" >&2; return 1; }; '
+        .'done; '
+        .'}; '
         .'[ -e "$src" ] && [ ! -L "$src" ] || exit 0; '
         .'real=$(readlink -f "$src") && root=$(readlink -f "$base") || exit 0; '
         .'case "$real" in "$root"/*) ;; *) exit 0 ;; esac; '
         .'if [ -L "$dest" ]; then rm -f "$dest"; fi; '
         .'if [ -d "$src" ]; then '
         .'if [ -e "$dest" ] && [ ! -d "$dest" ]; then exit 0; fi; '
-        .'mkdir -p "$dest" && cp -a "$src/." "$dest/"; '
+        .'mkdir -p "$dest" && cd -P "$dest" && merge "$real"; '
         .'else '
         .'if [ -d "$dest" ]; then rmdir "$dest" 2>/dev/null || exit 0; fi; '
-        .'mkdir -p "${dest%/*}" && cp -f "$src" "$dest"; '
+        .'mkdir -p "${dest%/*}" && cp -f --remove-destination "$src" "$dest"; '
         .'fi';
 
     private string $configuration_dir;
@@ -1656,8 +1671,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 continue;
             }
             $source = $this->configuration_dir.substr($applicationPath, strlen($applicationWorkdir));
+            // One `sh -c` script without arguments, which the sudo parser of non-root servers leaves unchanged.
+            $variables = 'base='.escapeshellarg($this->configuration_dir).'; src='.escapeshellarg($source).'; dest='.escapeshellarg($storage->resolvedFsPath($applicationWorkdir)->value()).'; ';
             $this->execute_remote_command([
-                'sh -c '.escapeshellarg(self::PREVIEW_REPOSITORY_FILE_COPY_SCRIPT).' sh '.escapeshellarg($this->configuration_dir).' '.escapeshellarg($source).' '.escapeshellarg($storage->resolvedFsPath($applicationWorkdir)->value()),
+                'sh -c '.escapeshellarg($variables.self::PREVIEW_REPOSITORY_FILE_COPY_SCRIPT),
                 'hidden' => true,
             ]);
         }

@@ -112,7 +112,7 @@ test('a preview copies the repository files of its file storages to their previe
 
     $copies = $this->commands->filter(fn (string $command) => str_contains($command, 'readlink -f "$src"'))->values();
     expect($copies)->toHaveCount(1)
-        ->and($copies[0])->toContain(' sh '.escapeshellarg("{$this->workdir}-pr-3").' '.escapeshellarg("{$this->workdir}-pr-3/data/app.conf").' '.escapeshellarg("{$this->workdir}/data/app.conf-pr-3"));
+        ->and($copies[0])->toContain(previewCopyCommand("{$this->workdir}-pr-3", "{$this->workdir}-pr-3/data/app.conf", "{$this->workdir}/data/app.conf-pr-3"));
 });
 
 test('production still copies its checkout to the folder of the application', function () {
@@ -137,10 +137,19 @@ function runPreviewCopyScript(Closure $arrange, string $source, string $destinat
     mkdir($base, recursive: true);
     mkdir($mounts, recursive: true);
     $arrange($base, $mounts);
-    $script = (new ReflectionClassConstant(ApplicationDeploymentJob::class, 'PREVIEW_REPOSITORY_FILE_COPY_SCRIPT'))->getValue();
-    exec('sh -c '.escapeshellarg($script).' sh '.escapeshellarg($base).' '.escapeshellarg("{$base}/{$source}").' '.escapeshellarg("{$mounts}/{$destination}").' 2>&1', $output, $exitCode);
+    exec(previewCopyCommand($base, "{$base}/{$source}", "{$mounts}/{$destination}").' 2>&1', $output, $exitCode);
 
     return [$root, $mounts, $exitCode];
+}
+
+/**
+ * The command that copyRepositoryFilesToPreviewMounts() sends: one `sh -c` script with the paths in it.
+ */
+function previewCopyCommand(string $base, string $source, string $destination): string
+{
+    $script = (new ReflectionClassConstant(ApplicationDeploymentJob::class, 'PREVIEW_REPOSITORY_FILE_COPY_SCRIPT'))->getValue();
+
+    return 'sh -c '.escapeshellarg('base='.escapeshellarg($base).'; src='.escapeshellarg($source).'; dest='.escapeshellarg($destination).'; '.$script);
 }
 
 test('the copy script copies a file of the checkout to its mount path', function () {
@@ -201,9 +210,48 @@ test('the copy script replaces a link at the mount path instead of writing throu
     exec('rm -rf '.escapeshellarg($root).' '.escapeshellarg($outside));
 });
 
-test('the non-root sudo parser keeps the copy script intact', function () {
+test('the non-root sudo parser of deployment commands keeps the copy script intact', function () {
     $this->server->update(['user' => 'deploy']);
-    $command = 'sh -c '.escapeshellarg((new ReflectionClassConstant(ApplicationDeploymentJob::class, 'PREVIEW_REPOSITORY_FILE_COPY_SCRIPT'))->getValue()).' sh a b c';
+    $command = previewCopyCommand('/a', '/a/b', '/c');
 
-    expect(parseCommandsByLineForSudo(collect([$command]), $this->server->fresh()))->toBe(['sudo bash -c '.escapeshellarg($command)]);
+    expect(parseLineForSudo($command, $this->server->fresh()))->toBe("sudo {$command}");
+});
+
+test('the copy script replaces links inside the mount folder instead of writing through them', function () {
+    $outside = sys_get_temp_dir().'/preview-copy-outside-'.bin2hex(random_bytes(4));
+    mkdir($outside);
+    file_put_contents("{$outside}/authorized_keys", 'host');
+    [$root, $mounts, $exitCode] = runPreviewCopyScript(function (string $base, string $mounts) use ($outside) {
+        // An earlier push of the pull request, or its container, left links in the mount folder.
+        mkdir("{$base}/config/nested", recursive: true);
+        file_put_contents("{$base}/config/authorized_keys", 'fork');
+        file_put_contents("{$base}/config/nested/new-file", 'fork');
+        mkdir("{$mounts}/config-pr-1");
+        symlink("{$outside}/authorized_keys", "{$mounts}/config-pr-1/authorized_keys");
+        symlink($outside, "{$mounts}/config-pr-1/nested");
+    }, 'config', 'config-pr-1');
+
+    expect($exitCode)->toBe(0)
+        ->and(file_get_contents("{$outside}/authorized_keys"))->toBe('host')
+        ->and(file_exists("{$outside}/new-file"))->toBeFalse()
+        ->and(is_link("{$mounts}/config-pr-1/authorized_keys"))->toBeFalse()
+        ->and(file_get_contents("{$mounts}/config-pr-1/authorized_keys"))->toBe('fork')
+        ->and(is_link("{$mounts}/config-pr-1/nested"))->toBeFalse()
+        ->and(file_get_contents("{$mounts}/config-pr-1/nested/new-file"))->toBe('fork');
+    exec('rm -rf '.escapeshellarg($root).' '.escapeshellarg($outside));
+});
+
+test('the copy script copies nested folders, hidden files and links of the checkout', function () {
+    [$root, $mounts, $exitCode] = runPreviewCopyScript(function (string $base) {
+        mkdir("{$base}/config/a/b", recursive: true);
+        file_put_contents("{$base}/config/.hidden", 'hidden');
+        file_put_contents("{$base}/config/a/b/deep.conf", 'deep');
+        symlink('a/b/deep.conf', "{$base}/config/link.conf");
+    }, 'config', 'config-pr-1');
+
+    expect($exitCode)->toBe(0)
+        ->and(file_get_contents("{$mounts}/config-pr-1/.hidden"))->toBe('hidden')
+        ->and(file_get_contents("{$mounts}/config-pr-1/a/b/deep.conf"))->toBe('deep')
+        ->and(readlink("{$mounts}/config-pr-1/link.conf"))->toBe('a/b/deep.conf');
+    exec('rm -rf '.escapeshellarg($root));
 });
