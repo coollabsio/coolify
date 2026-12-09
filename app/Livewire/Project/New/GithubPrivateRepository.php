@@ -229,12 +229,14 @@ class GithubPrivateRepository extends Component
                 'selected_branch_name' => $this->selected_branch_name,
                 'docker_compose_location' => $this->docker_compose_location,
                 'base_directory' => $this->base_directory,
+                'publish_directory' => $this->publish_directory,
             ], [
                 'selected_repository_owner' => 'required|string|regex:/^[a-zA-Z0-9\-_]+$/',
                 'selected_repository_repo' => 'required|string|regex:/^[a-zA-Z0-9\-_\.]+$/',
                 'selected_branch_name' => ['required', 'string', new ValidGitBranch],
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
+                'publish_directory' => ValidationPatterns::directoryPathRules(),
             ]);
 
             if ($validator->fails()) {

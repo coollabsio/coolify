@@ -71,7 +71,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             'branch' => ['required', 'string', new ValidGitBranch],
             'port' => 'required|numeric',
             'is_static' => 'required|boolean',
-            'publish_directory' => 'nullable|string',
+            'publish_directory' => ValidationPatterns::directoryPathRules(),
             'build_pack' => 'required|string',
             'base_directory' => ValidationPatterns::directoryPathRules(),
             'docker_compose_location' => ValidationPatterns::filePathRules(),

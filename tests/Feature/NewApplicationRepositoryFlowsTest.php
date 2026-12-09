@@ -4,6 +4,7 @@ use App\Enums\ServerRole;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Livewire\Project\New\GiteaPrivateRepository;
 use App\Livewire\Project\New\GithubPrivateRepository;
+use App\Livewire\Project\New\GithubPrivateRepositoryDeployKey;
 use App\Livewire\Project\New\GitlabPrivateRepository;
 use App\Livewire\Project\New\PublicGitRepository;
 use App\Models\Application;
@@ -201,3 +202,42 @@ test('repository flows queue a dns record for the generated domain when automati
     Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === $hostname
         && $job->content === '203.0.113.10' && $job->resourceId === $application->id);
 })->with('repository flows');
+
+function deployKeyRepositoryFlow(): Testable
+{
+    $privateKey = PrivateKey::create(['name' => 'Deploy key', 'private_key' => PrivateKey::generateNewKeyPair()['private_key'], 'team_id' => test()->team->id]);
+
+    return repositoryFlowTarget(Livewire::test(GithubPrivateRepositoryDeployKey::class, ['type' => 'private-deploy-key']))
+        ->call('setPrivateKey', $privateKey->id)
+        ->set('repository_url', 'git@github.com:acme/web.git')
+        ->set('branch', 'main');
+}
+
+dataset('repository flows with a publish directory', [
+    'public repository' => 'publicRepositoryFlow',
+    'deploy key' => 'deployKeyRepositoryFlow',
+    'github app' => 'githubAppRepositoryFlow',
+    'gitlab' => 'gitlabRepositoryFlow',
+    'gitea' => 'giteaRepositoryFlow',
+]);
+
+test('repository flows keep the entered publish directory', function (string $flow) {
+    $flow()
+        ->set('build_pack', 'static')
+        ->set('publish_directory', '/dist/web')
+        ->call('submit');
+
+    expect(Application::query()->sole()->publish_directory)->toBe('/dist/web');
+})->with('repository flows with a publish directory');
+
+test('repository flows reject a publish directory that is not a plain path', function (string $flow, string $publishDirectory) {
+    $flow()
+        ->set('build_pack', 'static')
+        ->set('publish_directory', $publishDirectory)
+        ->call('submit');
+
+    expect(Application::query()->count())->toBe(0);
+})->with('repository flows with a publish directory')->with([
+    'new line' => ["/dist\nRUN true #"],
+    'shell characters' => ['/dist; true'],
+]);

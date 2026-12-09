@@ -72,7 +72,7 @@ class PublicGitRepository extends Component
             'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
             'port' => 'required|numeric',
             'isStatic' => 'required|boolean',
-            'publish_directory' => 'nullable|string',
+            'publish_directory' => ValidationPatterns::directoryPathRules(),
             'build_pack' => 'required|string',
             'base_directory' => ValidationPatterns::directoryPathRules(),
             'docker_compose_location' => ValidationPatterns::filePathRules(),
