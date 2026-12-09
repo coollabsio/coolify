@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\ConfigurePasskeys;
+use App\Http\Middleware\ForgetStaleTwoFactorChallenge;
 use App\Providers\RouteServiceProvider;
 use Laravel\Fortify\Features;
 
@@ -90,7 +91,7 @@ return [
     |
     */
 
-    'middleware' => ['web', ConfigurePasskeys::class],
+    'middleware' => ['web', ConfigurePasskeys::class, ForgetStaleTwoFactorChallenge::class],
 
     /*
     |--------------------------------------------------------------------------
