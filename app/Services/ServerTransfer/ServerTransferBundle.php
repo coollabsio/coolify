@@ -8,6 +8,7 @@ use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -236,6 +237,14 @@ class ServerTransferBundle
             self::checkCron($errors, "volume_backups.{$i}.frequency", $backup['frequency'] ?? null);
         }
 
+        // The scheduler evaluates these on every run for every server, so a value that it cannot evaluate stops it.
+        foreach (['docker_cleanup_frequency', 'server_disk_usage_check_frequency', 'patch_check_frequency'] as $field) {
+            self::checkCron($errors, "server.settings.{$field}", data_get($bundle, "server.settings.{$field}"));
+        }
+
+        // Coolify hashes the basic auth password with these costs itself, so they get the limits of the API.
+        $hashCostRules = Arr::only(sharedDataApplications(), ['http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost']);
+
         foreach (self::items(data_get($bundle, 'projects')) as $p => $project) {
             foreach (self::items($project['environments'] ?? null) as $e => $environment) {
                 $at = "projects.{$p}.environments.{$e}";
@@ -245,6 +254,9 @@ class ServerTransferBundle
                     self::checkComposeDomains($errors, "{$at}.applications.{$a}.docker_compose_domains", data_get($application, 'attributes.docker_compose_domains'));
                     self::checkStorages($errors, "{$at}.applications.{$a}", $application);
                     self::checkScheduledTasks($errors, "{$at}.applications.{$a}", $application);
+                    foreach ($hashCostRules as $field => $rules) {
+                        self::check($errors, "{$at}.applications.{$a}.attributes.{$field}", data_get($application, "attributes.{$field}"), ['nullable', ...explode('|', $rules)]);
+                    }
                     foreach (self::items($application['previews'] ?? null) as $r => $preview) {
                         self::checkDomains($errors, "{$at}.applications.{$a}.previews.{$r}.fqdn", $preview['fqdn'] ?? null);
                         self::checkComposeDomains($errors, "{$at}.applications.{$a}.previews.{$r}.docker_compose_domains", $preview['docker_compose_domains'] ?? null);

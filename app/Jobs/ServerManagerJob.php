@@ -110,7 +110,7 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
                             ImageScanDigestJob::dispatch($team);
                         }
                     }
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     Log::channel('scheduled-errors')->error('Failed to dispatch ImageScanDigestJob', [
                         'team_id' => $teamId,
                         'error' => get_class($e).': '.$e->getMessage(),
@@ -172,7 +172,7 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
                     return;
                 }
                 ServerConnectionCheckJob::dispatch($server);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::channel('scheduled-errors')->error('Failed to dispatch ServerConnectionCheck', [
                     'server_id' => $server->id,
                     'server_name' => $server->name,
@@ -187,7 +187,7 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
         foreach ($servers as $server) {
             try {
                 $this->processServerTasks($server);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::channel('scheduled-errors')->error('Error processing server tasks', [
                     'server_id' => $server->id,
                     'server_name' => $server->name,
