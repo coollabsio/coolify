@@ -415,6 +415,59 @@ test('members cannot open service backup settings', function () {
         ->assertForbidden();
 });
 
+test('a refused backup now does not leave the schedule selected for members', function (string $type) {
+    Queue::fake();
+    $this->userA->teams()->updateExistingPivot($this->teamA->id, ['role' => 'member']);
+    $this->ownServiceDatabase->update(['status' => 'running:healthy']);
+    $this->serverA->update(['proxy' => ['last_saved_proxy_configuration' => 'CF_DNS_API_TOKEN=leaky-proxy-token-7f3a']]);
+    $backups = [
+        'database' => ScheduledDatabaseBackup::create([
+            'team_id' => $this->teamA->id,
+            'frequency' => 'daily',
+            'database_id' => $this->ownServiceDatabase->id,
+            'database_type' => $this->ownServiceDatabase->getMorphClass(),
+        ]),
+        'storage' => LocalPersistentVolume::create([
+            'name' => 'service-data',
+            'mount_path' => '/data',
+            'resource_id' => $this->ownServiceDatabase->id,
+            'resource_type' => $this->ownServiceDatabase->getMorphClass(),
+        ])->scheduledBackups()->create([
+            'team_id' => $this->teamA->id,
+            'frequency' => 'daily',
+        ]),
+    ];
+
+    Livewire::test(ServiceVolumeBackupIndex::class, ['service' => $this->ownService])
+        ->call('backupNow', $type, $backups[$type]->uuid)
+        ->assertDispatched('error')
+        ->assertNotDispatched('success')
+        ->assertSet('selectedDatabaseBackup', null)
+        ->assertSet('selectedVolumeBackup', null)
+        ->assertDontSee('Edit backup schedule')
+        ->assertDontSee('leaky-proxy-token-7f3a');
+
+    Queue::assertNothingPushed();
+})->with(['database', 'storage']);
+
+test('a backup now with the wrong type does not leave the schedule selected', function () {
+    Queue::fake();
+    $backup = ScheduledDatabaseBackup::create([
+        'team_id' => $this->teamA->id,
+        'frequency' => 'daily',
+        'database_id' => $this->ownServiceDatabase->id,
+        'database_type' => $this->ownServiceDatabase->getMorphClass(),
+    ]);
+
+    Livewire::test(ServiceVolumeBackupIndex::class, ['service' => $this->ownService])
+        ->call('backupNow', 'storage', $backup->uuid)
+        ->assertNotDispatched('success')
+        ->assertSet('selectedDatabaseBackup', null)
+        ->assertSet('selectedVolumeBackup', null);
+
+    Queue::assertNothingPushed();
+});
+
 test('closing service backup settings clears the backup query parameter', function () {
     $backup = ScheduledDatabaseBackup::create([
         'team_id' => $this->teamA->id,

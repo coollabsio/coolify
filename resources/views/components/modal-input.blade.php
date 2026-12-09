@@ -17,6 +17,9 @@
     'contentClicks' => true,
     'isLarge' => false,
     'fixedHeight' => false,
+    // Declared so that a model passed by a caller is not printed as an HTML attribute.
+    'canGate' => null,
+    'canResource' => null,
 ])
 
 @php

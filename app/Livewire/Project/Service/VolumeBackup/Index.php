@@ -108,6 +108,9 @@ class Index extends Component
             $this->selectedVolumeBackup = null;
             $this->dispatch('success', 'Backup queued.');
         } catch (\Throwable $e) {
+            // A selected schedule opens the edit modal, which a refused call must not show.
+            $this->selectedDatabaseBackup = null;
+            $this->selectedVolumeBackup = null;
             handleError($e, $this);
         }
     }
