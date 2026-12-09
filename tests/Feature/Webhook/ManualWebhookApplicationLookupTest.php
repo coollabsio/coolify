@@ -129,8 +129,8 @@ test('the candidate query filters by repository before applications are loaded',
     sendManualLookupPush($this, $provider, $application->{"manual_webhook_secret_{$provider}"})->assertOk();
     $candidateQuery = collect(DB::getQueryLog())->first(fn (array $query): bool => preg_match('/from "applications" where "git_branch" (= \?|in \(\?\))/', $query['query']) === 1);
 
-    expect($candidateQuery['query'])->toContain('LOWER(git_repository) LIKE ?')
-        ->and($candidateQuery['bindings'])->toContain('%acme/app%')
+    expect($candidateQuery['query'])->toContain("RTRIM(LOWER(git_repository), '/') LIKE ?")
+        ->and($candidateQuery['bindings'])->toContain('%/acme/app')
         ->and($this->retrievedApplicationIds)->not->toContain($unrelated->id)
         ->and(manualLookupDeployed($application))->toBeTrue()
         ->and(manualLookupDeployed($similarName))->toBeFalse();
@@ -141,6 +141,9 @@ test('every application of the pushed repository and branch is deployed', functi
         'https://github.com/acme/app.git',
         'git@github.com:Acme/App.git',
         'ssh://git@git.example.com:2222/acme/app',
+        'git@git.example.com:2222/acme/app.git',
+        'https://git.example.com/gitea/acme/app.git/',
+        'https://github.com/acme/app//',
         'acme/app',
     ])->map(fn (string $gitRepository): Application => manualLookupApplication($gitRepository));
     $secret = $applications->first()->{"manual_webhook_secret_{$provider}"};
@@ -183,6 +186,37 @@ test('applications of one repository deploy only when the delivery branch and se
         ->and(manualLookupDeployed($production))->toBeTrue()
         ->and(manualLookupDeployed($staging))->toBeFalse();
 })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
+
+test('a repository name that is only part of stored repositories loads no applications', function (string $repository) {
+    manualLookupApplication('https://github.com/other/service');
+    manualLookupApplication('git@github.com:other/service-two.git');
+    $this->retrievedApplicationIds = collect();
+
+    sendManualLookupPush($this, 'github', 'wrong-secret', $repository)->assertOk();
+
+    expect($this->retrievedApplicationIds)->toBeEmpty();
+})->with(['m/.git', 'github.com/.git', 'm/o', 'other/serv', 'ther/service', 'github.com/other', 'other/service/.git']);
+
+test('a repository name with an empty last segment is invalid', function (string $provider) {
+    $application = manualLookupApplication('https://git.example.com/acme/.git');
+
+    $response = sendManualLookupPush($this, $provider, $application->{"manual_webhook_secret_{$provider}"}, 'acme/.git')->assertOk();
+
+    expect($response->getContent())->toContain('Nothing to do. Invalid repository.')
+        ->and(manualLookupDeployed($application))->toBeFalse();
+})->with(['github', 'gitlab', 'bitbucket', 'gitea']);
+
+test('the placeholder repository loads no application that is not Git based', function () {
+    manualLookupApplication('coollabsio/coolify', buildPack: 'dockerimage');
+    manualLookupApplication('coollabsio/coolify', buildPack: 'dockerfile')->update(['dockerfile' => "FROM nginx\n"]);
+    $gitBased = manualLookupApplication('https://github.com/coollabsio/coolify', buildPack: 'dockerfile');
+    $this->retrievedApplicationIds = collect();
+
+    sendManualLookupPush($this, 'github', $gitBased->manual_webhook_secret_github, 'coollabsio/coolify')->assertOk();
+
+    expect($this->retrievedApplicationIds->unique()->all())->toBe([$gitBased->id])
+        ->and(manualLookupDeployed($gitBased))->toBeTrue();
+});
 
 test('an underscore in the repository name matches only an underscore', function () {
     $application = manualLookupApplication('https://github.com/acme/my_app');

@@ -27,7 +27,10 @@ trait MatchesManualWebhookApplications
             return null;
         }
 
-        return $this->normalizeManualWebhookRepositoryPath($fullName);
+        $fullName = $this->normalizeManualWebhookRepositoryPath($fullName);
+
+        // Removing the ".git" suffix must not leave an empty last segment ("owner/.git").
+        return str_ends_with($fullName, '/') ? null : $fullName;
     }
 
     /**
@@ -35,12 +38,27 @@ trait MatchesManualWebhookApplications
      */
     protected function manualWebhookApplications(Builder $query, string $fullName): Collection
     {
-        // Every repository form that manualWebhookRepositoryMatches() accepts
-        // contains the repository name, so the database discards unrelated
-        // applications that share the branch. The full match stays in PHP.
-        $pattern = '%'.str_replace('_', '\\_', mb_strtolower($fullName)).'%';
+        // A stored repository is trimmed and has no query or fragment, so in
+        // every form that manualWebhookRepositoryMatches() accepts, the name
+        // starts the value or follows "/" or ":" and, apart from trailing
+        // slashes, ends it or is followed by ".git" only. The database matches
+        // at these boundaries: the name comes from an unauthenticated payload,
+        // and a substring match would load most applications of the instance
+        // for a name such as "m/o" (github.com/o...). The full match stays in PHP.
+        $name = str_replace('_', '\\_', mb_strtolower($fullName));
 
-        return $query->whereRaw("LOWER(git_repository) LIKE ? ESCAPE '\\'", [$pattern])
+        // Applications that are not Git based (Application::git_based()) all
+        // store the same placeholder repository, so its name would load them all.
+        $query->where('build_pack', '!=', 'dockerimage')
+            ->where(fn (Builder $query) => $query->whereNull('dockerfile')->orWhere('dockerfile', ''));
+
+        return $query->where(function (Builder $query) use ($name): void {
+            foreach (['', '%/', '%:'] as $before) {
+                foreach (['', '.git'] as $after) {
+                    $query->orWhereRaw("RTRIM(LOWER(git_repository), '/') LIKE ? ESCAPE '\\'", [$before.$name.$after]);
+                }
+            }
+        })
             ->get()
             ->filter(fn (Application $application): bool => $this->manualWebhookRepositoryMatches($application->git_repository, $fullName))
             ->values();
