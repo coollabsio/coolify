@@ -6782,6 +6782,34 @@ function countryName(?string $a2): string
 }
 
 /**
+ * Compare the configuration of a database or service with its stored hash, and store the new hash when $save is set.
+ *
+ * The configuration contains environment variable values, and the API returns `config_hash` to readers who cannot
+ * read those values, so the hash is keyed with the app key. A hash that an older version stored as a plain MD5
+ * still matches an unchanged configuration, and it is replaced by the keyed hash.
+ */
+function updateResourceConfigurationHash(Model $resource, string $configuration, bool $save): bool
+{
+    $newConfigHash = hash_hmac('sha256', $configuration, (string) config('app.key'));
+    $oldConfigHash = data_get($resource, 'config_hash');
+
+    if ($oldConfigHash !== null && hash_equals($oldConfigHash, md5($configuration))) {
+        $resource->forceFill(['config_hash' => $newConfigHash])->saveQuietly();
+
+        return false;
+    }
+    if ($oldConfigHash !== null && hash_equals($oldConfigHash, $newConfigHash)) {
+        return false;
+    }
+    if ($save) {
+        $resource->config_hash = $newConfigHash;
+        $resource->save();
+    }
+
+    return true;
+}
+
+/**
  * An http(s) Git URL without the user and password part. Other URLs, such as `git@host:owner/repo`, are returned
  * unchanged.
  */
