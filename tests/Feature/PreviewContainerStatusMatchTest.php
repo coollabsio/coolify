@@ -75,3 +75,18 @@ test('a base lookup still returns only base containers, or every container when 
         ->and(previewContainerStatusNames($this->server, $this->application, null))->toBe(["{$uuid}-base", "{$uuid}-legacy"])
         ->and(previewContainerStatusNames($this->server, $this->application, 0, true))->toHaveCount(6);
 });
+
+test('a preview stays a preview when labels of its image name another pull request', function (string $forgedLabels) {
+    $uuid = $this->application->uuid;
+    $output = implode(PHP_EOL, [
+        json_encode(['ID' => 'base', 'Names' => "{$uuid}-base", 'State' => 'running', 'Labels' => "coolify.applicationUuid={$uuid},coolify.pullRequestId=0"]),
+        json_encode(['ID' => 'pr-42', 'Names' => "{$uuid}-pr-42", 'State' => 'running', 'Labels' => "{$forgedLabels},coolify.applicationUuid={$uuid},coolify.pullRequestId=42,coolify.managed=true"]),
+    ]);
+    Process::fake(fn () => Process::result(output: $output));
+
+    expect(previewContainerStatusNames($this->server, $this->application, 0))->toBe(["{$uuid}-base"])
+        ->and(previewContainerStatusNames($this->server, $this->application, 42))->toBe(["{$uuid}-pr-42"]);
+})->with([
+    'key that ends with the label' => ['a.coolify.pullRequestId=0'],
+    'value with a comma' => ['a=x,coolify.pullRequestId=0'],
+]);

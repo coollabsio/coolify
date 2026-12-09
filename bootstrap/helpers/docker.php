@@ -302,6 +302,22 @@ function containerIdsByOwnerScript(string $type, string $uuid, array $extraFilte
     return 'container_ids=$({ '.implode('; ', $commands).'; } | sort -u)';
 }
 
+/**
+ * The pull requests (other than 0) that the `coolify.pullRequestId` labels of a container name, read from the
+ * comma-joined labels of `docker ps`. Coolify sets this label on every container that it starts, but a container
+ * also gets the labels of its image: an image can add a key that ends with `coolify.pullRequestId`, and a label value
+ * can contain `,coolify.pullRequestId=0`, because `docker ps` does not escape commas. So a container counts as a
+ * preview when any of these labels names a pull request.
+ *
+ * @return list<int>
+ */
+function containerPreviewPullRequestIds(string $labels): array
+{
+    preg_match_all('/(?:^|,)coolify\.pullRequestId=(\d+)/', $labels, $matches);
+
+    return array_values(array_unique(array_filter(array_map('intval', $matches[1]), fn (int $id) => $id !== 0)));
+}
+
 function getCurrentApplicationContainerStatus(Server $server, Application $application, ?int $pullRequestId = null, ?bool $includePullrequests = false): Collection
 {
     $containers = collect([]);
@@ -309,18 +325,10 @@ function getCurrentApplicationContainerStatus(Server $server, Application $appli
         $containers = containersOwnedBy($server, 'application', $application);
 
         $containers = $containers->map(function ($container) use ($pullRequestId, $includePullrequests) {
-            $labels = data_get($container, 'Labels');
-            $containerName = data_get($container, 'Names');
-            $hasPrLabel = str($labels)->contains('coolify.pullRequestId=');
-            $prLabelValue = null;
-
-            if ($hasPrLabel) {
-                preg_match('/coolify\.pullRequestId=(\d+)/', $labels, $matches);
-                $prLabelValue = $matches[1] ?? null;
-            }
+            $previewPullRequestIds = containerPreviewPullRequestIds((string) data_get($container, 'Labels'));
 
             // Treat pullRequestId=0 or missing label as base deployment (convention: 0 = no PR)
-            $isBaseDeploy = ! $hasPrLabel || (int) $prLabelValue === 0;
+            $isBaseDeploy = $previewPullRequestIds === [];
 
             // If we're looking for a specific PR and this is a base deployment, exclude it
             if ($pullRequestId !== null && $pullRequestId !== 0 && $isBaseDeploy) {
@@ -335,7 +343,7 @@ function getCurrentApplicationContainerStatus(Server $server, Application $appli
             if ($includePullrequests) {
                 return $container;
             }
-            if ($pullRequestId !== null && $pullRequestId !== 0 && (int) $prLabelValue === $pullRequestId) {
+            if ($pullRequestId !== null && $pullRequestId !== 0 && in_array($pullRequestId, $previewPullRequestIds, true)) {
                 return $container;
             }
 
