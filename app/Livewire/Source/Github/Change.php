@@ -195,6 +195,7 @@ class Change extends Component
             'action' => $action,
             'github_app_id' => $this->github_app->id,
             'team_id' => $this->github_app->team_id,
+            'user_id' => auth()->id(),
         ], now()->addMinutes(60));
 
         return $state;

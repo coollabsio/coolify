@@ -222,6 +222,7 @@ class Change extends Component
         Cache::put(self::oauthStateCacheKey($state), [
             'gitlab_app_id' => $this->gitlab_app->id,
             'team_id' => currentTeam()->id,
+            'user_id' => auth()->id(),
         ], now()->addMinutes(60));
 
         return $state;

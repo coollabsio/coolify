@@ -423,6 +423,7 @@ function getInstallationPath(GithubApp $source): string
         'action' => 'install',
         'github_app_id' => $source->id,
         'team_id' => $source->team_id,
+        'user_id' => auth()->id(),
     ], now()->addMinutes(60));
 
     return rtrim($source->html_url, '/')."/{$path}/installations/new?".http_build_query(['state' => $state]);

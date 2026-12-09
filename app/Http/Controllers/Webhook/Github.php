@@ -976,6 +976,11 @@ class Github extends Controller
             $this->rejectInvalidGithubAppSetupState($request);
         }
 
+        // The state is bound to the user who started the setup. Otherwise a link carrying a state
+        // issued to someone else would complete that person's setup with this user's permissions.
+        $user_id = data_get($payload, 'user_id');
+        abort_unless($user_id !== null && (int) $user_id === $request->user()?->id, 403);
+
         // The state is bound to the team that started the setup. The user may have switched
         // teams while on GitHub, so check membership of that team, not the session team.
         $team_id = (int) data_get($payload, 'team_id');

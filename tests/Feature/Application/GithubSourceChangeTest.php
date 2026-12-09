@@ -123,12 +123,14 @@ describe('GitHub Source Change Component', function () {
                 'action' => 'manifest',
                 'github_app_id' => $githubApp->id,
                 'team_id' => $githubApp->team_id,
+                'user_id' => $this->user->id,
             ])
             ->and(Cache::get('github-app-setup-state:'.hash('sha256', $installState)))
             ->toMatchArray([
                 'action' => 'install',
                 'github_app_id' => $githubApp->id,
                 'team_id' => $githubApp->team_id,
+                'user_id' => $this->user->id,
             ]);
     });
 

@@ -37,10 +37,13 @@ class Gitea extends Controller
                 return redirect()->route('source.all')->with('error', 'Invalid Gitea OAuth callback. Missing code or state.');
             }
 
-            // Validate the one-time, team-bound state (not a guessable source UUID) to stop forged callbacks from overwriting a source's tokens.
+            // Validate the one-time state (not a guessable source UUID) to stop forged callbacks from overwriting a source's tokens.
+            // It is bound to the team and to the user who started the authorization, so another user's state is not accepted.
             $payload = Cache::pull(GiteaSource::oauthStateCacheKey($state));
             $team_id = $request->user()?->currentTeam()?->id;
-            if (! is_array($payload) || is_null($team_id) || (int) data_get($payload, 'team_id') !== (int) $team_id) {
+            $user_id = data_get($payload, 'user_id');
+            if (! is_array($payload) || is_null($team_id) || (int) data_get($payload, 'team_id') !== (int) $team_id
+                || is_null($user_id) || (int) $user_id !== (int) $request->user()->id) {
                 return redirect()->route('source.all')->with('error', 'Invalid or expired Gitea OAuth state. Please start the authorization again.');
             }
 

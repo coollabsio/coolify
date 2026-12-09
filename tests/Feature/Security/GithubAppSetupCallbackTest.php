@@ -35,12 +35,13 @@ beforeEach(function () {
     ]);
 });
 
-function cacheGithubAppSetupState(string $state, string $action, GithubApp $githubApp): void
+function cacheGithubAppSetupState(string $state, string $action, GithubApp $githubApp, ?User $user = null): void
 {
     Cache::put('github-app-setup-state:'.hash('sha256', $state), [
         'action' => $action,
         'github_app_id' => $githubApp->id,
         'team_id' => $githubApp->team_id,
+        'user_id' => ($user ?? test()->user)->id,
     ], now()->addMinutes(15));
 }
 
@@ -350,6 +351,63 @@ it('rejects github app setup states from another team', function () {
         ->assertForbidden();
 
     Http::assertNothingSent();
+});
+
+it('rejects github app setup states issued to another user of the team', function (string $action, string $url) {
+    authenticateGithubSetupCallbackTest($this);
+    Http::preventStrayRequests();
+
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    cacheGithubAppSetupState('member-state', $action, $this->githubApp, $member);
+
+    $this->get($url)->assertForbidden();
+
+    Http::assertNothingSent();
+    $this->githubApp->refresh();
+    expect($this->githubApp->installation_id)->toBeNull()
+        ->and($this->githubApp->app_id)->toBeNull()
+        ->and(GithubApp::where('team_id', $this->team->id)->count())->toBe(1);
+})->with([
+    'install' => ['install', '/webhooks/source/github/install?state=member-state&setup_action=install&installation_id=123456'],
+    'manifest' => ['manifest', '/webhooks/source/github/redirect?state=member-state&code=real-code'],
+]);
+
+it('does not install through a link that a read-only member built from their own install state', function () {
+    configureGithubAppCredentials($this->githubApp);
+    fakeGithubInstallationVerification($this->githubApp->app_id);
+
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    $this->actingAs($member);
+    parse_str(parse_url(getInstallationPath($this->githubApp), PHP_URL_QUERY), $query);
+
+    authenticateGithubSetupCallbackTest($this);
+    $this->get("/webhooks/source/github/install?state={$query['state']}&setup_action=install&installation_id=999")
+        ->assertForbidden();
+
+    Http::assertNothingSent();
+    expect($this->githubApp->refresh()->installation_id)->toBeNull();
+});
+
+it('rejects github app setup states that are not bound to a user', function () {
+    $rootUser = User::factory()->create(['id' => 0]);
+    $this->team->members()->attach($rootUser->id, ['role' => 'owner']);
+    $this->actingAs($rootUser);
+    session(['currentTeam' => $this->team]);
+    Http::preventStrayRequests();
+
+    Cache::put('github-app-setup-state:'.hash('sha256', 'unbound-state'), [
+        'action' => 'install',
+        'github_app_id' => $this->githubApp->id,
+        'team_id' => $this->githubApp->team_id,
+    ], now()->addMinutes(15));
+
+    $this->get('/webhooks/source/github/install?state=unbound-state&setup_action=install&installation_id=123456')
+        ->assertForbidden();
+
+    Http::assertNothingSent();
+    expect($this->githubApp->refresh()->installation_id)->toBeNull();
 });
 
 it('rejects an installation id that github does not confirm belongs to the app', function () {

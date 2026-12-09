@@ -38,10 +38,10 @@ beforeEach(function () {
     ]);
 });
 
-function putGiteaOAuthState(string $state, int $giteaAppId, int $teamId): string
+function putGiteaOAuthState(string $state, int $giteaAppId, int $teamId, ?int $userId = null): string
 {
     $key = GiteaSource::oauthStateCacheKey($state);
-    Cache::put($key, ['gitea_app_id' => $giteaAppId, 'team_id' => $teamId], now()->addMinutes(60));
+    Cache::put($key, ['gitea_app_id' => $giteaAppId, 'team_id' => $teamId, 'user_id' => $userId ?? auth()->id()], now()->addMinutes(60));
 
     return $key;
 }
@@ -82,6 +82,19 @@ describe('Gitea OAuth callback state validation', function () {
         putGiteaOAuthState('state-for-other-team', $this->giteaApp->id, $otherTeam->id);
 
         $this->get('/webhooks/source/gitea/redirect?code=any&state=state-for-other-team')
+            ->assertRedirect(route('source.all'));
+
+        Http::assertNothingSent();
+        expect($this->giteaApp->refresh()->access_token)->toBeNull();
+    });
+
+    test('rejects a state issued to another user of the team', function () {
+        Http::fake();
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, ['role' => 'member']);
+        putGiteaOAuthState('member-state', $this->giteaApp->id, $this->team->id, $member->id);
+
+        $this->get('/webhooks/source/gitea/redirect?code=any&state=member-state')
             ->assertRedirect(route('source.all'));
 
         Http::assertNothingSent();
