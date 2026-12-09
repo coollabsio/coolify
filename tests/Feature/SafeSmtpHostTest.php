@@ -118,6 +118,9 @@ it('marks a host that does not resolve as a temporary failure', function () {
 });
 
 it('resolves SMTP hosts with the system resolver before the custom DNS servers', function () {
+    // This test checks the resolution code of the rule, so it turns off the fake resolver of TestCase.
+    SafeWebhookUrl::resolveHostsUsing(null);
+
     InstanceSettings::query()->whereKey(0)->update(['custom_dns_servers' => '1.1.1.1']);
 
     $rule = new class extends SafeWebhookUrl
