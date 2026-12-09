@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -1766,7 +1767,11 @@ class Service extends BaseModel
         }
     }
 
-    public function saveComposeConfigs()
+    /**
+     * @param  bool  $forStart  Also write pending mounts outside the resource directory. Only a start or a
+     *                          deployment writes them: a token that can only save the Compose file must not.
+     */
+    public function saveComposeConfigs(bool $forStart = false)
     {
         // Guard against null or empty docker_compose
         if (! $this->docker_compose) {
@@ -1826,6 +1831,26 @@ class Service extends BaseModel
             $moves[] = 'mv '.escapeshellarg($serviceEnvironmentFile).' '.escapeshellarg("$workdir/".composeServiceEnvironmentFile($serviceName));
         }
         instant_remote_process($moves, $this->server);
+
+        /** Write new file mounts now, so `docker compose up` does not create directories in their place. */
+        foreach ($this->applications()->get()->concat($this->databases()->get()) as $resource) {
+            foreach ($resource->fileStorages()->where('pending_initialization', true)->get() as $fileStorage) {
+                if (! $forStart && $fileStorage->isOutsideResourceDirectory()) {
+                    continue;
+                }
+                $error = $fileStorage->initializeOnServer();
+                if ($error !== null) {
+                    Log::warning("Could not prepare storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+            /** From now on, the storage mounts the host path that Docker Compose resolves for this start. */
+            foreach ($resource->fileStorages()->get() as $fileStorage) {
+                $error = $fileStorage->pinComposeHostPath();
+                if ($error !== null) {
+                    Log::warning("Could not save the host path of storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+        }
     }
 
     /**
