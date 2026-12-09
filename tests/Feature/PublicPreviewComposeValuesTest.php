@@ -49,6 +49,17 @@ function publicPreviewParse(Application $application, int $pullRequestId): array
     return $application->fresh()->parse(pull_request_id: $pullRequestId, preview_id: $preview->id)->toArray();
 }
 
+/**
+ * Whether an HS256 JWT has a valid signature for the secret.
+ */
+function jwtIsSignedWith(string $jwt, string $secret): bool
+{
+    [$header, $payload, $signature] = explode('.', $jwt);
+    $expected = rtrim(strtr(base64_encode(hash_hmac('sha256', "{$header}.{$payload}", $secret, true)), '+/', '-_'), '=');
+
+    return hash_equals($expected, $signature);
+}
+
 it('does not put production values of unbraced references into the Compose file of a public preview', function () {
     $application = ($this->createComposeApplication)(<<<'YAML'
 services:
@@ -74,4 +85,27 @@ YAML);
     expect(json_encode($environment))->not->toContain('production-db-password')
         ->and(json_encode($environment))->not->toContain('production-smtp-password')
         ->and($environment)->toMatchArray(['DATABASE_PASSWORD' => '$DB_PASSWORD', 'MAIL_PASSWORD' => '$SMTP_PASSWORD']);
+});
+
+it('signs the Supabase keys of a preview with the JWT secret of the preview', function () {
+    $application = ($this->createComposeApplication)(<<<'YAML'
+services:
+  rest:
+    image: postgrest/postgrest
+    environment:
+      PGRST_JWT_SECRET: ${SERVICE_PASSWORD_JWT}
+      ANON_KEY: ${SERVICE_SUPABASEANON_KEY}
+      SERVICE_ROLE_KEY: ${SERVICE_SUPABASESERVICE_KEY}
+YAML);
+    $application->parse();
+    publicPreviewParse($application, 7);
+
+    $production = $application->environment_variables()->pluck('value', 'key');
+    $preview = $application->environment_variables_preview()->pluck('value', 'key');
+    expect($preview['SERVICE_PASSWORD_JWT'])->not->toBe($production['SERVICE_PASSWORD_JWT']);
+    foreach (['SERVICE_SUPABASEANON_KEY', 'SERVICE_SUPABASESERVICE_KEY'] as $key) {
+        expect(jwtIsSignedWith($preview[$key], $preview['SERVICE_PASSWORD_JWT']))->toBeTrue()
+            ->and(jwtIsSignedWith($preview[$key], $production['SERVICE_PASSWORD_JWT']))->toBeFalse()
+            ->and(jwtIsSignedWith($production[$key], $production['SERVICE_PASSWORD_JWT']))->toBeTrue();
+    }
 });

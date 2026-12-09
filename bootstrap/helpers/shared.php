@@ -2312,7 +2312,11 @@ function parseEnvVariable(Str|string $value)
         'port' => $port,
     ];
 }
-function generateEnvValue(string $command, Service|Application|null $service = null)
+/**
+ * @param  bool  $forPreview  The value is for the preview variables of an application. A Supabase key is then signed
+ *                            with the preview `SERVICE_PASSWORD_JWT`, so the production secret never signs a preview key.
+ */
+function generateEnvValue(string $command, Service|Application|null $service = null, bool $forPreview = false)
 {
     switch ($command) {
         case 'PASSWORD':
@@ -2365,7 +2369,7 @@ function generateEnvValue(string $command, Service|Application|null $service = n
             $generatedValue = Str::lower(Str::random(16));
             break;
         case 'SUPABASEANON':
-            $signingKey = $service->environment_variables()->where('key', 'SERVICE_PASSWORD_JWT')->first();
+            $signingKey = ($forPreview && $service instanceof Application ? $service->environment_variables_preview() : $service->environment_variables())->where('key', 'SERVICE_PASSWORD_JWT')->first();
             if (is_null($signingKey)) {
                 return;
             } else {
@@ -2385,7 +2389,7 @@ function generateEnvValue(string $command, Service|Application|null $service = n
             $generatedValue = $token->toString();
             break;
         case 'SUPABASESERVICE':
-            $signingKey = $service->environment_variables()->where('key', 'SERVICE_PASSWORD_JWT')->first();
+            $signingKey = ($forPreview && $service instanceof Application ? $service->environment_variables_preview() : $service->environment_variables())->where('key', 'SERVICE_PASSWORD_JWT')->first();
             if (is_null($signingKey)) {
                 return;
             } else {
