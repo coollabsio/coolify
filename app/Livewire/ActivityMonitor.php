@@ -118,7 +118,8 @@ class ActivityMonitor extends Component
 
         // Service starts store the service uuid instead of a subject.
         $typeUuid = data_get($activity, 'properties.type_uuid');
-        if (filled($typeUuid) && ($service = Service::where('uuid', $typeUuid)->first())) {
+        $service = filled($typeUuid) ? Service::where('uuid', $typeUuid)->first() : null;
+        if ($service !== null && $this->ranForTeam($activity, $service->team()?->id)) {
             return $user->can('update', $service);
         }
 
@@ -126,7 +127,19 @@ class ActivityMonitor extends Component
         $server = filled($serverUuid) ? Server::where('uuid', $serverUuid)->first() : null;
 
         // Fail closed: an activity without a resource or server cannot be authorized.
-        return $server !== null && $user->can('update', $server);
+        return $server !== null && $this->ranForTeam($activity, $server->team_id) && $user->can('update', $server);
+    }
+
+    /**
+     * The uuids stay in the activity after its resource or server is deleted, and another team can
+     * then create one with the same uuid. A record found by uuid counts only when it belongs to the
+     * team stored in the activity. A missing team id never matches, so it cannot become the root team (0).
+     */
+    private function ranForTeam(Activity $activity, mixed $teamId): bool
+    {
+        $activityTeamId = data_get($activity, 'properties.team_id');
+
+        return is_numeric($activityTeamId) && is_numeric($teamId) && (int) $activityTeamId === (int) $teamId;
     }
 
     public function polling()

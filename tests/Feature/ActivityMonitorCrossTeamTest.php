@@ -78,7 +78,7 @@ test('hydrateActivity blocks access to activity from another teams server via se
     $otherActivity = Activity::create([
         'log_name' => 'default',
         'description' => 'test activity',
-        'properties' => ['server_uuid' => $otherServer->uuid],
+        'properties' => ['team_id' => $this->otherTeam->id, 'server_uuid' => $otherServer->uuid],
     ]);
 
     $this->actingAs($this->user);
@@ -97,7 +97,7 @@ test('hydrateActivity allows access to activity from own teams server via server
     $ownActivity = Activity::create([
         'log_name' => 'default',
         'description' => 'test activity',
-        'properties' => ['server_uuid' => $ownServer->uuid],
+        'properties' => ['team_id' => $this->team->id, 'server_uuid' => $ownServer->uuid],
     ]);
 
     $this->actingAs($this->user);
@@ -108,6 +108,25 @@ test('hydrateActivity allows access to activity from own teams server via server
 
     expect($component->get('activity'))->not->toBeNull();
     expect($component->get('activity')->id)->toBe($ownActivity->id);
+});
+
+test('hydrateActivity blocks access to activity of an own server that has no team_id', function () {
+    $ownServer = Server::factory()->create([
+        'team_id' => $this->team->id,
+    ]);
+
+    $legacyActivity = Activity::create([
+        'log_name' => 'default',
+        'description' => 'legacy activity',
+        'properties' => ['server_uuid' => $ownServer->uuid],
+    ]);
+
+    $this->actingAs($this->user);
+    session(['currentTeam' => ['id' => $this->team->id]]);
+
+    Livewire::test(ActivityMonitor::class)
+        ->call('newMonitorActivity', $legacyActivity->id)
+        ->assertSet('activity', null);
 });
 
 test('hydrateActivity returns null for non-existent activity id', function () {
@@ -229,6 +248,55 @@ describe('activity output of a resource', function () {
             ->call('newMonitorActivity', $this->serviceActivity->id);
 
         expect($component->get('activity')?->id)->toBe($this->serviceActivity->id);
+    });
+
+    // The uuids of a deleted resource or server stay in its activities, and a server import can
+    // create a service or server with a chosen uuid in another team.
+    test('the owner of a team cannot read an activity of another team whose uuid is in use in the own team now', function (array $uuids) {
+        $otherActivity = Activity::create([
+            'log_name' => 'default',
+            'description' => 'activity of the other team',
+            'properties' => ['team_id' => $this->otherTeam->id, ...$uuids],
+        ]);
+
+        $this->actingAs($this->user);
+        session(['currentTeam' => ['id' => $this->team->id]]);
+
+        Livewire::test(ActivityMonitor::class)
+            ->call('newMonitorActivity', $otherActivity->id)
+            ->assertSet('activity', null);
+    })->with([
+        'service uuid' => [fn () => ['server_uuid' => 'deleted-server', 'type_uuid' => $this->service->uuid]],
+        'server uuid' => [fn () => ['server_uuid' => $this->server->uuid, 'type_uuid' => 'deleted-database']],
+        'service and server uuid' => [fn () => ['server_uuid' => $this->server->uuid, 'type_uuid' => $this->service->uuid]],
+    ]);
+
+    test('a team admin can read an activity of the own server while its resource uuid is in use in another team', function () {
+        $otherServer = Server::factory()->create(['team_id' => $this->otherTeam->id]);
+        $otherDestination = $otherServer->standaloneDockers()->firstOrFail();
+        $otherService = Service::factory()->create([
+            'server_id' => $otherServer->id,
+            'destination_id' => $otherDestination->id,
+            'destination_type' => $otherDestination->getMorphClass(),
+            'environment_id' => Project::factory()->create(['team_id' => $this->otherTeam->id])->environments()->firstOrFail()->id,
+        ]);
+        $ownActivity = Activity::create([
+            'log_name' => 'default',
+            'description' => 'restore of a deleted database',
+            'properties' => [
+                'team_id' => $this->team->id,
+                'server_uuid' => $this->server->uuid,
+                'type_uuid' => $otherService->uuid,
+            ],
+        ]);
+
+        $this->actingAs($this->user);
+        session(['currentTeam' => ['id' => $this->team->id]]);
+
+        $component = Livewire::test(ActivityMonitor::class)
+            ->call('newMonitorActivity', $ownActivity->id);
+
+        expect($component->get('activity')?->id)->toBe($ownActivity->id);
     });
 });
 
