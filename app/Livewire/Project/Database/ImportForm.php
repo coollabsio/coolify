@@ -542,8 +542,17 @@ class ImportForm extends Component
 
     public function loadAvailableS3Storages()
     {
+        // Updates skip mount(): the database can be deleted, or the access to it revoked, while the form is open.
+        $teamId = $this->resourceTeamId();
+        if ($teamId === null) {
+            $this->availableS3Storages = [];
+
+            return;
+        }
+        $this->authorize('view', $this->resource);
+
         try {
-            $this->availableS3Storages = S3Storage::ownedByCurrentTeamAPI((int) $this->resourceTeamId(), ['id', 'name', 'description'])
+            $this->availableS3Storages = S3Storage::ownedByCurrentTeamAPI($teamId, ['id', 'name', 'description'])
                 ->where('is_usable', true)
                 ->get()
                 ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'description' => $s->description])
