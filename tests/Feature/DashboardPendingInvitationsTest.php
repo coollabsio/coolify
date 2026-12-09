@@ -51,6 +51,16 @@ it('shows a pending invitation for the user email with a review link', function 
         ->assertSee(route('team.invitation.show', $invitation->uuid), false);
 });
 
+it('does not show invitations to an account that an invitation created', function () {
+    $this->user->forceFill(['created_by_invitation' => true])->save();
+    $invitation = createDashboardTestInvitation($this->invitingTeam, 'invited@example.com');
+
+    Livewire::test(Dashboard::class)
+        ->assertDontSee('Acme Platform')
+        ->assertDontSee('Review invitation')
+        ->assertDontSee(route('team.invitation.show', $invitation->uuid), false);
+});
+
 it('does not show invitations for another email', function () {
     $invitation = createDashboardTestInvitation($this->invitingTeam, 'someone-else@example.com');
 
