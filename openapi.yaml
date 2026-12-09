@@ -7629,13 +7629,13 @@ paths:
         -
           name: tag
           in: query
-          description: 'Tag name(s). Comma separated list is also accepted.'
+          description: 'Tag name(s). Comma separated list of at most 100 tags is also accepted.'
           schema:
             type: string
         -
           name: uuid
           in: query
-          description: 'Resource UUID(s). Comma separated list is also accepted.'
+          description: 'Resource UUID(s). Comma separated list of at most 100 UUIDs is also accepted.'
           schema:
             type: string
         -

@@ -24,6 +24,11 @@ use OpenApi\Attributes as OA;
 
 class DeployController extends Controller
 {
+    /**
+     * The most distinct UUIDs or tags in one deploy request. Each one costs database lookups before any check.
+     */
+    private const MAX_DEPLOY_TARGETS = 100;
+
     private function removeSensitiveData($deployment)
     {
         if (! canReadResourceSecretsFromApi($deployment->application)) {
@@ -334,8 +339,8 @@ class DeployController extends Controller
         ],
         tags: ['Deployments'],
         parameters: [
-            new OA\Parameter(name: 'tag', in: 'query', description: 'Tag name(s). Comma separated list is also accepted.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'uuid', in: 'query', description: 'Resource UUID(s). Comma separated list is also accepted.', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'tag', in: 'query', description: 'Tag name(s). Comma separated list of at most 100 tags is also accepted.', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'uuid', in: 'query', description: 'Resource UUID(s). Comma separated list of at most 100 UUIDs is also accepted.', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'force', in: 'query', description: 'Force rebuild (without cache)', schema: new OA\Schema(type: 'boolean')),
             new OA\Parameter(name: 'pr', in: 'query', description: 'Pull Request Id for deploying specific PR builds. Cannot be used with tag parameter.', schema: new OA\Schema(type: 'integer', maximum: 2147483647)),
             new OA\Parameter(name: 'pull_request_id', in: 'query', description: 'Preview deployment identifier. Alias of pr.', schema: new OA\Schema(type: 'integer', maximum: 2147483647)),
@@ -428,11 +433,14 @@ class DeployController extends Controller
 
     private function by_uuids(string $uuid, int $teamId, bool $force = false, int $pr = 0, ?string $dockerTag = null, CancelPreviousDeployments $cancelPrevious = CancelPreviousDeployments::NONE)
     {
-        $uuids = explode(',', $uuid);
-        $uuids = collect(array_filter($uuids));
+        // array_unique compares the values as text, so each distinct UUID stays.
+        $uuids = collect(array_unique(array_filter(explode(',', $uuid))));
 
         if (count($uuids) === 0) {
             return response()->json(['message' => 'No UUIDs provided.'], 400);
+        }
+        if (count($uuids) > self::MAX_DEPLOY_TARGETS) {
+            return response()->json(['message' => 'Too many UUIDs. Deploy at most '.self::MAX_DEPLOY_TARGETS.' resources in one request.'], 400);
         }
         $deployments = collect();
         $payload = collect();
@@ -489,11 +497,14 @@ class DeployController extends Controller
 
     public function by_tags(string $tags, int $team_id, bool $force = false, CancelPreviousDeployments $cancelPrevious = CancelPreviousDeployments::NONE)
     {
-        $tags = explode(',', $tags);
-        $tags = collect(array_filter($tags));
+        // array_unique compares the values as text, so tags such as 1.0 and 1.00 both stay.
+        $tags = collect(array_unique(array_filter(explode(',', $tags))));
 
         if (count($tags) === 0) {
             return response()->json(['message' => 'No TAGs provided.'], 400);
+        }
+        if (count($tags) > self::MAX_DEPLOY_TARGETS) {
+            return response()->json(['message' => 'Too many tags. Deploy at most '.self::MAX_DEPLOY_TARGETS.' tags in one request.'], 400);
         }
         $message = collect([]);
         $deployments = collect();
