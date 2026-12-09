@@ -121,6 +121,24 @@ test('failed logins record one audit event per email and source ip in each windo
         ->toBe(['victim@example.com', 'other@example.com', 'victim@example.com']);
 });
 
+test('repeated failed oauth callbacks record one audit event and one log entry per source ip in each window', function () {
+    $requests = [
+        ['203.0.113.40', 'gitlab'],
+        ['203.0.113.40', 'gitlab'],
+        ['203.0.113.40', 'no-such-provider'],
+        ['203.0.113.41', 'gitlab'],
+    ];
+    foreach ($requests as [$ip, $provider]) {
+        $this->withServerVariables(['REMOTE_ADDR' => $ip])->get("/auth/{$provider}/callback")->assertRedirect(route('login'));
+    }
+    $this->travel(61)->seconds();
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.40'])->get('/auth/gitlab/callback')->assertRedirect(route('login'));
+
+    expect(AuditEvent::query()->where('event', 'auth.oauth.callback_failed')->orderBy('id')->pluck('ip_address')->all())
+        ->toBe(['203.0.113.40', '203.0.113.41', '203.0.113.40']);
+    Log::shouldHaveReceived('error')->with('OAuth callback failed.', Mockery::any())->times(3);
+});
+
 test('events outside the failure set are never deduplicated', function () {
     auditLog('webhook.github.deployment_queued', ['reason' => 'push']);
     auditLog('webhook.github.deployment_queued', ['reason' => 'push']);
