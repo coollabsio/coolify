@@ -25,14 +25,15 @@ trait RequiresDeployForOutsideHostPaths
     }
 
     /**
-     * Coolify writes changed file content on the server immediately, also inside the resource directory.
+     * Coolify saves the storage on the server immediately when its content changes, also inside the resource
+     * directory and also for a directory. The check matches the change that the update handlers save.
      */
     private function contentChangeForbiddenResponse(Request $request, LocalFileVolume|LocalPersistentVolume $storage): ?JsonResponse
     {
-        if (! $storage instanceof LocalFileVolume || $storage->is_directory || $storage->is_host_file || ! $request->has('content')) {
+        if (! $storage instanceof LocalFileVolume || $storage->is_host_file || ! $request->has('content')) {
             return null;
         }
-        if ((string) $request->input('content') === (string) $storage->content) {
+        if ($request->input('content') === $storage->content) {
             return null;
         }
 

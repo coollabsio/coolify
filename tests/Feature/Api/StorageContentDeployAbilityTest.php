@@ -172,3 +172,23 @@ test('updating a file storage without changing its content does not write the fi
 
     Queue::assertNotPushed(ServerStorageSaveJob::class);
 })->with(['applications', 'services', 'databases']);
+
+test('write-only token cannot set content on a directory storage', function (string $type, ?string $storedContent) {
+    [$url, , $resource] = $this->targets[$type];
+    $storage = LocalFileVolume::create([
+        'fs_path' => '/data/coolify/config',
+        'mount_path' => '/config',
+        'is_directory' => true,
+        'content' => $storedContent,
+        'resource_id' => $resource->id,
+        'resource_type' => $resource->getMorphClass(),
+    ]);
+    Queue::fake();
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write']))
+        ->patchJson($url, ['uuid' => $storage->uuid, 'type' => 'file', 'content' => $storedContent === null ? 'x' : ''])
+        ->assertForbidden();
+
+    expect($storage->fresh()->content)->toBe($storedContent);
+    Queue::assertNotPushed(ServerStorageSaveJob::class);
+})->with(['applications', 'services', 'databases'])->with(['no content' => [null], 'empty content' => ['']]);
