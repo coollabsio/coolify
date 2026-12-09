@@ -125,10 +125,10 @@ function apiEnvironmentVariableDisplayValue(mixed $data): mixed
 }
 
 /**
- * Remove the saved proxy configuration and validation logs from every
- * serialized server in an API payload, including nested ones such as
- * `destination.server`, unless the token can read sensitive server data.
- * The saved proxy configuration often contains DNS provider API tokens.
+ * Remove the saved proxy configuration, the validation logs, and the log and error of a server transfer from
+ * every serialized server in an API payload, including nested ones such as `destination.server`, unless the
+ * token can read sensitive server data. The saved proxy configuration often contains DNS provider API tokens,
+ * and the transfer log and error can name hosts and other projects.
  *
  * @template T
  *
@@ -186,6 +186,14 @@ function removeServerProxySecrets(mixed $value): mixed
         unset($proxy['last_saved_proxy_configuration']);
         $value['proxy'] = $proxy;
         unset($value['validation_logs']);
+    }
+
+    $migration = $value['server_metadata']['migration'] ?? null;
+    if (is_array($migration)) {
+        unset($migration['log'], $migration['error']);
+        $metadata = $value['server_metadata'];
+        $metadata['migration'] = $migration;
+        $value['server_metadata'] = $metadata;
     }
 
     foreach ($value as $key => $item) {
