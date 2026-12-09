@@ -2,14 +2,3 @@
 # The test ratchet fails when a test fails that is not in this list, and when a listed test passes.
 # Remove a line when you fix its test. When this list has no plain lines, the lane can be a required check.
 # Regenerate with: scripts/test-ratchet --update --list tests/known-failures-pgsql.txt --junit <shard 1 junit.xml> --junit <shard 2 junit.xml> --junit <shard 3 junit.xml> (the artifacts of a CI run)
-tests/Feature/Api/DestinationsApiTest.php::`POST /api/v1/servers/{server_uuid}/destinations` → returns conflict when the database unique constraint wins a create race
-tests/Feature/AuditEventsTest.php::audit persistence failures do not fail the action
-tests/Feature/AuditEventsTest.php::auditable model mutations succeed when audit persistence fails
-tests/Feature/Livewire/Fleet/MetricsDataTest.php::it keeps enabling metrics on the other servers when one server fails
-tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with application settings""
-tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact caddy labels""
-tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with exact traefik labels""
-tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference with migrated services""
-tests/Feature/ServiceParserReferenceTest.php::it parses the compose exactly as recorded with data set "dataset "reference""
-tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::a team variable create that loses the race to another request gets 409
-tests/Feature/SharedEnvironmentVariableTeamKeyUniqueTest.php::the migration logs a failed index and keeps the renames instead of stopping later migrations

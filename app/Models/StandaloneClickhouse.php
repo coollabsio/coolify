@@ -431,7 +431,7 @@ class StandaloneClickhouse extends BaseModel
 
     public function runtime_environment_variables()
     {
-        return $this->morphMany(EnvironmentVariable::class, 'resourceable');
+        return $this->morphMany(EnvironmentVariable::class, 'resourceable')->orderBy('id');
     }
 
     public function persistentStorages()

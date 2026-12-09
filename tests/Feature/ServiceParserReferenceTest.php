@@ -132,15 +132,16 @@ it('parses the compose exactly as recorded', function (string $composePath, ?str
 
     if ($deployed) {
         // Step 2: custom domains saved like the Domains page does (save fqdn, updateCompose, parse).
+        // Names and keys are sorted in PHP: PostgreSQL sorts text with its locale and SQLite by bytes.
         $step('2_custom_domains', function () use ($service, $saveDomain) {
-            foreach ($service->fresh()->applications()->whereNotNull('fqdn')->where('fqdn', '!=', '')->orderBy('name')->get() as $application) {
+            foreach ($service->fresh()->applications()->whereNotNull('fqdn')->where('fqdn', '!=', '')->get()->sortBy('name', SORT_STRING) as $application) {
                 $saveDomain($application, serviceParserReferenceCustomDomains($application->fqdn));
             }
         });
 
         // Step 3: a domain saved on each application without one; copies must not move the shared variables.
         $step('3_domain_on_applications_without_one', function () use ($service, $saveDomain) {
-            foreach ($service->fresh()->applications()->orderBy('name')->get()->filter(fn ($application) => blank($application->fqdn)) as $application) {
+            foreach ($service->fresh()->applications()->get()->sortBy('name', SORT_STRING)->filter(fn ($application) => blank($application->fqdn)) as $application) {
                 $saveDomain($application, "https://{$application->name}-extra.example.com");
             }
         });
@@ -280,16 +281,16 @@ function serviceParserReferenceApplicationSnapshot(Application $application, Col
                 'fqdn' => $preview->fqdn,
                 'docker_compose_domains' => json_decode($preview->docker_compose_domains ?: '[]', true),
             ])])->all(),
-        'volumes' => $application->persistentStorages()->reorder('name')->get()
+        'volumes' => $application->persistentStorages()->get()->sortBy('name', SORT_STRING)->values()
             ->map(fn ($volume) => "{$volume->name}:{$volume->mount_path}")->all(),
-        'files' => $application->fileStorages()->reorder('mount_path')->get()
+        'files' => $application->fileStorages()->get()->sortBy('mount_path', SORT_STRING)->values()
             ->map(fn ($file) => array_filter([
                 'fs_path' => $file->fs_path,
                 'mount_path' => $file->mount_path,
                 'is_directory' => (bool) $file->is_directory,
                 'content' => $file->content,
             ], fn ($value) => $value !== null))->all(),
-        'environment_variables' => $application->environment_variables()->orderBy('key')->get()->mapWithKeys(fn ($variable) => [
+        'environment_variables' => $application->environment_variables()->get()->sortBy('key', SORT_STRING)->mapWithKeys(fn ($variable) => [
             $variable->key => $variable->is_required ? ['value' => $variable->value, 'required' => true] : $variable->value,
         ])->all(),
         'compose' => $compose->toArray(),
@@ -378,9 +379,9 @@ function serviceParserReferenceCustomDomains(string $fqdns): string
 function serviceParserReferenceSnapshot(Service $service, Collection $compose): array
 {
     $storages = fn ($resource) => array_filter([
-        'volumes' => $resource->persistentStorages()->reorder('name')->get()
+        'volumes' => $resource->persistentStorages()->get()->sortBy('name', SORT_STRING)->values()
             ->map(fn ($volume) => "{$volume->name}:{$volume->mount_path}")->all(),
-        'files' => $resource->fileStorages()->reorder('mount_path')->get()
+        'files' => $resource->fileStorages()->get()->sortBy('mount_path', SORT_STRING)->values()
             ->map(fn ($file) => array_filter([
                 'fs_path' => $file->fs_path,
                 'mount_path' => $file->mount_path,
@@ -390,7 +391,7 @@ function serviceParserReferenceSnapshot(Service $service, Collection $compose): 
     ]);
 
     return [
-        'applications' => $service->applications()->orderBy('name')->get()->mapWithKeys(fn ($application) => [
+        'applications' => $service->applications()->get()->sortBy('name', SORT_STRING)->mapWithKeys(fn ($application) => [
             $application->name => array_filter([
                 'fqdn' => $application->fqdn,
                 'required_port' => $application->getRequiredPort(),
@@ -399,13 +400,13 @@ function serviceParserReferenceSnapshot(Service $service, Collection $compose): 
                 ...$storages($application),
             ], fn ($value) => $value !== null && $value !== []),
         ])->all(),
-        'databases' => $service->databases()->orderBy('name')->get()->mapWithKeys(fn ($database) => [
+        'databases' => $service->databases()->get()->sortBy('name', SORT_STRING)->mapWithKeys(fn ($database) => [
             $database->name => array_filter([
                 'exclude_from_status' => (bool) $database->exclude_from_status,
                 ...$storages($database),
             ], fn ($value) => $value !== null && $value !== []),
         ])->all(),
-        'environment_variables' => $service->environment_variables()->orderBy('key')->get()->mapWithKeys(fn ($variable) => [
+        'environment_variables' => $service->environment_variables()->get()->sortBy('key', SORT_STRING)->mapWithKeys(fn ($variable) => [
             $variable->key => $variable->is_required ? ['value' => $variable->value, 'required' => true] : $variable->value,
         ])->all(),
         'compose' => $compose->toArray(),

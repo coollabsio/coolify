@@ -208,7 +208,8 @@ class SharedEnvironmentVariablesController extends Controller
         }
 
         try {
-            $env = SharedEnvironmentVariable::create([
+            // In an open transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+            $env = SharedEnvironmentVariable::query()->withSavepointIfNeeded(fn () => SharedEnvironmentVariable::create([
                 'key' => $request->key,
                 'value' => $request->value,
                 'is_literal' => $request->boolean('is_literal'),
@@ -220,7 +221,7 @@ class SharedEnvironmentVariablesController extends Controller
                 'project_id' => $attributes['project_id'] ?? null,
                 'environment_id' => $attributes['environment_id'] ?? null,
                 'server_id' => $attributes['server_id'] ?? null,
-            ]);
+            ]));
         } catch (UniqueConstraintViolationException) {
             // Another request added the key after the check above.
             return environmentVariableExistsResponse();

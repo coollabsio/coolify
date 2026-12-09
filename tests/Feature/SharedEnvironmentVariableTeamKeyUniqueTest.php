@@ -4,18 +4,35 @@ use App\Models\InstanceSettings;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 uses(RefreshDatabase::class);
 
 function teamKeyUniqueMigration(): object
 {
     return require database_path('migrations/2026_12_01_210553_add_unique_team_key_index_to_shared_environment_variables_table.php');
+}
+
+/**
+ * Make the CREATE UNIQUE INDEX IF NOT EXISTS of the migration fail. SQLite fails for a table with the index name.
+ * PostgreSQL skips any relation with that name, so an event trigger rejects the statement there.
+ */
+function makeTeamKeyIndexFail(): void
+{
+    if (DB::getDriverName() === 'pgsql') {
+        DB::statement("CREATE FUNCTION fail_create_index() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'index failed'; END $$");
+        DB::statement("CREATE EVENT TRIGGER fail_create_index ON ddl_command_start WHEN TAG IN ('CREATE INDEX') EXECUTE FUNCTION fail_create_index()");
+
+        return;
+    }
+
+    DB::statement('CREATE TABLE shared_environment_variables_team_key_unique (id integer)');
 }
 
 function addTeamVariable(Team $team, string $key, string $value, ?string $updatedAt): int
@@ -109,7 +126,7 @@ test('the migration can run again when the index exists already', function () {
 test('the migration logs a failed index and keeps the renames instead of stopping later migrations', function () {
     $team = Team::factory()->create();
     teamKeyUniqueMigration()->down();
-    DB::statement('CREATE TABLE shared_environment_variables_team_key_unique (id integer)');
+    makeTeamKeyIndexFail();
     Log::spy();
 
     $older = addTeamVariable($team, 'API_KEY', 'older', '2026-01-01 00:00:00');
@@ -138,7 +155,7 @@ test('a copy without a change time does not count as the newest', function () {
 test('a log that cannot be written does not stop the migration', function () {
     $team = Team::factory()->create();
     teamKeyUniqueMigration()->down();
-    DB::statement('CREATE TABLE shared_environment_variables_team_key_unique (id integer)');
+    makeTeamKeyIndexFail();
     Log::shouldReceive('warning')->andThrow(new UnexpectedValueException('Permission denied'));
 
     $older = addTeamVariable($team, 'API_KEY', 'older', '2026-01-01 00:00:00');
@@ -164,10 +181,15 @@ test('a team variable create that loses the race to another request gets 409', f
     $team->members()->attach($user->id, ['role' => 'owner']);
     session(['currentTeam' => $team]);
 
-    SharedEnvironmentVariable::saving(function (SharedEnvironmentVariable $variable) use ($team) {
-        if (! $variable->exists) {
-            addTeamVariable($team, $variable->key, 'from-other-request', now()->toDateTimeString());
+    // Another request adds the key after the existence check and before the insert.
+    $raced = false;
+    DB::listen(function (QueryExecuted $query) use (&$raced, $team) {
+        if ($raced || ! str_starts_with($query->sql, 'select') || ! str_contains($query->sql, 'shared_environment_variables') || ! in_array('DUP_0', $query->bindings, true)) {
+            return;
         }
+
+        $raced = true;
+        addTeamVariable($team, 'DUP_0', 'from-other-request', now()->toDateTimeString());
     });
 
     $this->withHeaders(['Authorization' => 'Bearer '.$user->createToken('test-token', ['*'])->plainTextToken])
