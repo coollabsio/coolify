@@ -55,13 +55,17 @@ trait HasS3Destinations
     /**
      * The storage IDs that are not a stored destination of this schedule yet.
      * Reads the saved state, so call it before the schedule changes.
+     * The forms store a preselected storage also while S3 backups are off, so a change that turns S3 backups on
+     * counts every given storage as new.
      *
      * @param  iterable<int, int|string>  $storageIds
+     * @param  bool  $saveToS3  Whether the schedule sends backups to S3 after the change.
      * @return Collection<int, int>
      */
-    public function newS3StorageIds(iterable $storageIds): Collection
+    public function newS3StorageIds(iterable $storageIds, bool $saveToS3): Collection
     {
-        $currentIds = $this->exists
+        $enablesS3 = $saveToS3 && ! $this->getOriginal('save_s3');
+        $currentIds = $this->exists && ! $enablesS3
             ? $this->s3Storages()->pluck('s3_storages.id')->push($this->getOriginal('s3_storage_id'))->filter()->map(fn ($id): int => (int) $id)
             : collect();
 

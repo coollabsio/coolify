@@ -453,7 +453,7 @@ class VolumeBackups extends Component
     private function persistBackup(bool $enabled): ScheduledVolumeBackup
     {
         $backup = $this->storage->scheduledBackups()->firstOrNew();
-        if ($backup->newS3StorageIds($this->selectedS3StorageIds())->isNotEmpty()) {
+        if ($backup->newS3StorageIds($this->selectedS3StorageIds(), $this->saveToS3)->isNotEmpty()) {
             $this->authorize('useTeamCredentials', $this->resource);
         }
         $backup->fill([

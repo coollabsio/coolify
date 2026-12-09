@@ -1506,7 +1506,7 @@ class DatabasesController extends Controller
             }
         }
 
-        if ($storageIds !== null && $backupConfig->newS3StorageIds($storageIds)->isNotEmpty()) {
+        if ($storageIds !== null && $backupConfig->newS3StorageIds($storageIds, $saveToS3)->isNotEmpty()) {
             $this->authorize('useTeamCredentials', $database);
         }
 
