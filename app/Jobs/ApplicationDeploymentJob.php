@@ -4943,13 +4943,19 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function generate_railpack_config_file(): ?string
     {
         $repositoryConfig = [];
+        // A symbolic link must not make Coolify copy a file from outside of the repository into the build context.
+        $configFile = "{$this->workdir}/".self::RAILPACK_REPOSITORY_CONFIG_PATH;
         $this->execute_remote_command([
-            executeInDocker($this->deployment_uuid, "test -f {$this->workdir}/".self::RAILPACK_REPOSITORY_CONFIG_PATH." && echo 'exists' || echo 'missing'"),
+            executeInDocker($this->deployment_uuid, "if [ ! -f {$configFile} ]; then echo missing; else case \"\$(realpath {$configFile})\" in \"\$(realpath {$this->basedir})\"/*) echo exists ;; *) echo outside ;; esac; fi"),
             'hidden' => true,
             'save' => 'railpack_config_exists',
         ]);
 
-        if (str($this->saved_outputs->get('railpack_config_exists'))->trim()->toString() === 'exists') {
+        $configLocation = str($this->saved_outputs->get('railpack_config_exists'))->trim()->toString();
+        if ($configLocation === 'outside') {
+            throw new DeploymentException('The repository railpack.json is a symbolic link to a file outside of the repository. Commit the file itself instead of a link to it.');
+        }
+        if ($configLocation === 'exists') {
             $this->execute_remote_command([
                 executeInDocker($this->deployment_uuid, "cat {$this->workdir}/".self::RAILPACK_REPOSITORY_CONFIG_PATH),
                 'hidden' => true,
@@ -4981,13 +4987,15 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $configPath = $this->generated_railpack_config_absolute_path();
         $encodedConfig = base64_encode($encodedConfig);
 
+        // The repository can have symbolic links at these names. Remove them first, so that Coolify writes a
+        // regular file in the checkout instead of the target of a link.
         $this->execute_remote_command(
             [
-                executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}/.coolify"),
+                executeInDocker($this->deployment_uuid, "if [ -L {$this->workdir}/.coolify ]; then rm -f {$this->workdir}/.coolify; fi; mkdir -p {$this->workdir}/.coolify"),
                 'hidden' => true,
             ],
             [
-                executeInDocker($this->deployment_uuid, "echo '{$encodedConfig}' | base64 -d | tee {$configPath} > /dev/null"),
+                executeInDocker($this->deployment_uuid, "rm -f {$configPath} && echo '{$encodedConfig}' | base64 -d | tee {$configPath} > /dev/null"),
                 'hidden' => true,
             ]
         );
@@ -5145,8 +5153,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         $base64_static_build = base64_encode($static_build);
         $this->execute_remote_command(
-            [executeInDocker($this->deployment_uuid, "echo '{$dockerfile}' | base64 -d | tee {$this->workdir}/Dockerfile > /dev/null")],
-            [executeInDocker($this->deployment_uuid, "echo '{$nginx_config}' | base64 -d | tee {$this->workdir}/nginx.conf > /dev/null")],
+            [executeInDocker($this->deployment_uuid, "rm -f {$this->workdir}/Dockerfile && echo '{$dockerfile}' | base64 -d | tee {$this->workdir}/Dockerfile > /dev/null")],
+            [executeInDocker($this->deployment_uuid, "rm -f {$this->workdir}/nginx.conf && echo '{$nginx_config}' | base64 -d | tee {$this->workdir}/nginx.conf > /dev/null")],
             [executeInDocker($this->deployment_uuid, "echo '{$base64_static_build}' | base64 -d | tee ".self::BUILD_SCRIPT_PATH.' > /dev/null'), 'hidden' => true],
             [executeInDocker($this->deployment_uuid, 'cat '.self::BUILD_SCRIPT_PATH), 'hidden' => true],
             [executeInDocker($this->deployment_uuid, 'bash '.self::BUILD_SCRIPT_PATH), 'hidden' => true],
@@ -5846,10 +5854,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         $base64_build_command = base64_encode($build_command);
         $this->execute_remote_command(
             [
-                executeInDocker($this->deployment_uuid, "echo '{$dockerfile}' | base64 -d | tee {$this->workdir}/Dockerfile > /dev/null"),
+                executeInDocker($this->deployment_uuid, "rm -f {$this->workdir}/Dockerfile && echo '{$dockerfile}' | base64 -d | tee {$this->workdir}/Dockerfile > /dev/null"),
             ],
             [
-                executeInDocker($this->deployment_uuid, "echo '{$nginx_config}' | base64 -d | tee {$this->workdir}/nginx.conf > /dev/null"),
+                executeInDocker($this->deployment_uuid, "rm -f {$this->workdir}/nginx.conf && echo '{$nginx_config}' | base64 -d | tee {$this->workdir}/nginx.conf > /dev/null"),
             ],
             [
                 executeInDocker($this->deployment_uuid, "echo '{$base64_build_command}' | base64 -d | tee ".self::BUILD_SCRIPT_PATH.' > /dev/null'),
@@ -6051,10 +6059,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $base64_build_command = base64_encode($build_command);
             $this->execute_remote_command(
                 [
-                    executeInDocker($this->deployment_uuid, "echo '{$dockerfile}' | base64 -d | tee {$this->workdir}/Dockerfile > /dev/null"),
+                    executeInDocker($this->deployment_uuid, "rm -f {$this->workdir}/Dockerfile && echo '{$dockerfile}' | base64 -d | tee {$this->workdir}/Dockerfile > /dev/null"),
                 ],
                 [
-                    executeInDocker($this->deployment_uuid, "echo '{$nginx_config}' | base64 -d | tee {$this->workdir}/nginx.conf > /dev/null"),
+                    executeInDocker($this->deployment_uuid, "rm -f {$this->workdir}/nginx.conf && echo '{$nginx_config}' | base64 -d | tee {$this->workdir}/nginx.conf > /dev/null"),
                 ],
                 [
                     executeInDocker($this->deployment_uuid, "echo '{$base64_build_command}' | base64 -d | tee ".self::BUILD_SCRIPT_PATH.' > /dev/null'),

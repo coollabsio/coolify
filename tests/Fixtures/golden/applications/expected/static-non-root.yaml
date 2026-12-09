@@ -80,10 +80,10 @@ calls:
     script: "sudo docker exec goldendeploy000000000001 bash -c 'docker pull '\\''nginx:alpine'\\'''"
   - via: batch
     host: golden-server
-    script: "sudo docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/goldendeploy000000000001/static/Dockerfile>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/Dockerfile > /dev/null'"
+    script: "sudo docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/static/Dockerfile && echo '\\''<file /artifacts/goldendeploy000000000001/static/Dockerfile>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/Dockerfile > /dev/null'"
   - via: batch
     host: golden-server
-    script: "sudo docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/goldendeploy000000000001/static/nginx.conf>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/nginx.conf > /dev/null'"
+    script: "sudo docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/static/nginx.conf && echo '\\''<file /artifacts/goldendeploy000000000001/static/nginx.conf>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/nginx.conf > /dev/null'"
   - via: batch
     host: golden-server
     script: "sudo docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/build.sh>'\\'' | base64 -d | tee /artifacts/build.sh > /dev/null'"

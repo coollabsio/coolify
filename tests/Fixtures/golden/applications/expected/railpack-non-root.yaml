@@ -80,7 +80,7 @@ calls:
     script: "sudo docker exec goldendeploy000000000001 bash -c 'DOCKER_CONFIG=/root/.docker docker buildx version >/dev/null 2>&1 && echo available || echo not-available'"
   - via: batch
     host: golden-server
-    script: "sudo docker exec goldendeploy000000000001 bash -c 'test -f /artifacts/goldendeploy000000000001/nodejs/railpack.json && echo '\\''exists'\\'' || echo '\\''missing'\\'''"
+    script: 'sudo docker exec goldendeploy000000000001 bash -c ''if [ ! -f /artifacts/goldendeploy000000000001/nodejs/railpack.json ]; then echo missing; else case "$(realpath /artifacts/goldendeploy000000000001/nodejs/railpack.json)" in "$(realpath /artifacts/goldendeploy000000000001)"/*) echo exists ;; *) echo outside ;; esac; fi'''
   - via: batch
     host: golden-server
     script: "sudo docker exec goldendeploy000000000001 bash -c 'railpack prepare --env '\\''RAILPACK_DEPLOY_APT_PACKAGES=... curl wget'\\'' --env '\\''COOLIFY_URL=https://railpack.example.com'\\'' --env '\\''COOLIFY_FQDN=railpack.example.com'\\'' --env '\\''COOLIFY_BRANCH=main'\\'' --env '\\''COOLIFY_RESOURCE_UUID=goldenrailpack0000000001'\\'' --plan-out /artifacts/railpack-plan.json /artifacts/goldendeploy000000000001/nodejs'"

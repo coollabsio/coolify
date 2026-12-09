@@ -33,6 +33,7 @@ function makeRailpackDeploymentJob(array $applicationAttributes = [], array $sav
 
     foreach ([
         'application' => $application,
+        'basedir' => '/artifacts/test-app',
         'workdir' => '/artifacts/test-app',
         'deployment_uuid' => 'deployment-uuid',
         'saved_outputs' => new Collection($savedOutputs),
