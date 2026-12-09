@@ -834,7 +834,11 @@ class General extends Component
         }
     }
 
-    public function checkFqdns($showToaster = true)
+    /**
+     * Runs a DNS lookup for each domain. Only submit() calls it, after it authorizes and validates the domains, so it
+     * is not a public Livewire action.
+     */
+    private function checkFqdns(bool $showToaster = true): bool
     {
         if ($this->fqdn) {
             $domains = str($this->fqdn)->trim()->explode(',');
