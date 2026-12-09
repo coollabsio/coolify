@@ -305,3 +305,51 @@ test('comparison between single and double quote escaping', function () {
     // They're different!
     expect($singleQuoted)->not->toBe($doubleQuoted);
 });
+
+/**
+ * Sources a build-time env file with the escaped value as the helper does (`set -a && source`), between literal
+ * variables that hold a command. Returns the value of B, or null when a command ran (`wait` lets the processes
+ * of a process substitution finish).
+ */
+function sourceBuildTimeEnvValue(string $value): ?string
+{
+    $directory = sys_get_temp_dir().'/bash-env-'.bin2hex(random_bytes(4));
+    mkdir($directory);
+    $marker = "{$directory}/ran";
+    $file = "{$directory}/build-time.env";
+    file_put_contents($file, implode("\n", [
+        'A='.escapeBashEnvValue("x[\$(touch {$marker})]"),
+        'B='.escapeBashDoubleQuoted(str_replace('MARKER', $marker, $value)),
+        // A brace that the value of B does not close would take these lines as its word.
+        'C='.escapeBashEnvValue('$(touch '.$marker.')'),
+        'D='.escapeBashDoubleQuoted('}'),
+    ])."\n");
+    $output = shell_exec('cd '.escapeshellarg($directory).' && bash -c '.escapeshellarg('set -a && source build-time.env 2>/dev/null; set +a; wait; printf %s "$B"'));
+    $ran = file_exists($marker);
+    exec('rm -rf '.escapeshellarg($directory));
+
+    return $ran ? null : str_replace($marker, 'MARKER', (string) $output);
+}
+
+test('escapeBashDoubleQuoted keeps operators that evaluate a value as text', function (string $value) {
+    expect(sourceBuildTimeEnvValue($value))->not->toBeNull();
+})->with([
+    'prompt expansion' => ['${A@P}'],
+    'indirect expansion' => ['${!A}'],
+    'array index' => ['${X[A]}'],
+    'substring offset' => ['${PATH:A}'],
+    'process substitution in the error word' => ['${NOPE:?<(touch MARKER)}'],
+    'process substitution in a pattern' => ['${A#<(touch MARKER)}'],
+    'assignment then prompt expansion' => ['${Q:=$(touch MARKER)}${Q@P}'],
+    'unclosed brace' => ['${X:-'],
+]);
+
+test('escapeBashDoubleQuoted keeps variable references and their defaults working', function (string $value, string $expected) {
+    expect(sourceBuildTimeEnvValue($value))->toBe($expected);
+})->with([
+    'reference' => ['a-$HOME_X-b', 'a--b'],
+    'braced reference' => ['${A}', 'x[$(touch MARKER)]'],
+    'default' => ['${NOPE:-fallback}', 'fallback'],
+    'default with a reference' => ['${NOPE:-$A}', 'x[$(touch MARKER)]'],
+    'alternative' => ['${A:+set}', 'set'],
+]);

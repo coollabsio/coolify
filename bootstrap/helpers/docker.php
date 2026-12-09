@@ -2211,10 +2211,20 @@ function escapeBashDoubleQuoted(?string $value): string
     //   - $0-$9 (positional parameters)
     // Invalid patterns to escape: $&, $#, $$, $*, $@, $!, $(, etc.
 
+    // Every other ${...} is escaped too. Bash evaluates the value of a variable, and runs the command
+    // substitutions in it, for ${VAR@P}, ${!VAR}, ${VAR:offset} and ${VAR[index]}, and runs a process
+    // substitution in a word. ${VAR:=word} assigns another variable. A brace that the value does not close
+    // would take the lines after it in the sourced file as its word.
+    // The word of ${VAR:-word}, ${VAR:+word} and ${VAR:?word} (with or without the colon, the forms that Docker
+    // Compose also interpolates) is plain text plus $VAR and ${VAR}: no backslash (by now every quote and
+    // backtick has one), single quote, brace, <( or >(.
+    $name = '[a-zA-Z_][a-zA-Z0-9_]*';
+    $word = '(?:[^\\\\\'${}<>]++|[<>](?!\()|\$[a-zA-Z_0-9]|\$\{'.$name.'\})*+';
+
     // Match $ followed by anything that's NOT a valid variable start
-    // Valid variable starts: letter, underscore, digit (for $0-$9), or open brace
+    // Valid variable starts: letter, underscore, digit (for $0-$9), or a complete brace expansion
     $escaped = preg_replace(
-        '/\$(?![a-zA-Z_0-9{])/',
+        '/\$(?![a-zA-Z_0-9]|\{'.$name.'(?::?[-+?]'.$word.')?\})/',
         '\\\$',
         $escaped
     );
