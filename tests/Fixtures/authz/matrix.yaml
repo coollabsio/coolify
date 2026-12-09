@@ -791,6 +791,50 @@ operations:
       member_other_session: allow
       other_team: 404
       guest: login
+  # Edit pages need update access. A record of another team is not found. A member without a grant on
+  # the environment is sent to the dashboard by the environment pages (403).
+  - operation: GET /project/{project}/edit
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: GET /project/{project}/environment/{production}/edit
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: GET /server/{server}/security
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: GET /server/{server}/registries
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 404
+      guest: login
   # UI actions without a route of their own.
   - operation: ui instance.upgrade
     effect: the Coolify upgrade starts

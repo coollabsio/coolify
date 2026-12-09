@@ -286,7 +286,7 @@ it('does not open the host key page of a server of another team', function () {
     session(['currentTeam' => $outsiderTeam]);
 
     $this->get(route('server.security', ['server_uuid' => $this->server->uuid]))
-        ->assertForbidden()
+        ->assertNotFound()
         ->assertDontSee('Trust new key')
         ->assertDontSee($this->server->name);
 
