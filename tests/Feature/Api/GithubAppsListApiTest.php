@@ -498,3 +498,88 @@ describe('GitHub app API url normalization', function () {
         Http::assertSent(fn ($request) => $request->url() === 'https://api.octocorp.ghe.com/repos/octocorp/repo/branches');
     });
 });
+
+describe('GitHub app repositories and branches need access to team credentials', function () {
+    beforeEach(function () {
+        $this->githubApp = GithubApp::create([
+            'name' => 'Private App',
+            'api_url' => 'https://api.github.com',
+            'html_url' => 'https://github.com',
+            'app_id' => 12345,
+            'installation_id' => 67890,
+            'client_id' => 'test-client-id',
+            'client_secret' => 'test-client-secret',
+            'webhook_secret' => 'test-webhook-secret',
+            'private_key_id' => $this->privateKey->id,
+            'team_id' => $this->team->id,
+            'is_system_wide' => false,
+            'is_public' => false,
+        ]);
+
+        // Resolve api.github.com to a public IP instead of hitting real DNS.
+        Http::macro('GitSource', fn (string $url) => Http::withOptions(SafeExternalUrl::httpClientOptions(
+            $url,
+            resolver: fn (string $host): array => ['93.184.216.34'],
+        )));
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
+                'token' => 'installation-token',
+            ]),
+            'https://api.github.com/installation/repositories*' => Http::response([
+                'repositories' => [
+                    ['name' => 'repo', 'full_name' => 'octocorp/repo'],
+                ],
+            ]),
+            'https://api.github.com/repos/octocorp/repo/branches' => Http::response([
+                ['name' => 'main'],
+            ]),
+        ]);
+    });
+
+    test('a read-only member cannot load them with an API token', function (string $path) {
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, ['role' => 'member']);
+        $token = $member->createToken('member-read', ['read'], null, $this->team->id)->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson("/api/v1/github-apps/{$this->githubApp->id}/{$path}")
+            ->assertForbidden()
+            ->assertJsonPath('message', 'You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.');
+
+        Http::assertNothingSent();
+    })->with(['repositories', 'repositories/octocorp/repo/branches']);
+
+    test('a read-only member cannot load them on the canvas of the team from the session of another team', function (string $path) {
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, ['role' => 'member']);
+        $ownTeam = Team::factory()->create();
+        $ownTeam->members()->attach($member->id, ['role' => 'owner']);
+
+        $this->actingAs($member)
+            ->withSession(['currentTeam' => $ownTeam])
+            ->withHeader('X-Canvas-Team', (string) $this->team->id)
+            ->getJson("/canvas/api/github-apps/{$this->githubApp->id}/{$path}")
+            ->assertForbidden();
+
+        Http::assertNothingSent();
+    })->with(['repositories', 'repositories/octocorp/repo/branches']);
+
+    test('a member with write access on the whole team can load them with a read token', function (string $path, string $key, string $value) {
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, [
+            'role' => 'member',
+            'access' => json_encode([['scope' => 'team', 'uuid' => null, 'levels' => ['write']]]),
+        ]);
+        $token = $member->createToken('member-read', ['read'], null, $this->team->id)->plainTextToken;
+
+        $this->withToken($token)
+            ->getJson("/api/v1/github-apps/{$this->githubApp->id}/{$path}")
+            ->assertSuccessful()
+            ->assertJsonPath($key, $value);
+    })->with([
+        ['repositories', 'repositories.0.full_name', 'octocorp/repo'],
+        ['repositories/octocorp/repo/branches', 'branches.0.name', 'main'],
+    ]);
+});

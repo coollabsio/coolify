@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\AccessLevel;
 use App\Http\Controllers\Controller;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use App\Rules\SafeExternalUrl;
+use App\Services\Access\AccessResolver;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +18,18 @@ use OpenApi\Attributes as OA;
 
 class GithubController extends Controller
 {
+    /**
+     * Reading GitHub through the installation token of an app uses a team credential. This is the rule of the
+     * `useTeamCredentials` gate, checked on the team of the token: on the deploy canvas that team can differ
+     * from the session team, which the gate reads.
+     */
+    private function authorizeTeamCredentials(int $teamId): void
+    {
+        if (! app(AccessResolver::class)->allowsTeamWide(auth()->user(), AccessLevel::Write, $teamId)) {
+            throw new AuthorizationException('You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.');
+        }
+    }
+
     private function removeSensitiveData(GithubApp $githubApp, int $teamId)
     {
         if (request()->attributes->get('can_read_sensitive', false) === true && $githubApp->team_id === $teamId) {
@@ -357,6 +372,7 @@ class GithubController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
+        $this->authorizeTeamCredentials((int) $teamId);
 
         try {
             $githubApp = GithubApp::where('id', $github_app_id)
@@ -474,6 +490,7 @@ class GithubController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
+        $this->authorizeTeamCredentials((int) $teamId);
         $errors = [];
         foreach (['owner' => $owner, 'repo' => $repo] as $field => $value) {
             if (! preg_match('/^[A-Za-z0-9_.-]+$/', (string) $value) || in_array($value, ['.', '..'], true)) {

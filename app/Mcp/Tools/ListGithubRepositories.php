@@ -66,6 +66,10 @@ class ListGithubRepositories extends Tool
             );
         }
 
+        if ($error = $this->ensureTeamCredentials($request, $teamId, $this->name)) {
+            return $error;
+        }
+
         try {
             $token = generateGithubInstallationToken($githubApp);
             $repositories = collect();

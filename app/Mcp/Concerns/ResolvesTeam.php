@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Concerns;
 
+use App\Enums\AccessLevel;
 use App\Http\Middleware\EnsureTokenBelongsToCurrentTeamMember;
 use App\Models\AuditEvent;
 use App\Models\Server;
@@ -61,6 +62,21 @@ trait ResolvesTeam
         }
 
         return $this->mcpError($request, "{$action} requires confirm=true.");
+    }
+
+    /**
+     * Same rule as the `useTeamCredentials` gate, for the team of the token: tools that use a team credential,
+     * such as the installation token of a GitHub app, need write access on the whole team.
+     */
+    protected function ensureTeamCredentials(Request $request, int $teamId, ?string $tool = null): ?Response
+    {
+        if (app(AccessResolver::class)->allowsTeamWide($request->user(), AccessLevel::Write, $teamId)) {
+            return null;
+        }
+
+        $this->auditMcpTool($request, $tool, 'denied', ['reason' => 'team_credentials']);
+
+        return Response::error('You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.');
     }
 
     /**
