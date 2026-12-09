@@ -60,6 +60,9 @@ class EnvironmentVariable extends BaseModel
 
     public const BUILDPACK_CONTROL_VARIABLE_PREFIXES = ['NIXPACKS_', 'RAILPACK_'];
 
+    /** Nodes of a decoded Compose file that composeReferenceText() visits at most. */
+    public const COMPOSE_REFERENCE_NODE_LIMIT = 100_000;
+
     /**
      * Buildpack control variables that the built image reads when the container starts,
      * e.g. the Nixpacks PHP prestart script renders nginx.conf from NIXPACKS_PHP_ROOT_DIR.
@@ -821,6 +824,10 @@ class EnvironmentVariable extends BaseModel
     /**
      * The raw Compose text, followed by every string key and value of the decoded YAML. Shared variable
      * references in this text are the references that the parser can resolve.
+     *
+     * YAML aliases repeat a node without copying the text, so the walk stops after a fixed number of nodes.
+     *
+     * @throws ValidationException when the decoded YAML has more nodes than the walk visits
      */
     public static function composeReferenceText(?string $compose): ?string
     {
@@ -835,7 +842,13 @@ class EnvironmentVariable extends BaseModel
         }
 
         $strings = [];
-        $collect = function (mixed $node) use (&$collect, &$strings): void {
+        $budget = self::COMPOSE_REFERENCE_NODE_LIMIT;
+        $collect = function (mixed $node) use (&$collect, &$strings, &$budget): void {
+            if (--$budget < 0) {
+                throw ValidationException::withMessages([
+                    'docker_compose_raw' => 'The Docker Compose file has too many values after its YAML aliases are expanded.',
+                ]);
+            }
             if (is_string($node)) {
                 $strings[] = $node;
             } elseif (is_array($node)) {

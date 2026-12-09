@@ -166,6 +166,7 @@ const NEEDS_TO_DISABLE_STRIPPREFIX = [
 const SHARED_VARIABLE_TYPES = ['team', 'project', 'environment', 'server'];
 /**
  * The only parser of shared variable references ({{team.KEY}}). Every place that reads references uses it,
- * so that all of them find the same references in a value.
+ * so that all of them find the same references in a value. A key cannot contain a brace, so one reference
+ * cannot hide another one, such as "{{environment.A={{team.KEY}}", that a part of the value resolves.
  */
-const SHARED_VARIABLE_REFERENCE_PATTERN = '/{{\s*(\w+)\.([^}\s]+)\s*}}/';
+const SHARED_VARIABLE_REFERENCE_PATTERN = '/{{\s*(\w+)\.([^{}\s]+)\s*}}/';
