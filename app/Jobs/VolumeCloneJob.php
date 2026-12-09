@@ -20,6 +20,12 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels, StagesCloneArchives;
 
+    /**
+     * The mount types of a `local` volume that do not mount storage of the host: a network share or
+     * memory. Only these are created again with the driver options of the source volume.
+     */
+    protected const PORTABLE_MOUNT_TYPES = ['nfs', 'nfs4', 'cifs', 'smb3', 'tmpfs'];
+
     public int $timeout = 3600;
 
     public function __construct(
@@ -73,14 +79,14 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
         }
 
         $sourceConfiguration = $this->sourceVolumeConfiguration();
-        $isBindVolume = $this->isBindVolume($sourceConfiguration);
-        $targetConfiguration = $isBindVolume ? ['driver' => 'local', 'options' => []] : $sourceConfiguration;
+        $isHostVolume = $this->isHostVolume($sourceConfiguration);
+        $targetConfiguration = $isHostVolume ? ['driver' => 'local', 'options' => []] : $sourceConfiguration;
         $createTargetVolume = $this->createTargetVolumeCommand($targetConfiguration);
 
-        if ($isBindVolume) {
+        if ($isHostVolume) {
             instant_remote_process([$createTargetVolume], $this->sourceServer);
             $this->rememberTargetVolumeWithoutDriverOptions($targetConfiguration);
-            $this->logSkippedBindVolumeCopy($sourceConfiguration);
+            $this->logSkippedHostVolumeCopy($sourceConfiguration);
 
             return;
         }
@@ -97,14 +103,14 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
         $srcVol = escapeshellarg($this->sourceVolume);
         $tgtVol = escapeshellarg($this->targetVolume);
         $sourceConfiguration = $this->sourceVolumeConfiguration();
-        $isBindVolume = $this->isBindVolume($sourceConfiguration);
-        $targetConfiguration = $isBindVolume ? ['driver' => 'local', 'options' => []] : $sourceConfiguration;
+        $isHostVolume = $this->isHostVolume($sourceConfiguration);
+        $targetConfiguration = $isHostVolume ? ['driver' => 'local', 'options' => []] : $sourceConfiguration;
         $createTargetVolume = $this->createTargetVolumeCommand($targetConfiguration);
 
-        if ($isBindVolume) {
+        if ($isHostVolume) {
             instant_remote_process([$createTargetVolume], $this->targetServer);
             $this->rememberTargetVolumeWithoutDriverOptions($targetConfiguration);
-            $this->logSkippedBindVolumeCopy($sourceConfiguration);
+            $this->logSkippedHostVolumeCopy($sourceConfiguration);
 
             return;
         }
@@ -176,6 +182,10 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
         $driver = data_get($volume, 'Driver');
         $options = [];
         foreach ((array) data_get($volume, 'Options', []) as $key => $value) {
+            // `docker volume create --opt` cuts at the first `=`, so such a name becomes another option on the target.
+            if (is_string($key) && str_contains($key, '=')) {
+                throw new \RuntimeException("Volume {$this->sourceVolume} has an invalid driver option name.");
+            }
             if (is_string($key) && $key !== '' && is_scalar($value)) {
                 $options[$key] = (string) $value;
             }
@@ -188,8 +198,8 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Creates the target volume with its selected driver and options. A bind clone uses a plain local
-     * volume and a name-only Compose declaration, so it never mounts the source host directory.
+     * Creates the target volume with its selected driver and options. The clone of a host volume uses a
+     * plain local volume and a name-only Compose declaration, so it never mounts a host folder or device.
      * One `sh -c` line, so the non-root sudo parser only puts sudo in front of it and never changes
      * an option value.
      *
@@ -239,26 +249,39 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * A `local` volume with `type: none` and `o: bind` is a host folder. Copying the data would write
-     * into that folder (on the same server, the folder of the source volume itself), so the clone gets
-     * an empty Docker-managed volume without copying the host folder.
+     * A `local` volume that mounts storage of the host: a host folder (`bind` or `rbind` in `o`, with
+     * any `type`, as the kernel ignores the type of a bind mount) or a host device or overlay. Copying
+     * the data would write into that storage (on the same server, the storage of the source volume
+     * itself), so the clone gets an empty Docker-managed volume without copying. The options come from
+     * the source server, so every mount that is not a network share or tmpfs counts as host storage.
      *
      * @param  array{driver: string, options: array<string, string>}  $configuration
      */
-    protected function isBindVolume(array $configuration): bool
+    protected function isHostVolume(array $configuration): bool
     {
-        return $configuration['driver'] === 'local'
-            && ($configuration['options']['type'] ?? null) === 'none'
-            && in_array('bind', array_map('trim', explode(',', $configuration['options']['o'] ?? '')), true);
+        if ($configuration['driver'] !== 'local') {
+            return false;
+        }
+
+        $options = $configuration['options'];
+        $type = $options['type'] ?? '';
+        if ($type === '' && ($options['device'] ?? '') === '') {
+            return false;
+        }
+
+        $mountOptions = array_map('trim', explode(',', $options['o'] ?? ''));
+
+        return array_intersect(['bind', 'rbind'], $mountOptions) !== []
+            || ! in_array($type, self::PORTABLE_MOUNT_TYPES, true);
     }
 
     /**
      * @param  array{driver: string, options: array<string, string>}  $configuration
      */
-    protected function logSkippedBindVolumeCopy(array $configuration): void
+    protected function logSkippedHostVolumeCopy(array $configuration): void
     {
         $device = $configuration['options']['device'] ?? 'unknown';
-        \Log::info("Volume {$this->sourceVolume} is a bind mount of the host folder {$device}. Created independent empty volume {$this->targetVolume} and did not copy the data.");
+        \Log::info("Volume {$this->sourceVolume} mounts the host folder or device {$device}. Created independent empty volume {$this->targetVolume} and did not copy the data.");
     }
 
     /**
