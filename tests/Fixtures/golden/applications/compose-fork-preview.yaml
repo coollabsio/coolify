@@ -44,3 +44,11 @@ variants:
       - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
       - { match: 'git cat-file blob', stdout: "services:\n  web:\n    image: nginx:alpine\n    label_file: ./labels\n" }
   # A second Compose file of the custom command would come from the pull request.
+  custom-start-command-with-file:
+    application: { docker_compose_custom_start_command: 'docker compose -f docker-compose.yaml -f docker-compose.prod.yml up -d' }
+  # The second command of a chain gets no -f from Coolify, so Docker Compose looks up the files of the checkout.
+  custom-build-command-chained:
+    application: { docker_compose_custom_build_command: 'docker compose pull && docker compose build' }
+  # One docker compose command without file options reads only the files that Coolify passes to it.
+  custom-start-command:
+    application: { docker_compose_custom_start_command: 'docker compose up -d --remove-orphans' }

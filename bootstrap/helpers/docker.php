@@ -2318,6 +2318,26 @@ function injectDockerComposeFlags(string $command, string $composeFilePath, stri
 }
 
 /**
+ * Whether a custom Docker Compose command reads only the Compose file and the .env file that
+ * injectDockerComposeFlags() adds: one `docker compose` command, not chained, without its own file, env file
+ * or project directory option. Quotes are ignored, as the shell removes them.
+ */
+function dockerComposeCommandReadsOnlyInjectedFiles(string $command): bool
+{
+    $words = preg_split('/\s+/', trim(str_replace(['"', "'"], ' ', $command)));
+    if (array_slice($words, 0, 2) !== ['docker', 'compose'] || str_contains($command, '&&') || str_contains($command, '||')) {
+        return false;
+    }
+    foreach ($words as $word) {
+        if (preg_match('/^(?:-[^-]*f|--(?:file|env-file|project-directory)(?:=|$))/', $word) === 1) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
  * Inject build arguments right after build-related subcommands in docker/docker compose commands.
  * This ensures build args are only applied to build operations, not to push, pull, up, etc.
  *
