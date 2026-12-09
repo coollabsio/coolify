@@ -383,7 +383,7 @@ it('stages uploads in a private mktemp directory owned by the SSH user', functio
     expect($commands)->toHaveCount(4)
         ->and($commands[0])->toContain('mktemp -d /tmp/coolify-upload-XXXXXXXXXX')->not->toContain('sudo')
         ->and($commands[1])->toContain('scp ')->toContain("'/tmp/coolify-upload-Ab3dE6gH9k/upload'")
-        ->and($commands[2])->toContain("{$sudo}docker cp '/tmp/coolify-upload-Ab3dE6gH9k/upload' 'app-123':'/app/plugins/x.jar'")
+        ->and($commands[2])->toContain("{$sudo}timeout -k 5s 300s docker cp '/tmp/coolify-upload-Ab3dE6gH9k/upload' 'app-123':'/app/plugins/x.jar'")
         ->and($commands[3])->toContain("{$sudo}rm -rf '/tmp/coolify-upload-Ab3dE6gH9k'");
 })->with(['root', 'deploy']);
 
@@ -542,6 +542,33 @@ it('streams the remote command output to the writer in chunks', function () {
     expect(strlen($received))->toBe(200000);
     expect($chunks)->toBeGreaterThan(1);
 });
+
+it('limits the time of each file browser action on the server and in Coolify', function (Closure $action) {
+    $calls = [];
+    Process::fake(function ($process) use (&$calls) {
+        $calls[] = ['script' => remoteProcessScript($process), 'timeout' => $process->timeout];
+
+        return Process::result(output: 'file 1');
+    });
+
+    $server = fsServer();
+    $server->update(['user' => 'root']);
+    $calls = [];
+
+    $action(new ContainerFilesystemService($server, 'app-123'));
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['script'])->toContain("timeout -k 5s 30s docker exec 'app-123'")
+        ->and($calls[0]['timeout'])->toBe(45);
+})->with([
+    'save' => [fn (ContainerFilesystemService $files) => $files->write('/app/notes.txt', 'text')],
+    'new folder' => [fn (ContainerFilesystemService $files) => $files->makeDirectory('/app/new')],
+    'new file' => [fn (ContainerFilesystemService $files) => $files->createFile('/app/new.txt')],
+    'permissions' => [fn (ContainerFilesystemService $files) => $files->chmod('/app/notes.txt', '644')],
+    'rename' => [fn (ContainerFilesystemService $files) => $files->rename('/app/a', '/app/b')],
+    'delete' => [fn (ContainerFilesystemService $files) => $files->delete('/app/a')],
+    'download size' => [fn (ContainerFilesystemService $files) => $files->downloadInfo('/app/a')],
+]);
 
 it('accepts only a folder or a regular file for a download', function (string $kind, bool $accepted) {
     $server = fsServer();

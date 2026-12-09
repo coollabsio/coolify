@@ -199,7 +199,8 @@ class ContainerFilesystemService
 
             return;
         }
-        instant_remote_process([$this->buildWriteCommand($path, $content)], $this->server);
+        // A save into a named pipe waits for a reader, so the container must not decide how long it takes.
+        instant_remote_process([remoteCommandWithTimeout($this->buildWriteCommand($path, $content), 30)], $this->server, timeout: 45);
     }
 
     /**
@@ -221,17 +222,17 @@ class ContainerFilesystemService
 
     public function makeDirectory(string $path): void
     {
-        instant_remote_process([$this->buildMkdirCommand($path)], $this->server);
+        instant_remote_process([remoteCommandWithTimeout($this->buildMkdirCommand($path), 30)], $this->server, timeout: 45);
     }
 
     public function createFile(string $path): void
     {
-        instant_remote_process([$this->buildCreateFileCommand($path)], $this->server);
+        instant_remote_process([remoteCommandWithTimeout($this->buildCreateFileCommand($path), 30)], $this->server, timeout: 45);
     }
 
     public function chmod(string $path, string $mode): void
     {
-        instant_remote_process([$this->buildChmodCommand($path, $mode)], $this->server);
+        instant_remote_process([remoteCommandWithTimeout($this->buildChmodCommand($path, $mode), 30)], $this->server, timeout: 45);
     }
 
     protected function normalizeMode(string $mode): string
@@ -246,12 +247,12 @@ class ContainerFilesystemService
 
     public function rename(string $from, string $to): void
     {
-        instant_remote_process([$this->buildRenameCommand($from, $to)], $this->server);
+        instant_remote_process([remoteCommandWithTimeout($this->buildRenameCommand($from, $to), 30)], $this->server, timeout: 45);
     }
 
     public function delete(string $path): void
     {
-        instant_remote_process([$this->buildDeleteCommand($path)], $this->server);
+        instant_remote_process([remoteCommandWithTimeout($this->buildDeleteCommand($path), 30)], $this->server, timeout: 45);
     }
 
     public function defaultRoot(): string
@@ -358,8 +359,9 @@ class ContainerFilesystemService
         try {
             instant_scp($localTmpPath, $serverTmp, $this->server);
             instant_remote_process(
-                ["docker cp {$escapedServerTmp} {$escapedContainer}:{$escapedDest}"],
+                [remoteCommandWithTimeout("docker cp {$escapedServerTmp} {$escapedContainer}:{$escapedDest}", 300)],
                 $this->server,
+                timeout: 315,
             );
         } finally {
             instant_remote_process(['rm -rf '.escapeshellarg($serverTmpDir)], $this->server, throwError: false);
@@ -381,7 +383,7 @@ class ContainerFilesystemService
             // Only a regular file has a size that bounds `cat`: a named pipe or a device reports 0 and may never end.
             .'elif [ -f '.$escaped.' ]; then echo "file $(stat -L -c %s '.$escaped.')"; fi';
 
-        $raw = trim((string) instant_remote_process([$this->dockerExecShell($cmd)], $this->server));
+        $raw = trim((string) instant_remote_process([remoteCommandWithTimeout($this->dockerExecShell($cmd), 30)], $this->server, timeout: 45));
         [$kind, $size] = array_pad(explode(' ', $raw, 2), 2, '');
         if (! in_array($kind, ['dir', 'file'], true) || ! ctype_digit($size)) {
             throw new \RuntimeException('File not found.');
@@ -549,6 +551,7 @@ class ContainerFilesystemService
         $status = (string) instant_remote_process(
             ["cat /proc/$(docker inspect --format '{{.State.Pid}}' {$escapedContainer})/status"],
             $this->server,
+            timeout: 45,
         );
 
         return $this->helperIdentity = $this->parseProcessStatus($status);
