@@ -318,6 +318,11 @@ class Index extends Component
                 ->except('database_uuid')
                 ->all();
 
+            // The application has no public port, so the proxy of a public database must not keep forwarding to it.
+            if ($serviceDatabase->is_public) {
+                StopDatabaseProxy::run($serviceDatabase);
+            }
+
             $serviceApplication = DB::transaction(function () use ($service, $serviceDatabase) {
                 $serviceApplication = $service->applications()->create([
                     'name' => $serviceDatabase->name,
