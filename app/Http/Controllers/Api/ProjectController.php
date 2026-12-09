@@ -161,9 +161,10 @@ class ProjectController extends Controller
         }
         $this->authorize('view', $project);
 
-        $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
         if (! $environment) {
-            $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
+            $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);
@@ -781,9 +782,10 @@ class ProjectController extends Controller
             return response()->json(['message' => 'Project not found.'], 404);
         }
 
-        $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
         if (! $environment) {
-            $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
+            $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);
@@ -883,9 +885,10 @@ class ProjectController extends Controller
             return response()->json(['message' => 'Project not found.'], 404);
         }
 
-        $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
         if (! $environment) {
-            $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
+            $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);
