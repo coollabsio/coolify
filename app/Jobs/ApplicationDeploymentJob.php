@@ -3728,7 +3728,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
                         $health_check_return_code = data_get(collect(json_decode($this->saved_outputs->get('health_check_logs')))->last(), 'ExitCode', '(no return code)');
                         if ($health_check_logs !== '(no logs)' || $health_check_return_code !== '(no return code)') {
-                            $this->application_deployment_queue->addLogEntry("Healthcheck logs: {$health_check_logs} | Return code: {$health_check_return_code}");
+                            $this->application_deployment_queue->addLogEntry("Healthcheck logs: {$health_check_logs} | Return code: {$health_check_return_code}", sensitive: true);
                         }
 
                         $healthCheckStatus = $this->trimmedSavedOutput('health_check')->replace('"', '')->value();
@@ -3788,6 +3788,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 'command' => remoteCommandWithTimeout("docker logs -n 100 {$escapedContainerName}", 30),
                 'type' => 'stderr',
                 'ignore_errors' => true,
+                // Container logs can hold secrets, so only users who can change the application see them.
+                'sensitive' => true,
             ],
         );
         $this->application_deployment_queue->addLogEntry('----------------------------------------');
@@ -7446,6 +7448,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             [
                 'command' => $exec,
                 'hidden' => true,
+                // The output comes from the application, so only users who can change the application see it.
+                'sensitive' => true,
             ],
         );
     }
@@ -7485,6 +7489,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
                 [
                     'command' => $exec,
                     'hidden' => true,
+                    // The output comes from the application, so only users who can change the application see it.
+                    'sensitive' => true,
                     'save' => 'post-deployment-command-output',
                 ],
             );
@@ -7492,7 +7498,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $post_deployment_command_output = $this->saved_outputs->get('post-deployment-command-output');
             if ($post_deployment_command_output) {
                 $this->application_deployment_queue->addLogEntry('Post-deployment command failed.');
-                $this->application_deployment_queue->addLogEntry($post_deployment_command_output, 'stderr');
+                $this->application_deployment_queue->addLogEntry($post_deployment_command_output, 'stderr', sensitive: true);
             }
         }
     }
@@ -7783,6 +7789,9 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $this->application_deployment_queue->addLogEntry("Deployment failed: Timeout of {$this->timeout} seconds exceeded. Increase the deployment timeout in the Server settings (Advanced > Builds).", 'stderr');
         } elseif ($exception instanceof DeploymentException && $exception->isMessageAlreadyLogged()) {
             $this->application_deployment_queue->addLogEntry('Deployment failed.', 'stderr');
+        } elseif ($exception instanceof DeploymentException && $exception->sensitiveDetail() !== null) {
+            $this->application_deployment_queue->addLogEntry("Deployment failed: {$exception->summary()}", 'stderr');
+            $this->application_deployment_queue->addLogEntry($exception->sensitiveDetail(), 'stderr', sensitive: true);
         } else {
             $this->application_deployment_queue->addLogEntry("Deployment failed: {$errorMessage}", 'stderr');
         }

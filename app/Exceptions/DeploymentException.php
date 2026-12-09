@@ -13,6 +13,10 @@ class DeploymentException extends Exception
 {
     private bool $messageAlreadyLogged = false;
 
+    private ?string $summary = null;
+
+    private ?string $sensitiveDetail = null;
+
     /**
      * Create a new deployment exception instance.
      *
@@ -47,5 +51,32 @@ class DeploymentException extends Exception
     public function isMessageAlreadyLogged(): bool
     {
         return $this->messageAlreadyLogged;
+    }
+
+    /**
+     * Create an exception whose detail (for example the output of a command in the application container) only
+     * users who can change the application may read. The message holds both parts, so the SSH retry checks still
+     * see the whole error; logs show the summary and add the detail as a sensitive entry.
+     */
+    public static function withSensitiveDetail(string $summary, string $detail, int $code = 0, ?\Throwable $previous = null): static
+    {
+        $exception = new static($detail === '' ? $summary : "{$summary}\n{$detail}", $code, $previous);
+        $exception->summary = $summary;
+        $exception->sensitiveDetail = $detail === '' ? null : $detail;
+
+        return $exception;
+    }
+
+    /**
+     * The message without the sensitive detail.
+     */
+    public function summary(): string
+    {
+        return $this->summary ?? $this->getMessage();
+    }
+
+    public function sensitiveDetail(): ?string
+    {
+        return $this->sensitiveDetail;
     }
 }
