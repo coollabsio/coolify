@@ -149,6 +149,7 @@ describe('checkout.session.completed', function () {
             'type' => 'checkout.session.completed',
             'data' => [
                 'object' => [
+                    'mode' => 'subscription',
                     'client_reference_id' => $this->user->id.':'.$this->team->id,
                     'subscription' => 'sub_checkout_123',
                     'customer' => 'cus_checkout_123',
@@ -178,6 +179,7 @@ describe('checkout.session.completed', function () {
             'type' => 'checkout.session.completed',
             'data' => [
                 'object' => [
+                    'mode' => 'subscription',
                     'client_reference_id' => $this->user->id.':'.$this->team->id,
                     'subscription' => 'sub_checkout_new',
                     'customer' => 'cus_checkout_new',
@@ -193,6 +195,33 @@ describe('checkout.session.completed', function () {
         expect($subscription->stripe_subscription_id)->toBe('sub_checkout_new');
         expect($subscription->stripe_invoice_paid)->toBeTruthy();
     });
+
+    test('ignores a completed session that is not a subscription checkout of the team', function (string $mode, ?string $subscriptionId, string $reference) {
+        Queue::fake();
+        $subscription = Subscription::create([
+            'team_id' => $this->team->id,
+            'stripe_subscription_id' => 'sub_team',
+            'stripe_customer_id' => 'cus_team',
+            'stripe_invoice_paid' => true,
+        ]);
+        $reference = str_replace(['{user}', '{team}'], [$this->user->id, $this->team->id], $reference);
+
+        (new StripeProcessJob(['type' => 'checkout.session.completed', 'data' => ['object' => [
+            'mode' => $mode,
+            'client_reference_id' => $reference,
+            'subscription' => $subscriptionId,
+            'customer' => 'cus_payer',
+        ]]]))->handle();
+
+        expect($subscription->fresh()->only(['stripe_subscription_id', 'stripe_customer_id']))
+            ->toBe(['stripe_subscription_id' => 'sub_team', 'stripe_customer_id' => 'cus_team'])
+            ->and(Subscription::count())->toBe(1);
+    })->with([
+        'one-time payment with a bare reference' => ['payment', null, '{team}'],
+        'recurring link with a bare reference' => ['subscription', 'sub_link', '{team}'],
+        'one-time payment with a user and team reference' => ['payment', null, '{user}:{team}'],
+        'subscription session without a subscription' => ['subscription', null, '{user}:{team}'],
+    ]);
 });
 
 describe('customer.subscription.updated clamps quantity to subscription bounds', function () {
@@ -394,6 +423,7 @@ describe('missing subscription Stripe webhooks are ignored', function () {
 test('late repeated subscription created events preserve confirmed payment', function () {
     Queue::fake();
     $completed = ['type' => 'checkout.session.completed', 'data' => ['object' => [
+        'mode' => 'subscription',
         'client_reference_id' => $this->user->id.':'.$this->team->id,
         'subscription' => 'sub_paid', 'customer' => 'cus_paid',
     ]]];

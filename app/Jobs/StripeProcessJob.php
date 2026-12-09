@@ -78,9 +78,14 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         // send_internal_notification('Checkout session completed without client reference id.');
                         break;
                     }
+                    $subscriptionId = data_get($data, 'subscription');
+                    // Only the subscription checkout of CreateCheckoutSession ("user:team" reference) links a subscription.
+                    // Other products of the Stripe account, such as Payment Links, let the payer choose the reference.
+                    if (data_get($data, 'mode') !== 'subscription' || blank($subscriptionId) || ! is_string($clientReferenceId) || preg_match('/\A\d+:\d+\z/', $clientReferenceId) !== 1) {
+                        break;
+                    }
                     $userId = Str::before($clientReferenceId, ':');
                     $teamId = Str::after($clientReferenceId, ':');
-                    $subscriptionId = data_get($data, 'subscription');
                     $customerId = data_get($data, 'customer');
                     $team = Team::find($teamId);
                     $found = $team->members->where('id', $userId)->first();
