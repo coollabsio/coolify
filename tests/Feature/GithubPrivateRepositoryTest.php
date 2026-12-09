@@ -1,13 +1,20 @@
 <?php
 
 use App\Livewire\Project\New\GithubPrivateRepository;
+use App\Models\Application;
+use App\Models\Environment;
 use App\Models\GithubApp;
+use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
+use App\Models\Project;
+use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
@@ -335,5 +342,65 @@ describe('GitHub Private Repository Component', function () {
             ->call('loadRepositories', $this->githubApp->id)
             ->call('loadBranches')
             ->assertDispatched('error', fn (string $event, array $params) => str_contains($params[0], 'API rate limit exceeded'));
+    });
+});
+
+describe('GitHub App of a repository picker that was opened earlier', function () {
+    beforeEach(function () {
+        InstanceSettings::query()->forceCreate(['id' => 0]);
+        // The api_url guard resolves the host. Answer with a public address instead of a DNS lookup.
+        SafeWebhookUrl::resolveHostsUsing(fn (): array => ['140.82.112.6']);
+
+        // The user also owns a second team, with a project and a server of its own.
+        $this->otherTeam = Team::factory()->create();
+        $this->otherTeam->members()->attach($this->user->id, ['role' => 'owner']);
+        $otherProject = Project::factory()->create(['team_id' => $this->otherTeam->id]);
+        $otherEnvironment = Environment::factory()->create(['project_id' => $otherProject->id]);
+        $otherDestination = Server::factory()->create(['team_id' => $this->otherTeam->id])->standaloneDockers()->firstOrFail();
+
+        Process::fake();
+        Http::fake([
+            'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
+                'token' => 'fake-installation-token',
+            ], 201),
+            'https://api.github.com/installation/repositories*' => Http::response([
+                'total_count' => 1,
+                'repositories' => [['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']]],
+            ], 200),
+            'https://api.github.com/repos/testuser/alpha-repo/branches*' => Http::response([['name' => 'main']], 200),
+        ]);
+
+        // The App is selected in its own team. The client can point the picker at any project and destination.
+        $this->picker = Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+            ->set('parameters', ['project_uuid' => $otherProject->uuid, 'environment_uuid' => $otherEnvironment->uuid])
+            ->set('query', ['destination' => $otherDestination->uuid])
+            ->call('loadRepositories', $this->githubApp->id)
+            ->set('selected_repository_owner', 'testuser')
+            ->set('selected_repository_repo', 'alpha-repo')
+            ->assertSet('current_step', 'repository');
+    });
+
+    afterEach(function () {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    });
+
+    test('the github app cannot be used after the session moved to another team', function (string $action) {
+        session(['currentTeam' => $this->otherTeam]);
+
+        expect(fn () => $this->picker->call($action))->toThrow(ModelNotFoundException::class);
+
+        // Only the installation token and the repository list of the selection were requested.
+        Http::assertSentCount(2);
+        Process::assertNothingRan();
+        expect(Application::count())->toBe(0);
+    })->with(['loadBranches', 'detectRepository', 'submit', 'instantSave']);
+
+    test('the github app cannot be used after the user lost write access on the whole team', function () {
+        $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
+        $this->actingAs($this->user->fresh());
+
+        $this->picker->call('loadBranches')->assertForbidden();
+
+        Http::assertSentCount(2);
     });
 });

@@ -71,6 +71,16 @@ class GithubPrivateRepository extends Component
 
     public bool $show_is_static = true;
 
+    private function getGithubApp(): GithubApp
+    {
+        $this->authorize('useTeamCredentials');
+
+        return GithubApp::ownedByCurrentTeam()
+            ->where('is_public', false)
+            ->whereNotNull('app_id')
+            ->findOrFail($this->selected_github_app_id);
+    }
+
     public function mount()
     {
         $this->currentRoute = Route::currentRouteName();
@@ -81,6 +91,17 @@ class GithubPrivateRepository extends Component
             ->where('is_public', false)
             ->whereNotNull('app_id')
             ->get();
+    }
+
+    /**
+     * Livewire restores the App of the snapshot by its id alone. The session team and the access of the user can
+     * change after the selection, so load it again for the current team on each request.
+     */
+    public function hydrateGithubApp(): void
+    {
+        if (isset($this->github_app)) {
+            $this->github_app = $this->getGithubApp();
+        }
     }
 
     public function updatedSelectedRepositoryId(): void
@@ -111,12 +132,8 @@ class GithubPrivateRepository extends Component
         $this->branches = collect();
         $this->total_branches_count = 0;
         $this->page = 1;
-        $this->authorize('useTeamCredentials');
         $this->selected_github_app_id = $github_app_id;
-        $this->github_app = GithubApp::ownedByCurrentTeam()
-            ->where('is_public', false)
-            ->whereNotNull('app_id')
-            ->findOrFail($github_app_id);
+        $this->github_app = $this->getGithubApp();
         try {
             $token = generateGithubInstallationToken($this->github_app);
             $repositories = loadRepositoryByPage($this->github_app, $token, $this->page);
