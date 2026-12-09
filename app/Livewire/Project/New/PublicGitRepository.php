@@ -22,6 +22,11 @@ class PublicGitRepository extends Component
     use AuthorizesRequests;
     use HasRepositoryDetection;
 
+    /**
+     * The path after /tree/ holds the branch name and the base directory, and each possible split costs one GitHub request.
+     */
+    private const MAX_BRANCH_LOOKUPS = 10;
+
     public string $repository_url;
 
     public int $port = 3000;
@@ -249,7 +254,7 @@ class PublicGitRepository extends Component
             $originalBranch = $this->git_branch;
             $branchToTry = $originalBranch;
 
-            while (true) {
+            for ($lookup = 1; ; $lookup++) {
                 try {
                     $encodedBranch = urlencode($branchToTry);
                     ['rate_limit_remaining' => $this->rate_limit_remaining, 'rate_limit_reset' => $this->rate_limit_reset] = githubApi(source: $this->git_source, endpoint: "/repos/{$this->git_repository}/branches/{$encodedBranch}");
@@ -263,7 +268,8 @@ class PublicGitRepository extends Component
 
                     return;
                 } catch (\Throwable $e) {
-                    if (str_contains($branchToTry, '/')) {
+                    // Only a missing branch means that the split was wrong. A rate limit or an outage fails for every split.
+                    if ($e->getCode() === 404 && $lookup < self::MAX_BRANCH_LOOKUPS && str_contains($branchToTry, '/')) {
                         $branchToTry = str($branchToTry)->beforeLast('/')->value();
 
                         continue;

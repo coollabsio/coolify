@@ -328,7 +328,8 @@ function githubApi(?GithubApp $source, string $endpoint, string $method = 'get',
             "Error: {$errorMessage}<br>".
             'Rate Limit Status:<br>'.
             "- Remaining Calls: {$remainingCalls}<br>".
-            "- Reset Time: {$resetTime} UTC"
+            "- Reset Time: {$resetTime} UTC",
+            $response->status()
         );
     }
 
