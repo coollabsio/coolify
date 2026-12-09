@@ -7,6 +7,7 @@ use App\Actions\Shared\MigrateResourceToDestination;
 use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
 use App\Models\Environment;
+use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\StandaloneClickhouse;
@@ -86,6 +87,9 @@ class ResourceOperations extends Component
                 }
             }
             $this->authorize('createAnyResource', [$new_environment]);
+            if ((int) $new_environment->id !== (int) $this->resource->environment_id) {
+                EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($this->resource, $new_environment);
+            }
 
             $new_destination = $this->findResourceTeamDestination($destination_uuid);
             if (! $new_destination) {
@@ -286,6 +290,7 @@ class ResourceOperations extends Component
                 return $this->addError('environment_id', 'Environment not found.');
             }
             $this->authorize('createAnyResource', [$new_environment]);
+            EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($this->resource, $new_environment);
             $this->resource->fill([
                 'environment_id' => $new_environment->id,
             ])->save();

@@ -409,6 +409,8 @@ function moveResourceToEnvironment(Request $request, $resource, string $resource
         return response()->json(['message' => "$resourceType is already in this environment."], 400);
     }
 
+    EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($resource, $newEnvironment);
+
     $oldEnvironment = $resource->environment()->with('project')->first();
 
     $resource->update(['environment_id' => $newEnvironment->id]);

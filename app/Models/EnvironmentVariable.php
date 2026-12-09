@@ -811,6 +811,51 @@ class EnvironmentVariable extends BaseModel
     }
 
     /**
+     * Rejects a move or clone of the resource into $environment when the resource references environment (or, in
+     * another project, project) shared variables that the logged-in user cannot read there. The stored references
+     * resolve against the new environment and project after the move.
+     *
+     * @throws ValidationException
+     */
+    public static function authorizeSharedVariableReferencesInEnvironment(Model $resource, Environment $environment): void
+    {
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return;
+        }
+
+        $types = ['environment'];
+        if ((int) $environment->project_id !== (int) data_get($resource, 'environment.project_id')) {
+            $types[] = 'project';
+        }
+        $target = fn (string $type): SharedEnvironmentVariable => new SharedEnvironmentVariable([
+            'type' => $type,
+            'team_id' => $environment->project?->team_id,
+            'project_id' => $environment->project_id,
+            'environment_id' => $environment->id,
+        ]);
+        $deniedTypes = array_values(array_filter($types, fn (string $type): bool => Gate::forUser($user)->denies('viewSensitive', $target($type))));
+        if ($deniedTypes === []) {
+            return;
+        }
+
+        $values = static::query()
+            ->where('resourceable_type', $resource->getMorphClass())
+            ->where('resourceable_id', $resource->getKey())
+            ->pluck('value');
+        if ($resource instanceof Application || $resource instanceof Service) {
+            $values->push(self::composeReferenceText($resource->docker_compose_raw));
+        }
+        foreach (self::sharedVariableReferences($values->implode("\n")) as $reference) {
+            if (in_array($reference['type'], $deniedTypes, true)) {
+                throw ValidationException::withMessages([
+                    'environment_uuid' => "The resource references the shared variable {$reference['type']}.{$reference['key']}, and you cannot read the {$reference['type']} variables of the target environment.",
+                ]);
+            }
+        }
+    }
+
+    /**
      * Rejects new shared variable references in a Docker Compose file, like authorizeAddedSharedVariableReferencesIn().
      * The parser resolves references in the decoded YAML values, so escapes such as "\u007b" are decoded first.
      *
