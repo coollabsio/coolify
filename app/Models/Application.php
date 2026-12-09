@@ -293,6 +293,13 @@ class Application extends BaseModel
     ];
 
     /**
+     * Credentials that the API accepts but never returns, also not to `read:sensitive` or `root` tokens.
+     */
+    public const WRITE_ONLY_ATTRIBUTES = [
+        'git_https_password',
+    ];
+
+    /**
      * Sensitive fields hidden by default in serialized output (toArray/toJson).
      * API controllers should call makeVisible([...]) for callers with the
      * `read:sensitive` or `root` token ability. Internal serializers (deployment
@@ -300,8 +307,8 @@ class Application extends BaseModel
      */
     protected $hidden = [
         ...self::COMMAND_AND_CONFIGURATION_ATTRIBUTES,
+        ...self::WRITE_ONLY_ATTRIBUTES,
         'http_basic_auth_password',
-        'git_https_password',
         'manual_webhook_secret_github',
         'manual_webhook_secret_gitlab',
         'manual_webhook_secret_bitbucket',

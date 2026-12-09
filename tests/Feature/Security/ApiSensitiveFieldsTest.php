@@ -1189,3 +1189,41 @@ describe('instance admin team (id 0) sensitive gating', function () {
         expect($response->getContent())->toContain('"sentinel_token":');
     });
 });
+
+describe('write-only Git HTTPS password', function () {
+    beforeEach(function () {
+        $this->project = Project::factory()->create(['team_id' => $this->team->id]);
+        $this->environment = Environment::factory()->create(['project_id' => $this->project->id]);
+        $destination = $this->server->standaloneDockers()->firstOrFail();
+
+        $this->application = Application::create([
+            'name' => 'https-credential-app',
+            'git_repository' => 'https://git.example.com/test/test',
+            'git_branch' => 'main',
+            'build_pack' => 'nixpacks',
+            'ports_exposes' => '3000',
+            'git_https_username' => 'deploy-user',
+            'git_https_password' => 'git-https-password-secret',
+            'http_basic_auth_password' => 'basic-auth-secret',
+            'environment_id' => $this->environment->id,
+            'destination_id' => $destination->id,
+            'destination_type' => $destination->getMorphClass(),
+        ]);
+    });
+
+    test('is not returned by the resource lists to tokens that read sensitive data', function (array $abilities, string $path) {
+        $path = str_replace(['{project}', '{environment}'], [$this->project->uuid, $this->environment->uuid], $path);
+
+        $body = $this->withToken(makeApiToken($this->user, $this->team, $abilities))->getJson($path)->assertOk()->getContent();
+
+        expect($body)->not->toContain('git-https-password-secret')
+            ->toContain('basic-auth-secret')
+            ->toContain('deploy-user');
+    })->with([
+        'read:sensitive' => [['read', 'read:sensitive']],
+        'root' => [['root']],
+    ])->with([
+        'resources' => '/api/v1/resources',
+        'environment' => '/api/v1/projects/{project}/{environment}',
+    ]);
+});

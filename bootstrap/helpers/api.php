@@ -205,7 +205,8 @@ function removeServerProxySecrets(mixed $value): mixed
 function exposeSensitiveFields(Model $model): Model
 {
     if (request()->attributes->get('can_read_sensitive', false) === true && filled($model->getHidden())) {
-        $model->makeVisible($model->getHidden());
+        $writeOnly = $model instanceof Application ? Application::WRITE_ONLY_ATTRIBUTES : [];
+        $model->makeVisible(array_values(array_diff($model->getHidden(), $writeOnly)));
     }
 
     return $model;
