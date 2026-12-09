@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasDatabaseHealthCheck;
@@ -229,7 +230,8 @@ class StandaloneClickhouse extends BaseModel
         }
 
         [$type, $name] = array_pad(explode(' ', trim((string) $output), 2), 2, '');
-        if ($type !== 'volume' || $name === '' || $this->persistentStorages()->where('name', $name)->exists()) {
+        // The server prints the name, and a stored volume name becomes part of paths and mounts.
+        if ($type !== 'volume' || preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $name) !== 1 || $this->persistentStorages()->where('name', $name)->exists()) {
             return null;
         }
 

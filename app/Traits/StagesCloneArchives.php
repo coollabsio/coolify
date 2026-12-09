@@ -23,6 +23,11 @@ trait StagesCloneArchives
     protected function createCloneArchiveDirectory(Server $server, string $name): string
     {
         if (! $server->isNonRoot()) {
+            // The name can come from a stored volume name. Only a single directory name may become a path.
+            if (preg_match('#\A[A-Za-z0-9][A-Za-z0-9._-]*\z#', $name) !== 1) {
+                throw new RuntimeException('Could not create a clone directory on server '.$server->name.': the name is not a valid directory name.');
+            }
+
             // The archive holds the whole volume or path, so only root may open the clone directories.
             // chmod 700 on the base also closes archives that an earlier stopped job left behind.
             $directory = "{$this->cloneDir}/{$name}";
