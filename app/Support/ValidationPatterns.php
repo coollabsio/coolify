@@ -12,7 +12,7 @@ class ValidationPatterns
     /**
      * Pattern for names excluding all dangerous characters
      */
-    public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/u';
+    public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/uD';
 
     /**
      * Pattern for removing characters not allowed in names (the opposite of NAME_PATTERN).
@@ -22,25 +22,25 @@ class ValidationPatterns
     /**
      * Pattern for descriptions excluding all dangerous characters with some additional allowed characters
      */
-    public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/u';
+    public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/uD';
 
     /**
      * Pattern for file paths (dockerfile location, docker compose location, etc.)
      * Allows alphanumeric, dots, hyphens, underscores, slashes, @, ~, and +
      */
-    public const FILE_PATH_PATTERN = '/^\/[a-zA-Z0-9._\-\/~@+]+$/';
+    public const FILE_PATH_PATTERN = '/^\/[a-zA-Z0-9._\-\/~@+]+$/D';
 
     /**
      * Pattern for directory paths (base_directory, publish_directory, etc.)
      * Like FILE_PATH_PATTERN but also allows bare "/" (root directory)
      */
-    public const DIRECTORY_PATH_PATTERN = '/^\/([a-zA-Z0-9._\-\/~@+]*)?$/';
+    public const DIRECTORY_PATH_PATTERN = '/^\/([a-zA-Z0-9._\-\/~@+]*)?$/D';
 
     /**
      * Pattern for Docker build target names (multi-stage build stage names)
      * Allows alphanumeric, dots, hyphens, and underscores
      */
-    public const DOCKER_TARGET_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/';
+    public const DOCKER_TARGET_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for SSH usernames.
@@ -48,7 +48,7 @@ class ValidationPatterns
      * a hyphen, so ssh and scp cannot read the user as an option.
      * The terminal server uses the same rule (docker/coolify-terminal/terminal-utils.js).
      */
-    public const SERVER_USERNAME_PATTERN = '/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/';
+    public const SERVER_USERNAME_PATTERN = '/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for removing characters not allowed in SSH usernames.
@@ -80,14 +80,14 @@ class ValidationPatterns
      *   docker compose up -d --build-arg VERSION="1.0.0"
      *   --entrypoint "sh -c 'npm start'"
      */
-    public const SHELL_SAFE_COMMAND_PATTERN = '/^(?:[ \t]+|&&|\|\||"[^"$`\\\\\n\r]*"|\'[^\'\n\r]*\'|[a-zA-Z0-9._\-\/=:@,+\[\]{}#%^~*?!]+)+$/';
+    public const SHELL_SAFE_COMMAND_PATTERN = '/^(?:[ \t]+|&&|\|\||"[^"$`\\\\\n\r]*"|\'[^\'\n\r]*\'|[a-zA-Z0-9._\-\/=:@,+\[\]{}#%^~*?!]+)+$/D';
 
     /**
      * Pattern for Docker volume names
      * Must start with alphanumeric, followed by alphanumeric, dots, hyphens, or underscores
      * Matches Docker's volume naming rules
      */
-    public const VOLUME_NAME_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/';
+    public const VOLUME_NAME_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for Docker container names
@@ -100,7 +100,7 @@ class ValidationPatterns
      * Must start with alphanumeric, followed by alphanumeric, dots, hyphens, or underscores
      * Matches Docker's network naming rules and prevents shell injection
      */
-    public const DOCKER_NETWORK_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/';
+    public const DOCKER_NETWORK_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for S3 bucket names.
@@ -134,14 +134,14 @@ class ValidationPatterns
      * Allows letters, digits, underscore; first char must be letter or underscore.
      * Excludes all shell metacharacters. Max 63 chars (Postgres identifier limit).
      */
-    public const DB_IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,62}$/';
+    public const DB_IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D';
 
     /**
      * Pattern for database passwords.
      * Excludes shell-dangerous characters: backtick, $, ;, |, &, <, >, \, ', ", space, newline, CR, tab, null.
      * Allows a broad set of printable characters so passwords remain strong.
      */
-    public const DB_PASSWORD_PATTERN = '/^[A-Za-z0-9!@#%^*()_+\-=\[\]{}:,.?\/~]+$/';
+    public const DB_PASSWORD_PATTERN = '/^[A-Za-z0-9!@#%^*()_+\-=\[\]{}:,.?\/~]+$/D';
 
     /**
      * Pattern for Docker image repository names without a tag.
@@ -840,7 +840,7 @@ class ValidationPatterns
             (?:(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[[\da-fA-F:]+\]):)?
             \d+(?:-\d+)?(?:\/(?:tcp|udp|sctp))?
         )*
-    $/x';
+    $/xD';
 
     /**
      * Get validation rules for container name fields
