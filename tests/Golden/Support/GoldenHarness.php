@@ -363,6 +363,7 @@ final class GoldenHarness
             'deployment_uuid' => $this->fixture['deployment']['uuid'],
             'commit' => $this->fixture['deployment']['commit'] ?? 'HEAD',
             'pull_request_id' => $this->fixture['deployment']['pull_request_id'] ?? 0,
+            'is_webhook' => $this->fixture['deployment']['is_webhook'] ?? false,
             'status' => ApplicationDeploymentStatus::QUEUED->value,
             'server_id' => $server->id,
             'destination_id' => $destination->id,

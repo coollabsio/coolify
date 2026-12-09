@@ -3170,14 +3170,20 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * A webhook queues a preview only while preview deployments are on. Public PR deployments apply only
-     * while they are on, so a webhook preview that starts after they were turned off would give a fork
-     * pull request the production values.
+     * A webhook queues a preview only while preview deployments are on, and the preview of a fork only while
+     * public PR deployments are on. Production values are withheld only while both are on, so a webhook preview
+     * that starts after one of them was turned off would give a fork pull request the production values.
      */
     private function ensureWebhookPreviewDeploymentsAreEnabled(): void
     {
-        if ($this->pull_request_id !== 0 && $this->application_deployment_queue->is_webhook && ! $this->application->settings->is_preview_deployments_enabled) {
+        if ($this->pull_request_id === 0 || ! $this->application_deployment_queue->is_webhook) {
+            return;
+        }
+        if (! $this->application->settings->is_preview_deployments_enabled) {
             throw new DeploymentException('Preview deployments were disabled after the webhook queued this deployment, so it did not start.');
+        }
+        if ($this->preview?->is_same_repository !== true && ! $this->application->settings->is_pr_deployments_public_enabled) {
+            throw new DeploymentException('Public PR deployments were disabled after the webhook queued this preview of a fork, so it did not start.');
         }
     }
 
