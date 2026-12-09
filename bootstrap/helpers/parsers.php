@@ -2262,8 +2262,11 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                 'is_preview' => false,
                                 'is_required' => $isRequired,
                             ]);
-                            // Add the variable to the environment using the saved DB value
-                            $environment[$parsedKeyValue->value()] = $envVar?->value;
+                            // Add the variable to the environment using the saved DB value. A public preview gets
+                            // its values only from its .env, which leaves out the production values.
+                            if (! $isPublicPullRequest) {
+                                $environment[$parsedKeyValue->value()] = $envVar?->value;
+                            }
 
                             continue;
                         }
