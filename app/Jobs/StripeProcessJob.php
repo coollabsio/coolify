@@ -295,7 +295,8 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         // send_internal_notification('Subscription excluded.');
                         break;
                     }
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->first();
+                    $subscription = Subscription::where('stripe_customer_id', $customerId)->where('stripe_subscription_id', $subscriptionId)->first()
+                        ?? Subscription::where('stripe_customer_id', $customerId)->first();
                     if (! $subscription) {
                         if ($status === 'incomplete_expired') {
                             throw new \RuntimeException('Subscription incomplete expired');
@@ -311,6 +312,10 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                                 'stripe_invoice_paid' => false,
                             ]
                         );
+                    }
+                    // A paying row follows only the subscription it has recorded, not another subscription of the same customer or team.
+                    if ($subscription->isPaying() && $subscription->stripe_subscription_id && $subscription->stripe_subscription_id !== $subscriptionId) {
+                        break;
                     }
                     $cancelAtPeriodEnd = data_get($data, 'cancel_at_period_end');
                     $feedback = data_get($data, 'cancellation_details.feedback');
