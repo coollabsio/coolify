@@ -43,10 +43,14 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
     private const CLEANUP_DEADLINE_SECONDS = 60;
 
     /**
-     * @param  int|null  $serverId  the server to reconcile, or null for the scheduled job of the instance
+     * The server to reconcile, or null for the scheduled job of the instance. A normal property with a default,
+     * so a job that was queued before this property existed unserializes with null.
      */
-    public function __construct(public ?int $serverId = null)
+    public ?int $serverId = null;
+
+    public function __construct(?int $serverId = null)
     {
+        $this->serverId = $serverId;
         $this->onQueue('high');
     }
 
