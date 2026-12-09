@@ -454,7 +454,12 @@ it('enables metrics on each eligible server of the team from the empty state', f
 it('keeps enabling metrics on the other servers when one server fails', function () {
     $broken = reachableServerWithoutMetrics($this->team->id, $this->privateKey);
     $healthy = reachableServerWithoutMetrics($this->team->id, $this->privateKey);
-    DB::statement("CREATE TRIGGER fail_settings_update BEFORE UPDATE ON server_settings WHEN NEW.server_id = {$broken->id} BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+    if (DB::getDriverName() === 'pgsql') {
+        DB::statement("CREATE FUNCTION fail_settings_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write failed'; END $$");
+        DB::statement("CREATE TRIGGER fail_settings_update BEFORE UPDATE ON server_settings FOR EACH ROW WHEN (NEW.server_id = {$broken->id}) EXECUTE FUNCTION fail_settings_update()");
+    } else {
+        DB::statement("CREATE TRIGGER fail_settings_update BEFORE UPDATE ON server_settings WHEN NEW.server_id = {$broken->id} BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+    }
 
     Livewire::test(TestableMetrics::class)
         ->call('enableMetrics')

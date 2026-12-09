@@ -10,6 +10,7 @@ use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -239,16 +240,19 @@ describe('POST /api/v1/servers/{server_uuid}/destinations', function () {
     test('returns conflict when the database unique constraint wins a create race', function () {
         $network = 'raced-network';
 
-        StandaloneDocker::creating(function (StandaloneDocker $destination) use ($network) {
-            if ($destination->network !== $network) {
+        // Another request adds the destination after the existence check and before the insert.
+        $raced = false;
+        DB::listen(function (QueryExecuted $query) use (&$raced, $network) {
+            if ($raced || ! str_starts_with($query->sql, 'select') || ! str_contains($query->sql, 'standalone_dockers') || ! in_array($network, $query->bindings, true)) {
                 return;
             }
 
+            $raced = true;
             DB::table('standalone_dockers')->insert([
                 'name' => 'Concurrent destination',
                 'uuid' => (string) Str::uuid(),
                 'network' => $network,
-                'server_id' => $destination->server_id,
+                'server_id' => $this->server->id,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
