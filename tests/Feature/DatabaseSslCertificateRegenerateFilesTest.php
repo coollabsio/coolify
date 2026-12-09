@@ -135,3 +135,16 @@ it('renews the SSL certificate files that the database engine expects', function
         ->and(mountedSslFiles($database, $mountPath))
         ->toBe(array_map(fn (string $file) => $mountPath.'/'.$file, $expectedFiles));
 })->with('ssl-regenerate-databases');
+
+it('renews due certificates after a certificate without subject alternative names', function () {
+    $postgresAttributes = ['postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'postgres', 'image' => 'postgres:16-alpine'];
+    $withoutNames = createSslDatabase($this, StandalonePostgresql::class, $postgresAttributes, '/var/lib/postgresql/certs', ['server.crt', 'server.key']);
+    $withoutNames->sslCertificates()->update(['subject_alternative_names' => null, 'valid_until' => now()->subDay()]);
+    $other = createSslDatabase($this, StandaloneRedis::class, ['image' => 'redis:7.2'], '/etc/redis/certs', ['server.crt', 'server.key']);
+    $other->sslCertificates()->update(['valid_until' => now()->addDays(3)]);
+
+    (new RegenerateSslCertJob)->handle();
+
+    expect($withoutNames->sslCertificates()->first()->valid_until->isAfter(now()->addDays(14)))->toBeTrue()
+        ->and($other->sslCertificates()->first()->valid_until->isAfter(now()->addDays(14)))->toBeTrue();
+});
