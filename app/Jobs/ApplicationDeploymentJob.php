@@ -5453,8 +5453,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         }
         $labels = $labels->merge(defaultLabels($this->application->uuid, $this->application->uuid, $this->application->project()->name, $this->application->name, $this->application->environment->name, $this->pull_request_id))->toArray();
 
-        // Check for custom HEALTHCHECK
-        if ($this->application->build_pack === 'dockerfile' || $this->application->dockerfile) {
+        // Check for custom HEALTHCHECK. The Dockerfile of a pull request must not change the health check of the application.
+        if ($this->pull_request_id === 0 && ($this->application->build_pack === 'dockerfile' || $this->application->dockerfile)) {
             $this->execute_remote_command([
                 executeInDocker($this->deployment_uuid, "cat {$this->workdir}{$this->dockerfile_location}"),
                 'hidden' => true,
