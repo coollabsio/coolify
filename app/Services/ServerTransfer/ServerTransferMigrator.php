@@ -66,6 +66,9 @@ class ServerTransferMigrator
     /** The UI shows this many of the latest log lines. */
     public const MAX_LOG_ENTRIES = 100;
 
+    /** Largest transfer state, as JSON, that is saved in the server row. */
+    private const MAX_STORED_BYTES = 65536;
+
     /**
      * System-wide git sources that the target of the last precheck does not have.
      *
@@ -250,6 +253,46 @@ class ServerTransferMigrator
     }
 
     /**
+     * The target instance chooses many texts of the transfer state (checks, warnings, checklist, errors), and every
+     * scheduler run loads the server rows of all teams. So the texts and lists are cut, then the oldest log lines
+     * are dropped, until the state fits MAX_STORED_BYTES as JSON.
+     *
+     * @param  array<string, mixed>  $migration
+     * @return array<string, mixed>
+     */
+    private function limitStoredSize(array $migration): array
+    {
+        foreach ([[1000, self::MAX_LOG_ENTRIES], [200, 50], [50, 20]] as [$textLength, $listLength]) {
+            $limited = $this->cutTextsAndLists($migration, $textLength, $listLength);
+            while (count((array) ($limited['log'] ?? [])) > 1 && strlen((string) json_encode($limited)) > self::MAX_STORED_BYTES) {
+                array_shift($limited['log']);
+            }
+            if (strlen((string) json_encode($limited)) <= self::MAX_STORED_BYTES) {
+                break;
+            }
+        }
+
+        return $limited;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $value
+     * @return array<array-key, mixed>
+     */
+    private function cutTextsAndLists(array $value, int $textLength, int $listLength): array
+    {
+        if (array_is_list($value)) {
+            $value = array_slice($value, -$listLength);
+        }
+
+        return array_map(fn (mixed $item) => match (true) {
+            is_string($item) => mb_strlen($item) > $textLength ? mb_substr($item, 0, $textLength).'...' : $item,
+            is_array($item) => $this->cutTextsAndLists($item, $textLength, $listLength),
+            default => $item,
+        }, $value);
+    }
+
+    /**
      * @return array{label: string, ok: bool|null, message: string|null, at: string}
      */
     private function check(string $label, ?bool $ok, ?string $message = null): array
@@ -289,7 +332,7 @@ class ServerTransferMigrator
     private function writeMigration(Server $server, array $migration): void
     {
         $metadata = $server->server_metadata ?? [];
-        $metadata['migration'] = $migration;
+        $metadata['migration'] = $this->limitStoredSize($migration);
         $server->server_metadata = $metadata;
         $server->save();
     }
