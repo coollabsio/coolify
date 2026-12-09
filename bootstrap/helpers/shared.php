@@ -65,6 +65,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Stringable;
+use Illuminate\Validation\ValidationException;
 use Laravel\Horizon\Contracts\JobRepository;
 use Lcobucci\JWT\Encoding\ChainedFormatter;
 use Lcobucci\JWT\Encoding\JoseEncoder;
@@ -6121,7 +6122,9 @@ function resolveSharedEnvironmentVariables(?string $value, $resource): ?string
  * The compose parsers write resolved values into `docker_compose`: environment variables, database
  * overrides, and shared variable references. Deployments need those values, so only the displayed
  * copy is redacted. Covered: the resource's locked variables (also variables that reference a locked
- * shared variable) and locked team, project, environment, and server variables that the raw compose references.
+ * shared variable), and team, project, environment, and server variables that the raw compose or a variable of
+ * the resource references, when they are locked or the logged-in user cannot read them. Without a raw compose,
+ * every such shared variable of the resource's scopes is covered.
  * Values shorter than 4 characters are not replaced, because they would match unrelated text.
  * A parsed compose (array or collection) gets the same replacement in every string value.
  *
@@ -6138,24 +6141,38 @@ function redactLockedValuesInGeneratedCompose(string|array|Collection|null $comp
 
     $values = EnvironmentVariable::logRedactionSecretsFor($resource, includePreview: true, resolveRemoteSecrets: false)['locked'];
 
-    preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, (string) EnvironmentVariable::composeReferenceText($resource->docker_compose_raw), $matches, PREG_SET_ORDER);
+    // The parsers resolve the references of the raw compose and of the resource's variables that fill empty compose values.
+    try {
+        $composeReferenceText = EnvironmentVariable::composeReferenceText($resource->docker_compose_raw);
+        $referencesUnknown = blank($resource->docker_compose_raw);
+    } catch (ValidationException) {
+        $composeReferenceText = null;
+        $referencesUnknown = true;
+    }
+    $referenceText = collect([$composeReferenceText])
+        ->merge($resource->environment_variables()->pluck('value'))
+        ->merge($resource instanceof Application ? $resource->environment_variables_preview()->pluck('value') : [])
+        ->implode("\n");
+    preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, $referenceText, $matches, PREG_SET_ORDER);
     $references = collect($matches)->filter(fn (array $match): bool => in_array($match[1], SHARED_VARIABLE_TYPES, true));
+    // Without a readable raw compose, the references of the generated compose are unknown, so every shared variable counts.
     $teamId = $resource->team()?->id;
-    if ($references->isNotEmpty() && $teamId !== null) {
+    if (($references->isNotEmpty() || $referencesUnknown) && $teamId !== null) {
         $scopeIds = [
             'team' => $teamId,
             'project' => $resource->environment?->project_id,
             'environment' => $resource->environment_id,
             'server' => data_get($resource, 'destination.server_id'),
         ];
+        $canReveal = EnvironmentVariable::sharedVariablesReadableBy(auth()->user());
         $values = SharedEnvironmentVariable::query()
             ->where('team_id', $teamId)
-            ->where('is_shown_once', true)
-            ->whereIn('key', $references->pluck(2)->unique()->values())
+            ->when(! $referencesUnknown, fn ($query) => $query->whereIn('key', $references->pluck(2)->unique()->values()))
             ->get()
-            ->filter(fn (SharedEnvironmentVariable $shared): bool => $references->contains(fn (array $match): bool => $match[1] === $shared->type && $match[2] === $shared->key)
-                && $scopeIds[$shared->type] !== null
-                && (int) $shared->{"{$shared->type}_id"} === (int) $scopeIds[$shared->type])
+            ->filter(fn (SharedEnvironmentVariable $shared): bool => ($referencesUnknown || $references->contains(fn (array $match): bool => $match[1] === $shared->type && $match[2] === $shared->key))
+                && ($scopeIds[$shared->type] ?? null) !== null
+                && (int) $shared->{"{$shared->type}_id"} === (int) $scopeIds[$shared->type]
+                && ($shared->is_shown_once || ! $canReveal($shared)))
             ->pluck('value')
             ->merge($values)
             ->all();

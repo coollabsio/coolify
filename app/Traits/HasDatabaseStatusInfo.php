@@ -82,8 +82,7 @@ trait HasDatabaseStatusInfo
     {
         $this->database->refresh();
         $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
-        $isCredentialLocked = method_exists($this->database, 'isCredentialLocked') && $this->database->isCredentialLocked();
-        if ($this->isPasswordHiddenForMember || $isCredentialLocked) {
+        if ($this->isPasswordHiddenForMember || databaseConnectionUrlsHiddenFromUser($this->database)) {
             $this->dbUrl = null;
             $this->dbUrlPublic = null;
         } else {

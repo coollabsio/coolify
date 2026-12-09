@@ -214,7 +214,8 @@ function exposeSensitiveFields(Model $model): Model
 /**
  * Hide the locked (shown once) values that a serialized resource still contains, also for tokens
  * that can read sensitive data: the generated compose of an application or service, and the
- * connection URLs of a database with a locked password.
+ * connection URLs of a database with a locked password or a password from a shared variable
+ * that the reader cannot read.
  *
  * @template T of array|SupportCollection
  *
@@ -228,13 +229,31 @@ function redactLockedApiResourceValues(Model $resource, array|SupportCollection 
     }
 
     $urlKeys = array_filter(['internal_db_url', 'external_db_url'], fn (string $key): bool => filled($payload[$key] ?? null));
-    if ($urlKeys !== [] && method_exists($resource, 'isCredentialLocked') && $resource->isCredentialLocked()) {
+    if ($urlKeys !== [] && databaseConnectionUrlsHiddenFromUser($resource)) {
         foreach ($urlKeys as $key) {
             $payload[$key] = null;
         }
     }
 
     return $payload;
+}
+
+/**
+ * Whether the connection URLs of a database must be hidden from the current user, also from one who
+ * can update the database: its password or username is locked, or its password comes from a shared
+ * variable that the user cannot read. The URLs hold the resolved password.
+ */
+function databaseConnectionUrlsHiddenFromUser(Model $database): bool
+{
+    if (method_exists($database, 'isCredentialLocked') && $database->isCredentialLocked()) {
+        return true;
+    }
+
+    $passwordVariable = method_exists($database, 'serverPasswordEnvironmentVariable') ? $database->serverPasswordEnvironmentVariable() : null;
+
+    return $passwordVariable !== null
+        && str_contains((string) $passwordVariable->value, '{{')
+        && preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $passwordVariable->setRelation('resourceable', $database)->displayRealValue()) === 1;
 }
 
 /**
