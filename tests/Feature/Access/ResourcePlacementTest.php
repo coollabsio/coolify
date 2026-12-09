@@ -359,3 +359,30 @@ function placementTestS3Storage(Team $team, string $name): S3Storage
         'is_usable' => true,
     ]);
 }
+
+describe('the deploy canvas with the session on another team', function () {
+    test('a project-scoped member cannot create a project in the canvas team', function () {
+        $ownTeam = Team::factory()->create();
+        $ownTeam->members()->attach($this->developer->id, ['role' => 'owner']);
+
+        $this->actingAs($this->developer)->withSession(['currentTeam' => $ownTeam])
+            ->withHeader('X-Canvas-Team', (string) $this->team->id)
+            ->postJson('/canvas/api/projects', ['name' => 'Sneaky'])
+            ->assertForbidden();
+
+        expect(Project::where('name', 'Sneaky')->exists())->toBeFalse();
+    });
+
+    test('a member with team-wide write creates a project in the canvas team', function () {
+        $operator = placementTestMember($this->team, [['scope' => 'team', 'uuid' => null, 'levels' => ['write', 'deploy']]]);
+        $readOnlyTeam = Team::factory()->create();
+        $readOnlyTeam->members()->attach($operator->id, ['role' => 'member']);
+
+        $this->actingAs($operator)->withSession(['currentTeam' => $readOnlyTeam])
+            ->withHeader('X-Canvas-Team', (string) $this->team->id)
+            ->postJson('/canvas/api/projects', ['name' => 'Allowed'])
+            ->assertCreated();
+
+        expect(Project::where('name', 'Allowed')->value('team_id'))->toBe($this->team->id);
+    });
+});

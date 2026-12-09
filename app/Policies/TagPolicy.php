@@ -30,7 +30,7 @@ class TagPolicy
      */
     public function create(User $user): bool
     {
-        $teamId = $user->currentTeam()?->id;
+        $teamId = $user->actingTeamId();
 
         return $teamId !== null && $this->allowsTeamWideWrite($user, (int) $teamId);
     }

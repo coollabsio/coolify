@@ -35,11 +35,11 @@ class ProjectPolicy
     }
 
     /**
-     * Determine whether the user can create projects in the current team.
+     * Determine whether the user can create projects in the team that the request acts on.
      */
     public function create(User $user): bool
     {
-        $teamId = $user->currentTeam()?->id;
+        $teamId = $user->actingTeamId();
 
         return $teamId !== null && app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Write, $teamId);
     }

@@ -422,6 +422,18 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         return $found_root_team->count() > 0;
     }
 
+    /**
+     * The team that a request acts on: the team of the current API token (the canvas token names the team of the
+     * canvas page), else the session team. Policy checks without a record must use this team, because the
+     * controllers of a token request look up and create records in the token team.
+     */
+    public function actingTeamId(): ?int
+    {
+        $teamId = data_get($this->currentAccessToken(), 'team_id') ?? $this->currentTeam()?->id;
+
+        return $teamId !== null ? (int) $teamId : null;
+    }
+
     public function currentTeam(): ?Team
     {
         $sessionTeamId = data_get(session('currentTeam'), 'id');
