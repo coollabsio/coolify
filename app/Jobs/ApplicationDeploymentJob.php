@@ -18,6 +18,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
+use App\Models\LocalFileVolume;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
@@ -1484,13 +1485,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * The pull request whose file storage paths this deployment writes. Only the current Compose parser
-     * mounts the `-pr-<id>` copies in a preview; other build packs and the legacy parser mount the
-     * paths of the application.
+     * The pull request whose file storage paths this deployment writes and mounts. A preview mounts the
+     * `-pr-<id>` copies (unless the PR suffix is off for a storage), so the code of a pull request cannot
+     * change the files of the application. Only the legacy Compose parser mounts the paths of the application.
      */
     private function previewFileStoragePullRequestId(): int
     {
-        return $this->application->build_pack === 'dockercompose' && (int) $this->application->compose_parsing_version >= 3
+        return $this->application->build_pack !== 'dockercompose' || (int) $this->application->compose_parsing_version >= 3
             ? $this->pull_request_id
             : 0;
     }
@@ -5596,8 +5597,12 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             if (! data_get($docker_compose, 'services.'.$this->container_name.'.volumes')) {
                 $docker_compose['services'][$this->container_name]['volumes'] = [];
             }
-            $docker_compose['services'][$this->container_name]['volumes'] = array_merge($docker_compose['services'][$this->container_name]['volumes'], $persistent_file_volumes->map(function ($item) {
-                return "$item->fs_path:$item->mount_path";
+            $docker_compose['services'][$this->container_name]['volumes'] = array_merge($docker_compose['services'][$this->container_name]['volumes'], $persistent_file_volumes->map(function (LocalFileVolume $item) {
+                $fsPath = $this->pull_request_id === 0
+                    ? $item->fs_path
+                    : $item->forPullRequest($this->previewFileStoragePullRequestId())->resolvedFsPath($this->application->workdir())->value();
+
+                return "{$fsPath}:{$item->mount_path}";
             })->toArray());
         }
         if (count($volume_names) > 0) {
