@@ -27,7 +27,7 @@ class Bitbucket extends Controller
     {
         try {
             $return_payloads = collect([]);
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             $headers = $request->headers->all();
             $x_bitbucket_token = data_get($headers, 'x-hub-signature.0', '');
             $x_bitbucket_event = data_get($headers, 'x-event-key.0', '');

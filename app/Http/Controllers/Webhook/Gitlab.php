@@ -88,7 +88,7 @@ class Gitlab extends Controller
     {
         try {
             $return_payloads = collect([]);
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($request->header('X-Gitlab-Event') === 'System Hook') {
                 $payload = $this->normalizeSystemHookPayload($payload);
             }
@@ -368,7 +368,7 @@ class Gitlab extends Controller
     {
         try {
             $return_payloads = collect([]);
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             $headers = $request->headers->all();
             $x_gitlab_token = data_get($headers, 'x-gitlab-token.0');
             $x_gitlab_event = $this->webhookString(data_get($payload, 'object_kind'));

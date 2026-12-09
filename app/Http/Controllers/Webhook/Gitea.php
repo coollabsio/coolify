@@ -129,11 +129,7 @@ class Gitea extends Controller
                 ], 401);
             }
 
-            $payload = $request->collect();
-            if (! $request->isJson()) {
-                $form_payload = data_get($payload, 'payload');
-                $payload = is_string($form_payload) ? json_decode($form_payload, true) : null;
-            }
+            $payload = $this->webhookBodyPayload($request);
 
             $repository_id = $this->webhookPayloadDatabaseId($payload, 'repository.id', required: true);
             $applications = Application::where('source_id', $gitea_app->id)
@@ -376,8 +372,7 @@ class Gitea extends Controller
             $x_gitea_delivery = $request->header('X-Gitea-Delivery') ?? $request->header('X-Forgejo-Delivery');
             $x_gitea_event = Str::lower((string) ($request->header('X-Gitea-Event') ?? $request->header('X-Forgejo-Event')));
             $x_hub_signature_256 = Str::after((string) $request->header('X-Hub-Signature-256'), 'sha256=');
-            $content_type = $request->header('Content-Type');
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($x_gitea_event === 'ping') {
                 // Just pong
                 return response('pong');
@@ -386,10 +381,6 @@ class Gitea extends Controller
                 return response("Nothing to do. Event '$x_gitea_event' is not supported.");
             }
 
-            if ($content_type !== 'application/json') {
-                $form_payload = data_get($payload, 'payload');
-                $payload = is_string($form_payload) ? json_decode($form_payload, true) : null;
-            }
             if ($x_gitea_event === 'push') {
                 $branch = $this->webhookPushBranch(data_get($payload, 'ref'));
                 $full_name = data_get($payload, 'repository.full_name');

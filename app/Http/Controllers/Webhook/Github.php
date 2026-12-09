@@ -45,17 +45,12 @@ class Github extends Controller
             $x_github_delivery = request()->header('X-GitHub-Delivery');
             $x_github_event = Str::lower((string) $request->header('X-GitHub-Event'));
             $x_hub_signature_256 = Str::after((string) $request->header('X-Hub-Signature-256'), 'sha256=');
-            $content_type = $request->header('Content-Type');
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($x_github_event === 'ping') {
                 // Just pong
                 return response('pong');
             }
 
-            if ($content_type !== 'application/json') {
-                $form_payload = data_get($payload, 'payload');
-                $payload = is_string($form_payload) ? json_decode($form_payload, true) : null;
-            }
             if ($x_github_event === 'push') {
                 $branch = $this->webhookPushBranch(data_get($payload, 'ref'));
                 $full_name = data_get($payload, 'repository.full_name');
@@ -405,7 +400,7 @@ class Github extends Controller
             $x_github_event = Str::lower((string) $request->header('X-GitHub-Event'));
             $x_github_hook_installation_target_id = $request->header('X-GitHub-Hook-Installation-Target-Id');
             $x_hub_signature_256 = Str::after((string) $request->header('X-Hub-Signature-256'), 'sha256=');
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($x_github_event === 'ping') {
                 // Just pong
                 return response('pong');

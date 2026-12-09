@@ -144,6 +144,35 @@ describe('Gitea App webhook authentication', function () {
     test('answers ping deliveries', function () {
         sendGiteaAppWebhook($this, 'ping', ['hook_id' => 1])->assertOk()->assertSee('pong');
     });
+
+    test('takes no part of the payload from the unsigned query string', function (string $contentType) {
+        $application = giteaAppWebhookApplication($this->team, $this->giteaApp->id);
+        // A signed delivery that is not a push: it has no ref and no commit.
+        $body = json_encode(['hook_id' => 1, 'repository' => ['id' => 555, 'full_name' => 'test-org/test-repo']]);
+        $push = giteaAppWebhookPayload('push');
+        $query = http_build_query($push + ['payload' => json_encode($push)]);
+
+        $this->call('POST', "/webhooks/source/gitea/events?{$query}", [], [], [], [
+            'CONTENT_TYPE' => $contentType,
+            'HTTP_X-Gitea-Event' => 'push',
+            'HTTP_X-Gitea-Signature' => hash_hmac('sha256', $body, 'gitea-app-secret'),
+        ], $body)->assertOk();
+
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['application/json', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('reads a form encoded delivery from the signed body', function () {
+        $application = giteaAppWebhookApplication($this->team, $this->giteaApp->id);
+        $body = 'payload='.urlencode(json_encode(giteaAppWebhookPayload('push')));
+
+        $this->call('POST', '/webhooks/source/gitea/events', [], [], [], [
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'HTTP_X-Gitea-Event' => 'push',
+            'HTTP_X-Gitea-Signature' => hash_hmac('sha256', $body, 'gitea-app-secret'),
+        ], $body)->assertOk();
+
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->where('commit', 'e83c5163316f89bfbde7d9ab23ca2e25604af290')->exists())->toBeTrue();
+    });
 });
 
 describe('Gitea App webhook AGit pull request', function () {

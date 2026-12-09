@@ -1090,12 +1090,13 @@ describe('Webhook Secret Auto-Generation', function () {
 
 /**
  * Send a manual webhook with any payload. The signature or token is valid for
- * $application. The payload is the raw body when it is a string.
+ * $application. The payload is the raw body when it is a string. The query
+ * string is not part of what is signed.
  *
  * @param  array<string, mixed>|string  $payload
  * @param  array<string, string>  $server
  */
-function sendSignedManualWebhook(TestCase $test, string $provider, Application $application, array|string $payload, array $server = []): TestResponse
+function sendSignedManualWebhook(TestCase $test, string $provider, Application $application, array|string $payload, array $server = [], string $query = ''): TestResponse
 {
     $body = is_string($payload) ? $payload : json_encode($payload);
     $secret = $application->{"manual_webhook_secret_{$provider}"};
@@ -1107,7 +1108,7 @@ function sendSignedManualWebhook(TestCase $test, string $provider, Application $
         'gitea' => ['HTTP_X-Gitea-Event' => 'push', 'HTTP_X-Hub-Signature-256' => $signature],
     };
 
-    return $test->call('POST', "/webhooks/source/{$provider}/events/manual", [], [], [], $server + $headers + [
+    return $test->call('POST', "/webhooks/source/{$provider}/events/manual".($query === '' ? '' : "?{$query}"), [], [], [], $server + $headers + [
         'REMOTE_ADDR' => '203.0.113.10',
         'CONTENT_TYPE' => 'application/json',
     ], $body);
@@ -1468,4 +1469,106 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
 
         sendManualWebhookPush($this, $provider, $application, validSignature: false, wrongSecret: 'old-hook-secret', commit: 'abc0030')->assertStatus(429);
     })->with(['github', 'bitbucket', 'gitea']);
+});
+
+/**
+ * A push of commit bad5678 to main, as query string parameters: the fields
+ * themselves for a JSON body, a form "payload" field and the Bitbucket fields.
+ */
+function unsignedWebhookPushQuery(array $repository = ['full_name' => 'test-org/test-repo']): string
+{
+    $push = ['ref' => 'refs/heads/main', 'after' => 'bad5678', 'repository' => $repository];
+
+    return http_build_query($push + [
+        'payload' => json_encode($push),
+        'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'bad5678']]]]],
+    ]);
+}
+
+describe('Signed Webhook Payload Source', function () {
+    // The signature covers the raw body only. A signed delivery that is not a
+    // push (here a ping body) must not become one through unsigned input.
+    test('a manual webhook takes no part of the payload from the query string', function (string $provider, string $contentType) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $payload = ['zen' => 'Keep it logically awesome.', 'hook_id' => 1, 'repository' => ['full_name' => 'test-org/test-repo']];
+
+        $response = sendSignedManualWebhook($this, $provider, $application, $payload, ['CONTENT_TYPE' => $contentType], unsignedWebhookPushQuery());
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('No branch');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['github', 'gitea', 'bitbucket'])
+        ->with(['application/json', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('a github app webhook takes no part of the payload from the query string', function (string $contentType) {
+        Queue::fake();
+        $team = Team::factory()->create();
+        $githubApp = GithubApp::create([
+            'uuid' => (string) str()->uuid(),
+            'name' => 'github-app-query-test',
+            'api_url' => 'https://api.github.com',
+            'html_url' => 'https://github.com',
+            'app_id' => 1234567892,
+            'webhook_secret' => 'app-secret',
+            'team_id' => $team->id,
+            'is_public' => false,
+        ]);
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook(overrides: [
+            'source_id' => $githubApp->id,
+            'source_type' => GithubApp::class,
+            'repository_project_id' => 987654321,
+        ]));
+        $payload = json_encode(['zen' => 'Keep it logically awesome.', 'hook_id' => 1, 'repository' => ['id' => 987654321]]);
+
+        $response = $this->call('POST', '/webhooks/source/github/events?'.unsignedWebhookPushQuery(['id' => 987654321]), [], [], [], [
+            'HTTP_X-GitHub-Event' => 'push',
+            'HTTP_X-GitHub-Hook-Installation-Target-Id' => '1234567892',
+            'HTTP_X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $payload, 'app-secret'),
+            'CONTENT_TYPE' => $contentType,
+        ], $payload);
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('No id or branch found');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['application/json', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('a signed JSON payload is read as JSON whatever the Content-Type header says', function (string $provider, string $contentType) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        // Read as a form, this commit message would be a "payload" field of its own.
+        $message = 'Update&payload='.urlencode(json_encode(manualWebhookPushPayloadWithoutCommits($provider, after: 'bad5678'))).'&';
+        $payload = manualWebhookPushPayloadWithoutCommits($provider) + ['commits' => [['message' => $message]]];
+
+        $response = sendSignedManualWebhook($this, $provider, $application, $payload, ['CONTENT_TYPE' => $contentType]);
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('Deployment queued');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->pluck('commit')->all())->toBe(['abc1234']);
+    })->with(['github', 'gitea'])
+        ->with(['application/json; charset=utf-8', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('a form encoded delivery is read from the signed body', function (string $provider, string $contentType) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $body = 'payload='.urlencode(json_encode(manualWebhookPushPayloadWithoutCommits($provider)));
+
+        $response = sendSignedManualWebhook($this, $provider, $application, $body, ['CONTENT_TYPE' => $contentType], unsignedWebhookPushQuery());
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('Deployment queued');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->pluck('commit')->all())->toBe(['abc1234']);
+    })->with(['github', 'gitea'])
+        ->with(['application/x-www-form-urlencoded', 'application/json']);
+
+    test('a push of a branch whose name only looks like the deployed branch is not deployed', function (string $provider) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $payload = manualWebhookPushPayloadWithoutCommits($provider);
+        $payload['ref'] = "refs/heads/main\u{200B}";
+
+        sendSignedManualWebhook($this, $provider, $application, $payload)->assertOk();
+
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['github', 'gitea', 'gitlab']);
 });
