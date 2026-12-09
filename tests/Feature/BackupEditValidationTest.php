@@ -605,3 +605,21 @@ it('lets a service database backup choose the databases to back up', function (s
     'postgres' => ['postgres:16-alpine', true],
     'mongodb' => ['mongo:7', false],
 ]);
+
+it('does not store a rejected backup frequency when a later action of the same request saves the backup', function () {
+    $backup = createBackupForEditValidationTest($this->team, ['enabled' => true, 'save_s3' => false, 'timeout' => 3600]);
+
+    Livewire::test(BackupEdit::class, ['backup' => $backup->fresh(), 'availableS3Storages' => $this->team->s3s])
+        ->set('frequency', '5-5/-1 5-5/-1 * * *')
+        ->set('timeout', 1)
+        ->update(calls: [
+            ['method' => 'submit', 'params' => [], 'path' => ''],
+            ['method' => 'toggleEnabled', 'params' => [], 'path' => ''],
+            ['method' => 'toggleEnabled', 'params' => [], 'path' => ''],
+        ]);
+
+    $backup->refresh();
+    expect($backup->frequency)->toBe('0 0 * * *')
+        ->and($backup->timeout)->toBe(3600)
+        ->and((bool) $backup->enabled)->toBeTrue();
+});

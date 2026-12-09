@@ -162,68 +162,83 @@ class BackupEdit extends Component
     private function syncData(bool $toModel = false): array
     {
         if ($toModel) {
-            $this->backup->enabled = $this->backupEnabled;
-            $this->backup->frequency = $this->frequency;
-            $this->backup->database_backup_retention_amount_locally = $this->databaseBackupRetentionAmountLocally;
-            $this->backup->database_backup_retention_days_locally = $this->databaseBackupRetentionDaysLocally;
-            $this->backup->database_backup_retention_max_storage_locally = $this->databaseBackupRetentionMaxStorageLocally;
-            $this->backup->database_backup_retention_amount_s3 = $this->databaseBackupRetentionAmountS3;
-            $this->backup->database_backup_retention_days_s3 = $this->databaseBackupRetentionDaysS3;
-            $this->backup->database_backup_retention_max_storage_s3 = $this->databaseBackupRetentionMaxStorageS3;
-            $this->backup->save_s3 = $this->saveS3;
-            $this->backup->disable_local_backup = $this->disableLocalBackup;
-
-            // Validate databases_to_backup to prevent command injection
-            // Handles all formats including MongoDB's "db:col1,col2|db2:col3"
-            if (filled($this->databasesToBackup)) {
-                validateDatabasesBackupInput($this->databasesToBackup);
-            }
-
-            $this->backup->databases_to_backup = $this->databasesToBackup;
-            $this->backup->dump_all = $this->dumpAll;
-            $this->backup->timeout = $this->timeout;
-            $this->backup->missing_backup_notification_days = $this->missingBackupNotificationDays;
-            $storageIds = $this->customValidate();
-            // The team of the schedule, because the instance database has no environment to read it from.
-            if ($this->backup->newS3StorageIds($storageIds, $this->saveS3)->isNotEmpty()
-                && ! app(AccessResolver::class)->allowsTeamWide(Auth::user(), AccessLevel::Write, (int) $this->backup->team_id)) {
+            try {
+                return $this->saveFormToModel();
+            } catch (\Throwable $e) {
+                // A rejected save must not leave form values on the model: a later action of the same request saves it.
                 $this->backup->refresh();
-                $this->saveS3 = (bool) $this->backup->save_s3;
-                $this->s3StorageIds = $this->backup->selectedS3Storages()->pluck('id')->all();
 
-                throw new AuthorizationException('You need write access on the whole team to add an S3 storage to this backup.');
+                throw $e;
             }
-            $changedFields = auditChangedFields($this->backup);
-            $this->backup->save();
-
-            $previousStorageIds = $this->backup->s3Storages()->pluck('s3_storages.id')->sort()->values()->all();
-            $this->backup->syncS3Storages($storageIds->all());
-            if ($previousStorageIds !== $storageIds->sort()->values()->all()) {
-                $changedFields[] = 's3_storages';
-            }
-
-            return $changedFields;
-        } else {
-            $this->backupEnabled = $this->backup->enabled;
-            $this->frequency = $this->backup->frequency;
-            $this->timezone = data_get($this->backup->server(), 'settings.server_timezone', 'Instance timezone');
-            $this->databaseBackupRetentionAmountLocally = $this->backup->database_backup_retention_amount_locally;
-            $this->databaseBackupRetentionDaysLocally = $this->backup->database_backup_retention_days_locally;
-            $this->databaseBackupRetentionMaxStorageLocally = $this->backup->database_backup_retention_max_storage_locally;
-            $this->databaseBackupRetentionAmountS3 = $this->backup->database_backup_retention_amount_s3;
-            $this->databaseBackupRetentionDaysS3 = $this->backup->database_backup_retention_days_s3;
-            $this->databaseBackupRetentionMaxStorageS3 = $this->backup->database_backup_retention_max_storage_s3;
-            $this->saveS3 = $this->backup->save_s3;
-            $this->disableLocalBackup = $this->backup->disable_local_backup ?? false;
-            $selectedIds = $this->backup->selectedS3Storages()->pluck('id');
-            $this->s3StorageIds = ($selectedIds->isNotEmpty() ? $selectedIds : $this->availableS3StorageIds()->take(1))->all();
-            $this->databasesToBackup = $this->backup->databases_to_backup;
-            $this->dumpAll = $this->backup->dump_all;
-            $this->timeout = $this->backup->timeout;
-            $this->missingBackupNotificationDays = $this->backup->missing_backup_notification_days;
         }
 
+        $this->backupEnabled = $this->backup->enabled;
+        $this->frequency = $this->backup->frequency;
+        $this->timezone = data_get($this->backup->server(), 'settings.server_timezone', 'Instance timezone');
+        $this->databaseBackupRetentionAmountLocally = $this->backup->database_backup_retention_amount_locally;
+        $this->databaseBackupRetentionDaysLocally = $this->backup->database_backup_retention_days_locally;
+        $this->databaseBackupRetentionMaxStorageLocally = $this->backup->database_backup_retention_max_storage_locally;
+        $this->databaseBackupRetentionAmountS3 = $this->backup->database_backup_retention_amount_s3;
+        $this->databaseBackupRetentionDaysS3 = $this->backup->database_backup_retention_days_s3;
+        $this->databaseBackupRetentionMaxStorageS3 = $this->backup->database_backup_retention_max_storage_s3;
+        $this->saveS3 = $this->backup->save_s3;
+        $this->disableLocalBackup = $this->backup->disable_local_backup ?? false;
+        $selectedIds = $this->backup->selectedS3Storages()->pluck('id');
+        $this->s3StorageIds = ($selectedIds->isNotEmpty() ? $selectedIds : $this->availableS3StorageIds()->take(1))->all();
+        $this->databasesToBackup = $this->backup->databases_to_backup;
+        $this->dumpAll = $this->backup->dump_all;
+        $this->timeout = $this->backup->timeout;
+        $this->missingBackupNotificationDays = $this->backup->missing_backup_notification_days;
+
         return [];
+    }
+
+    /**
+     * @return array<int, string> Names of the backup fields the save changed.
+     */
+    private function saveFormToModel(): array
+    {
+        $this->backup->enabled = $this->backupEnabled;
+        $this->backup->frequency = $this->frequency;
+        $this->backup->database_backup_retention_amount_locally = $this->databaseBackupRetentionAmountLocally;
+        $this->backup->database_backup_retention_days_locally = $this->databaseBackupRetentionDaysLocally;
+        $this->backup->database_backup_retention_max_storage_locally = $this->databaseBackupRetentionMaxStorageLocally;
+        $this->backup->database_backup_retention_amount_s3 = $this->databaseBackupRetentionAmountS3;
+        $this->backup->database_backup_retention_days_s3 = $this->databaseBackupRetentionDaysS3;
+        $this->backup->database_backup_retention_max_storage_s3 = $this->databaseBackupRetentionMaxStorageS3;
+        $this->backup->save_s3 = $this->saveS3;
+        $this->backup->disable_local_backup = $this->disableLocalBackup;
+
+        // Validate databases_to_backup to prevent command injection
+        // Handles all formats including MongoDB's "db:col1,col2|db2:col3"
+        if (filled($this->databasesToBackup)) {
+            validateDatabasesBackupInput($this->databasesToBackup);
+        }
+
+        $this->backup->databases_to_backup = $this->databasesToBackup;
+        $this->backup->dump_all = $this->dumpAll;
+        $this->backup->timeout = $this->timeout;
+        $this->backup->missing_backup_notification_days = $this->missingBackupNotificationDays;
+        $storageIds = $this->customValidate();
+        // The team of the schedule, because the instance database has no environment to read it from.
+        if ($this->backup->newS3StorageIds($storageIds, $this->saveS3)->isNotEmpty()
+            && ! app(AccessResolver::class)->allowsTeamWide(Auth::user(), AccessLevel::Write, (int) $this->backup->team_id)) {
+            $this->backup->refresh();
+            $this->saveS3 = (bool) $this->backup->save_s3;
+            $this->s3StorageIds = $this->backup->selectedS3Storages()->pluck('id')->all();
+
+            throw new AuthorizationException('You need write access on the whole team to add an S3 storage to this backup.');
+        }
+        $changedFields = auditChangedFields($this->backup);
+        $this->backup->save();
+
+        $previousStorageIds = $this->backup->s3Storages()->pluck('s3_storages.id')->sort()->values()->all();
+        $this->backup->syncS3Storages($storageIds->all());
+        if ($previousStorageIds !== $storageIds->sort()->values()->all()) {
+            $changedFields[] = 's3_storages';
+        }
+
+        return $changedFields;
     }
 
     public function delete($password, $selectedActions = [])
