@@ -127,7 +127,10 @@ class Source extends Component
             $this->application->refresh();
             $this->syncData(false);
         } else {
-            $this->gitRepository = $this->application->git_repository;
+            // The repository URL can hold credentials, so only users who can update the application get them.
+            $this->gitRepository = (auth()->user()?->can('update', $this->application) ?? false)
+                ? $this->application->git_repository
+                : (string) gitUrlWithoutCredentials($this->application->git_repository);
             $this->gitBranch = $this->application->git_branch;
             $this->gitCommitSha = $this->application->git_commit_sha;
             $this->privateKeyId = $this->application->private_key_id;

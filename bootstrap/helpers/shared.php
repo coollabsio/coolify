@@ -6718,3 +6718,16 @@ function countryName(?string $a2): string
 
     return $names[$code] ?? $unknown;
 }
+
+/**
+ * An http(s) Git URL without the user and password part. Other URLs, such as `git@host:owner/repo`, are returned
+ * unchanged.
+ */
+function gitUrlWithoutCredentials(?string $url): ?string
+{
+    if (! is_string($url) || preg_match('#^(https?://)[^/@\s]*@#i', $url, $matches) !== 1) {
+        return $url;
+    }
+
+    return $matches[1].substr($url, strlen($matches[0]));
+}

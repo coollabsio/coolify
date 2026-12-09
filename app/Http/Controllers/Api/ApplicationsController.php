@@ -3698,6 +3698,11 @@ class ApplicationsController extends Controller
             'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
         ];
         $validationRules = array_merge(sharedDataApplications($application), $validationRules);
+        // A token without read:sensitive reads the repository URL without its credentials. Sending it back keeps them.
+        if ($request->has('git_repository') && $request->input('git_repository') !== $application->git_repository
+            && $request->input('git_repository') === gitUrlWithoutCredentials($application->git_repository)) {
+            $request->merge(['git_repository' => $application->git_repository]);
+        }
         // A change of Gitea source checks the repository against the Gitea instance below.
         if ($request->input('git_repository') !== $application->git_repository && ! $request->has('gitea_app_uuid')) {
             $validationRules['git_repository'] = ['string', new ValidGitRepositoryUrl(allowRepositoryPath: true)];

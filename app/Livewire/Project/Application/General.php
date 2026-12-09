@@ -487,7 +487,7 @@ class General extends Component
             $this->name = $this->application->name;
             $this->description = $this->application->description;
             $this->fqdn = $this->application->fqdn;
-            $this->gitRepository = $this->application->git_repository;
+            $this->gitRepository = $canViewSecrets ? $this->application->git_repository : gitUrlWithoutCredentials($this->application->git_repository);
             $this->gitBranch = $this->application->git_branch;
             $this->gitCommitSha = $this->application->git_commit_sha;
             $this->installCommand = $canViewSecrets ? $this->application->install_command : null;

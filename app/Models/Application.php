@@ -314,6 +314,24 @@ class Application extends BaseModel
         'domain_port_overrides',
     ];
 
+    /**
+     * The repository URL can hold credentials (`https://user:token@host/repo`). Serialized output keeps them only
+     * where the caller can read the other secrets of the application, which makes the hidden attributes visible.
+     */
+    public function attributesToArray()
+    {
+        $attributes = parent::attributesToArray();
+        if (in_array('build_command', $this->getHidden(), true)) {
+            foreach (['git_repository', 'git_full_url'] as $key) {
+                if (array_key_exists($key, $attributes)) {
+                    $attributes[$key] = gitUrlWithoutCredentials($attributes[$key]);
+                }
+            }
+        }
+
+        return $attributes;
+    }
+
     protected function casts(): array
     {
         return [
@@ -1012,7 +1030,7 @@ class Application extends BaseModel
      */
     private function httpGitRepositoryUrl(): ?string
     {
-        $repository = $this->git_repository;
+        $repository = gitUrlWithoutCredentials($this->git_repository);
         if (! is_string($repository) || ! in_array(parse_url($repository, PHP_URL_SCHEME), ['http', 'https'], true)) {
             return null;
         }
