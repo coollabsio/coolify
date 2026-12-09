@@ -35,11 +35,13 @@ class UpdateUserPassword implements UpdatesUserPasswords
             'password' => ['required', Password::defaults(), 'confirmed'],
         ])->validateWithBag('updatePassword');
 
+        // Changing the password invalidates the session, which clears the current team.
+        $teamId = $user->currentTeam()?->id;
         $user->fill([
             'password' => Hash::make($input['password']),
         ])->save();
         auditLog('ui.user.password_changed', [
-            'team_id' => $user->currentTeam()?->id,
+            'team_id' => $teamId,
             'resource' => 'user',
             'user_name' => $user->name,
         ]);
