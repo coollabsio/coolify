@@ -8,6 +8,7 @@ use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\Factory;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\ValidationException;
 
@@ -71,4 +72,49 @@ it('builds port checks only from normalized integer ports', function () {
         ->not->toContain('$(', '`', ';id')
         ->and(fn () => $method->invoke(new CheckProxy, '80;id', 'coolify-proxy'))
         ->toThrow(TypeError::class);
+});
+
+it('checks a long list of proxy ports with a bounded number of short-lived SSH processes at a time', function () {
+    $processes = new class extends Factory
+    {
+        public array $poolSizes = [];
+
+        public function concurrently(callable $callback, ?callable $output = null)
+        {
+            return tap(parent::concurrently($callback, $output), fn ($results) => $this->poolSizes[] = $results->collect()->count());
+        }
+    };
+    // Only port 20017, which is checked in the second batch, has another listener.
+    Process::swap($processes->fake(fn ($process) => str_contains(remoteProcessScript($process), "sport = ':20017'") ? 'port_conflict|tcp LISTEN 0 4096 0.0.0.0:20017 0.0.0.0:*' : ''));
+    $this->server->private_key_id = PrivateKey::factory()->create(['team_id' => $this->server->team_id])->id;
+    $ports = implode('', array_map(fn (int $port): string => "      - '{$port}:{$port}'\n", range(20000, 20024)));
+    $this->server->proxy->last_saved_proxy_configuration = "services:\n  traefik:\n    image: traefik:v3.7\n    ports:\n".$ports;
+    $this->server->save();
+
+    expect(fn () => CheckProxy::run($this->server->fresh(), true))->toThrow(Exception::class, 'Port 20017 is in use.')
+        ->and($processes->poolSizes)->toBe([10, 10, 5]);
+
+    // A queue worker that is killed at its job timeout cannot stop its port checks, so each one carries its own timeout.
+    Process::assertRanTimes(fn ($process) => str_starts_with($process->command, 'timeout 10 ssh ') && str_contains(remoteProcessScript($process), 'port_conflict'), 25);
+});
+
+it('keeps the timeout of a port check when a parallel check times out and the checks run one by one', function () {
+    $processes = new class extends Factory
+    {
+        public function concurrently(callable $callback, ?callable $output = null)
+        {
+            throw new RuntimeException('The process exceeded the timeout of 15 seconds.');
+        }
+    };
+    Process::swap($processes->fake());
+    $this->server->private_key_id = PrivateKey::factory()->create(['team_id' => $this->server->team_id])->id;
+    $this->server->proxy->last_saved_proxy_configuration = "services:\n  traefik:\n    image: traefik:v3.7\n    ports:\n      - '20000:20000'\n      - '20001:20001'\n";
+    $this->server->save();
+
+    expect(CheckProxy::run($this->server->fresh()))->toBeTrue();
+
+    // A queue worker that is killed at its job timeout cannot stop these SSH processes, so each one ends by itself.
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "sport = ':20001'"));
+    $fallbackChecks = fn ($process) => str_contains(remoteProcessScript($process), ':2000') || str_contains(remoteProcessScript($process), 'docker ps -a --filter name=coolify-proxy');
+    Process::assertNotRan(fn ($process) => $fallbackChecks($process) && ! str_starts_with((string) $process->command, 'timeout 10 ssh '));
 });

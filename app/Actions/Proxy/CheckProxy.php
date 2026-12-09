@@ -14,6 +14,18 @@ class CheckProxy
 {
     use AsAction;
 
+    /** Each port check is its own SSH process on the Coolify host, and a proxy configuration can list any number of ports. */
+    private const MAX_PARALLEL_PORT_CHECKS = 10;
+
+    /** Upper bound in seconds of one port check. The SSH command carries it too, so it also ends when its queue worker is killed. */
+    private const PORT_CHECK_TIMEOUT = 10;
+
+    /**
+     * Local wait for one parallel port check. It is longer than PORT_CHECK_TIMEOUT, so a server that does not answer
+     * gives a failed check (no conflict) instead of a timeout exception that starts the sequential fallback.
+     */
+    private const PORT_CHECK_PROCESS_TIMEOUT = self::PORT_CHECK_TIMEOUT + 5;
+
     // It should return if the proxy should be started (true) or not (false)
     public function handle(Server $server, $fromUI = false): bool
     {
@@ -100,7 +112,7 @@ class CheckProxy
     }
 
     /**
-     * Check multiple ports for conflicts in parallel
+     * Check multiple ports for conflicts in parallel, at most MAX_PARALLEL_PORT_CHECKS at a time
      * Returns an array with port => conflict_status mapping
      *
      * @param  array<int, list<string>|null>  $hostAddressesByPort  see ProxyPortParser::hostAddressesByPort()
@@ -113,25 +125,27 @@ class CheckProxy
         $ports = array_keys($hostAddressesByPort);
 
         try {
-            // Build concurrent port check commands
-            $results = Process::concurrently(function ($pool) use ($server, $hostAddressesByPort, $proxyContainerName) {
-                foreach ($hostAddressesByPort as $port => $hostAddresses) {
-                    $commands = $this->buildPortCheckCommands($server, $port, $proxyContainerName, $hostAddresses);
-                    $pool->command($commands['ssh_command'])->input($commands['input'])->timeout(10);
-                }
-            });
-
-            // Process results
             $conflicts = [];
 
-            foreach ($ports as $index => $port) {
-                $result = $results[$index] ?? null;
+            foreach (array_chunk($ports, self::MAX_PARALLEL_PORT_CHECKS) as $portsInBatch) {
+                // Build concurrent port check commands
+                $results = Process::concurrently(function ($pool) use ($server, $portsInBatch, $hostAddressesByPort, $proxyContainerName) {
+                    foreach ($portsInBatch as $port) {
+                        $commands = $this->buildPortCheckCommands($server, $port, $proxyContainerName, $hostAddressesByPort[$port]);
+                        $pool->command($commands['ssh_command'])->input($commands['input'])->timeout(self::PORT_CHECK_PROCESS_TIMEOUT);
+                    }
+                });
 
-                if ($result) {
-                    $conflicts[$port] = $this->parsePortCheckResult($result);
-                } else {
-                    // If process failed, assume no conflict to avoid false positives
-                    $conflicts[$port] = false;
+                // Process results
+                foreach ($portsInBatch as $index => $port) {
+                    $result = $results[$index] ?? null;
+
+                    if ($result) {
+                        $conflicts[$port] = $this->parsePortCheckResult($result);
+                    } else {
+                        // If process failed, assume no conflict to avoid false positives
+                        $conflicts[$port] = false;
+                    }
                 }
             }
 
@@ -157,7 +171,7 @@ class CheckProxy
         $portCheckScript = $this->buildPortCheckScript($port, $proxyContainerName, $hostAddresses);
 
         return [
-            'ssh_command' => SshMultiplexingHelper::generateSshBatchCommand($server),
+            'ssh_command' => SshMultiplexingHelper::generateSshBatchCommand($server, commandTimeout: self::PORT_CHECK_TIMEOUT),
             'input' => SshMultiplexingHelper::sshBatchInput($portCheckScript),
             'script' => $portCheckScript,
         ];
@@ -282,12 +296,12 @@ class CheckProxy
         // First check if our own proxy is using this port (which is fine)
         try {
             $getProxyContainerId = "docker ps -a --filter name=$proxyContainerName --format '{{.ID}}'";
-            $containerId = trim(instant_remote_process([$getProxyContainerId], $server));
+            $containerId = trim(instant_remote_process([$getProxyContainerId], $server, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1));
 
             if (! empty($containerId)) {
                 $checkProxyPort = "docker inspect $containerId --format '{{json .NetworkSettings.Ports}}' | grep $dockerPortPattern";
                 try {
-                    instant_remote_process([$checkProxyPort], $server);
+                    instant_remote_process([$checkProxyPort], $server, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
 
                     // Our proxy is using the port, which is fine
                     return false;
@@ -327,10 +341,10 @@ class CheckProxy
         foreach ($commandSets as $set) {
             try {
                 // Check if the command is available
-                instant_remote_process([$set['available']], $server);
+                instant_remote_process([$set['available']], $server, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
 
                 // Run the actual check commands
-                $output = instant_remote_process($set['check'], $server, true);
+                $output = instant_remote_process($set['check'], $server, true, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
                 // Parse the output lines
                 $lines = explode("\n", trim($output));
                 // Get the detailed output and listener count
@@ -357,7 +371,7 @@ class CheckProxy
 
         try {
             $checkCommand = $this->listenerInProcNetCommand($port)." && echo 'in-use' || echo 'free'";
-            $result = instant_remote_process([$checkCommand], $server, true);
+            $result = instant_remote_process([$checkCommand], $server, true, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
 
             return trim($result) === 'in-use';
         } catch (\Throwable $e) {
