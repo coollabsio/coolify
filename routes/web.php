@@ -638,6 +638,9 @@ Route::middleware(['auth'])->group(function () {
             if (is_null($execution_team_id)) {
                 return response()->json(['message' => 'Team not found.'], 404);
             }
+            if (RequireTeamTwoFactor::blocks(auth()->user(), [$execution_team_id])) {
+                return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);
+            }
             if (! auth()->user()->can('manageBackups', $execution->scheduledDatabaseBackup->database)) {
                 return response()->json(['message' => 'You need write access on this database to download its backups.'], 403);
             }
@@ -682,6 +685,9 @@ Route::middleware(['auth'])->group(function () {
             $execution_team_id = $execution->scheduledVolumeBackup->team_id;
             if (is_null($execution_team_id)) {
                 return response()->json(['message' => 'Team not found.'], 404);
+            }
+            if (RequireTeamTwoFactor::blocks(auth()->user(), [$execution_team_id])) {
+                return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);
             }
             $resource = $execution->scheduledVolumeBackup->targetResource();
             if (is_null($resource) || ! auth()->user()->can('update', $resource)) {

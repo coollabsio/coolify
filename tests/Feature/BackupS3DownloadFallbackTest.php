@@ -181,3 +181,17 @@ it('forbids members and other teams from getting a presigned URL', function (str
 
     $this->get(route($route, $execution->id))->assertForbidden();
 })->with(['database', 'volume'])->with(['member', 'other team owner']);
+
+it('forbids an owner without 2FA whose session is on another team when the team of the backup requires 2FA', function (string $type) {
+    [$route, $execution] = downloadFallbackTarget($this, $type);
+    $execution->s3Replicas()->create(['s3_storage_id' => $this->primaryS3->id, 's3_uploaded' => true]);
+    signInForDownloadFallbackTest($this, $this->team);
+    auth()->user()->teams()->attach($this->otherTeam, ['role' => 'owner']);
+    session(['currentTeam' => $this->otherTeam]);
+    $this->team->update(['is_two_factor_required' => true]);
+
+    $this->get(route($route, $execution->id))->assertForbidden();
+
+    auth()->user()->forceFill(['two_factor_confirmed_at' => now()])->save();
+    assertPresignedBackupRedirect($this->get(route($route, $execution->id)), $this->primaryS3, $execution->filename);
+})->with(['database', 'volume']);
