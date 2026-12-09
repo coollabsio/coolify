@@ -586,6 +586,11 @@ function clone_application(Application $source, $destination, array $overrides =
         'updated_at',
         'additional_servers_count',
         'additional_networks_count',
+        // A manual webhook secret authenticates pushes for one application, so the clone gets its own in Application::booted().
+        'manual_webhook_secret_github',
+        'manual_webhook_secret_gitlab',
+        'manual_webhook_secret_bitbucket',
+        'manual_webhook_secret_gitea',
     ])->fill(array_merge([
         'uuid' => $uuid,
         'name' => $name,
