@@ -7,11 +7,13 @@ use App\Actions\Stripe\FindOpenStripeSubscriptions;
 use App\Actions\Stripe\UpdateSubscriptionQuantity;
 use App\Models\Subscription;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
 use Stripe\StripeClient;
+use Stripe\Subscription as StripeSubscription;
 
 class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
 {
@@ -47,9 +49,15 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $pi = data_get($data, 'payment_intent');
                     $piData = $stripe->paymentIntents->retrieve($pi, []);
                     $customerId = data_get($piData, 'customer');
-                    // Cancel every subscription of the email, also those of its other Stripe customers.
+                    // Cancel every subscription of the email, also those of its other Stripe customers, but not those of a team
+                    // that shares no owner with the charged team: a customer keeps the email of the user who created it.
                     $email = $customerId ? $stripe->customers->retrieve($customerId)->email : null;
-                    $subscriptionIds = app(FindOpenStripeSubscriptions::class)->handle([$email], [$customerId])->keys()
+                    [$keptSubscriptions, $openSubscriptions] = app(FindOpenStripeSubscriptions::class)->handle([$email], [$customerId])
+                        ->partition(fn (StripeSubscription $subscription): bool => $this->belongsToUnrelatedTeam($subscription, $customerId));
+                    if ($keptSubscriptions->isNotEmpty()) {
+                        send_internal_notification("Early fraud warning: subscriptions of the same email not canceled, their teams have other owners: {$keptSubscriptions->keys()->implode(', ')}. Email: {$email}, Charge: {$charge}, id: {$id}, pi: {$pi}");
+                    }
+                    $subscriptionIds = $openSubscriptions->keys()
                         ->merge(Subscription::where('stripe_customer_id', $customerId)->whereNotNull('stripe_subscription_id')->pluck('stripe_subscription_id'))
                         ->unique();
                     if ($subscriptionIds->isNotEmpty()) {
@@ -396,6 +404,32 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
         } catch (\Exception $e) {
             send_internal_notification('StripeProcessJob error: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Whether the subscription is on another Stripe customer and belongs to a team that shares no owner
+     * with the teams of the charged customer.
+     */
+    private function belongsToUnrelatedTeam(StripeSubscription $stripeSubscription, ?string $customerId): bool
+    {
+        if (data_get($stripeSubscription, 'customer') === $customerId) {
+            return false;
+        }
+
+        $teamId = FindOpenStripeSubscriptions::teamId($stripeSubscription);
+        $team = $teamId === null ? null : Team::find($teamId);
+        if (! $team) {
+            return false;
+        }
+
+        $chargedTeamIds = Subscription::where('stripe_customer_id', $customerId)->pluck('team_id');
+        if ($chargedTeamIds->contains($team->id)) {
+            return false;
+        }
+
+        $chargedOwnerIds = User::whereHas('teams', fn ($query) => $query->whereIn('teams.id', $chargedTeamIds)->where('team_user.role', 'owner'))->pluck('id');
+
+        return $team->members()->wherePivot('role', 'owner')->whereIn('users.id', $chargedOwnerIds)->doesntExist();
     }
 
     /**

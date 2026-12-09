@@ -496,6 +496,55 @@ test('an early fraud warning refunds and cancels every subscription of the email
         ->and($server->settings()->first()->is_usable)->toBeFalsy();
 });
 
+test('an early fraud warning keeps a same-email subscription of a team that shares no owner with the charged team', function () {
+    Server::flushIdentityMap();
+    $subscribe = fn (Team $team, string $suffix) => Subscription::create([
+        'team_id' => $team->id,
+        'stripe_customer_id' => "cus_{$suffix}",
+        'stripe_subscription_id' => "sub_{$suffix}",
+        'stripe_invoice_paid' => true,
+    ]);
+    $subscribe($this->team, 'fraud');
+    $sameOwnerTeam = Team::factory()->create();
+    $sameOwnerTeam->members()->attach($this->user->id, ['role' => 'owner']);
+    $sameOwner = $subscribe($sameOwnerTeam, 'same_owner');
+    $otherOwnerTeam = Team::factory()->create();
+    $otherOwnerTeam->members()->attach(User::factory()->create()->id, ['role' => 'owner']);
+    $otherOwner = $subscribe($otherOwnerTeam, 'other_owner');
+    $server = Server::factory()->create(['team_id' => $otherOwnerTeam->id]);
+    $server->settings()->update(['is_usable' => true]);
+    fakeOpenStripeSubscriptions([
+        ['id' => 'sub_fraud', 'customer' => 'cus_fraud', 'status' => 'active'],
+        ['id' => 'sub_same_owner', 'customer' => 'cus_same_owner', 'status' => 'active'],
+        ['id' => 'sub_other_owner', 'customer' => 'cus_other_owner', 'status' => 'active'],
+    ]);
+
+    $stripe = Mockery::mock(StripeClient::class);
+    $stripe->refunds = Mockery::mock(RefundService::class);
+    $stripe->refunds->shouldReceive('create')->once()->with(['charge' => 'ch_fraud']);
+    $stripe->paymentIntents = Mockery::mock(PaymentIntentService::class);
+    $stripe->paymentIntents->shouldReceive('retrieve')->with('pi_fraud', [])->andReturn(PaymentIntent::constructFrom(['id' => 'pi_fraud', 'customer' => 'cus_fraud']));
+    $stripe->customers = Mockery::mock(CustomerService::class);
+    $stripe->customers->shouldReceive('retrieve')->with('cus_fraud')->andReturn(Customer::constructFrom(['id' => 'cus_fraud', 'email' => 'fraud@example.com']));
+    $stripe->subscriptions = Mockery::mock(SubscriptionService::class);
+    $stripe->subscriptions->shouldReceive('retrieve')->andReturnUsing(fn (string $id) => Stripe\Subscription::constructFrom(['id' => $id, 'status' => 'active']));
+    $stripe->subscriptions->shouldReceive('cancel')->once()->with('sub_fraud', []);
+    $stripe->subscriptions->shouldReceive('cancel')->once()->with('sub_same_owner', []);
+    $stripe->subscriptions->shouldNotReceive('cancel')->with('sub_other_owner', []);
+    app()->instance(StripeClient::class, $stripe);
+
+    (new StripeProcessJob(['type' => 'radar.early_fraud_warning.created', 'data' => ['object' => [
+        'id' => 'issfr_1',
+        'charge' => 'ch_fraud',
+        'payment_intent' => 'pi_fraud',
+    ]]]))->handle();
+
+    expect($sameOwner->fresh()->stripe_invoice_paid)->toBeFalsy()
+        ->and($otherOwner->fresh()->stripe_subscription_id)->toBe('sub_other_owner')
+        ->and($otherOwner->fresh()->stripe_invoice_paid)->toBeTruthy()
+        ->and($server->settings()->first()->is_usable)->toBeTruthy();
+});
+
 describe('checkout.session.expired', function () {
     beforeEach(function () {
         Queue::fake([SubscriptionCheckoutReminderJob::class]);
