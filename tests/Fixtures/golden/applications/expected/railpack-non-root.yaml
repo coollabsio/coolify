@@ -53,6 +53,9 @@ calls:
     script: "sudo docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
   - via: batch
     host: golden-server
+    script: 'sudo docker exec goldendeploy000000000001 bash -c ''root=$(realpath /artifacts/goldendeploy000000000001) && dir=/artifacts/goldendeploy000000000001/nodejs && while [ ! -e "$dir" ] && [ ! -L "$dir" ]; do dir=$(dirname "$dir"); done && real=$(realpath "$dir") && case "$real/" in "$root"/*) echo inside ;; *) echo outside ;; esac'''
+  - via: batch
+    host: golden-server
     script: "sudo docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001/nodejs'"
   - via: batch
     host: golden-server

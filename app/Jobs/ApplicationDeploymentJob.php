@@ -300,6 +300,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private bool $preserveRepository = false;
 
+    /** Set when the Base Directory resolves outside of the checkout; nothing is then copied from it. */
+    private bool $workdirOutsideRepository = false;
+
     private bool $dockerBuildkitSupported = false;
 
     private bool $dockerBuildxAvailable = false;
@@ -1663,7 +1666,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             if ($this->use_build_server) {
                 $this->server = $this->mainServer;
             }
-            if (str($this->configuration_dir)->isNotEmpty()) {
+            if (str($this->configuration_dir)->isNotEmpty() && ! $this->workdirOutsideRepository) {
                 $this->execute_remote_command(
                     [
                         "mkdir -p $this->configuration_dir",
@@ -4148,6 +4151,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
         $this->withGitHints(fn () => $this->import_repository());
         $this->save_git_ssh_known_hosts();
+        $this->ensureWorkdirIsInsideRepository();
         $this->create_workdir();
         // The commit belongs to the root repository, which is not the base directory when it is a submodule.
         $this->execute_remote_command(
@@ -4165,6 +4169,39 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 ['commit_message' => $commit_message->value()]
             );
         }
+    }
+
+    /**
+     * The Base Directory is a path in the repository, and the repository can make it a symbolic link. Every later
+     * step (the build context, the files that Coolify writes, the copy of Preserve Repository) uses the folder it
+     * resolves to, so the deployment stops when that folder is not the checkout or a folder inside it. A Base
+     * Directory that the repository does not have yet is checked through its first existing parent.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureWorkdirIsInsideRepository(): void
+    {
+        if ($this->workdir === $this->basedir) {
+            return;
+        }
+        $this->execute_remote_command([
+            executeInDocker($this->deployment_uuid, implode(' ', [
+                "root=\$(realpath {$this->basedir}) && dir={$this->workdir} &&",
+                'while [ ! -e "$dir" ] && [ ! -L "$dir" ]; do dir=$(dirname "$dir"); done &&',
+                'real=$(realpath "$dir") && case "$real/" in "$root"/*) echo inside ;; *) echo outside ;; esac',
+            ])),
+            'hidden' => true,
+            'save' => 'workdir_location',
+            'ignore_errors' => true,
+        ]);
+        if ($this->trimmedSavedOutput('workdir_location')->value() === 'inside') {
+            return;
+        }
+        $this->workdirOutsideRepository = true;
+        $message = "Deployment stopped: the Base Directory {$this->application->base_directory} is a symbolic link to a folder outside of the repository, or it cannot be resolved. Coolify builds only from folders inside the repository.";
+        $this->application_deployment_queue->addLogEntry($message, 'stderr');
+
+        throw DeploymentException::alreadyLogged($message);
     }
 
     /**

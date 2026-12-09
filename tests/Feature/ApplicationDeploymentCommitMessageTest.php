@@ -22,6 +22,12 @@ class CommitMessageDeploymentJob extends ApplicationDeploymentJob
     {
         foreach ($commands as $command) {
             $commandText = $command[0] ?? $command['command'];
+            // The base directory is a folder inside the checkout.
+            if (str_contains($commandText, 'echo inside')) {
+                (new ReflectionProperty(ApplicationDeploymentJob::class, 'saved_outputs'))->getValue($this)->put($command['save'], "inside\n");
+
+                continue;
+            }
             if (! str_contains($commandText, 'git log')) {
                 continue;
             }

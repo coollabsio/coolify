@@ -65,9 +65,10 @@ use Throwable;
  *                   public_port, limits_*), plus environment_variables: [{key, value}]
  *   application     uuid, name, and the fields of the application API (build_pack, git_repository, git_branch,
  *                   domains, ports_exposes, docker_registry_image_name, docker_registry_image_tag,
- *                   dockerfile_location, limits_*, health_check_*, ...)
- *   deployment      uuid, commit (default HEAD), pull_request_id (default 0): the queued deployment that
- *                   application.deploy runs
+ *                   dockerfile_location, limits_*, health_check_*, ...), plus settings: the application setting
+ *                   fields (is_preserve_repository_enabled, is_pr_deployments_public_enabled, ...)
+ *   deployment      uuid, commit (default HEAD), pull_request_id (default 0), is_webhook (default false): the
+ *                   queued deployment that application.deploy runs
  *   preview         uuid, pull_request_id, pull_request_html_url, and the other fields of a preview deployment
  *                   (fqdn empty: Coolify generates it from the preview URL template)
  *   server_replies  [{match, stdout, stderr, exit_code}]: the first reply whose match is a substring of the
@@ -319,6 +320,10 @@ final class GoldenHarness
             $attributes['fqdn'] = $attributes['domains'];
             unset($attributes['domains']);
         }
+        $settings = $attributes['settings'] ?? [];
+        $variables = $attributes['environment_variables'] ?? [];
+        $fileStorages = $attributes['file_storages'] ?? [];
+        unset($attributes['settings'], $attributes['environment_variables'], $attributes['file_storages']);
 
         $application = new Application;
         $application->forceFill([
@@ -329,6 +334,23 @@ final class GoldenHarness
             'destination_id' => $destination->id,
             'destination_type' => $destination->getMorphClass(),
         ])->save();
+        if ($settings !== []) {
+            $application->settings->forceFill($settings)->save();
+        }
+        foreach ($variables as $variable) {
+            EnvironmentVariable::create([
+                ...$variable,
+                'resourceable_type' => Application::class,
+                'resourceable_id' => $application->id,
+            ]);
+        }
+        foreach ($fileStorages as $fileStorage) {
+            LocalFileVolume::withoutEvents(fn () => LocalFileVolume::forceCreate([
+                ...$fileStorage,
+                'resource_type' => Application::class,
+                'resource_id' => $application->id,
+            ]));
+        }
 
         if (isset($this->fixture['preview'])) {
             $preview = new ApplicationPreview;
