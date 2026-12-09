@@ -20,7 +20,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
 
@@ -82,17 +81,13 @@ class Controller extends BaseController
                 return response()->json(['message' => 'Transactional emails are not active'], 400);
             }
             $request->validate([Fortify::email() => 'required|email']);
-            $status = Password::broker(config('fortify.passwords'))->sendResetLink(
-                $request->only(Fortify::email())
-            );
-            if ($status == Password::RESET_LINK_SENT) {
-                return app(SuccessfulPasswordResetLinkRequestResponse::class, ['status' => $status]);
-            }
-            if ($status == Password::RESET_THROTTLED) {
-                return response('Already requested a password reset in the past minutes.', 400);
-            }
+            $credentials = $request->only(Fortify::email());
 
-            return app(FailedPasswordResetLinkRequestResponse::class, ['status' => $status]);
+            // Answer the same for every address, and send the link from the queue,
+            // so that the status, the duration, and a mail error do not reveal which addresses have an account.
+            dispatch(fn () => Password::broker(config('fortify.passwords'))->sendResetLink($credentials));
+
+            return app(SuccessfulPasswordResetLinkRequestResponse::class, ['status' => Password::RESET_LINK_SENT]);
         }
 
         return response()->json(['message' => 'Transactional emails are not active'], 400);
