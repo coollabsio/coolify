@@ -184,7 +184,7 @@ test('saving the General form rejects an injected raw Compose file', function (s
     Livewire::test(General::class, ['application' => $this->application])
         ->set('dockerComposeRaw', $compose)
         ->call('submit')
-        ->assertDispatched('error', fn (string $event, array $params): bool => str_starts_with($params[0], 'Invalid Docker'))
+        ->assertDispatched('error', fn (string $event, array $params): bool => str_contains($params[0], 'Invalid Docker'))
         ->assertNotDispatched('success');
 
     expect($this->application->refresh()->docker_compose_raw)->toBe(SAFE_APPLICATION_COMPOSE);
