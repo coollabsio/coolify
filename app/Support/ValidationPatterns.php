@@ -124,9 +124,10 @@ class ValidationPatterns
 
     /**
      * Characters that are valid in some URL positions but unsafe for values
-     * that are later reused in shell assignment contexts.
+     * that are later reused in shell assignment contexts, and the braces of a
+     * shared variable reference, which the Compose parsers would resolve.
      */
-    public const APPLICATION_DOMAIN_FORBIDDEN_PATTERN = '/[`$;&|<>()\\\\\r\n]/';
+    public const APPLICATION_DOMAIN_FORBIDDEN_PATTERN = '/[`$;&|<>()\\\\\r\n]|\{\{|\}\}/';
 
     /**
      * Pattern for SQL-safe unquoted database identifiers (usernames, database names).

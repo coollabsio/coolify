@@ -238,3 +238,15 @@ it('accepts application domain ports at the TCP range boundaries', function (str
     'minimum' => 'https://example.com:1',
     'maximum' => 'https://example.com:65535',
 ]);
+
+it('rejects shared variable references in application domains', function (string $domains) {
+    expect(ValidationPatterns::validateApplicationDomains($domains))->not->toBeEmpty();
+})->with([
+    'path' => 'https://example.com/{{team.API_KEY}}',
+    'query' => 'https://example.com/?key={{project.API_KEY}}',
+    'second domain' => 'https://example.com,https://www.example.com/{{environment.API_KEY}}',
+]);
+
+it('accepts single braces in application domain paths', function () {
+    expect(ValidationPatterns::validateApplicationDomains('https://example.com/{id}'))->toBeEmpty();
+});
