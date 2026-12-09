@@ -407,10 +407,7 @@ class Github extends Controller
             }
             // One GitHub App can be installed on several accounts, each added as its own source.
             $installation_id = data_get($payload, 'installation.id');
-            $github_app = is_numeric($installation_id)
-                ? GithubApp::where('app_id', $x_github_hook_installation_target_id)->where('installation_id', (int) $installation_id)->first()
-                : null;
-            $github_app ??= GithubApp::where('app_id', $x_github_hook_installation_target_id)->first();
+            $github_app = $this->githubAppForWebhook($x_github_hook_installation_target_id, $installation_id, $request->getContent(), $x_hub_signature_256);
             if (is_null($github_app)) {
                 return response('Nothing to do. No GitHub App found.');
             }
@@ -849,6 +846,26 @@ class Github extends Controller
         return $source->is($github_app)
             ? $redirect
             : $redirect->with('success', 'Added a new source for this installation. Each account that installs the GitHub App has its own source.');
+    }
+
+    /**
+     * The source that a GitHub App webhook is checked against. Every team sets the App id and the installation id
+     * of its own sources and neither is unique, so the signature selects the source and the installation id only
+     * chooses among the sources that it verifies. When no source verifies it, the source that the ids name is
+     * returned, so that the delivery is refused and logged for that source.
+     */
+    private function githubAppForWebhook(?string $app_id, mixed $installation_id, string $content, string $signature): ?GithubApp
+    {
+        $github_apps = GithubApp::whereNotNull('app_id')->where('app_id', $app_id)->orderBy('id')->get();
+        $signed_github_apps = $github_apps->filter(fn (GithubApp $github_app): bool => filled($github_app->webhook_secret)
+            && hash_equals(hash_hmac('sha256', $content, (string) $github_app->webhook_secret), $signature));
+        $candidates = $signed_github_apps->isNotEmpty() ? $signed_github_apps : $github_apps;
+
+        $installation_source = is_numeric($installation_id)
+            ? $candidates->first(fn (GithubApp $github_app): bool => filled($github_app->installation_id) && (int) $github_app->installation_id === (int) $installation_id)
+            : null;
+
+        return $installation_source ?? $candidates->first();
     }
 
     /**
