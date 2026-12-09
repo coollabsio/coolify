@@ -2,6 +2,7 @@
 
 namespace App\Services\Dns;
 
+use App\Actions\Node\NotifyNodeReachability;
 use App\Exceptions\DnsRecordConflictException;
 use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
@@ -56,11 +57,15 @@ class NodeWorkloadDnsRecords
         $hostnames = $workload->dnsHostnames();
         $hasCluster = $workload->cluster() !== null;
         $addresses = $this->ingressAddresses($workload);
+        $allAddresses = $this->ingressAddresses($workload, failover: false);
         $problems = [];
 
         foreach ($this->records($workload) as $record) {
             $removed = ! in_array($record->name, $hostnames, true);
-            $stale = $hasCluster && ! $this->containsAddress($addresses, $record->content);
+            // Only a zone with automatic DNS gets the record of a returning ingress Node again, so only there is
+            // the record of an offline ingress Node removed.
+            $targets = $this->automaticZone($workload, $record->name) !== null ? $addresses : $allAddresses;
+            $stale = $hasCluster && ! $this->containsAddress($targets, $record->content);
             if (! $removed && ! $stale) {
                 continue;
             }
@@ -76,11 +81,11 @@ class NodeWorkloadDnsRecords
         }
 
         foreach ($hostnames as $hostname) {
-            $zones = $this->zones($workload, $hostname);
-            if ($zones->count() !== 1 || ! $zones->first()->integrationToken->automaticDnsEnabled()) {
+            $zone = $this->automaticZone($workload, $hostname);
+            if ($zone === null) {
                 continue;
             }
-            $problem = $this->createMissing($workload, $hostname, $zones->first(), $addresses);
+            $problem = $this->createMissing($workload, $hostname, $zone, $addresses);
             if ($problem !== null) {
                 $problems[$hostname] ??= $problem;
             }
@@ -145,27 +150,41 @@ class NodeWorkloadDnsRecords
 
     /**
      * Public addresses of the ingress Nodes of the workload's cluster, with the v4 rule: private, reserved, CGNAT,
-     * and link-local addresses are left out. An offline ingress Node keeps its address (no failover).
+     * and link-local addresses are left out. With failover, the addresses of offline ingress Nodes
+     * (NotifyNodeReachability::isOffline(), after its grace period) are left out while another ingress Node has a
+     * public address, so clients do not wait for a dead address.
      *
      * @return list<string>
      */
-    public function ingressAddresses(NodeWorkload $workload): array
+    public function ingressAddresses(NodeWorkload $workload, bool $failover = true): array
     {
         $cluster = $workload->cluster();
         if ($cluster === null) {
             return [];
         }
 
-        return Node::query()
+        $nodes = Node::query()
             ->where('node_cluster_id', $cluster->id)
             ->where('team_id', $workload->team_id)
             ->where('is_ingress', true)
             ->orderBy('id')
-            ->get()
+            ->get();
+        $addresses = fn (Collection $nodes): array => $nodes
             ->flatMap(fn (Node $node): array => ServerDnsAddresses::forNode($node)->publicAddresses())
             ->unique()
             ->values()
             ->all();
+        $online = $failover ? $addresses($nodes->reject(fn (Node $node): bool => NotifyNodeReachability::isOffline($node))) : [];
+
+        return $online !== [] ? $online : $addresses($nodes);
+    }
+
+    /** The one zone of the workload's team that manages the hostname, when it has automatic DNS on. */
+    private function automaticZone(NodeWorkload $workload, string $hostname): ?DnsProviderZone
+    {
+        $zones = $this->zones($workload, $hostname);
+
+        return $zones->count() === 1 && $zones->first()->integrationToken->automaticDnsEnabled() ? $zones->first() : null;
     }
 
     /**

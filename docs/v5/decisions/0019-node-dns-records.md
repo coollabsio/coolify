@@ -30,8 +30,14 @@ created.
 ## Implementation
 
 - The user decided: the Cloudflare proxy is off for cluster records, because
-  Caddy gets certificates with HTTP-01. The records of an offline ingress Node
-  stay. Coolify does not move them to other Nodes (no failover, P7).
+  Caddy gets certificates with HTTP-01.
+- DNS failover (2026-12-08, replaces "no failover, P7"): when an ingress Node is
+  offline (`NotifyNodeReachability::isOffline()`, after the 180 s grace
+  period), Coolify deletes its records while another ingress Node has a public
+  address, and creates them again when the Node is back. If no other ingress
+  Node is online, the records stay. In a zone without automatic DNS, records
+  are never deleted for an offline Node, because Coolify would not create them
+  again. Coolify does not promote another Node to ingress.
 - A hostname gets records when it is a domain of the cluster application, or
   the source of its www redirect, and exactly one zone of the workload's team
   manages it, and the token has automatic DNS on. Generated sslip.io domains

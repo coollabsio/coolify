@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Jobs\SyncNodeClusterDnsRecordsJob;
 use App\Models\Node;
 use App\Notifications\Node\Reachable;
 use App\Notifications\Node\Unreachable;
@@ -60,6 +61,7 @@ class NotifyNodeReachability
 
             if ($claimed === 1) {
                 $node->team?->notify(new Reachable($node));
+                $this->syncDnsRecords($node);
             }
 
             return;
@@ -96,6 +98,15 @@ class NotifyNodeReachability
 
         if ($claimed === 1) {
             $node->team?->notify(new Unreachable($node));
+            $this->syncDnsRecords($node);
+        }
+    }
+
+    /** The managed DNS records of the cluster leave out offline ingress Nodes (NodeWorkloadDnsRecords::ingressAddresses()). */
+    private function syncDnsRecords(Node $node): void
+    {
+        if ($node->is_ingress && $node->node_cluster_id !== null) {
+            SyncNodeClusterDnsRecordsJob::dispatch($node->node_cluster_id);
         }
     }
 }
