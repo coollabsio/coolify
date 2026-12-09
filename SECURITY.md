@@ -69,6 +69,8 @@ These are design decisions. Do not report them. We close reports about them with
 
 - **MCP server and API access are separate switches.** On a self-hosted instance, the **MCP server** setting (instance and team) controls `/mcp`. The REST **API access** setting does not control MCP. MCP can read and change resources while REST API access is disabled. To remove MCP access, disable **MCP server** or revoke the token. **Allowed IPs**, token abilities, and the token team still apply to MCP.
 - **The Sentinel token authenticates Sentinel pushes.** `POST /api/v1/sentinel/push` has no API token middleware; the Sentinel token of one server is its credential. Only team admins, the instance database, and root on that server (where the Sentinel container has the Docker socket) can read this token. With the token, a sender can make Coolify check that Sentinel over SSH, at most once each hour. Coolify then restarts it only when the real container is stopped, unhealthy, outdated, or not pushing, with the image and the options that Coolify selects. The token holder already has root on that server, so this is not a new access.
+- **Build-time variable names on a build server.** The names of build-time variables are passed to the helper shell of a build server, and a name can change how that shell behaves. Using a build server needs team-wide write access, which already gives root on every server of the team, so this is not a new access.
+- **The subscription check on Coolify Cloud is a billing gate.** It applies to page loads only, not to Livewire updates, the REST API, or MCP. It is not a security boundary: every request is still authorized by the team, the role, and the token abilities.
 
 ### Severity
 
