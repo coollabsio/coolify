@@ -177,6 +177,12 @@ class ServerTransferBundle
             return $errors;
         }
 
+        // Coolify writes an md5 hash here, and the proxy save puts it into shell commands.
+        self::check($errors, 'server.proxy.last_saved_settings', data_get($bundle, 'server.proxy.last_saved_settings'), ['nullable', 'string', 'regex:/\A[0-9a-f]{32}\z/']);
+        // Line breaks would add blocks to the generated proxy configuration. Older servers may have
+        // any URL here, so the check is only for control characters.
+        self::check($errors, 'server.proxy.redirect_url', data_get($bundle, 'server.proxy.redirect_url'), ['nullable', 'string', 'not_regex:/[\x00-\x1F\x7F]/']);
+
         foreach (self::items(data_get($bundle, 'destinations')) as $i => $destination) {
             self::check($errors, "destinations.{$i}.network", $destination['network'] ?? null, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_NETWORK_PATTERN]);
         }
@@ -278,10 +284,12 @@ class ServerTransferBundle
                 foreach (self::items($environment['services'] ?? null) as $s => $service) {
                     self::checkScheduledTasks($errors, "{$at}.services.{$s}", $service);
                     foreach (self::items($service['applications'] ?? null) as $a => $serviceApplication) {
+                        self::checkServiceName($errors, "{$at}.services.{$s}.applications.{$a}.name", $serviceApplication);
                         self::checkDomains($errors, "{$at}.services.{$s}.applications.{$a}.fqdn", data_get($serviceApplication, 'attributes.fqdn', $serviceApplication['fqdn'] ?? null));
                         self::checkStorages($errors, "{$at}.services.{$s}.applications.{$a}", $serviceApplication);
                     }
                     foreach (self::items($service['databases'] ?? null) as $d => $serviceDatabase) {
+                        self::checkServiceName($errors, "{$at}.services.{$s}.databases.{$d}.name", $serviceDatabase);
                         self::checkStorages($errors, "{$at}.services.{$s}.databases.{$d}", $serviceDatabase);
                         self::checkScheduledBackups($errors, "{$at}.services.{$s}.databases.{$d}", $serviceDatabase);
                     }
@@ -359,6 +367,19 @@ class ServerTransferBundle
         foreach ($validator->errors()->all() as $message) {
             $errors[] = $message;
         }
+    }
+
+    /**
+     * The name of a service application or database starts its container name, which Coolify writes into
+     * Compose files, commands, and proxy configurations. The importer takes the flat name when the attributes have none.
+     *
+     * @param  list<string>  $errors
+     * @param  array<string, mixed>  $item
+     */
+    private static function checkServiceName(array &$errors, string $at, array $item): void
+    {
+        $name = data_get($item, 'attributes.name') ?: ($item['name'] ?? null);
+        self::check($errors, $at, $name, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::CONTAINER_NAME_PATTERN]);
     }
 
     /**

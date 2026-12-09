@@ -13,6 +13,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Notifications\Container\ContainerRestarted;
+use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
@@ -62,6 +63,10 @@ class StartDatabaseProxy
             $network = $database->service->uuid;
             $server = data_get($database, 'service.destination.server');
             $containerName = "{$database->name}-{$database->service->uuid}";
+            // The name goes into nginx.conf. A server import stored names without a check before.
+            if (! ValidationPatterns::isValidContainerName($containerName)) {
+                throw new \Exception('The database name is not a valid container name.');
+            }
         }
         $internalPort = match ($databaseType) {
             'standalone-mariadb', 'standalone-mysql' => 3306,

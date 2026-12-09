@@ -6,6 +6,8 @@ use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
@@ -148,4 +150,35 @@ test('database proxy runs Docker Compose only with the compose file that Coolify
     foreach ($matches[0] as $composeCommand) {
         expect($composeCommand)->toContain("--project-directory {$proxyDir} -f {$proxyDir}/docker-compose.yaml ");
     }
+});
+
+test('database proxy refuses a service database whose name is not a container name', function () {
+    Server::flushIdentityMap();
+    InstanceSettings::forceCreate(['id' => 0]);
+    config(['constants.ssh.mux_enabled' => false]);
+    Process::fake();
+
+    $team = Team::factory()->create();
+    $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => PrivateKey::factory()->create(['team_id' => $team->id])->id]);
+    $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
+    $environment = Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $team->id])->id]);
+    $service = Service::create([
+        'name' => 'svc',
+        'environment_id' => $environment->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+        'server_id' => $server->id,
+        'docker_compose_raw' => "services:\n  db:\n    image: postgres:17\n",
+    ]);
+    $database = ServiceDatabase::create([
+        'name' => "db;}\nserver {",
+        'image' => 'postgres:17',
+        'service_id' => $service->id,
+        'is_public' => true,
+        'public_port' => 15432,
+    ]);
+
+    expect(fn () => StartDatabaseProxy::run($database->fresh()))->toThrow(Exception::class);
+
+    Process::assertNothingRan();
 });

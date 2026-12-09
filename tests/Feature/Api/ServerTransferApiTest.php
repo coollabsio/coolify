@@ -358,6 +358,18 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
         'destination network with shell syntax' => [function (array &$bundle) {
             $bundle['destinations'][0]['network'] = 'coolify;id';
         }, 'destinations.0.network'],
+        'proxy settings hash with shell syntax' => [function (array &$bundle) {
+            $bundle['server']['proxy']['last_saved_settings'] = "';id>m;'";
+        }, 'server.proxy.last_saved_settings'],
+        'proxy redirect url with a line break' => [function (array &$bundle) {
+            $bundle['server']['proxy']['redirect_url'] = "https://example.com\n}\n:8080 {";
+        }, 'server.proxy.redirect_url'],
+        'service database name with nginx syntax' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['services'] = [['uuid' => 'svc-uuid', 'name' => 'svc', 'databases' => [['uuid' => 'svc-db-uuid', 'attributes' => ['name' => "db;}\nserver {"]]]]];
+        }, 'services.0.databases.0.name'],
+        'service application name with shell syntax' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['services'] = [['uuid' => 'svc-uuid', 'name' => 'svc', 'applications' => [['uuid' => 'svc-app-uuid', 'name' => 'app;id']]]];
+        }, 'services.0.applications.0.name'],
         'certificate that is a file path' => [function (array &$bundle) {
             $bundle['ssl_certificates'] = [['ssl_certificate' => 'file:///var/www/html/.env', 'ssl_private_key' => 'key', 'common_name' => 'Coolify CA', 'is_ca_certificate' => true]];
         }, 'ssl_certificates.0.ssl_certificate'],

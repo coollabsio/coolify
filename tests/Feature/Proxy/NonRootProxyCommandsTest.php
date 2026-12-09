@@ -149,6 +149,18 @@ it('backs up and prunes proxy configurations through sudo without bash', functio
         ->toStartWith('sudo ');
 });
 
+it('does not put a stored proxy settings value that is not a hash into the backup commands', function () {
+    useNonRootProxy($this->server, ProxyTypes::CADDY->value);
+    $this->server->proxy->last_saved_settings = "';id>m;'";
+    $this->server->save();
+
+    SaveProxyConfiguration::run($this->server, "services:\n  caddy:\n    container_name: coolify-proxy\n    image: lucaslorentz/caddy-docker-proxy:2.13-alpine\n");
+
+    $lines = nonRootProxyScriptLines();
+    expect(collect($lines)->filter(fn (string $line) => str_contains($line, 'id>m') || str_contains($line, '/backups')))->toBeEmpty()
+        ->and($this->server->fresh()->proxy->last_saved_settings)->toMatch('/\A[0-9a-f]{32}\z/');
+});
+
 it('runs the same proxy commands without sudo for a root SSH user', function (string $proxyType, string $proxyPath) {
     $this->server->update(['user' => 'root']);
     useNonRootProxy($this->server, $proxyType);
