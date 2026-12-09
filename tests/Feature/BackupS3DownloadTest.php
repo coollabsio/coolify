@@ -167,6 +167,23 @@ it('uploads a database backup through S3 for an admin of its team after a team s
         && $job->userId === $this->user->id);
 });
 
+it('counts the pending S3 downloads of a user on all pages together', function () {
+    fakeBackupFileSize(1024);
+    $firstPage = Livewire::test(BackupExecutions::class, ['backup' => $this->backup]);
+    foreach (range(1, 4) as $attempt) {
+        $firstPage->call('download_file', $this->execution->id);
+    }
+    $firstPage->assertCount('pendingDownloads', 3)
+        ->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
+
+    Livewire::test(BackupExecutions::class, ['backup' => $this->backup])
+        ->call('download_file', $this->execution->id)
+        ->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.')
+        ->assertCount('pendingDownloads', 0);
+
+    Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 3);
+});
+
 it('streams through the download route when no download storage is set', function () {
     InstanceSettings::find(0)->update(['file_download_s3_storage_id' => null]);
     Once::flush();

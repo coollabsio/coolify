@@ -6,7 +6,6 @@ use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Server;
 use App\Services\FileDownloadStorageService;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 
@@ -21,8 +20,6 @@ use Livewire\Attributes\Locked;
  */
 trait PreparesBackupDownloads
 {
-    private const MAX_PENDING_S3_DOWNLOADS = 3;
-
     /** @var array<int, string> */
     #[Locked]
     public array $pendingDownloads = [];
@@ -49,14 +46,13 @@ trait PreparesBackupDownloads
             return;
         }
 
-        if (count($this->pendingDownloads) >= self::MAX_PENDING_S3_DOWNLOADS
-            || ! RateLimiter::attempt('file-browser-s3-download:'.auth()->id(), 10, fn () => true, 3600)) {
+        $downloadId = (string) Str::uuid();
+        if (! FileDownloadStorageService::reserveDownload(auth()->id(), $downloadId)) {
             $this->dispatch('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
 
             return;
         }
 
-        $downloadId = (string) Str::uuid();
         $this->pendingDownloads[] = $downloadId;
         PrepareFileDownloadJob::dispatch($downloadId, auth()->id(), $server->id, null, $filename, false, basename($filename), $storage->id);
         $this->dispatch('info', 'Preparing '.basename($filename).'. The download starts when it is ready.');

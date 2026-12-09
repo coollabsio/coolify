@@ -17,7 +17,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -34,9 +33,6 @@ class FileBrowser extends Component
 
     /** 250 MB in KB, the PHP `post_max_size` of the Coolify container. */
     private const MAX_UPLOAD_KILOBYTES = 256000;
-
-    /** Uploads to S3 hold a queue worker, so each user may only start a few. */
-    private const MAX_PENDING_S3_DOWNLOADS = 3;
 
     #[Locked]
     public string $type = '';
@@ -326,13 +322,12 @@ class FileBrowser extends Component
             }
 
             if ($s3Storage) {
-                if (count($this->pendingDownloads) >= self::MAX_PENDING_S3_DOWNLOADS
-                    || ! RateLimiter::attempt('file-browser-s3-download:'.auth()->id(), 10, fn () => true, 3600)) {
+                $downloadId = (string) Str::uuid();
+                if (! FileDownloadStorageService::reserveDownload(auth()->id(), $downloadId)) {
                     $this->dispatch('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
 
                     return;
                 }
-                $downloadId = (string) Str::uuid();
                 $this->pendingDownloads[] = $downloadId;
                 PrepareFileDownloadJob::dispatch($downloadId, auth()->id(), $this->server()->id, $this->container, $path, $target['isDir'], $downloadName, $s3Storage->id, $this->useHelper);
                 $this->dispatch('info', 'Preparing '.$downloadName.'. The download starts when it is ready.');

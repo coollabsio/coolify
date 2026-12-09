@@ -807,6 +807,40 @@ it('limits how many S3 downloads a user can start', function () {
     $component->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
 });
 
+it('counts the pending S3 downloads of a user on all pages together', function () {
+    Bus::fake([PrepareFileDownloadJob::class]);
+    fbConfigureDownloadStorage();
+    Process::fake(['*' => Process::sequence()
+        ->push(Process::result(output: '/data'))
+        ->push(Process::result(output: ''))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: '/data'))
+        ->push(Process::result(output: ''))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: 'file 10'))]);
+    $database = fbRunningDatabase($this->environment, $this->destination);
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $firstPage = Livewire::test(FileBrowser::class, ['resource' => $database])->call('loadFiles');
+    foreach (range(1, 3) as $attempt) {
+        $firstPage->call('download', 'a.txt');
+    }
+
+    $secondPage = Livewire::test(FileBrowser::class, ['resource' => $database])
+        ->call('loadFiles')
+        ->call('download', 'a.txt')
+        ->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.')
+        ->assertSet('pendingDownloads', []);
+    Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 3);
+
+    // The slot is free again when one of the jobs ends.
+    Bus::dispatched(PrepareFileDownloadJob::class)->first()->failed(null);
+    $secondPage->call('download', 'a.txt')->assertCount('pendingDownloads', 1);
+    Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 4);
+});
+
 it('blocks navigation before a container is selected', function (string $action, array $arguments) {
     Process::fake();
     $database = fbRunningDatabase($this->environment, $this->destination);
