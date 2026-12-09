@@ -459,6 +459,13 @@ class Application extends BaseModel
                 }
             }
         });
+        static::updated(function (Application $application) {
+            // A preview knows that the branch of its pull request is in the repository only for the repository that it
+            // was recorded for (ApplicationPreview::recordSameRepository()). The next webhook records it again.
+            if ($application->wasChanged(['git_repository', 'source_id', 'source_type'])) {
+                $application->previews()->update(['is_same_repository' => false]);
+            }
+        });
         static::created(function ($application) {
             ApplicationSetting::create([
                 'application_id' => $application->id,
