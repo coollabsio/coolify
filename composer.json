@@ -16,6 +16,7 @@
         "doctrine/dbal": "^4.6.0",
         "firebase/php-jwt": "^7.2.2",
         "guzzlehttp/guzzle": "^7.17.0",
+        "laravel/ai": "^0.11.2",
         "laravel/fortify": "^1.44.0",
         "laravel/framework": "^12.74.0",
         "laravel/horizon": "^5.52.0",
