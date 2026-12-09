@@ -1,4 +1,5 @@
 import { parseCookie } from 'cookie';
+import { WebSocketServer } from 'ws';
 
 export const MAX_TERMINAL_SESSION_TIMEOUT_SECONDS = 8 * 60 * 60;
 
@@ -44,6 +45,20 @@ export const TERMINAL_CLOSE_CODES = Object.freeze({
 });
 
 export const TERMINAL_REJECTED_SOCKET_TERMINATE_MS = 2000;
+
+/**
+ * Largest WebSocket message that the terminal server accepts, in bytes. A message carries keystrokes, a
+ * paste, a resize, or a token. Parsing a much larger JSON message can exhaust the heap of the process
+ * that serves the terminals of all users.
+ */
+export const TERMINAL_MAX_MESSAGE_BYTES = 1024 * 1024;
+
+/**
+ * The WebSocket server of the terminal. Upgrades are authenticated by createTerminalUpgradeHandler.
+ */
+export function createTerminalWebSocketServer() {
+    return new WebSocketServer({ noServer: true, path: '/terminal/ws', maxPayload: TERMINAL_MAX_MESSAGE_BYTES });
+}
 
 /**
  * Limits the Coolify requests that one WebSocket upgrade can cause.
