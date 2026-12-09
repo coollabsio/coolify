@@ -7,11 +7,50 @@ use App\Models\ScheduledVolumeBackup;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Server;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 
 class DeleteScheduledVolumeBackup
 {
     use AsAction;
+
+    /**
+     * ScheduledJobManager dispatches the cleanup again later, so the queued run does not retry by itself.
+     */
+    public int $jobTries = 1;
+
+    /**
+     * Bounds a queued run when the storage of the archives answers slowly or not at all. The archives that were
+     * deleted stay recorded, so a later run continues with the rest.
+     */
+    public int $jobTimeout = 300;
+
+    public static function dispatchCacheKey(int $backupId): string
+    {
+        return "scheduled-volume-backup-cleanup-dispatched:{$backupId}";
+    }
+
+    public function configureJob(JobDecorator $job): void
+    {
+        $job->onQueue(crons_queue());
+    }
+
+    /**
+     * The queued cleanup of a schedule whose volume or directory no longer exists. A failure is logged like the
+     * other scheduler errors: ScheduledJobManager dispatches the cleanup again.
+     */
+    public function asJob(ScheduledVolumeBackup $backup): void
+    {
+        try {
+            $this->handle($backup);
+        } catch (\Throwable $e) {
+            Log::channel('scheduled-errors')->error('Error processing volume backup', [
+                'backup_id' => $backup->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
 
     public function handle(
         ScheduledVolumeBackup $backup,

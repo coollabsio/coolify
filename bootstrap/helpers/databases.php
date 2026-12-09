@@ -319,7 +319,11 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
             'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
             'aws_url' => $s3->awsUrl(),
             'http_handler' => $s3->httpHandler(),
-            'http' => $s3->httpClientOptions(),
+            // Without timeouts, an endpoint that accepts the connection and never answers blocks the caller forever.
+            'http' => array_merge($s3->httpClientOptions(), [
+                'connect_timeout' => S3Storage::CONNECTION_TIMEOUT_SECONDS,
+                'timeout' => S3Storage::REQUEST_TIMEOUT_SECONDS,
+            ]),
             'throw' => true,
         ]);
         $deleted = $disk->delete($filenames);

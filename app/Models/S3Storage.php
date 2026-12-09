@@ -37,9 +37,9 @@ class S3Storage extends BaseModel
 {
     use Auditable, HasFactory, HasSafeStringAttribute;
 
-    private const CONNECTION_TIMEOUT_SECONDS = 15;
+    public const CONNECTION_TIMEOUT_SECONDS = 15;
 
-    private const REQUEST_TIMEOUT_SECONDS = 15;
+    public const REQUEST_TIMEOUT_SECONDS = 15;
 
     /**
      * Endpoint host suffixes of providers that reject path-style URLs: Alibaba Cloud OSS, Tencent Cloud COS

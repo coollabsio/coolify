@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Shared\DeleteScheduledVolumeBackup;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\ScheduledJobManager;
 use App\Jobs\VolumeBackupJob;
@@ -2734,6 +2735,105 @@ it('retains scheduled volume backups and archive metadata when the server is mis
         ->and($execution->fresh())->not->toBeNull()
         ->and($execution->fresh()->filename)->toBe('/data/coolify/backups/volumes/test/archive.tar.gz');
     Queue::assertNotPushed(VolumeBackupJob::class);
+});
+
+/**
+ * A backup schedule whose volume is gone, with one archive that exists only on S3.
+ *
+ * @return array{ScheduledVolumeBackup, ScheduledVolumeBackupExecution}
+ */
+function createVolumeBackupWithoutVolume(): array
+{
+    $team = Team::factory()->create();
+    [$application, $volume] = createVolumeBackupApplication($team);
+    $s3Storage = S3Storage::create([
+        'name' => 'Team storage',
+        'region' => 'us-east-1',
+        'key' => 'key',
+        'secret' => 'secret',
+        'bucket' => 'bucket',
+        'endpoint' => 'https://s3.example.com',
+        'team_id' => $team->id,
+        'is_usable' => true,
+    ]);
+    $backup = $volume->scheduledBackups()->create([
+        'team_id' => $team->id,
+        's3_storage_id' => $s3Storage->id,
+        'frequency' => 'daily',
+        'enabled' => true,
+        'save_s3' => true,
+        'disable_local_backup' => true,
+    ]);
+    $execution = ScheduledVolumeBackupExecution::create([
+        'scheduled_volume_backup_id' => $backup->id,
+        's3_storage_id' => $s3Storage->id,
+        'status' => 'success',
+        'filename' => '/data/coolify/backups/volumes/test/archive.tar.gz',
+        'local_storage_deleted' => true,
+        's3_uploaded' => true,
+    ]);
+    $execution->s3Replicas()->create(['s3_storage_id' => $s3Storage->id, 's3_uploaded' => true]);
+    // As the deleting hooks of the resources do: no model event, so the schedule stays.
+    $application->persistentStorages()->delete();
+
+    return [$backup, $execution];
+}
+
+it('queues the cleanup of a scheduled volume backup without a volume instead of running it in the scheduler', function () {
+    config(['constants.coolify.self_hosted' => true]);
+    Carbon::setTestNow('2026-07-15 12:00:00');
+    Queue::fake();
+    [$backup, $execution] = createVolumeBackupWithoutVolume();
+    Storage::shouldReceive('build')->never();
+
+    (new ScheduledJobManager)->handle();
+    Carbon::setTestNow('2026-07-15 12:59:00');
+    (new ScheduledJobManager)->handle();
+
+    DeleteScheduledVolumeBackup::assertPushedOn('high', 1, fn ($action, array $parameters): bool => $parameters[0]->is($backup));
+    expect($backup->fresh())->not->toBeNull()
+        ->and($execution->fresh())->not->toBeNull();
+    Queue::assertNotPushed(VolumeBackupJob::class);
+
+    Carbon::setTestNow('2026-07-15 13:00:01');
+    (new ScheduledJobManager)->handle();
+
+    DeleteScheduledVolumeBackup::assertPushed(2);
+});
+
+it('deletes a scheduled volume backup without a volume and its S3 archives in the queued cleanup', function () {
+    [$backup, $execution] = createVolumeBackupWithoutVolume();
+    $disk = Mockery::mock();
+    $disk->shouldReceive('delete')
+        ->once()
+        ->with(['/data/coolify/backups/volumes/test/archive.tar.gz'])
+        ->andReturnTrue();
+    Storage::shouldReceive('build')
+        ->once()
+        ->with(Mockery::on(fn (array $config): bool => $config['http']['connect_timeout'] === 15 && $config['http']['timeout'] === 15))
+        ->andReturn($disk);
+
+    DeleteScheduledVolumeBackup::makeJob($backup)->handle();
+
+    expect($backup->fresh())->toBeNull()
+        ->and($execution->fresh())->toBeNull();
+});
+
+it('keeps a scheduled volume backup without a volume when the queued cleanup cannot delete its S3 archives', function () {
+    [$backup, $execution] = createVolumeBackupWithoutVolume();
+    $disk = Mockery::mock();
+    $disk->shouldReceive('delete')->once()->andThrow(new RuntimeException('cURL error 28: Operation timed out after 15000 milliseconds'));
+    Storage::shouldReceive('build')->once()->andReturn($disk);
+    Log::shouldReceive('channel')->with('scheduled-errors')->once()->andReturnSelf();
+    Log::shouldReceive('error')
+        ->once()
+        ->with('Error processing volume backup', ['backup_id' => $backup->id, 'error' => 'One or more S3 backup files could not be deleted.']);
+
+    DeleteScheduledVolumeBackup::makeJob($backup)->handle();
+
+    expect($backup->fresh())->not->toBeNull()
+        ->and($execution->fresh()->hasLiveS3Copies())->toBeTrue()
+        ->and(Cache::lock(VolumeBackupJob::lockKey($backup->id), 10)->get())->toBeTrue();
 });
 
 it('dispatches pending recovery without starting another volume backup', function () {

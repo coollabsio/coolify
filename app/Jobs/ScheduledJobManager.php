@@ -45,6 +45,11 @@ class ScheduledJobManager implements ShouldQueue
     private const VOLUME_BACKUP_RECOVERY_MAX_DISPATCHES = 100;
 
     /**
+     * The cleanup of a storage backup schedule without a volume or directory is dispatched at most once in this interval.
+     */
+    private const ORPHANED_VOLUME_BACKUP_CLEANUP_INTERVAL_MINUTES = 60;
+
+    /**
      * The schedule types that run as separate dispatchers, with the delivery job types they own.
      * Each type has its own overlap lock, so a slow type cannot make another type skip a run.
      */
@@ -544,7 +549,11 @@ class ScheduledJobManager implements ShouldQueue
             }
 
             if (! $backup->backupable) {
-                DeleteScheduledVolumeBackup::run($backup, $server);
+                // The cleanup deletes the archives on the backup storage of the team. It runs on the queue, so a
+                // storage that does not answer cannot hold up this run, which also dispatches for the other teams.
+                if (Cache::add(DeleteScheduledVolumeBackup::dispatchCacheKey($backup->id), true, now()->addMinutes(self::ORPHANED_VOLUME_BACKUP_CLEANUP_INTERVAL_MINUTES))) {
+                    DeleteScheduledVolumeBackup::dispatch($backup);
+                }
                 $this->skippedCount++;
                 $this->logSkip('volume_backup', 'resource_deleted', [
                     'backup_id' => $backup->id,
