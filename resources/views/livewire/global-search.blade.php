@@ -852,7 +852,7 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
                     <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-project-title"
                         x-transition:enter="ease-out duration-100"
@@ -897,7 +897,7 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
                     <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-team-title"
                         x-transition:enter="ease-out duration-100"
@@ -942,7 +942,7 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
                     <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-s3-storage-title"
                         x-transition:enter="ease-out duration-100"
@@ -987,7 +987,7 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
                     <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-private-key-title"
                         x-transition:enter="ease-out duration-100"
@@ -1032,7 +1032,7 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
                     <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-github-app-title"
                         x-transition:enter="ease-out duration-100"

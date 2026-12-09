@@ -16,9 +16,8 @@
                         Disable backup
                     </x-forms.button>
                 @endif
-                <x-forms.button type="button" wire:click="backupNow"
-                    :disabled="! str($status)->startsWith('running')"
-                    :tooltip="! str($status)->startsWith('running') ? 'The database must be running to start a backup.' : null">Back up now</x-forms.button>
+                <livewire:project.database.backup-now-button :backup="$backup"
+                    :key="'backup-now-'.$backup->uuid" />
             </div>
         </x-slot:actions>
 

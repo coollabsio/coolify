@@ -464,7 +464,8 @@
                 RETURN_DOM_FRAGMENT: false,
                 SANITIZE_DOM: true,
                 SANITIZE_NAMED_PROPS: true,
-                SAFE_FOR_TEMPLATES: true,
+                // Keeps template-like text, such as a Compose variable. Alpine and Livewire do not run text, and the lists above and the hook below remove every directive.
+                SAFE_FOR_TEMPLATES: false,
                 ALLOWED_URI_REGEXP: URL_RE
             };
 

@@ -422,7 +422,7 @@ test('a request that reaches the danger section after the backup schedule is del
     ])
         ->call('delete', 'password', ['delete_associated_backups_locally'])
         ->assertRedirect()
-        ->call('refreshStatus')
+        ->call('$refresh')
         ->assertOk();
 
     expect($backup->fresh())->toBeNull()

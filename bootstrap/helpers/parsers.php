@@ -92,39 +92,43 @@ function validateDockerComposeForInjection(string $composeYaml): void
         }
         validateComposeServiceName((string) $serviceName);
 
-        // Validate volumes in this service (both string and array formats)
-        if (isset($serviceConfig['volumes']) && is_array($serviceConfig['volumes'])) {
-            foreach ($serviceConfig['volumes'] as $volume) {
-                if (is_string($volume)) {
-                    // String format: "source:target" or "source:target:mode"
-                    validateVolumeStringForInjection($volume);
-                } elseif (is_array($volume)) {
-                    // Array format: {type: bind, source: ..., target: ...}
-                    if (isset($volume['source'])) {
-                        $source = $volume['source'];
-                        if (is_string($source)) {
-                            validateComposeArrayVolumeSource($source);
-                        }
-                    }
-                    if (isset($volume['target'])) {
-                        $target = $volume['target'];
-                        if (is_string($target)) {
-                            rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition (array syntax)');
-                            try {
-                                validateShellSafePath($target, 'volume target');
-                            } catch (Exception $e) {
-                                throw new Exception(
-                                    'Invalid Docker volume definition (array syntax): '.$e->getMessage().
-                                    ' Please use safe path names without shell metacharacters.',
-                                    0,
-                                    $e
-                                );
+        // Validate volumes in this service (both string and array formats). The error names the service, so the user can find the volume.
+        try {
+            if (isset($serviceConfig['volumes']) && is_array($serviceConfig['volumes'])) {
+                foreach ($serviceConfig['volumes'] as $volume) {
+                    if (is_string($volume)) {
+                        // String format: "source:target" or "source:target:mode"
+                        validateVolumeStringForInjection($volume);
+                    } elseif (is_array($volume)) {
+                        // Array format: {type: bind, source: ..., target: ...}
+                        if (isset($volume['source'])) {
+                            $source = $volume['source'];
+                            if (is_string($source)) {
+                                validateComposeArrayVolumeSource($source);
                             }
                         }
+                        if (isset($volume['target'])) {
+                            $target = $volume['target'];
+                            if (is_string($target)) {
+                                rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition (array syntax)');
+                                try {
+                                    validateShellSafePath($target, 'volume target');
+                                } catch (Exception $e) {
+                                    throw new Exception(
+                                        'Invalid Docker volume definition (array syntax): '.$e->getMessage().
+                                        ' Please use safe path names without shell metacharacters.',
+                                        0,
+                                        $e
+                                    );
+                                }
+                            }
+                        }
+                        validateComposeContentVolumeSource($volume);
                     }
-                    validateComposeContentVolumeSource($volume);
                 }
             }
+        } catch (Exception $e) {
+            throw new Exception("Service {$serviceName}: {$e->getMessage()}", 0, $e);
         }
 
         if (is_array($serviceConfig) && isset($serviceConfig['networks']) && is_array($serviceConfig['networks'])) {
