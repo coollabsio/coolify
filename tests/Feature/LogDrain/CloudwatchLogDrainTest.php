@@ -196,3 +196,13 @@ it('keeps the Fluent Bit drain running if CloudWatch is also enabled, matching t
 
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'log-drains/docker-compose.yml up -d'));
 });
+
+it('does not save an invalid field of a disabled log drain', function () {
+    Livewire::test(LogDrains::class, ['server_uuid' => $this->server->uuid])
+        ->set('logDrainCloudwatchStreamPrefix', 'docker/${HOME}')
+        ->call('submit')
+        ->assertHasErrors('logDrainCloudwatchStreamPrefix')
+        ->assertNotDispatched('success');
+
+    expect($this->server->settings->fresh()->logdrain_cloudwatch_stream_prefix)->toBeNull();
+});

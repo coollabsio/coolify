@@ -230,6 +230,9 @@ class LogDrains extends Component
                 throw $e;
             }
         }
+
+        // Every field is saved, also the fields of a disabled log drain, so each must be valid.
+        $this->validate();
     }
 
     public function instantSave()
