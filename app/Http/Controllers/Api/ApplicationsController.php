@@ -219,16 +219,27 @@ class ApplicationsController extends Controller
     /**
      * Container names honor custom_internal_name only with consistent container naming, so reject a name sent while the request turns it off.
      */
-    private function customInternalNameValidationResponse(array $settings): ?JsonResponse
+    private function customInternalNameValidationResponse(array $settings, Server $server, ?Application $application = null): ?JsonResponse
     {
-        if (! filled($settings['custom_internal_name'] ?? null) || ($settings['is_consistent_container_name_enabled'] ?? true)) {
+        $name = $settings['custom_internal_name'] ?? null;
+        if (! filled($name)) {
             return null;
         }
+        if (! ($settings['is_consistent_container_name_enabled'] ?? true)) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['custom_internal_name' => ['Set is_consistent_container_name_enabled to true to use custom_internal_name. Coolify ignores the custom internal name while consistent container naming is turned off.']],
+            ], 422);
+        }
+        // A deployment removes the container with this name, so it must be free on the server.
+        if (is_string($name) && $name !== $application?->settings->custom_internal_name && ApplicationSetting::isContainerNamePrefixInUse($name, $server, $application?->id)) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['custom_internal_name' => ['This custom container name is already in use by another application on this server.']],
+            ], 422);
+        }
 
-        return response()->json([
-            'message' => 'Validation failed.',
-            'errors' => ['custom_internal_name' => ['Set is_consistent_container_name_enabled to true to use custom_internal_name. Coolify ignores the custom internal name while consistent container naming is turned off.']],
-        ], 422);
+        return null;
     }
 
     private function sharedImageNameValidationResponse(Application $application): ?JsonResponse
@@ -1794,7 +1805,7 @@ class ApplicationsController extends Controller
         if ($prefixValidation = $this->containerNamePrefixValidationResponse($applicationSettings, $destination->server)) {
             return $prefixValidation;
         }
-        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings)) {
+        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings, $destination->server)) {
             return $internalNameValidation;
         }
         if ($type === 'public') {
@@ -3834,7 +3845,7 @@ class ApplicationsController extends Controller
         if ($requestedImage->isDirty(['docker_registry_image_name', 'build_pack']) && $imageNameValidation = $this->sharedImageNameValidationResponse($requestedImage)) {
             return $imageNameValidation;
         }
-        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings)) {
+        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings, $application->destination->server, $application)) {
             return $internalNameValidation;
         }
         $requestedBuildPack = $request->input('build_pack', $application->build_pack);

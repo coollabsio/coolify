@@ -11,6 +11,7 @@ use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\ApplicationSetting;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
@@ -618,6 +619,13 @@ function clone_application(Application $source, $destination, array $overrides =
         ])->fill([
             'application_id' => $newApplication->id,
         ]);
+        // A deployment removes the container with the custom name, so a clone keeps the names only where they are free.
+        foreach (['custom_internal_name', 'custom_container_name_prefix'] as $field) {
+            $value = $newApplicationSettings->{$field};
+            if (filled($value) && ApplicationSetting::isContainerNamePrefixInUse($value, $server, $newApplication->id)) {
+                $newApplicationSettings->{$field} = null;
+            }
+        }
         $newApplicationSettings->save();
         $newApplication->setRelation('settings', $newApplicationSettings->fresh());
     }
