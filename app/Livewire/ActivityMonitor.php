@@ -40,6 +40,10 @@ class ActivityMonitor extends Component
 
     public bool $fullHeight = false;
 
+    /**
+     * Set only on the server, after the policy check in hydrateActivity().
+     */
+    #[Locked]
     public $activity;
 
     public bool $showWaiting = true;

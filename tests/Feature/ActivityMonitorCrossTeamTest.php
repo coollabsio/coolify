@@ -154,6 +154,32 @@ test('activityId property is locked and cannot be set from client', function () 
         ->assertStatus(500);
 })->throws(CannotUpdateLockedPropertyException::class);
 
+test('activity property is locked, so a client update cannot reload the activity of an old snapshot', function () {
+    $server = Server::factory()->create(['team_id' => $this->team->id]);
+    $activity = Activity::create([
+        'log_name' => 'default',
+        'description' => 'test activity',
+        'properties' => ['team_id' => $this->team->id, 'server_uuid' => $server->uuid],
+    ]);
+
+    $this->actingAs($this->user);
+    session(['currentTeam' => ['id' => $this->team->id]]);
+
+    $component = Livewire::test(ActivityMonitor::class)
+        ->call('newMonitorActivity', $activity->id);
+
+    expect($component->get('activity')?->id)->toBe($activity->id);
+
+    // The user is removed from the team, but still has the snapshot that names the activity.
+    $this->team->members()->detach($this->user->id);
+    auth()->setUser($this->user->fresh());
+
+    $component->call('$refresh')->assertSet('activity', null);
+
+    // Without the lock, Livewire would load the activity from the snapshot again for this update.
+    $component->set('activity', null);
+})->throws(CannotUpdateLockedPropertyException::class);
+
 test('closing a process dialog clears the previous activity logs', function () {
     $server = Server::factory()->create(['team_id' => $this->team->id]);
     $activity = Activity::create([
