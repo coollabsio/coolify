@@ -358,6 +358,12 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
         'destination network with shell syntax' => [function (array &$bundle) {
             $bundle['destinations'][0]['network'] = 'coolify;id';
         }, 'destinations.0.network'],
+        'certificate that is a file path' => [function (array &$bundle) {
+            $bundle['ssl_certificates'] = [['ssl_certificate' => 'file:///var/www/html/.env', 'ssl_private_key' => 'key', 'common_name' => 'Coolify CA', 'is_ca_certificate' => true]];
+        }, 'ssl_certificates.0.ssl_certificate'],
+        'certificate key that is a file path' => [function (array &$bundle) {
+            $bundle['ssl_certificates'] = [['ssl_certificate' => 'cert', 'ssl_private_key' => 'file:///var/www/html/.env', 'common_name' => 'Coolify CA', 'is_ca_certificate' => true]];
+        }, 'ssl_certificates.0.ssl_private_key'],
         'too many warnings' => [function (array &$bundle) {
             $bundle['warnings'] = array_fill(0, 1001, 'x');
         }, 'A bundle can have at most 1000 warnings'],

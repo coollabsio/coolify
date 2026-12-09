@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Helpers\SslHelper;
 use RuntimeException;
 
 class TraefikAcmeService
@@ -163,7 +164,7 @@ class TraefikAcmeService
 
         // Traefik stores the PEM certificate chain as base64. OpenSSL reads the first certificate.
         $pem = base64_decode($encodedCertificate, true);
-        if ($pem === false) {
+        if ($pem === false || SslHelper::isFilePath($pem)) {
             return null;
         }
 

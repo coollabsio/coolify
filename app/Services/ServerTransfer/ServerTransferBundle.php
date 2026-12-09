@@ -211,6 +211,11 @@ class ServerTransferBundle
         }
 
         foreach (self::items(data_get($bundle, 'ssl_certificates')) as $i => $certificate) {
+            foreach (['ssl_certificate', 'ssl_private_key'] as $field) {
+                if (SslHelper::isFilePath($certificate[$field] ?? null)) {
+                    $errors[] = "The ssl_certificates.{$i}.{$field} must be PEM content, not a file path.";
+                }
+            }
             self::checkPath($errors, "ssl_certificates.{$i}.configuration_dir", $certificate['configuration_dir'] ?? null);
             self::checkPath($errors, "ssl_certificates.{$i}.mount_path", $certificate['mount_path'] ?? null);
             // Coolify makes the certificate again from these names, so they must be plain host names or IPs.

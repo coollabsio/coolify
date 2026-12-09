@@ -44,6 +44,15 @@ class SslHelper
         };
     }
 
+    /**
+     * PHP's OpenSSL functions open a certificate or key that starts with "file://" as a path on the
+     * disk of Coolify instead of parsing it. Refuse such a value from a user, a server, or a bundle.
+     */
+    public static function isFilePath(mixed $pem): bool
+    {
+        return is_string($pem) && str_starts_with($pem, 'file://');
+    }
+
     public static function generateSslCertificate(
         string $commonName,
         array $subjectAlternativeNames = [],
@@ -62,6 +71,10 @@ class SslHelper
         $countryName = self::DEFAULT_COUNTRY_NAME;
         $stateName = self::DEFAULT_STATE_NAME;
         $tempConfig = null;
+
+        if (self::isFilePath($caCert) || self::isFilePath($caKey)) {
+            throw new \RuntimeException('SSL Certificate generation failed: The CA certificate and the CA key must be PEM text, not a file path.');
+        }
 
         try {
             if (! self::isValidCommonName($commonName)) {
