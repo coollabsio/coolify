@@ -163,7 +163,7 @@ test('bz2, xz, and zip server backups are prepared in the helper image', functio
 
 test('uploaded backups use the same preparation as server backups', function (string $contents, bool $usesHelper) {
     Storage::fake();
-    Storage::put("upload/{$this->database->uuid}/restore", $contents);
+    Storage::put("upload/{$this->team->id}/{$this->database->uuid}/restore", $contents);
     Process::fake();
 
     $activity = app(StartDatabaseImport::class)->handle(
@@ -183,8 +183,8 @@ test('uploaded backups use the same preparation as server backups', function (st
 
 test('uploaded backups reach the server readable only by the ssh user', function () {
     Storage::fake();
-    Storage::put("upload/{$this->database->uuid}/restore", "SELECT 1;\n");
-    chmod(Storage::path("upload/{$this->database->uuid}/restore"), 0644);
+    Storage::put("upload/{$this->team->id}/{$this->database->uuid}/restore", "SELECT 1;\n");
+    chmod(Storage::path("upload/{$this->team->id}/{$this->database->uuid}/restore"), 0644);
     $modeAtCopy = null;
     Process::fake([
         '*scp *' => function ($process) use (&$modeAtCopy) {

@@ -450,7 +450,7 @@ class ImportForm extends Component
 
     private function stagedUploadPath(): string
     {
-        return "upload/{$this->resource->uuid}/restore";
+        return "upload/{$this->resourceTeamId()}/{$this->resource->uuid}/restore";
     }
 
     /**

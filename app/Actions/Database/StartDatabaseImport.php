@@ -151,7 +151,7 @@ class StartDatabaseImport
         if ($source->type === 'upload') {
             $staged = $source->uploadId
                 ? "upload/imports/{$teamId}/{$resource->uuid}/{$source->uploadId}/restore"
-                : "upload/{$resource->uuid}/restore";
+                : "upload/{$teamId}/{$resource->uuid}/restore";
             if (! Storage::exists($staged)) {
                 throw new DatabaseImportException('The completed upload was not found.');
             }

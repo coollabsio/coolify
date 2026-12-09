@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\StandaloneDocker;
+use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ServerTransfer\ServerTransferExporter;
@@ -375,6 +376,32 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
             ->assertStatus(422);
 
         expect($response->json('errors.bundle.0'))->toBe("The application UUID {$appUuid} cannot be used on this instance. Adopt mode needs the same UUID to keep the running containers. If you deleted the application on this instance, delete it permanently first.");
+    });
+
+    test('an application cannot take the uuid of a database of another team', function () {
+        $export = transferExportForApiTest($this->server);
+        $this->application->forceDelete();
+        $this->server->forceDelete();
+        $otherTeam = Team::factory()->create();
+        $otherServer = Server::factory()->create(['team_id' => $otherTeam->id, 'private_key_id' => PrivateKey::factory()->create(['team_id' => $otherTeam->id])->id]);
+        $database = StandalonePostgresql::create([
+            'name' => 'other-db',
+            'postgres_user' => 'postgres',
+            'postgres_password' => 'password',
+            'postgres_db' => 'other',
+            'image' => 'postgres:15',
+            'environment_id' => Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $otherTeam->id])->id])->id,
+            'destination_id' => StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail()->id,
+            'destination_type' => StandaloneDocker::class,
+        ]);
+        $export['projects'][0]['environments'][0]['applications'][0]['uuid'] = $database->uuid;
+
+        $response = $this->withHeaders(transferHeaders($this->importToken))
+            ->postJson('/api/v1/servers/import', ['bundle' => $export])
+            ->assertStatus(422);
+
+        expect($response->json('errors.bundle.0'))->toStartWith("The application UUID {$database->uuid} cannot be used on this instance.")
+            ->and(Application::withTrashed()->where('uuid', $database->uuid)->exists())->toBeFalse();
     });
 });
 
