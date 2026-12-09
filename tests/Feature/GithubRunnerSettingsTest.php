@@ -288,7 +288,7 @@ describe('runner settings page', function () {
         Livewire::actingAs($this->owner)
             ->test(GithubRunners::class, ['server_uuid' => $server->uuid])
             ->assertSee('This server is not enabled for builds')
-            ->assertDontSee('Recent runners')
+            ->assertDontSee('Runner history')
             ->set('githubAppId', $this->githubApp->id)
             ->call('toggleEnabled')
             ->assertDispatched('error');
@@ -318,7 +318,7 @@ describe('runner settings page', function () {
             ->assertDispatched('success')
             ->assertSee('Runners are disabled')
             ->assertDontSee('Parallel runners')
-            ->assertDontSee('Recent runners');
+            ->assertDontSee('Runner history');
 
         expect($config->fresh()->is_enabled)->toBeFalse()
             ->and($idle->fresh()->status)->toBe(GithubRunnerStatus::Cancelled)
@@ -352,7 +352,7 @@ describe('runner settings page', function () {
             ->assertSee('Runners are disabled')
             ->assertSee('Enable runners')
             ->assertDontSee('Parallel runners')
-            ->assertDontSee('Recent runners')
+            ->assertDontSee('Runner history')
             ->call('toggleEnabled')
             ->assertHasNoErrors()
             ->assertDispatched('success')
@@ -521,6 +521,79 @@ describe('runner executions list', function () {
             ->assertSee('acme/api')
             ->assertSee('acme/web')
             ->assertDontSee('acme/other');
+    });
+
+    it('pages through older runners', function () {
+        foreach (range(1, 30) as $index) {
+            GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 100 + $index, 'status' => GithubRunnerStatus::Completed, 'repository_full_name' => sprintf('acme/history-%02d', $index)]);
+        }
+
+        Livewire::actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server])
+            ->assertSee('acme/history-30')
+            ->assertSee('1–25 of 32')
+            ->assertDontSee('acme/api')
+            ->call('nextPage', GithubRunnerExecutions::PAGE_NAME)
+            ->assertSee('26–32 of 32')
+            ->assertSee('acme/api')
+            ->assertSee('acme/history-01')
+            ->assertDontSee('acme/history-30');
+    });
+
+    it('keeps the pages reachable with a page size below ten', function () {
+        $footerIsHidden = fn ($component): bool => (bool) preg_match('/<footer\s+hidden/', $component->html());
+
+        $component = Livewire::actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server]);
+        expect($footerIsHidden($component))->toBeTrue();
+
+        $component->set('perPage', 1)->assertSee('1–1 of 2');
+        expect($footerIsHidden($component))->toBeFalse();
+    });
+
+    it('filters runners by repository and status', function () {
+        GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 3, 'status' => GithubRunnerStatus::Failed, 'repository_full_name' => 'acme/broken']);
+        GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 4, 'status' => GithubRunnerStatus::TimedOut, 'repository_full_name' => 'acme/slow', 'workflow_name' => 'Nightly']);
+
+        Livewire::actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server])
+            ->set('search', 'ACME/API')
+            ->assertSee('acme/api')
+            ->assertDontSee('acme/web')
+            ->set('search', 'nightly')
+            ->assertSee('acme/slow')
+            ->assertDontSee('acme/api')
+            ->set('search', '')
+            ->set('status', 'failed')
+            ->assertSee('acme/broken')
+            ->assertSee('acme/slow')
+            ->assertDontSee('acme/api')
+            ->set('status', 'active')
+            ->assertSee('acme/api')
+            ->assertSee('acme/web')
+            ->assertDontSee('acme/broken')
+            ->set('status', 'unknown')
+            ->assertSet('status', 'all');
+    });
+
+    it('offers to reset filters that match no runner', function () {
+        Livewire::actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server])
+            ->set('search', 'nothing-matches')
+            ->assertSee('No matching runners')
+            ->assertDontSee('No runners yet')
+            ->call('resetFilters')
+            ->assertSet('search', '')
+            ->assertSee('acme/api');
+    });
+
+    it('shows an empty state without filters when the server has no runners', function () {
+        GithubRunnerExecution::query()->delete();
+
+        Livewire::actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server])
+            ->assertSee('No runners yet')
+            ->assertDontSee('Search repository or workflow');
     });
 
     it('cancels a running runner and queues its cleanup', function () {
