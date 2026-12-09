@@ -274,17 +274,18 @@ class StartDatabaseImport
 
     /**
      * Server backups can have any file name; the restore script checks the format.
+     * Paths must be valid UTF-8: escapeshellarg() drops invalid bytes, so the shell would get another path.
      */
     private function assertServerPath(?string $path): void
     {
-        if (! $path || ! str_starts_with($path, '/') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path)) {
+        if (! $path || ! mb_check_encoding($path, 'UTF-8') || ! str_starts_with($path, '/') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path)) {
             throw new DatabaseImportException('The server path is invalid.');
         }
     }
 
     private function assertS3Path(string $path): void
     {
-        if ($path === '' || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path) || ! DatabaseBackupFileValidator::hasAllowedExtension(basename($path))) {
+        if ($path === '' || ! mb_check_encoding($path, 'UTF-8') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path) || ! DatabaseBackupFileValidator::hasAllowedExtension(basename($path))) {
             throw new DatabaseImportException('The S3 path is invalid.');
         }
     }
