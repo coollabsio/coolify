@@ -606,6 +606,7 @@ class DeployController extends Controller
                 StartService::run($resource, pullLatestImages: true);
                 $message = "Service {$resource->name} started. It could take a while, be patient.";
                 auditLog('api.service.deployed', [
+                    'team_id' => $resource->team()?->id,
                     'service_uuid' => $resource->uuid,
                     'service_name' => $resource->name,
                 ]);
@@ -637,6 +638,7 @@ class DeployController extends Controller
 
                 $message = "Database {$resource->name} started.";
                 auditLog('api.database.started', [
+                    'team_id' => $resource->team()?->id,
                     'database_uuid' => $resource->uuid,
                     'database_name' => $resource->name,
                     'database_type' => $resource->getMorphClass(),
