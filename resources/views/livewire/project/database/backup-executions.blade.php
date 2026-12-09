@@ -132,7 +132,7 @@
                                                 :type="$replica->s3_storage_deleted || $replica->s3_uploaded === null
                                                     ? 'neutral'
                                                     : ($replica->s3_uploaded ? 'success' : 'error')"
-                                                :title="$replica->message" />
+                                                :title="$this->canReadOutput() ? $replica->message : null" />
                                         @endforeach
                                         @if ($s3Replicas->isEmpty() && data_get($execution, 's3_uploaded') !== null)
                                             <x-status-badge

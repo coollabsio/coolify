@@ -168,6 +168,14 @@ class ExecutionHistory extends Component
         $this->selectedExecution = null;
     }
 
+    /**
+     * Backup output can contain secrets, so only users who can read the secrets of the database may read it, as in the API.
+     */
+    public function canReadOutput(): bool
+    {
+        return auth()->user()?->can('viewSensitive', $this->database) ?? false;
+    }
+
     public function render(): View
     {
         $this->authorize('view', $this->database);
@@ -226,7 +234,9 @@ class ExecutionHistory extends Component
             'started_at' => $execution->created_at,
             'finished_at' => $execution->finished_at ?? $execution->updated_at,
             'size' => $execution->size,
-            'message' => $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->database)),
+            'message' => $this->canReadOutput()
+                ? $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->database))
+                : null,
             'filename' => $execution->filename,
             'local_storage_deleted' => (bool) $execution->local_storage_deleted,
             'has_live_s3_copies' => $execution->s3Replicas->contains(fn ($replica) => $replica->s3_uploaded === true && ! $replica->s3_storage_deleted),

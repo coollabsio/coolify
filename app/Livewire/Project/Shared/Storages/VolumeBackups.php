@@ -414,6 +414,14 @@ class VolumeBackups extends Component
         }
     }
 
+    /**
+     * Backup output can contain secrets, so only users who can read the secrets of the resource may read it.
+     */
+    public function canReadOutput(): bool
+    {
+        return $this->resource && (auth()->user()?->can('viewSensitive', $this->resource) ?? false);
+    }
+
     public function render()
     {
         $executions = $this->backup?->executions()->with('s3Replicas.s3')->paginate($this->perPage);

@@ -259,10 +259,24 @@ it('deletes the executions with their schedule and removes orphaned executions',
         ->and($this->execution->fresh())->toBeNull();
 });
 
-it('hides the database password in stored backup outputs for members', function () {
+it('hides stored backup outputs from read-only members', function () {
+    $failed = executionHistoryExecution($this->backup, 'failed', ['message' => 'pg_dump: connection to db failed']);
+    $failed->s3Replicas()->create(['s3_storage_id' => null, 's3_uploaded' => false, 'message' => 'upload to offsite bucket failed']);
+    $this->actingAs(executionHistoryMember($this->team));
+
+    $history = Livewire::test(ExecutionHistory::class, ['database' => $this->database])
+        ->call('openExecution', $failed->uuid)
+        ->assertSet('selectedExecution.uuid', $failed->uuid);
+    expect($history->html().json_encode($history->snapshot))->not->toContain('pg_dump: connection to');
+
+    Livewire::test(BackupExecutions::class, ['backup' => $this->backup])
+        ->assertDontSee('pg_dump: connection to')
+        ->assertDontSee('upload to offsite bucket failed');
+});
+
+it('shows stored backup outputs to admins with the database password hidden', function () {
     $this->database->update(['postgres_password' => 'stored-backup-db-password']);
     $failed = executionHistoryExecution($this->backup, 'failed', ['message' => 'pg_dump: connection to postgres://postgres:stored-backup-db-password@db failed']);
-    $this->actingAs(executionHistoryMember($this->team));
 
     Livewire::test(ExecutionHistory::class, ['database' => $this->database])
         ->call('openExecution', $failed->uuid)
