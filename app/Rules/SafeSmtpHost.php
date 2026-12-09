@@ -27,7 +27,7 @@ class SafeSmtpHost implements ValidationRule
         }
 
         $host = is_string($value) ? self::normalizeHost($value) : '';
-        if (! self::isValidHost($host)) {
+        if (! SafeWebhookUrl::isValidHost($host)) {
             $fail('The SMTP host must be a valid hostname or IP address.');
 
             return;
@@ -56,7 +56,7 @@ class SafeSmtpHost implements ValidationRule
     public static function connectionAddress(string $host): string
     {
         $host = self::normalizeHost($host);
-        if (! self::isValidHost($host)) {
+        if (! SafeWebhookUrl::isValidHost($host)) {
             throw new RuntimeException('The SMTP host is not a valid hostname or IP address.', self::HOST_NOT_ALLOWED);
         }
 
@@ -93,28 +93,5 @@ class SafeSmtpHost implements ValidationRule
         $host = strtolower($host);
 
         return str_ends_with($host, '.') ? substr($host, 0, -1) : $host;
-    }
-
-    /**
-     * An IP address, or a host name whose labels have letters, digits, hyphens, and
-     * underscores (Docker service names such as mail_server).
-     */
-    private static function isValidHost(string $host): bool
-    {
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return true;
-        }
-
-        if ($host === '' || strlen($host) > 253) {
-            return false;
-        }
-
-        foreach (explode('.', $host) as $label) {
-            if (preg_match('/\A[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\z/i', $label) !== 1) {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

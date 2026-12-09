@@ -332,6 +332,19 @@ it('rejects trailing-dot hostnames to avoid DNS pinning mismatch', function () {
         ->toThrow(RuntimeException::class, 'trailing dot');
 });
 
+it('refuses to pin URLs with URI template braces that the HTTP client would expand into another host or port', function (string $url) {
+    expect(fn () => SafeWebhookUrl::httpClientOptions($url, resolver: fn (string $host): array => ['93.184.216.34']))
+        ->toThrow(RuntimeException::class, 'Webhook URL is invalid.');
+
+    $validator = Validator::make(['url' => $url], ['url' => new SafeWebhookUrl(fn (string $host): array => ['93.184.216.34'])]);
+    expect($validator->fails())->toBeTrue("Expected the URL to be refused on save: {$url}");
+})->with([
+    'host moved into the userinfo' => 'https://public.example:1{/}@127.0.0.1:8443/internal/path#',
+    'port changed' => 'https://public.example:4{/}43',
+    'template in the path' => 'https://public.example/hooks/{id}',
+    'unbalanced brace' => 'https://public.example/hooks/}',
+]);
+
 it('rejects reserved IPv6 ranges by default', function (string $url) {
     $rule = new SafeWebhookUrl;
 
@@ -598,4 +611,15 @@ it('does not retry custom dns lookups over TCP for other UDP failures', function
             [DnsResolver::TYPE_A, 'udp'],
             [DnsResolver::TYPE_AAAA, 'udp'],
         ]);
+});
+
+it('refuses to pin URLs whose host is not a plain host name', function () {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => ['93.184.216.34']);
+
+    try {
+        expect(fn () => SafeWebhookUrl::pinnedAddress('ftps://x%2ey.example.com:2121/backups', ['ftps']))
+            ->toThrow(RuntimeException::class, 'Webhook URL host is invalid.');
+    } finally {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    }
 });

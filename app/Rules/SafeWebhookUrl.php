@@ -106,7 +106,8 @@ class SafeWebhookUrl implements ValidationRule
      */
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (! filter_var($value, FILTER_VALIDATE_URL)) {
+        // Braces are refused like in resolveUrlForRequest(): the HTTP client expands "{...}" as a URI template.
+        if (! filter_var($value, FILTER_VALIDATE_URL) || strpbrk($value, '{}') !== false) {
             $fail('The :attribute must be a valid URL.');
 
             return;
@@ -135,6 +136,12 @@ class SafeWebhookUrl implements ValidationRule
         $host = strtolower($host);
         $hostForIpCheck = $this->normalizeHostForIpCheck($host);
         $hostForDns = rtrim($hostForIpCheck, '.');
+
+        if (! self::isValidHost($hostForDns)) {
+            $fail('The :attribute must contain a valid host.');
+
+            return;
+        }
 
         if ($this->isBlockedHostname($hostForDns) && ! $this->isAllowedHostname($hostForDns)) {
             $this->logBlockedHost($attribute, $host);
@@ -393,7 +400,9 @@ class SafeWebhookUrl implements ValidationRule
     private static function resolveUrlForRequest(string $url, array $trustedInternalHosts = [], ?Closure $resolver = null, bool $allowPrivateNetworks = false, array $schemes = ['http', 'https']): array
     {
         $rule = new self(resolver: $resolver, trustedInternalHosts: $trustedInternalHosts, allowPrivateNetworks: $allowPrivateNetworks, schemes: $schemes);
-        if (! filter_var($url, FILTER_VALIDATE_URL)) {
+        // Laravel's HTTP client expands "{...}" as a URI template before it sends the request,
+        // so the host and port that are sent could differ from the ones checked and pinned here.
+        if (! filter_var($url, FILTER_VALIDATE_URL) || strpbrk($url, '{}') !== false) {
             throw new \RuntimeException('Webhook URL is invalid.');
         }
 
@@ -413,6 +422,9 @@ class SafeWebhookUrl implements ValidationRule
 
         $port = parse_url($url, PHP_URL_PORT) ?: self::DEFAULT_PORTS[$scheme];
         $hostForDns = rtrim($rule->normalizeHostForIpCheck(strtolower($host)), '.');
+        if (! self::isValidHost($hostForDns)) {
+            throw new \RuntimeException('Webhook URL host is invalid.');
+        }
 
         if (filter_var($hostForDns, FILTER_VALIDATE_IP)) {
             if (! $rule->isAllowedIp($hostForDns, $hostForDns)) {
@@ -438,6 +450,30 @@ class SafeWebhookUrl implements ValidationRule
         }
 
         return ['host' => $hostForDns, 'port' => $port, 'ips' => $resolvedIps];
+    }
+
+    /**
+     * An IP address, or a host name whose labels have letters, digits, hyphens, and
+     * underscores (Docker service names such as mail_server). Clients decode other
+     * characters, such as percent-encoded ones, into a host that was not checked.
+     */
+    public static function isValidHost(string $host): bool
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+
+        if ($host === '' || strlen($host) > 253) {
+            return false;
+        }
+
+        foreach (explode('.', $host) as $label) {
+            if (preg_match('/\A[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\z/i', $label) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function normalizeHostForIpCheck(string $host): string
