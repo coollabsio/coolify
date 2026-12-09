@@ -111,6 +111,7 @@ function repositoryScanMemberSetup(Team $team, User $user, callable $grants, boo
         'private_key_id' => PrivateKey::factory()->create(['team_id' => $team->id])->id,
         'id' => $localhost ? 0 : null,
     ], fn ($value) => $value !== null));
+    $server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->save();
     $destination = $server->standaloneDockers()->firstOrFail();
     $project = Project::factory()->create(['team_id' => $team->id]);
     $environment = Environment::factory()->create(['project_id' => $project->id]);
@@ -179,4 +180,15 @@ test('deploy key scans clone with the key, like a deployment', function () {
         ->toContain(base64_encode('test-key'))
         ->toContain('-i /root/.ssh/id_rsa_coolify_scan-test')
         ->toContain('git@github.com:test/private.git');
+});
+
+test('scan does not connect to a server that is not validated', function () {
+    [$environment, $destination] = repositoryScanMemberSetup($this->team, $this->user, fn () => [['scope' => 'team', 'levels' => ['root']]]);
+    $destination->server->settings->forceFill(['is_reachable' => false, 'is_usable' => false])->save();
+
+    startRepositoryScan($environment, $destination)
+        ->assertDispatched('error')
+        ->assertSet('detectionRan', false);
+
+    Process::assertNothingRan();
 });

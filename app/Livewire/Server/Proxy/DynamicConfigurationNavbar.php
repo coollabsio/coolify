@@ -24,6 +24,9 @@ class DynamicConfigurationNavbar extends Component
     {
         try {
             $this->authorize('update', $this->server);
+            if (! $this->server->isFunctional()) {
+                throw new \RuntimeException('The server is not validated or not reachable. Validate it first.');
+            }
             $proxy_path = $this->server->proxyPath();
             $proxy_type = $this->server->proxyType();
 

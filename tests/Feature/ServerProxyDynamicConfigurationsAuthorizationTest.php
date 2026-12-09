@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ProxyTypes;
+use App\Livewire\Server\Proxy\DynamicConfigurationNavbar;
 use App\Livewire\Server\Proxy\DynamicConfigurations;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
@@ -78,4 +79,17 @@ it('loads dynamic configuration contents for a team admin', function () {
 
     expect($component->get('contents')->get('zzfix-auth|yaml'))->toContain('zzfixsecrethash')
         ->and($component->html())->toContain('zzfixsecrethash');
+});
+
+it('does not connect to a server that is not validated', function () {
+    actingAsDynamicConfigurationsUser($this->team, 'owner');
+    $this->server->settings->forceFill(['is_reachable' => false, 'is_usable' => false])->save();
+
+    Livewire::withQueryParams(['server_uuid' => $this->server->uuid])
+        ->test(DynamicConfigurations::class)
+        ->call('initLoadDynamicConfigurations');
+    Livewire::test(DynamicConfigurationNavbar::class, ['server_id' => $this->server->id, 'fileName' => 'zzfix-auth.yaml', 'value' => '', 'newFile' => false])
+        ->call('delete', 'zzfix-auth|yaml');
+
+    Process::assertNothingRan();
 });
