@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Application;
+use App\Models\AuditEvent;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -791,4 +792,46 @@ test('rejects an invalid is_container_label_readonly_enabled value', function ()
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('is_container_label_readonly_enabled');
+});
+
+test('PATCH /api/v1/applications/{uuid} rejects null for a setting that must have a value and saves nothing', function (string $field) {
+    $this->withHeaders(applicationSettingsApiHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", [
+            'is_preview_deployments_enabled' => true,
+            'is_pr_deployments_public_enabled' => true,
+            $field => null,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors($field);
+
+    $settings = $this->application->settings->fresh();
+    expect($settings->is_preview_deployments_enabled)->toBeFalse()
+        ->and($settings->is_pr_deployments_public_enabled)->toBeFalse();
+})->with(['is_http_basic_auth_enabled', 'gpu_driver']);
+
+test('PATCH /api/v1/applications/{uuid} keeps no change and records no audit event when the save fails', function () {
+    Queue::fake();
+    $nameBefore = $this->application->name;
+    Application::saving(function (Application $application): void {
+        if ($application->isDirty('name')) {
+            throw new RuntimeException('The application save failed.');
+        }
+    });
+
+    $this->withHeaders(applicationSettingsApiHeaders($this->bearerToken))
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", [
+            'name' => 'renamed-application',
+            'is_preview_deployments_enabled' => true,
+            'is_pr_deployments_public_enabled' => true,
+            'instant_deploy' => true,
+        ])
+        ->assertServerError();
+
+    $settings = $this->application->settings->fresh();
+    expect($this->application->fresh()->name)->toBe($nameBefore)
+        ->and($settings->is_preview_deployments_enabled)->toBeFalse()
+        ->and($settings->is_pr_deployments_public_enabled)->toBeFalse()
+        ->and(AuditEvent::query()->where('event', 'api.application.updated')->exists())->toBeFalse()
+        ->and($this->application->deployment_queue()->exists())->toBeFalse();
+    Queue::assertNothingPushed();
 });

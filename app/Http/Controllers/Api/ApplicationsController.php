@@ -36,6 +36,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -3699,7 +3700,7 @@ class ApplicationsController extends Controller
             'docker_compose_domains.*.domain' => ValidationPatterns::applicationDomainRules(),
             'docker_compose_domains.*.redirect' => 'nullable|string|in:www,non-www,both',
             'custom_nginx_configuration' => 'string|nullable',
-            'is_http_basic_auth_enabled' => 'boolean|nullable',
+            'is_http_basic_auth_enabled' => 'boolean',
             'is_preview_deployments_enabled' => 'boolean|nullable',
             'http_basic_auth_username' => 'string',
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
@@ -4030,103 +4031,106 @@ class ApplicationsController extends Controller
         $isContainerLabelEscapeEnabled = $request->boolean('is_container_label_escape_enabled');
         $isPreserveRepositoryEnabled = $request->boolean('is_preserve_repository_enabled');
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
-        if (isset($useBuildServer)) {
-            $application->settings->is_build_server_enabled = $useBuildServer;
-            $application->settings->save();
-        }
-        if (isset($useBuildSecrets)) {
-            $application->settings->use_build_secrets = $useBuildSecrets;
-            $application->settings->save();
-        }
-
-        if (isset($isStatic)) {
-            $application->settings->is_static = $isStatic;
-            $application->settings->save();
-        }
-
-        if (isset($isSpa)) {
-            $application->settings->is_spa = $isSpa;
-            $application->settings->save();
-        }
-
-        if (isset($isAutoDeployEnabled)) {
-            $application->settings->is_auto_deploy_enabled = $isAutoDeployEnabled;
-            $application->settings->save();
-        }
-
-        if (isset($isForceHttpsEnabled)) {
-            $application->settings->is_force_https_enabled = $isForceHttpsEnabled;
-            $application->settings->save();
-        }
-
-        if (isset($isPreviewDeploymentsEnabled)) {
-            $application->settings->is_preview_deployments_enabled = $isPreviewDeploymentsEnabled;
-            $application->settings->save();
-        }
-
-        if (isset($connectToDockerNetwork)) {
-            $application->settings->connect_to_docker_network = $connectToDockerNetwork;
-            $application->settings->save();
-        }
-
-        if ($request->has('is_container_label_escape_enabled')) {
-            $application->settings->is_container_label_escape_enabled = $isContainerLabelEscapeEnabled;
-            $application->settings->save();
-        }
-        if ($request->has('is_preserve_repository_enabled')) {
-            $application->settings->is_preserve_repository_enabled = $isPreserveRepositoryEnabled;
-            $application->settings->save();
-        }
-        if ($request->has('include_source_commit_in_build')) {
-            $application->settings->include_source_commit_in_build = $includeSourceCommitInBuild;
-            $application->settings->save();
-        }
-        $this->applyApplicationSettings($application, $applicationSettings);
-        removeUnnecessaryFieldsFromRequest($request);
-
-        $data = $request->only($allowedFields);
-        if ($requestHasDomains && $server->isProxyShouldRun()) {
-            data_set($data, 'fqdn', $domains);
-        }
-
-        if ($dockerComposeDomainsJson->count() > 0) {
-            [$dockerComposeDomainsJson, $domainPortOverrides] = $this->normalizeDockerComposeDomainPorts(
-                $dockerComposeDomainsJson,
-                $application->domain_port_overrides,
-            );
-            data_set($data, 'docker_compose_domains', json_encode($dockerComposeDomainsJson));
-            data_set($data, 'domain_port_overrides', $domainPortOverrides);
-        }
-        $requestHasNoindexDomains = $request->has('noindex_domains');
-        data_forget($data, 'noindex_domains');
-        $application->fill($data);
-        if ($request->exists('git_https_password')) {
-            $application->git_https_password = $request->filled('git_https_password') ? $request->input('git_https_password') : null;
-            if (blank($application->git_https_password)) {
-                $application->git_https_username = null;
+        // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
+        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $giteaRepository, $requestHasHttpBasicAuth): void {
+            if (isset($useBuildServer)) {
+                $application->settings->is_build_server_enabled = $useBuildServer;
+                $application->settings->save();
             }
-        }
-        if ($newSource && ($application->source_id !== $newSource->id || $application->source_type !== $newSource->getMorphClass())) {
-            $application->source_id = $newSource->id;
-            $application->source_type = $newSource->getMorphClass();
-            // The next deployment fetches the repository ID from a GitHub App.
-            $application->repository_project_id = null;
-        }
-        if ($giteaRepository) {
-            $application->git_repository = $giteaRepository['repository'];
-            $application->repository_project_id = $giteaRepository['repository_project_id'];
-        }
-        if ($requestHasNoindexDomains) {
-            // Must run after fqdn is filled: flags are kept only for domains the app still has.
-            $application->setNoindexDomains($request->input('noindex_domains') ?? []);
-        }
-        if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty('ports_exposes')) && $server->isProxyShouldRun()) {
-            $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
-        }
-        $application->withoutAuditLogging(fn () => $application->save());
-        if ($application->wasChanged('dockerfile')) {
-            $application->parseHealthcheckFromDockerfile($application->dockerfile);
-        }
+            if (isset($useBuildSecrets)) {
+                $application->settings->use_build_secrets = $useBuildSecrets;
+                $application->settings->save();
+            }
+
+            if (isset($isStatic)) {
+                $application->settings->is_static = $isStatic;
+                $application->settings->save();
+            }
+
+            if (isset($isSpa)) {
+                $application->settings->is_spa = $isSpa;
+                $application->settings->save();
+            }
+
+            if (isset($isAutoDeployEnabled)) {
+                $application->settings->is_auto_deploy_enabled = $isAutoDeployEnabled;
+                $application->settings->save();
+            }
+
+            if (isset($isForceHttpsEnabled)) {
+                $application->settings->is_force_https_enabled = $isForceHttpsEnabled;
+                $application->settings->save();
+            }
+
+            if (isset($isPreviewDeploymentsEnabled)) {
+                $application->settings->is_preview_deployments_enabled = $isPreviewDeploymentsEnabled;
+                $application->settings->save();
+            }
+
+            if (isset($connectToDockerNetwork)) {
+                $application->settings->connect_to_docker_network = $connectToDockerNetwork;
+                $application->settings->save();
+            }
+
+            if ($request->has('is_container_label_escape_enabled')) {
+                $application->settings->is_container_label_escape_enabled = $isContainerLabelEscapeEnabled;
+                $application->settings->save();
+            }
+            if ($request->has('is_preserve_repository_enabled')) {
+                $application->settings->is_preserve_repository_enabled = $isPreserveRepositoryEnabled;
+                $application->settings->save();
+            }
+            if ($request->has('include_source_commit_in_build')) {
+                $application->settings->include_source_commit_in_build = $includeSourceCommitInBuild;
+                $application->settings->save();
+            }
+            $this->applyApplicationSettings($application, $applicationSettings);
+            removeUnnecessaryFieldsFromRequest($request);
+
+            $data = $request->only($allowedFields);
+            if ($requestHasDomains && $server->isProxyShouldRun()) {
+                data_set($data, 'fqdn', $domains);
+            }
+
+            if ($dockerComposeDomainsJson->count() > 0) {
+                [$dockerComposeDomainsJson, $domainPortOverrides] = $this->normalizeDockerComposeDomainPorts(
+                    $dockerComposeDomainsJson,
+                    $application->domain_port_overrides,
+                );
+                data_set($data, 'docker_compose_domains', json_encode($dockerComposeDomainsJson));
+                data_set($data, 'domain_port_overrides', $domainPortOverrides);
+            }
+            $requestHasNoindexDomains = $request->has('noindex_domains');
+            data_forget($data, 'noindex_domains');
+            $application->fill($data);
+            if ($request->exists('git_https_password')) {
+                $application->git_https_password = $request->filled('git_https_password') ? $request->input('git_https_password') : null;
+                if (blank($application->git_https_password)) {
+                    $application->git_https_username = null;
+                }
+            }
+            if ($newSource && ($application->source_id !== $newSource->id || $application->source_type !== $newSource->getMorphClass())) {
+                $application->source_id = $newSource->id;
+                $application->source_type = $newSource->getMorphClass();
+                // The next deployment fetches the repository ID from a GitHub App.
+                $application->repository_project_id = null;
+            }
+            if ($giteaRepository) {
+                $application->git_repository = $giteaRepository['repository'];
+                $application->repository_project_id = $giteaRepository['repository_project_id'];
+            }
+            if ($requestHasNoindexDomains) {
+                // Must run after fqdn is filled: flags are kept only for domains the app still has.
+                $application->setNoindexDomains($request->input('noindex_domains') ?? []);
+            }
+            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty('ports_exposes')) && $server->isProxyShouldRun()) {
+                $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
+            }
+            $application->withoutAuditLogging(fn () => $application->save());
+            if ($application->wasChanged('dockerfile')) {
+                $application->parseHealthcheckFromDockerfile($application->dockerfile);
+            }
+        });
         $dnsCleanup->queueReleaseOfRemovedHostnames($application, $previousDnsHostnames, (int) $teamId);
         app(ResourceDnsRecords::class)->queueAutomaticRecords($application, $previousDnsHostnames);
 
