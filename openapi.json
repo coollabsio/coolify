@@ -20118,7 +20118,7 @@
                     "Servers"
                 ],
                 "summary": "Update server proxy",
-                "description": "Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type needs a token with the `write` and `deploy` permissions.",
+                "description": "Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.",
                 "operationId": "update-server-proxy",
                 "parameters": [
                     {
@@ -20242,7 +20242,7 @@
                         "$ref": "#\/components\/responses\/400"
                     },
                     "403": {
-                        "description": "The token needs the deploy permission to change the proxy type."
+                        "description": "The token needs the deploy permission to change the proxy type or a setting that Coolify applies on the server."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"

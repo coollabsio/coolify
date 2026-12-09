@@ -123,7 +123,7 @@ class ServerProxyController extends Controller
 
     #[OA\Patch(
         summary: 'Update server proxy',
-        description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type needs a token with the `write` and `deploy` permissions.',
+        description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.',
         path: '/servers/{uuid}/proxy',
         operationId: 'update-server-proxy',
         security: [['bearerAuth' => []]],
@@ -165,7 +165,7 @@ class ServerProxyController extends Controller
             ),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 400, ref: '#/components/responses/400'),
-            new OA\Response(response: 403, description: 'The token needs the deploy permission to change the proxy type.'),
+            new OA\Response(response: 403, description: 'The token needs the deploy permission to change the proxy type or a setting that Coolify applies on the server.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
         ],
@@ -225,6 +225,12 @@ class ServerProxyController extends Controller
         $proxyTypeChanged = $request->has('proxy_type') && filled($request->proxy_type)
             && ! str($request->proxy_type)->lower()->exactly(str($server->proxyType())->lower());
         if ($proxyTypeChanged && ($response = $this->deployAbilityForbiddenResponse($request, 'Changing the proxy type starts the new proxy on the server, so it needs a token with the deploy permission.'))) {
+            return $response;
+        }
+
+        $appliesOnServer = $request->has('redirect_enabled') || $request->exists('redirect_url') || $request->exists('proxy_error_page')
+            || ($request->exists('traefik_certificate_resolver') && ($request->input('traefik_certificate_resolver') ?: null) !== $server->settings->traefik_certificate_resolver);
+        if ($appliesOnServer && ($response = $this->deployAbilityForbiddenResponse($request, 'Coolify applies the redirect, the error page, and the certificate resolver on the server at once, so they need a token with the deploy permission.'))) {
             return $response;
         }
 
