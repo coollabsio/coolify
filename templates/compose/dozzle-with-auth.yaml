@@ -13,20 +13,33 @@ services:
       - DOZZLE_AUTH_PROVIDER=simple
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - type: bind
-        source: ./data/users.yml
-        target: /data/users.yml
-        content: |
-          users:
-            # "admin" is the username
-            admin:
-              email: test@email.com
-              name: Admin
-              # A bcrypt hash of the password you want to use. Can be computed with "python3 -c 'import bcrypt;print(bcrypt.hashpw(b"your-password",bcrypt.gensalt(11)).decode())' ". Default password is "test".
-              password: $2a$11$viucCvFLlHWvBNOOI6uypuVU.D09UWb.zswRxEg0MkDPi1q/bKbdG
-
+      - dozzle-data:/data
+    depends_on:
+      dozzle-users:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/dozzle", "healthcheck"]
       interval: 3s
       timeout: 30s
       retries: 5
+
+  # Writes /data/users.yml on each start. Sign in with SERVICE_USER_DOZZLE and SERVICE_PASSWORD_DOZZLE.
+  dozzle-users:
+    image: httpd:2.4.66-alpine
+    environment:
+      - DOZZLE_USERNAME=${SERVICE_USER_DOZZLE}
+      - DOZZLE_PASSWORD=${SERVICE_PASSWORD_DOZZLE}
+    volumes:
+      - dozzle-data:/data
+    entrypoint:
+      - /bin/sh
+      - '-euc'
+      - |
+        if [ -z "$${DOZZLE_USERNAME}" ] || [ -z "$${DOZZLE_PASSWORD}" ]; then
+          echo "DOZZLE_USERNAME and DOZZLE_PASSWORD must be set" >&2
+          exit 1
+        fi
+        hash="$$(htpasswd -nbBC 11 user "$${DOZZLE_PASSWORD}" | cut -d ':' -f 2 | sed 's/^\$$2y/$$2a/')"
+        printf 'users:\n  "%s":\n    email: admin@example.com\n    name: Admin\n    password: "%s"\n' "$${DOZZLE_USERNAME}" "$${hash}" > /data/users.yml
+    restart: 'no'
+    exclude_from_hc: true
