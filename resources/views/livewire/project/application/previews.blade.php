@@ -43,12 +43,14 @@
                                             <h4 class="truncate text-sm font-semibold text-black dark:text-fg">
                                                 {{ data_get($pull_request, 'title') }}
                                             </h4>
-                                            <a target="_blank"
-                                                class="mt-1 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-coollabs dark:text-fg-dim dark:hover:text-brand-light"
-                                                href="{{ data_get($pull_request, 'html_url') }}">
-                                                Open on GitHub
-                                                <x-external-link />
-                                            </a>
+                                            @if (str(data_get($pull_request, 'html_url'))->startsWith(['https://', 'http://']))
+                                                <a target="_blank"
+                                                    class="mt-1 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-coollabs dark:text-fg-dim dark:hover:text-brand-light"
+                                                    href="{{ data_get($pull_request, 'html_url') }}">
+                                                    Open on GitHub
+                                                    <x-external-link />
+                                                </a>
+                                            @endif
                                         </div>
                                         <div class="flex shrink-0 items-center gap-2">
                                             <x-forms.button
