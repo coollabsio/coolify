@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -116,6 +117,7 @@ afterEach(function () {
 });
 
 it('validates cache against running version before fallback', function () {
+    Sleep::fake();
     updateCoolifyTestCreateRootServerAndSettings();
 
     // CDN fails
@@ -141,6 +143,7 @@ it('validates cache against running version before fallback', function () {
 });
 
 it('uses validated cache when CDN fails and cache is newer', function () {
+    Sleep::fake();
     updateCoolifyTestCreateRootServerAndSettings();
     Queue::fake();
     config(['constants.ssh.mux_enabled' => false]);
