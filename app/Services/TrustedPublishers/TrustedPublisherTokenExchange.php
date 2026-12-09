@@ -37,7 +37,7 @@ class TrustedPublisherTokenExchange
             throw new TrustedPublisherException('No trusted publisher matches this token.', 'unknown_issuer', $issuer);
         }
 
-        $verified = false;
+        $verifiedSubject = null;
         $error = null;
         foreach ($publishers->groupBy('audience') as $audience => $group) {
             try {
@@ -47,7 +47,7 @@ class TrustedPublisherTokenExchange
 
                 continue;
             }
-            $verified = true;
+            $verifiedSubject = $claims['sub'];
 
             $publisher = $group->first(fn (TrustedPublisher $publisher) => $publisher->matches($claims));
             if ($publisher !== null) {
@@ -57,8 +57,9 @@ class TrustedPublisherTokenExchange
             }
         }
 
-        throw $verified
-            ? new TrustedPublisherException('No trusted publisher matches this token.', 'no_matching_publisher', $issuer)
+        // The subject is verified, so the audit log can show it: users copy it into the publisher.
+        throw $verifiedSubject !== null
+            ? new TrustedPublisherException('No trusted publisher matches this token.', 'no_matching_publisher', $issuer, "Verified subject: {$verifiedSubject}")
             : new TrustedPublisherException('The ID token is not valid for a trusted publisher of this issuer.', 'invalid_token', $issuer, $error?->getMessage());
     }
 

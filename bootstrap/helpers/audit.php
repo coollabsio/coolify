@@ -156,6 +156,8 @@ if (! function_exists('shouldRecordAuditEvent')) {
                 Str::lower(trim((string) data_get($context, 'attempted_email'))),
                 $tokenId,
                 data_get($context, 'required_abilities'),
+                // A refused trusted publisher token: each different verified subject gets its own row.
+                data_get($context, 'detail'),
             ]));
 
             return Cache::add("audit-failure-dedup:{$fingerprint}", true, $window);

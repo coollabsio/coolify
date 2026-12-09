@@ -280,7 +280,7 @@
                                         @endif
                                     </div>
                                 </div>
-                                <x-modal-confirmation title="Delete trusted publisher?" buttonFullWidth
+                                <x-modal-confirmation title="Delete trusted publisher?" class="shrink-0"
                                     submitAction="deleteTrustedPublisher({{ $publisher->id }})" :actions="[
                                         'CI workflows cannot get new tokens from this publisher.',
                                         'Tokens that it issued stop working at once.',
@@ -339,8 +339,8 @@
                         <x-forms.input required id="publisherForm.audience" label="Audience"
                             helper="The aud claim. Request the ID token for this audience in the CI job." />
                         <x-forms.input required id="publisherForm.subject" label="Subject"
-                            placeholder="repo:my-org/my-app:ref:refs/heads/main"
-                            helper="The sub claim. * matches any text. On GitHub: repo:OWNER/REPO:ref:refs/heads/BRANCH or repo:OWNER/REPO:environment:NAME. On GitLab: project_path:GROUP/PROJECT:ref_type:branch:ref:BRANCH." />
+                            placeholder="repo:my-org@123/my-app@456:ref:refs/heads/main"
+                            helper="The sub claim. * matches any text. On GitHub, repositories created after 2026-07-15 use repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/BRANCH (or :environment:NAME); older repositories use repo:OWNER/REPO:ref:refs/heads/BRANCH. On GitLab: project_path:GROUP/PROJECT:ref_type:branch:ref:BRANCH. When a token is refused, the audit log shows its verified subject." />
                         <x-forms.textarea id="publisherForm.claims" label="Extra claims" rows="3"
                             placeholder="repository_id=123456789"
                             helper="Optional. One name=value per line. Each claim must match exactly. Add the numeric repository_id (GitHub) or project_id (GitLab): a deleted repository name can be taken by someone else." />

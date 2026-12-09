@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Security\ApiTokens;
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\PersonalAccessToken;
 use App\Models\Team;
@@ -112,6 +113,38 @@ test('a token that no publisher accepts gets no API token', function (Closure $i
     'no jti' => fn () => githubIdToken(['jti' => null]),
     'not a JWT' => fn () => 'not-a-jwt',
 ]);
+
+test('a publisher with the immutable GitHub subject format accepts a matching token', function () {
+    // Format of repositories created after 2026-07-15: https://docs.github.com/en/actions/reference/security/oidc
+    $this->publisher->update(['subject' => 'repo:acme@5845193/shop@123456:ref:refs/heads/main']);
+
+    $this->postJson('/api/v1/auth/oidc/token', [
+        'token' => githubIdToken(['sub' => 'repo:acme@5845193/shop@123456:ref:refs/heads/main']),
+    ])->assertOk();
+
+    expect(PersonalAccessToken::count())->toBe(1);
+});
+
+test('a valid token that no publisher matches records its verified subject in the audit log', function () {
+    $this->postJson('/api/v1/auth/oidc/token', [
+        'token' => githubIdToken(['sub' => 'repo:acme@5845193/shop@123456:ref:refs/heads/main']),
+    ])->assertUnauthorized();
+
+    $event = AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->sole();
+    expect($event->metadata['reason'])->toBe('no_matching_publisher')
+        ->and($event->metadata['detail'])->toBe('Verified subject: repo:acme@5845193/shop@123456:ref:refs/heads/main');
+});
+
+test('refusals with different verified subjects each get an audit row within the deduplication window', function () {
+    foreach (['repo:acme/blog:ref:refs/heads/main', 'repo:acme/blog:ref:refs/heads/main', 'repo:acme/docs:ref:refs/heads/main'] as $subject) {
+        $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['sub' => $subject])])->assertUnauthorized();
+    }
+
+    expect(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->pluck('metadata')->pluck('detail')->all())->toBe([
+        'Verified subject: repo:acme/blog:ref:refs/heads/main',
+        'Verified subject: repo:acme/docs:ref:refs/heads/main',
+    ]);
+});
 
 test('an unknown issuer is never fetched', function () {
     $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => 'https://attacker.example.com'])])
