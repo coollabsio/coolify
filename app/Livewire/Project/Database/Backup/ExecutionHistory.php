@@ -84,9 +84,14 @@ class ExecutionHistory extends Component
         $this->executionModalOpen = true;
     }
 
-    public function downloadExecution(string $executionUuid): void
+    protected function authorizeBackupDownload(): void
     {
         $this->authorize('manageBackups', $this->database);
+    }
+
+    public function downloadExecution(string $executionUuid): void
+    {
+        $this->authorizeBackupDownload();
         $execution = $this->executionQuery()->where('uuid', $executionUuid)->first();
         abort_unless($execution, 404);
 

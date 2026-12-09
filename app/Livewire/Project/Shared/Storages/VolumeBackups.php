@@ -345,9 +345,14 @@ class VolumeBackups extends Component
         $this->dispatch('success', 'Backup recovery queued.');
     }
 
-    public function downloadBackup(int $executionId): void
+    protected function authorizeBackupDownload(): void
     {
         $this->authorize('update', $this->resource);
+    }
+
+    public function downloadBackup(int $executionId): void
+    {
+        $this->authorizeBackupDownload();
 
         $execution = $this->backup?->executions()->whereKey($executionId)->first();
         if (! $execution) {

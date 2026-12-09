@@ -8,6 +8,7 @@ use App\Services\FileDownloadStorageService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 
 /**
  * Backup downloads through the instance download S3 storage: the server
@@ -23,7 +24,15 @@ trait PreparesBackupDownloads
     private const MAX_PENDING_S3_DOWNLOADS = 3;
 
     /** @var array<int, string> */
+    #[Locked]
     public array $pendingDownloads = [];
+
+    /**
+     * Throw unless the user may download the backups of the component's
+     * resource. The download action calls this first, and checkDownloads()
+     * calls it again before it opens a link that was prepared earlier.
+     */
+    abstract protected function authorizeBackupDownload(): void;
 
     /**
      * Authorize the user and load the backup from a record scoped to the
@@ -58,6 +67,7 @@ trait PreparesBackupDownloads
      */
     public function checkDownloads(): void
     {
+        $this->authorizeBackupDownload();
         foreach ($this->pendingDownloads as $index => $downloadId) {
             $result = Cache::get(PrepareFileDownloadJob::cacheKey($downloadId));
             if (! is_array($result) || ($result['user_id'] ?? null) !== auth()->id()) {

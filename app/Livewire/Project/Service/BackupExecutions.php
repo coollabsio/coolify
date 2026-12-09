@@ -89,9 +89,14 @@ class BackupExecutions extends Component
         $this->executionModalOpen = true;
     }
 
-    public function downloadExecution(string $executionUuid): void
+    protected function authorizeBackupDownload(): void
     {
         $this->authorize('update', $this->service);
+    }
+
+    public function downloadExecution(string $executionUuid): void
+    {
+        $this->authorizeBackupDownload();
         $row = $this->executionQuery($executionUuid)->first();
         abort_unless($row, 404);
 

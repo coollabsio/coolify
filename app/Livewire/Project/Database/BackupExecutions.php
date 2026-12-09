@@ -134,10 +134,15 @@ class BackupExecutions extends Component
         return true;
     }
 
+    protected function authorizeBackupDownload(): void
+    {
+        $this->authorize('manageBackups', $this->database);
+    }
+
     public function download_file($executionId): void
     {
         try {
-            $this->authorize('manageBackups', $this->database);
+            $this->authorizeBackupDownload();
             $execution = $this->backup->executions()->whereKey($executionId)->first();
             if (! $execution) {
                 $this->dispatch('error', 'Backup execution not found.');
