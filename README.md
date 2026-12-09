@@ -240,6 +240,7 @@ Thank you for your support!
 <a href="https://github.com/pckt-sh"><img width="60px" alt="pckt.sh" src="https://github.com/pckt-sh.png"/></a>
 <a href="https://www.blogseo.io"><img width="60px" alt="BlogSEO" src="https://cdn.coollabs.io/sponsors/blogseo.png"/></a>
 <a href="https://www.innovapps.de"><img width="60px" alt="Innovapps" src="https://github.com/Innovapps-de.png"/></a>
+<a href="https://hetscale.com/go/coolify?utm_source=coolify.io&utm_medium=sponsor"><img width="60px" alt="Hetscale" src="https://cdn.coollabs.io/sponsors/hetscale.svg"/></a>
 
 ...and many more at [GitHub Sponsors](https://github.com/sponsors/coollabsio)
 
