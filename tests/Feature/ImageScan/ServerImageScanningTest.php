@@ -402,7 +402,28 @@ describe('prepare image scanner job', function () {
         $lock->release();
 
         Process::assertNothingRan();
-        expect(Cache::get(PrepareImageScannerJob::stateCacheKey($this->server)))->toBe('pulling');
+        expect(Cache::has(PrepareImageScannerJob::stateCacheKey($this->server)))->toBeFalse();
+        Event::assertNotDispatched(ImageScanUpdated::class);
+    });
+
+    it('tells that a scan kept the server busy when the last attempt cannot get the scan lock', function () {
+        fakeScannerPreparation();
+        Cache::put(PrepareImageScannerJob::stateCacheKey($this->server), 'pulling');
+        $lock = ScanImage::serverLock($this->server);
+        $lock->get();
+
+        $job = new PrepareImageScannerJob($this->server);
+        $queueJob = Mockery::mock(Job::class);
+        $queueJob->shouldReceive('attempts')->andReturn($job->tries);
+        $queueJob->shouldNotReceive('release');
+        $job->setJob($queueJob);
+        $job->handle();
+        $lock->release();
+
+        Process::assertNothingRan();
+        expect(Cache::get(PrepareImageScannerJob::stateCacheKey($this->server)))->toBe('failed')
+            ->and(Cache::get(PrepareImageScannerJob::failedStepCacheKey($this->server)))->toBe('busy');
+        imageScanningPage()->assertSee('A scan used the server the whole time.')->assertDontSee('could not pull');
     });
 
     it('is unique per server', function () {
