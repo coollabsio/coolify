@@ -6002,6 +6002,11 @@ paths:
                 is_git_shallow_clone_enabled:
                   description: 'Fetch only the commit (--depth=1), not the history. Only for a Git application. Default: true.'
                   type: boolean
+                replicas:
+                  description: 'One replica on each server (decision 0042). A new replica goes to the least loaded allowed server and deploys the current version. A removed replica drains first. Only for an application without volumes and published ports. Needs the deploy ability.'
+                  type: integer
+                  maximum: 50
+                  minimum: 1
                 is_failover_enabled:
                   description: 'Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.'
                   type: boolean
@@ -26454,6 +26459,9 @@ components:
         is_failover_enabled:
           description: 'Automatic failover (decision 0039). A service of a stack uses the value of its stack.'
           type: boolean
+        replicas:
+          description: 'The number of replicas, one on each server (decision 0042).'
+          type: integer
         preview_deployments_enabled:
           type: boolean
         stack_uuid:

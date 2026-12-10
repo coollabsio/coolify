@@ -38,6 +38,10 @@ class PublishNodeWorkloadPort
         Gate::forUser($user)->authorize('update', $workload);
         $cluster = $workload->cluster()
             ?? throw ValidationException::withMessages(['container_port' => 'Place the application on a server of a cluster first.']);
+        if ($workload->nodes()->count() > 1 || $workload->replicas > 1) {
+            // A published port forwards to one container (decision 0042).
+            throw ValidationException::withMessages(['container_port' => 'An application with more than 1 replica cannot publish a port. Set the replicas to 1 first.']);
+        }
         $spec = self::validated($port);
         self::ensureMayOpenOnCluster($cluster, $user);
 

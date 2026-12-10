@@ -20,6 +20,7 @@ use App\Actions\Node\RemoveNodePublishedPort;
 use App\Actions\Node\RemoveNodeVolume;
 use App\Actions\Node\RollbackNodeWorkload;
 use App\Actions\Node\RunNodeDeploymentCommand;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadDomains;
 use App\Actions\Node\UpdateNodeWorkloadResources;
@@ -131,6 +132,9 @@ class Show extends Component
     public bool $isAutoDeployEnabled = true;
 
     public bool $isFailoverEnabled = true;
+
+    /** One replica on each server (decision 0042). */
+    public int $replicas = 1;
 
     public bool $isOutboundEnabled = true;
 
@@ -394,6 +398,25 @@ class Show extends Component
         } catch (Throwable $exception) {
             handleError($exception, $this);
         } finally {
+            $this->loadConfiguration();
+        }
+    }
+
+    /** Adds or removes replicas (decision 0042). A new replica deploys the current revision. */
+    public function saveReplicas(): void
+    {
+        try {
+            $this->authorize('update', $this->workload);
+            $this->authorize('deploy', $this->workload);
+            $this->validate(['replicas' => ['required', 'integer', 'min:1', 'max:'.ScaleNodeWorkload::MAX_REPLICAS]]);
+            ScaleNodeWorkload::run($this->workload, $this->replicas, auth()->user());
+            $this->dispatch('success', 'Replicas saved.');
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        } finally {
+            $this->workload->refresh();
             $this->loadConfiguration();
         }
     }
@@ -1928,6 +1951,7 @@ class Show extends Component
         $this->publishDirectory = (string) $this->workload->publish_directory;
         $this->isAutoDeployEnabled = (bool) $this->workload->is_auto_deploy_enabled;
         $this->isFailoverEnabled = $this->workload->is_failover_enabled !== false;
+        $this->replicas = max(1, (int) $this->workload->replicas);
         $this->isOutboundEnabled = $this->workload->is_outbound_enabled !== false;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;

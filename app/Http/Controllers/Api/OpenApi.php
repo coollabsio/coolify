@@ -312,6 +312,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean'),
                 new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean'),
                 new OA\Property(property: 'is_failover_enabled', type: 'boolean', description: 'Automatic failover (decision 0039). A service of a stack uses the value of its stack.'),
+                new OA\Property(property: 'replicas', type: 'integer', description: 'The number of replicas, one on each server (decision 0042).'),
                 new OA\Property(property: 'preview_deployments_enabled', type: 'boolean'),
                 new OA\Property(property: 'stack_uuid', type: 'string', nullable: true),
                 new OA\Property(property: 'stack_service', type: 'string', nullable: true),

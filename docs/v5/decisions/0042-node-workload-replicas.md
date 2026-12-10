@@ -1,6 +1,6 @@
 # Decision 0042: Run more than one replica of a workload
 
-**Status: Accepted, not built**
+**Status: Accepted, built for cluster applications (2026-12-10)**
 
 **Date: 2026-12-07**
 
@@ -67,3 +67,33 @@ Most parts for replicas exist:
 - Published ports with more than one replica.
 - Autoscaling.
 - Shared or replicated volumes (roadmap P5).
+
+## Implementation (2026-12-10)
+
+| # | Work | State |
+| --- | --- | --- |
+| 1 | Migration `2026_12_10_160525_add_replicas_to_node_workloads_table`: `node_workloads.replicas`, default 1 | Done |
+| 2 | `NodeWorkload::replicasBlockedReason()`: a database, a preview, a stack service, an application with a volume, or with a published port keeps 1 replica. Adding a volume or a published port to an application with more than 1 replica is refused. | Done |
+| 3 | **Replicas** on the **Servers** page of a cluster application, and `replicas` in `PATCH /api/v1/cluster-applications/{uuid}` and in the response. A change needs `update` and `deploy`. | Done |
+| 4 | Scale (`ScaleNodeWorkload`): a new replica goes to `placementNode()` (least loaded allowed Node, access grants of the user) without the Nodes that run one, and deploys the deployed revision. `DispatchWorkloadDeployment::prepare()` assigns its address and waits for the network revision. A removed replica (offline Nodes first, then the newest) is removed by `RemoveNodeWorkloadReplicaJob`: `remove` with the drain, then the detach, the set sync, and a network revision. More than 1 replica needs `workload.reconcile.v1` and `workload.rolling_deploy.v1` on each Node, so the reconciler of the command path never rolls a stopped rollout forward. | Done |
+| 5 | Rolling deploy (`RollOutNodeWorkload`): a deploy, a build, a rollback, and the deploy API create the deployment of the first Node only, with the other Nodes in `request.rollout_node_ids`. `TransitionOperation` starts the next Node when it succeeded. Any other end stops the rollout: the error ends with "The deploy stopped here. The replicas on *Nodes* keep the previous version." A newer queued deploy replaces the rest of a rollout. All deployments have one notification group: one notification, and the pre- and post-deployment commands run one time. | Done |
+| 6 | Failover: `FailOverNode::target()` leaves out every Node that runs the workload. When no Node is free, the failover notification says "It runs with *n* of *m* replicas until a server is free." | Done |
+| 7 | Ingress: Caddy used the `first` policy with the local endpoints first, so each ingress Node sent all requests to its local replica. Sentinel `c408409` (Rust and Go) uses `round_robin`. | Committed in Sentinel, not released |
+| 8 | Logs, terminal, scheduled tasks | Nothing to do: logs show one block per server, the terminal lists the containers of every server, and a scheduled task runs in the first running container |
+| 9 | Server transfer | Nothing to do: Node models are not transferred |
+
+Checked on dev cluster 1 (Nodes `node-1` and `node-2`, Sentinel 1.1.11) with a `traefik/whoami` application:
+
+- Scale 1 to 2: the new replica deployed on the other Node, and each ingress Node served its local replica.
+- Redeploy with 2 replicas: Node 1, then Node 2 after Node 1 succeeded; one notification. 334 requests through both ingress Nodes during the deploy, all 200.
+- A deploy of a tag that does not exist: it failed on Node 1, Node 2 got no deployment and kept serving, and the error named Node 2. 308 requests, all 200.
+- Scale 2 to 1 (also through the API): the replica on Node 2 drained and was removed. Ingress on Node 2 sent requests to Node 1 two seconds later. 506 requests, all 200.
+- A request for 3 replicas on 2 Nodes is refused, and nothing changes.
+- The failover target with both Nodes in use: no target (before, it chose the other Node, which already ran the workload).
+
+Not checked live: a failover that starts a replica on a free Node (needs a third Node and a power-off), the round-robin ingress (needs a Sentinel build on the Nodes), the refusal for a database and a stack service (the dev instance has none).
+
+Not built:
+
+- `deploy.replicas` of a stack service. A stack service keeps 1 replica.
+- The selection of the Nodes by the user. Coolify adds the least loaded allowed Nodes, and **Move** changes the Node of a replica.

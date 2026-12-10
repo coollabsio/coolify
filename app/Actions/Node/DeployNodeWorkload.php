@@ -3,7 +3,6 @@
 namespace App\Actions\Node;
 
 use App\Actions\Node\Build\StartNodeBuild;
-use App\Jobs\DeployNodeWorkloadJob;
 use App\Models\NodeBuild;
 use App\Models\NodeOperation;
 use App\Models\NodeWorkload;
@@ -13,7 +12,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 use RuntimeException;
 
 /**
- * Deploys the latest configuration of a cluster application on every server of it, like the
+ * Deploys the latest configuration of a cluster application on every server of it, one replica
+ * at a time (RollOutNodeWorkload), like the
  * Deploy button of the v4 application heading. A Git application deploys through a build: its
  * job publishes the revision and deploys it. The caller authorizes `deploy` on the workload.
  */
@@ -35,25 +35,9 @@ class DeployNodeWorkload
             return ['operation' => null, 'build' => StartNodeBuild::run($workload, $user), 'queued' => false];
         }
         $revision = PrepareNodeWorkloadRevision::run($workload);
-        $operation = null;
-        $queued = false;
-        $notificationGroup = (string) Str::uuid();
-        $nodes = $workload->nodes()->orderBy('nodes.id')->get();
-        try {
-            foreach ($nodes as $node) {
-                $deployment = CreateDeploymentOperation::run($node, $revision, $user, 'newer', notificationGroup: $notificationGroup, notificationGroupSize: $nodes->count());
-                $queued = $queued || $deployment['queued'];
-                if ($deployment['created']) {
-                    DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
-                    $operation ??= $deployment['operation'];
-                } elseif (in_array($deployment['operation']->command_type, NodeOperation::DEPLOYMENT_COMMAND_TYPES, true)) {
-                    $operation ??= $deployment['operation'];
-                }
-            }
-        } finally {
-            NotifyNodeDeployment::finishGroup($notificationGroup);
-        }
+        // One replica at a time (decision 0042).
+        $rollout = RollOutNodeWorkload::run($revision, RollOutNodeWorkload::nodeIds($workload->id), $user, 'newer', (string) Str::uuid());
 
-        return ['operation' => $operation, 'build' => null, 'queued' => $queued];
+        return ['operation' => $rollout['operation'] ?? $rollout['active'], 'build' => null, 'queued' => $rollout['queued']];
     }
 }

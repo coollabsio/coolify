@@ -5,16 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Actions\Application\CleanupCancelledDeployment;
 use App\Actions\Database\StartDatabase;
 use App\Actions\Node\Build\StartNodeBuild;
-use App\Actions\Node\CreateDeploymentOperation;
 use App\Actions\Node\DeployNodePreview;
 use App\Actions\Node\DeployNodeStack;
-use App\Actions\Node\NotifyNodeDeployment;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
+use App\Actions\Node\RollOutNodeWorkload;
 use App\Actions\Service\StartService;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\CancelPreviousDeployments;
 use App\Http\Controllers\Controller;
-use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -748,21 +746,10 @@ class DeployController extends Controller
                 $operationUuid = $build->uuid;
             } else {
                 $revision = PrepareNodeWorkloadRevision::run($workload);
-                $operationUuid = null;
-                $queued = false;
-                $notificationGroup = (string) Str::uuid();
-                try {
-                    foreach ($nodes as $node) {
-                        $deployment = CreateDeploymentOperation::run($node, $revision, auth()->user(), 'newer', notificationGroup: $notificationGroup, notificationGroupSize: $nodes->count());
-                        $queued = $queued || $deployment['queued'];
-                        if ($deployment['created']) {
-                            DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
-                            $operationUuid ??= $deployment['operation']->uuid;
-                        }
-                    }
-                } finally {
-                    NotifyNodeDeployment::finishGroup($notificationGroup);
-                }
+                // One replica at a time (decision 0042).
+                $rollout = RollOutNodeWorkload::run($revision, $nodes->modelKeys(), auth()->user(), 'newer', (string) Str::uuid());
+                $operationUuid = $rollout['operation']?->uuid;
+                $queued = $rollout['queued'];
                 if ($operationUuid === null) {
                     return ['message' => $queued ? "Application {$workload->name} deployment queued. It starts after the running operation." : 'This application already has an active operation.', 'deployment_uuid' => null];
                 }

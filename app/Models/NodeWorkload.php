@@ -72,6 +72,7 @@ class NodeWorkload extends BaseModel
         'is_git_lfs_enabled' => true,
         'is_git_shallow_clone_enabled' => true,
         'is_failover_enabled' => true,
+        'replicas' => 1,
     ];
 
     /** The container runtime options and the deploy commands (decision 0032). A preview copies them from its parent. */
@@ -150,6 +151,7 @@ class NodeWorkload extends BaseModel
             'enable_ssl' => 'boolean',
             'is_failover_enabled' => 'boolean',
             'is_outbound_enabled' => 'boolean',
+            'replicas' => 'integer',
         ];
     }
 
@@ -1083,6 +1085,22 @@ class NodeWorkload extends BaseModel
     public function allVolumes(): Collection
     {
         return $this->volumes()->get()->concat($this->stackVolumes()->get())->unique('id')->values();
+    }
+
+    /**
+     * Why this workload keeps one replica (decision 0042), or null when it can have more. Each
+     * volume is on one Node (decision 0007), and a published port forwards to one container.
+     */
+    public function replicasBlockedReason(): ?string
+    {
+        return match (true) {
+            $this->isDatabase() => 'A database keeps 1 replica, because its data is on one server.',
+            $this->isPreview() => 'A preview keeps 1 replica.',
+            $this->node_stack_id !== null => 'A stack service keeps 1 replica.',
+            $this->allVolumes()->isNotEmpty() => 'An application with a volume keeps 1 replica, because each volume is on one server.',
+            $this->publishedPorts()->exists() => 'An application with a published port keeps 1 replica.',
+            default => null,
+        };
     }
 
     /** Whether a volume that this workload owns or mounts has data on a Node. */

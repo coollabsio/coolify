@@ -26,10 +26,11 @@ class CreateDeploymentOperation
      * @param  'missing'|'newer'  $pullPolicy  Use `newer` for user redeploys so mutable tags get the latest image.
      * @param  string|null  $notificationGroup  The same value for the deployment on each server of one deploy, which then sends one deploy notification (NotifyNodeDeployment). Null sends none.
      * @param  int  $notificationGroupSize  The number of servers of the deploy. The caller calls NotifyNodeDeployment::finishGroup() after the last server.
+     * @param  list<int>  $rolloutNodeIds  The Nodes of the other replicas that deploy after this one, in order (decision 0042, RollOutNodeWorkload).
      * @return array{operation: NodeOperation, created: bool, queued: bool} `queued` when another revision was requested while an
      *                                                                      operation is active: the returned one, after which DeployPendingRevision deploys it.
      */
-    public function handle(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy = null, string $pullPolicy = 'missing', bool $partOfMove = false, ?string $notificationGroup = null, int $notificationGroupSize = 1): array
+    public function handle(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy = null, string $pullPolicy = 'missing', bool $partOfMove = false, ?string $notificationGroup = null, int $notificationGroupSize = 1, array $rolloutNodeIds = []): array
     {
         $node->ensureCapability('workload.deploy.v1');
         if (! in_array($pullPolicy, ['missing', 'newer'], true)) {
@@ -45,7 +46,7 @@ class CreateDeploymentOperation
             $pullPolicy = 'missing';
         }
 
-        $deployment = DB::transaction(function () use ($node, $revision, $requestedBy, $pullPolicy, $partOfMove, $notificationGroup, $notificationGroupSize): array {
+        $deployment = DB::transaction(function () use ($node, $revision, $requestedBy, $pullPolicy, $partOfMove, $notificationGroup, $notificationGroupSize, $rolloutNodeIds): array {
             $workload = NodeWorkload::query()
                 ->whereKey($revision->node_workload_id)
                 ->where('team_id', $node->team_id)
@@ -132,7 +133,17 @@ class CreateDeploymentOperation
             if ($active !== null) {
                 // Only the newest request waits. The first request of the same revision keeps its user and pull policy.
                 if (data_get($active->pending_deployment, 'revision_id') !== $revision->id) {
-                    $active->update(['pending_deployment' => ['revision_id' => $revision->id, 'pull_policy' => $pullPolicy, 'requested_by' => $requestedBy?->id]]);
+                    $active->update(['pending_deployment' => [
+                        'revision_id' => $revision->id,
+                        'pull_policy' => $pullPolicy,
+                        'requested_by' => $requestedBy?->id,
+                        // The rollout goes on from this server when the queued deploy succeeds.
+                        ...($rolloutNodeIds === [] ? [] : [
+                            'rollout_node_ids' => array_values($rolloutNodeIds),
+                            'notification_group' => $notificationGroup,
+                            'notification_group_size' => max(1, $notificationGroupSize),
+                        ]),
+                    ]]);
                 }
 
                 return ['operation' => $active, 'created' => false, 'queued' => true];
@@ -148,7 +159,13 @@ class CreateDeploymentOperation
                 $workload,
                 $revision,
                 // A move shows its own row in the deployment history; its deploy is part of it.
-                ['revision_uuid' => $revision->uuid, 'configuration_hash' => $revision->configuration_hash, 'pull_policy' => $pullPolicy, ...($partOfMove ? ['part_of_move' => true] : [])],
+                [
+                    'revision_uuid' => $revision->uuid,
+                    'configuration_hash' => $revision->configuration_hash,
+                    'pull_policy' => $pullPolicy,
+                    ...($partOfMove ? ['part_of_move' => true] : []),
+                    ...($rolloutNodeIds === [] ? [] : ['rollout_node_ids' => array_values($rolloutNodeIds)]),
+                ],
                 $requestedBy,
             );
             if ($notificationGroup !== null) {

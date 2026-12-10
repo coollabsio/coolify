@@ -29,7 +29,7 @@
                     <div class="min-w-0">
                         <h4 class="truncate text-sm font-semibold text-black dark:text-fg">{{ $server->name }}</h4>
                         @if (\App\Actions\Node\NotifyNodeReachability::isOffline($server))
-                            <p class="mt-1 text-xs text-error">Offline. Move the application to another server to recover it.</p>
+                            <p class="mt-1 text-xs text-error">{{ $servers->count() > 1 ? 'Offline. The other replicas keep serving.' : 'Offline. Move the application to another server to recover it.' }}</p>
                         @endif
                         @if ($server->ip)
                             <p class="mt-1 font-mono text-xs text-neutral-500 dark:text-fg-dim">{{ $server->ip }}</p>
@@ -44,6 +44,30 @@
         @endforelse
     </div>
 </x-application.settings-section>
+
+@if (! $workload->isDatabase() && ! $workload->isPreview() && $workload->node_stack_id === null)
+    @php($replicasBlockedReason = $workload->replicas > 1 ? null : $workload->replicasBlockedReason())
+    <x-application.settings-section id="cluster-application-replicas" title="Replicas"
+        helper="Coolify runs one replica on each server and sends traffic to every healthy replica, without sticky sessions. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
+        <form wire:submit="saveReplicas" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div class="w-full sm:w-1/2">
+                <x-forms.input id="replicas" type="number" min="1" max="{{ \App\Actions\Node\ScaleNodeWorkload::MAX_REPLICAS }}"
+                    label="Replicas" canGate="update" :canResource="$workload" :disabled="$replicasBlockedReason !== null"
+                    helper="A new replica goes to the least loaded server that does not run one yet, and deploys the current version without a build. A removed replica stops after its open requests end." />
+            </div>
+            @if ($replicasBlockedReason === null)
+                @can('update', $workload)
+                    <x-forms.button type="submit">Save</x-forms.button>
+                @endcan
+            @endif
+        </form>
+        @if ($replicasBlockedReason !== null)
+            <p class="mt-3 text-sm text-neutral-500 dark:text-fg-dim">{{ $replicasBlockedReason }}</p>
+        @elseif ($servers->count() !== $workload->replicas)
+            <p class="mt-3 text-sm text-warning">{{ $servers->count() }} of {{ $workload->replicas }} replicas have a server.</p>
+        @endif
+    </x-application.settings-section>
+@endif
 
 @if ($workload->isDatabase())
     <x-application.settings-section id="cluster-application-failover" title="Failover"

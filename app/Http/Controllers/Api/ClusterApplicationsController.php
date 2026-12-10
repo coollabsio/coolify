@@ -6,6 +6,7 @@ use App\Actions\Node\Build\CreateClusterGitApplication;
 use App\Actions\Node\Build\CreateClusterInlineDockerfileWorkload;
 use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Node\RollbackNodeWorkload;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\UpdateNodeWorkloadRuntimeOptions;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
 use App\Enums\NodeGitSourceKind;
@@ -347,6 +348,7 @@ class ClusterApplicationsController extends Controller
                 'is_git_submodules_enabled' => new OA\Property(property: 'is_git_submodules_enabled', type: 'boolean', description: 'Fetch the Git submodules. Only for a Git application. Default: true.'),
                 'is_git_lfs_enabled' => new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean', description: 'Pull the Git LFS objects. A failed pull fails the build. Only for a Git application. Default: true.'),
                 'is_git_shallow_clone_enabled' => new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean', description: 'Fetch only the commit (--depth=1), not the history. Only for a Git application. Default: true.'),
+                'replicas' => new OA\Property(property: 'replicas', type: 'integer', minimum: 1, maximum: 50, description: 'One replica on each server (decision 0042). A new replica goes to the least loaded allowed server and deploys the current version. A removed replica drains first. Only for an application without volumes and published ports. Needs the deploy ability.'),
                 'is_failover_enabled' => new OA\Property(property: 'is_failover_enabled', type: 'boolean', description: 'Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.'),
                 'custom_docker_run_options' => new OA\Property(property: 'custom_docker_run_options', type: 'string', nullable: true, description: 'The v4 Docker run options. Coolify refuses a flag that Nodes do not support, with the name of the flag. --cap-add and --sysctl values of the admin tier need a team admin.'),
                 'custom_labels' => new OA\Property(property: 'custom_labels', type: 'string', nullable: true, description: 'One key=value on each line. Keys that start with coolify., io.containers., or io.podman. are refused.'),
@@ -385,7 +387,7 @@ class ClusterApplicationsController extends Controller
             'gpu_count' => 'string|nullable', 'gpu_device_ids' => 'string|nullable', 'pre_deployment_command' => 'string|nullable',
             'post_deployment_command' => 'string|nullable', 'deployment_command_timeout' => 'integer',
             'watch_paths' => 'string|nullable', 'is_git_submodules_enabled' => 'boolean', 'is_git_lfs_enabled' => 'boolean', 'is_git_shallow_clone_enabled' => 'boolean',
-            'is_failover_enabled' => 'boolean',
+            'is_failover_enabled' => 'boolean', 'replicas' => 'integer|min:1|max:'.ScaleNodeWorkload::MAX_REPLICAS,
             'git_repository' => 'string', 'git_commit_sha' => 'string|nullable',
             'git_source' => ['string', Rule::in(['public', ...array_keys(self::GIT_SOURCE_UUID_FIELDS)])], 'git_source_uuid' => 'string|nullable|required_if:git_source,github-app,gitlab-app,gitea-app,deploy-key',
         ]);
@@ -453,6 +455,11 @@ class ClusterApplicationsController extends Controller
             }
             if ($request->has('is_failover_enabled')) {
                 $settings->failover($workload, $request->boolean('is_failover_enabled'));
+            }
+            if ($request->has('replicas') && (int) $request->input('replicas') !== (int) $workload->replicas) {
+                // A new replica deploys the current version (decision 0042).
+                $this->authorize('deploy', $workload);
+                $workload = ScaleNodeWorkload::run($workload, (int) $request->input('replicas'), $request->user());
             }
             if ($request->hasAny(['is_auto_deploy_enabled', 'is_auto_cancel_queued_deployments_enabled', 'is_auto_cancel_building_deployments_enabled'])) {
                 $settings->deploymentSettings(

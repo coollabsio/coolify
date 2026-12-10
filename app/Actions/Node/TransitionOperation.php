@@ -3,6 +3,7 @@
 namespace App\Actions\Node;
 
 use App\Enums\NodeOperationStatus;
+use App\Models\Node;
 use App\Models\NodeOperation;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -58,12 +59,32 @@ class TransitionOperation
             if ($pending !== null) {
                 $attributes['pending_deployment'] = null;
             }
+            // The other replicas of a rollout (decision 0042). A newer queued deploy replaces the rest of this one.
+            $rollout = $status->isFinal() ? array_values(array_map('intval', data_get($operation->request, 'rollout_node_ids') ?? [])) : [];
+            $continuesRollout = $rollout !== [] && $pending === null && $status === NodeOperationStatus::SUCCEEDED;
+            if ($rollout !== [] && $pending === null && ! $continuesRollout) {
+                $names = Node::query()->whereKey($rollout)->orderBy('id')->pluck('name')->implode(', ');
+                $attributes['error'] = trim(($attributes['error'] ?? $operation->error ?? '').' The deploy stopped here. The replicas on '.$names.' keep the previous version.');
+            }
 
             $operation->update($attributes);
             if ($pending !== null) {
                 DB::afterCommit(fn () => DeployPendingRevision::dispatch($operation->node_id, $pending));
             }
-            if ($status->isFinal() && $operation->notification_group !== null) {
+            if ($continuesRollout) {
+                DB::afterCommit(fn () => DeployPendingRevision::dispatch($rollout[0], [
+                    'revision_id' => $operation->node_workload_revision_id,
+                    'pull_policy' => data_get($operation->request, 'pull_policy') === 'newer' ? 'newer' : 'missing',
+                    'requested_by' => $operation->requested_by_id,
+                    'rollout_node_ids' => array_slice($rollout, 1),
+                    'notification_group' => $operation->notification_group,
+                    'notification_group_size' => $operation->notification_group_size,
+                ]));
+            }
+            if ($rollout !== [] && ! $continuesRollout && $operation->notification_group !== null) {
+                // The servers after this one get no deployment: the group sends for the deployments that exist.
+                DB::afterCommit(fn () => NotifyNodeDeployment::finishGroup($operation->notification_group));
+            } elseif ($status->isFinal() && $operation->notification_group !== null) {
                 // After the commit, so the check of the other servers of the deploy sees this end status.
                 DB::afterCommit(fn () => NotifyNodeDeployment::forOperation($operation->fresh()));
             }

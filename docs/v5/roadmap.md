@@ -21,7 +21,7 @@ are in each item below.
 | --- | --- | --- | --- |
 | 1 | R1 | Release Sentinel with the `main-bbec73f` changes and pin it | — |
 | 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
-| 3 | B17 | Replicas of workloads without volume data | [0042](decisions/0042-node-workload-replicas.md) |
+| 3 | B17 | Replicas: release Sentinel with the round-robin ingress (`c408409`), and the open items of decision 0042 (stack `deploy.replicas`, Node selection, a live failover with a free Node) | [0042](decisions/0042-node-workload-replicas.md) |
 | 4 | L25 | Switch Sentinel and Flux to the Go build, with CertMagic for certificates | [0046](decisions/0046-go-as-the-language.md), [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
 | 5 | L24 | Test compose-go for stack Compose files | [0043](decisions/0043-parse-compose-with-compose-go.md) (proposed) |
 | 6 | S6 | **Move to cluster** for v4 resources | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
@@ -69,7 +69,7 @@ are in each item below.
 | B15 | ~~Traffic between applications on different Nodes is dropped~~ | 0005 | Fixed in Sentinel `8ee8341`: a `mesh_nat` chain in `coolify_cluster` (priority srcnat - 5) keeps the workload source IP before the netavark masquerade. Also fixed `ae0217c`: discovery DNS answers every name of its zones and no longer loops through systemd-resolved. |
 | B16 | ~~Production Flux~~ | [0021](decisions/0021-production-flux.md) | Done: Flux is an s6 service in the Coolify container, secrets in the database, Flux URL setting, restart after renewal, onboarding reachability check. |
 | B14 | ~~Dockerfile without Git (v4 "Dockerfile" type)~~ | 0006 | Done: source type `dockerfile_inline`, capability `image.build.inline_dockerfile.v1`. |
-| B17 | Replicas of workloads without volume data | [0042](decisions/0042-node-workload-replicas.md) | Not built. One replica on each Node, rolling deploy one replica at a time, failover replaces a lost replica. |
+| B17 | Replicas of workloads without volume data | [0042](decisions/0042-node-workload-replicas.md) | Built on 2026-12-10 for cluster applications: `replicas` on the **Servers** page and in the API, one replica on each Node, a rolling deploy one replica at a time that stops at the first failure, scale up and down without a build, and a failover that replaces a lost replica on a free Node. Checked on dev cluster 1 (2 Nodes). Open: a Sentinel release with the round-robin ingress (Sentinel `c408409`; until then each ingress Node sends traffic to its local replica), stack `deploy.replicas`, Node selection by the user, and a live failover with a free third Node. |
 
 ## Build for stable
 

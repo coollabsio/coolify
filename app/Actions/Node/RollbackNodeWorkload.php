@@ -5,7 +5,6 @@ namespace App\Actions\Node;
 use App\Actions\Node\Build\StartNodeBuild;
 use App\Enums\NodeBuildStatus;
 use App\Enums\NodeOperationStatus;
-use App\Jobs\DeployNodeWorkloadJob;
 use App\Models\Node;
 use App\Models\NodeBuild;
 use App\Models\NodeOperation;
@@ -68,22 +67,11 @@ class RollbackNodeWorkload
         }
 
         $rollback = PrepareNodeWorkloadRevision::run($workload, $image);
-        $operation = null;
-        $queued = false;
-        $notificationGroup = (string) Str::uuid();
-        try {
-            foreach ($nodes as $node) {
-                // The image is pinned by digest, or is the tag that the earlier revision ran; a pull of a newer tag would not roll back.
-                $deployment = CreateDeploymentOperation::run($node, $rollback, $user, 'missing', notificationGroup: $notificationGroup, notificationGroupSize: $nodes->count());
-                $queued = $queued || $deployment['queued'];
-                if ($deployment['created']) {
-                    DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
-                    $operation ??= $deployment['operation'];
-                }
-            }
-        } finally {
-            NotifyNodeDeployment::finishGroup($notificationGroup);
-        }
+        // One replica at a time (decision 0042). The image is pinned by digest, or is the tag that the
+        // earlier revision ran; a pull of a newer tag would not roll back.
+        $rollout = RollOutNodeWorkload::run($rollback, $nodes->modelKeys(), $user, 'missing', (string) Str::uuid());
+        $operation = $rollout['operation'];
+        $queued = $rollout['queued'];
         if ($operation === null && ! $queued) {
             throw new RuntimeException('This application already has an active operation. The rollback revision deploys when it finishes, or deploy again then.');
         }

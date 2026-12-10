@@ -249,7 +249,9 @@ class FailOverNode
                 self::startFor($node, $workload);
                 $active++;
             } catch (Throwable $exception) {
-                self::recordFailure($node, $workload, $exception->getMessage());
+                $others = $workload->nodes()->whereKeyNot($node->id)->count();
+                // The other replicas keep serving (decision 0042).
+                self::recordFailure($node, $workload, $exception->getMessage().($others > 0 ? " It runs with {$others} of {$workload->replicas} replicas until a server is free." : ''));
             }
         }
 
@@ -266,7 +268,7 @@ class FailOverNode
     private static function startFor(Node $source, NodeWorkload $workload): void
     {
         $revision = $workload->revisions()->latest('id')->firstOrFail();
-        $target = self::target($source, $revision);
+        $target = self::target($source, $workload, $revision);
         if (NodeImages::isLocalImage($revision->image) && ! FetchNodeImage::hasOnlineSource($target, $revision)) {
             StartNodeBuild::run($workload, null, rebuildOf: RollbackNodeWorkload::buildOf($workload, $revision), skipDeploy: true, failoverSource: $source);
 
@@ -279,17 +281,18 @@ class FailOverNode
     {
         $revision = $workload->revisions()->latest('id')->firstOrFail();
         // A move without a user is an automatic failover (NodeOperation::isAutomaticFailover()).
-        $operation = CreateMoveOperation::run($source, self::target($source, $revision), $revision, null, recovery: true);
+        $operation = CreateMoveOperation::run($source, self::target($source, $workload, $revision), $revision, null, recovery: true);
         MoveNodeWorkloadJob::dispatch($operation->id);
     }
 
-    private static function target(Node $source, NodeWorkloadRevision $revision): Node
+    /** An allowed server that does not run the workload yet: one replica on each server (decision 0042). */
+    private static function target(Node $source, NodeWorkload $workload, NodeWorkloadRevision $revision): Node
     {
         return CreateClusterDockerImageWorkload::placementNode(
             $source->cluster,
             null,
             ReadImageArchitectures::forRevision($revision),
-            exceptNodeIds: [$source->id],
+            exceptNodeIds: [$source->id, ...$workload->nodes()->pluck('nodes.id')->all()],
         );
     }
 

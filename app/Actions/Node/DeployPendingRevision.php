@@ -3,7 +3,6 @@
 namespace App\Actions\Node;
 
 use App\Enums\NodeOperationStatus;
-use App\Jobs\DeployNodeWorkloadJob;
 use App\Models\Node;
 use App\Models\NodeOperation;
 use App\Models\NodeWorkload;
@@ -28,7 +27,12 @@ class DeployPendingRevision
 {
     use AsAction;
 
-    /** @param array{revision_id: int, pull_policy: 'missing'|'newer', requested_by: int|null} $pending */
+    /**
+     * Also the next replica of a rollout (RollOutNodeWorkload): then `rollout_node_ids` has the
+     * servers after this one, and the deploy keeps the notification group of the rollout.
+     *
+     * @param  array{revision_id: int, pull_policy: 'missing'|'newer', requested_by: int|null, rollout_node_ids?: list<int>, notification_group?: string|null, notification_group_size?: int}  $pending
+     */
     public function handle(int $nodeId, array $pending): void
     {
         $node = Node::query()->find($nodeId);
@@ -37,20 +41,17 @@ class DeployPendingRevision
             return;
         }
         $requestedBy = $pending['requested_by'] === null ? null : User::query()->find($pending['requested_by']);
-        $notificationGroup = (string) Str::uuid();
+        $rollout = array_values($pending['rollout_node_ids'] ?? []);
+        $notificationGroup = $pending['notification_group'] ?? (string) Str::uuid();
         try {
-            $deployment = CreateDeploymentOperation::run($node, $revision, $requestedBy, $pending['pull_policy'], notificationGroup: $notificationGroup);
-            if ($deployment['created']) {
-                DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
-            }
+            RollOutNodeWorkload::run($revision, [$node->id, ...$rollout], $requestedBy, $pending['pull_policy'], $notificationGroup, $pending['notification_group_size'] ?? null);
         } catch (Throwable $exception) {
-            $this->recordFailure($node, $revision, $requestedBy, $pending['pull_policy'], $notificationGroup, $exception);
-        } finally {
-            NotifyNodeDeployment::finishGroup($notificationGroup);
+            $this->recordFailure($node, $revision, $requestedBy, $pending['pull_policy'], $notificationGroup, $exception, $rollout);
         }
     }
 
-    private function recordFailure(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy, string $pullPolicy, string $notificationGroup, Throwable $exception): void
+    /** @param list<int> $rollout */
+    private function recordFailure(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy, string $pullPolicy, string $notificationGroup, Throwable $exception, array $rollout): void
     {
         // The guards of a deploy refuse with a message for the user. Anything else is a bug.
         $expected = $exception instanceof DomainException
@@ -71,11 +72,12 @@ class DeployPendingRevision
             // A deleted application has no deployment history and nobody to notify.
             return;
         }
-        if (NodeOperation::query()->where('notification_group', $notificationGroup)->exists()) {
+        if (NodeOperation::query()->where('notification_group', $notificationGroup)->where('node_id', $node->id)->exists()) {
             // The error came after the operation existed. The stale operation recovery dispatches it again.
             return;
         }
-        $error = $workload->redactLogText("The queued deployment did not start: {$reason}");
+        $stopped = $rollout === [] ? '' : ' The deploy stopped here. The replicas on '.Node::query()->whereKey($rollout)->orderBy('id')->pluck('name')->implode(', ').' keep the previous version.';
+        $error = $workload->redactLogText("The queued deployment did not start: {$reason}{$stopped}");
         try {
             NodeOperation::query()->create([
                 'node_id' => $node->id,
@@ -91,6 +93,7 @@ class DeployPendingRevision
                 'notification_group' => $notificationGroup,
                 'notification_group_size' => 1,
             ]);
+            NotifyNodeDeployment::finishGroup($notificationGroup);
         } catch (Throwable $recordException) {
             report($recordException);
         }

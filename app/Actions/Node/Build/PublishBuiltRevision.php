@@ -2,11 +2,10 @@
 
 namespace App\Actions\Node\Build;
 
-use App\Actions\Node\CreateDeploymentOperation;
 use App\Actions\Node\FailOverNode;
 use App\Actions\Node\NotifyNodeDeployment;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
-use App\Jobs\DeployNodeWorkloadJob;
+use App\Actions\Node\RollOutNodeWorkload;
 use App\Models\NodeBuild;
 use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadRevision;
@@ -53,17 +52,8 @@ class PublishBuiltRevision
 
             return $revision;
         }
-        $nodes = $build->workload->nodes()->get();
-        try {
-            foreach ($nodes as $node) {
-                $deployment = CreateDeploymentOperation::run($node, $revision, $build->requestedBy, 'missing', notificationGroup: NotifyNodeDeployment::buildGroup($build), notificationGroupSize: $nodes->count());
-                if ($deployment['created']) {
-                    DeployNodeWorkloadJob::dispatch($deployment['operation']->id);
-                }
-            }
-        } finally {
-            NotifyNodeDeployment::finishGroup(NotifyNodeDeployment::buildGroup($build));
-        }
+        // One replica at a time (decision 0042).
+        RollOutNodeWorkload::run($revision, RollOutNodeWorkload::nodeIds($build->workload->id), $build->requestedBy, 'missing', NotifyNodeDeployment::buildGroup($build));
 
         return $revision;
     }
