@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Runs a local Sentinel and Flux build on the dev instance of this checkout.
+#
+# Usage:
+#   scripts/node-sentinel-build [--go]   build and install
+#   scripts/node-sentinel-build --revert install the pinned builds again
+#
+#   --go      build from Dockerfile.golang (the Go port, decision 0046) instead of the Rust Dockerfile
+#   --revert  put back the Sentinel binary that each Node had before the first install, and the Flux
+#             binary of the Coolify image
+#
+# The build copies the host Sentinel binary to every usable Node of the instance and restarts it, and
+# mounts the Flux binary into the Coolify container (FLUX_BINARY), which stays on every ./scripts/dev start.
+# The build has no VERSION build argument, so Sentinel reports the release version of its source. When that
+# is the pinned version, the hourly automatic Sentinel upgrade keeps the local build.
+#
+# Env: SENTINEL_DIR=/root/devel/sentinel
+#
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+SENTINEL_DIR="${SENTINEL_DIR:-/root/devel/sentinel}"
+GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
+ENV_DIR="$(dirname "$GIT_COMMON_DIR")/.dev-instances"
+PROJECT="$(./scripts/dev container)"
+INSTANCE="${PROJECT#coolify-dev-}"
+ENV_FILE="$ENV_DIR/$INSTANCE.env"
+FLUX_OVERRIDE="$ENV_DIR/$INSTANCE-flux-override.yml"
+FLUX_BUILD_DIR="$ENV_DIR/$INSTANCE-flux"
+WORK="$(mktemp -d)"
+KEY="$WORK/ssh-key"
+SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes)
+trap 'rm -rf "$WORK"' EXIT
+
+log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+
+usage() {
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+}
+
+node_ips() {
+  docker exec -u www-data "$PROJECT" php artisan tinker --execute \
+    'App\Models\Node::query()->where("is_usable", true)->pluck("ip")->each(fn ($ip) => print($ip.PHP_EOL));'
+}
+
+recreate_coolify() {
+  local -a files=(-f docker-compose.dev-multi.yml -f docker-compose.node-dev.yml) env_files=()
+  [[ -f "$FLUX_OVERRIDE" ]] && files+=(-f "$FLUX_OVERRIDE")
+  [[ -f .env ]] && env_files+=(--env-file .env)
+  log 'recreating the Coolify container'
+  # --build: every instance tags its image coolify:dev, so the tag can hold the image of another branch.
+  docker compose -p "$PROJECT" "${files[@]}" "${env_files[@]}" --env-file "$ENV_FILE" up -d --build --no-deps coolify >/dev/null 2>&1
+}
+
+# install_sentinel <ip> <binary>: keeps the first binary that it replaces as sentinel.pinned for --revert.
+install_sentinel() {
+  scp "${SSH_OPTS[@]}" -q "$2" "root@$1:/usr/local/bin/sentinel.new"
+  ssh "${SSH_OPTS[@]}" "root@$1" 'set -e
+    [ -e /usr/local/bin/sentinel.pinned ] || cp -p /usr/local/bin/sentinel /usr/local/bin/sentinel.pinned
+    chmod 755 /usr/local/bin/sentinel.new
+    mv /usr/local/bin/sentinel.new /usr/local/bin/sentinel
+    systemctl restart sentinel
+    systemctl try-restart coolify-discovery-dns'
+}
+
+revert() {
+  local ip
+  for ip in $(node_ips); do
+    log "putting back the pinned Sentinel on $ip"
+    ssh "${SSH_OPTS[@]}" "root@$ip" 'set -e
+      if [ -e /usr/local/bin/sentinel.pinned ]; then
+        mv /usr/local/bin/sentinel.pinned /usr/local/bin/sentinel
+        systemctl restart sentinel
+        systemctl try-restart coolify-discovery-dns
+      fi
+      sentinel --version'
+  done
+  if [[ -f "$FLUX_OVERRIDE" ]]; then
+    rm -f "$FLUX_OVERRIDE"
+    recreate_coolify
+  fi
+}
+
+build_and_install() {
+  local dockerfile="$1" id ip
+  log "building Sentinel and Flux from $SENTINEL_DIR/$dockerfile ($(git -C "$SENTINEL_DIR" rev-parse --short HEAD))"
+  docker build -q -f "$SENTINEL_DIR/$dockerfile" --target host -t "sentinel-host:$INSTANCE-local" "$SENTINEL_DIR" >/dev/null
+  docker build -q -f "$SENTINEL_DIR/$dockerfile" --target flux -t "flux:$INSTANCE-local" "$SENTINEL_DIR" >/dev/null
+
+  id="$(docker create "sentinel-host:$INSTANCE-local" /sentinel)"
+  docker cp "$id:/sentinel" "$WORK/sentinel" >/dev/null
+  docker rm "$id" >/dev/null
+  for ip in $(node_ips); do
+    log "installing Sentinel on $ip"
+    install_sentinel "$ip" "$WORK/sentinel"
+  done
+
+  mkdir -p "$FLUX_BUILD_DIR"
+  id="$(docker create "flux:$INSTANCE-local")"
+  docker cp "$id:/usr/local/bin/flux" "$FLUX_BUILD_DIR/flux.new" >/dev/null
+  docker rm "$id" >/dev/null
+  mv "$FLUX_BUILD_DIR/flux.new" "$FLUX_BUILD_DIR/flux"
+  if [[ -f "$FLUX_OVERRIDE" ]] && grep -qF "$FLUX_BUILD_DIR" "$FLUX_OVERRIDE" &&
+    docker exec "$PROJECT" /command/s6-svc -r /run/service/flux 2>/dev/null; then
+    log 'restarted Flux with the local build'
+  else
+    printf 'services:\n  coolify:\n    environment:\n      FLUX_BINARY: /opt/flux-build/flux\n    volumes:\n      - %s:/opt/flux-build:ro\n' "$FLUX_BUILD_DIR" >"$FLUX_OVERRIDE"
+    recreate_coolify
+  fi
+}
+
+main() {
+  local dockerfile=Dockerfile mode=install
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --go) dockerfile=Dockerfile.golang ;;
+      --revert) mode=revert ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        usage >&2
+        exit 2
+        ;;
+    esac
+    shift
+  done
+
+  docker cp "$PROJECT:/var/www/html/storage/app/ssh/keys/ssh_key@ssh" "$KEY" >/dev/null
+  chmod 600 "$KEY"
+  if [[ "$mode" == revert ]]; then
+    revert
+  else
+    build_and_install "$dockerfile"
+  fi
+}
+
+main "$@"
