@@ -448,7 +448,7 @@ class ImportNodeDatabase
         return $database;
     }
 
-    private static function registerTransfer(string $transferId, Node $node, string $path, int $size, string $sha256): void
+    public static function registerTransfer(string $transferId, Node $node, string $path, int $size, string $sha256): void
     {
         $response = self::flux()->post('/v1/transfers', [
             'transfer_id' => $transferId,
@@ -463,7 +463,7 @@ class ImportNodeDatabase
         }
     }
 
-    private static function deleteTransfer(string $transferId): void
+    public static function deleteTransfer(string $transferId): void
     {
         try {
             self::flux()->delete('/v1/transfers/'.$transferId);

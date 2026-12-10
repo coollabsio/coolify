@@ -9,6 +9,7 @@ use App\Models\ApplicationSetting;
 use App\Models\AuditEvent;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
+use App\Models\ClusterMove;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\DiscordNotificationSettings;
 use App\Models\DnsProviderZone;
@@ -451,5 +452,6 @@ final class ServerTransferCoverage
         NodeWorkloadEvent::class => 'v5 cluster data. Server transfer moves Docker servers only.',
         NodeWorkloadSetEntry::class => 'v5 cluster data. Server transfer moves Docker servers only.',
         RegistryCredential::class => 'Team registry logins of v5 cluster applications. Server transfer moves Docker servers only.',
+        ClusterMove::class => 'v5 cluster data: the move of a v4 resource to a cluster of this instance. The v4 resource moves as it is; a transfer of a stopped moved resource cannot go back to the cluster of the source.',
     ];
 }

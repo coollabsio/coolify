@@ -1,6 +1,6 @@
 # Decision 0041: Move v4 resources to a cluster one at a time
 
-**Status: Accepted, not built**
+**Status: Accepted, partly built (applications and databases; Compose applications and services are open)**
 
 **Date: 2026-12-07**
 
@@ -88,3 +88,27 @@ through a one-time Flux download), and the column list of
 - A direct copy from the v4 server to the Node, without the Coolify host.
 - A bulk move of all resources of a server or project.
 - Preview deployments and deployment history. A move starts with no history.
+
+## Amendment (2026-12-10): databases move as a volume copy
+
+A database moves as a raw copy of its data volume, not as a dump with
+`database.import.v1`. The cluster database uses the same image and the
+credentials of the v4 database. Reasons:
+
+- The copy fits the two passes: the first copy while the database runs, the
+  second after the stop. A dump has no second pass that copies only the
+  changes.
+- It works for every engine, also ClickHouse, which has no dump on Nodes.
+- The users, roles, and configuration of the database stay.
+
+The first copy of a running database can be inconsistent. The second copy,
+after the stop, replaces it, so the cluster database starts from a clean
+shutdown.
+
+A Git application builds its image (`skip_deploy`) while the v4 application
+still runs. The deploy after the stop uses the built revision, so the build is
+not downtime.
+
+Move back starts the v4 resource with the data of the moment of the move.
+Data that changed on the cluster after the move stays on the cluster resource.
+

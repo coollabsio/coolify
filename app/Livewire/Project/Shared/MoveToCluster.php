@@ -1,0 +1,170 @@
+<?php
+
+namespace App\Livewire\Project\Shared;
+
+use App\Actions\Node\MoveV4ResourceToCluster;
+use App\Enums\NodeRole;
+use App\Models\ClusterMove;
+use App\Models\Environment;
+use App\Models\Node;
+use App\Models\NodeCluster;
+use App\Services\ClusterMove\ClusterMoveMapper;
+use App\Services\Dns\NodeWorkloadDnsRecords;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
+use Livewire\Component;
+use RuntimeException;
+use Throwable;
+
+/**
+ * The Move to cluster section of a v4 application or database (decision 0041): select the cluster,
+ * the environment, and a server or automatic placement, check, and move. Shows the steps of a
+ * running move, and Move back while the v4 resource is kept.
+ */
+class MoveToCluster extends Component
+{
+    use AuthorizesRequests;
+
+    #[Locked]
+    public Model $resource;
+
+    public ?string $clusterId = null;
+
+    public ?string $environmentId = null;
+
+    public ?string $nodeId = null;
+
+    /** @var list<string>|null Null until the user runs the check. */
+    public ?array $reasons = null;
+
+    /** @var list<string> */
+    public array $lostSettings = [];
+
+    public function mount(Model $resource): void
+    {
+        if (! ClusterMoveMapper::supports($resource)) {
+            abort(404);
+        }
+        $this->authorize('update', $resource);
+        $this->resource = $resource;
+        $this->environmentId = (string) $resource->environment_id;
+        $firstCluster = $this->clusters()->first();
+        $this->clusterId = $firstCluster === null ? null : (string) $firstCluster->id;
+    }
+
+    public function updated(string $property): void
+    {
+        if (in_array($property, ['clusterId', 'environmentId', 'nodeId'], true)) {
+            if ($property === 'clusterId') {
+                $this->nodeId = null;
+            }
+            $this->reasons = null;
+        }
+    }
+
+    /** Runs the checks of the move. Nothing changes. */
+    public function check(): void
+    {
+        try {
+            [$cluster, $environment, $node] = $this->selection();
+            $this->reasons = MoveV4ResourceToCluster::check($this->resource, $cluster, $environment, $node, auth()->user());
+            $this->lostSettings = ClusterMoveMapper::lostSettings($this->resource);
+        } catch (AuthorizationException $exception) {
+            $this->reasons = [$exception->getMessage()];
+        } catch (ValidationException $exception) {
+            $this->reasons = collect($exception->errors())->flatten()->values()->all();
+        }
+    }
+
+    public function move(): void
+    {
+        try {
+            [$cluster, $environment, $node] = $this->selection();
+            MoveV4ResourceToCluster::run($this->resource, $cluster, $environment, $node, auth()->user());
+            $this->reasons = null;
+            $this->dispatch('success', 'The move started.');
+        } catch (ValidationException $exception) {
+            $this->reasons = collect($exception->errors())->flatten()->values()->all();
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
+    }
+
+    public function moveBack(): void
+    {
+        try {
+            $move = $this->latestMove() ?? throw new RuntimeException('This resource has no move.');
+            MoveV4ResourceToCluster::moveBack($move, auth()->user());
+            $this->dispatch('success', 'The v4 resource starts again.');
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
+    }
+
+    /**
+     * The cluster, environment, and server of the form, each of the team of the resource.
+     *
+     * @return array{0: NodeCluster, 1: Environment, 2: ?Node}
+     */
+    private function selection(): array
+    {
+        $cluster = $this->clusters()->firstWhere('id', (int) $this->clusterId)
+            ?? throw ValidationException::withMessages(['move' => ['Select a cluster of the team.']]);
+        $environment = Environment::query()
+            ->whereKey((int) $this->environmentId)
+            ->whereHas('project', fn ($query) => $query->where('team_id', $this->teamId()))
+            ->first() ?? throw ValidationException::withMessages(['move' => ['Select an environment of the team.']]);
+        $node = filled($this->nodeId)
+            ? ($cluster->nodes()->whereKey((int) $this->nodeId)->first() ?? throw ValidationException::withMessages(['move' => ['Select a server of the cluster.']]))
+            : null;
+
+        return [$cluster, $environment, $node];
+    }
+
+    private function teamId(): int
+    {
+        return (int) $this->resource->team()?->id;
+    }
+
+    /** @return Collection<int, NodeCluster> */
+    private function clusters(): Collection
+    {
+        return NodeCluster::query()->where('team_id', $this->teamId())->orderBy('name')->get();
+    }
+
+    private function latestMove(): ?ClusterMove
+    {
+        return ClusterMove::latestOf($this->resource);
+    }
+
+    public function render()
+    {
+        $move = $this->latestMove();
+        $cluster = $this->clusters()->firstWhere('id', (int) $this->clusterId);
+        $environments = Environment::query()
+            ->with('project')
+            ->whereHas('project', fn ($query) => $query->where('team_id', $this->teamId()))
+            ->get()
+            ->sortBy(fn (Environment $environment): string => $environment->project->name.'/'.$environment->name);
+        $dns = null;
+        if ($move?->status === ClusterMove::COMPLETED && $move->workload !== null && filled($move->workload->domains)) {
+            $dns = app(NodeWorkloadDnsRecords::class)->status($move->workload);
+        }
+
+        return view('livewire.project.shared.move-to-cluster', [
+            'move' => $move,
+            'clusterOptions' => $this->clusters()->map(fn (NodeCluster $item): array => ['value' => (string) $item->id, 'label' => $item->name])->values()->all(),
+            'environmentOptions' => $environments->map(fn (Environment $environment): array => ['value' => (string) $environment->id, 'label' => $environment->project->name.' / '.$environment->name])->values()->all(),
+            'nodeOptions' => [
+                ['value' => '', 'label' => 'Automatic placement'],
+                ...($cluster?->nodes()->whereIn('role', [NodeRole::WORKER, NodeRole::CONTROLLER_WORKER])->orderBy('name')->get()
+                    ->map(fn (Node $node): array => ['value' => (string) $node->id, 'label' => $node->name])->values()->all() ?? []),
+            ],
+            'dns' => $dns,
+        ]);
+    }
+}

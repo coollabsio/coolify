@@ -1,0 +1,109 @@
+<div @if ($move?->isRunning()) wire:poll.3s @endif>
+    <x-application.settings-section id="move-to-cluster-section" title="Move to cluster"
+        helper="Create this resource on a cluster with its settings and data, then stop it here. It stays stopped for 7 days, so you can move it back.">
+        <x-slot:badges>
+            <x-experimental-badge />
+        </x-slot:badges>
+
+        @if ($move !== null && in_array($move->status, [\App\Models\ClusterMove::RUNNING, \App\Models\ClusterMove::COMPLETED], true))
+            <div class="flex flex-col gap-3">
+                @if ($move->isRunning())
+                    <x-callout type="info" title="The move runs">
+                        Step: {{ str($move->step)->replace('_', ' ') }}. The downtime starts when the v4 resource stops.
+                    </x-callout>
+                @else
+                    <x-callout type="success" title="Moved to the cluster">
+                        The v4 resource is stopped. Coolify deletes it and its volumes
+                        {{ $move->purge_after?->diffForHumans() }}.
+                    </x-callout>
+                @endif
+
+                @if ($move->workload !== null)
+                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
+                        Cluster resource:
+                        <a class="underline" wire:navigate
+                            href="{{ route('project.cluster-application.show', ['project_uuid' => $move->workload->project?->uuid, 'environment_uuid' => $move->workload->environment?->uuid, 'workload_uuid' => $move->workload->uuid]) }}">{{ $move->workload->name }}</a>
+                    </p>
+                @endif
+
+                @if ($dns !== null)
+                    @php($missing = collect($dns['hostnames'])->filter(fn ($hostname) => $hostname['missing'] !== []))
+                    @if ($missing->isNotEmpty())
+                        <x-callout type="warning" title="Change these DNS records">
+                            Point each domain to the ingress servers of the cluster, with an A or AAAA record for each address:
+                            <ul class="mt-1 list-disc pl-5">
+                                @foreach ($missing as $hostname)
+                                    <li><code>{{ $hostname['hostname'] }}</code> → {{ implode(', ', $hostname['missing']) }}</li>
+                                @endforeach
+                            </ul>
+                        </x-callout>
+                    @endif
+                @endif
+
+                @if (filled($move->lost_settings))
+                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
+                        Not moved: {{ implode(', ', $move->lost_settings) }}.
+                    </p>
+                @endif
+
+                <pre class="max-h-60 overflow-auto rounded bg-neutral-100 p-2 text-xs dark:bg-white/[0.04]">{{ $move->log }}</pre>
+
+                @if ($move->canMoveBack())
+                    <div class="flex justify-end">
+                        <x-modal-confirmation title="Move back?" buttonTitle="Move back" submitAction="moveBack"
+                            :actions="['The v4 resource starts again with its data as it was before the move.', 'The cluster resource stops, and the domains go back to the v4 resource.', 'Data written on the cluster after the move is not copied back.']"
+                            :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Move back" />
+                    </div>
+                @endif
+            </div>
+        @else
+            @if ($move?->status === \App\Models\ClusterMove::FAILED)
+                <x-callout type="danger" title="The last move failed">
+                    {{ $move->error }}
+                    @if ($move->workload !== null)
+                        The cluster resource {{ $move->workload->name }} stays; delete it before you try again.
+                    @endif
+                </x-callout>
+            @endif
+
+            @if ($clusterOptions === [])
+                <x-empty size="sm" title="No clusters" description="Create a cluster with at least one server first."
+                    icon-name="servers" />
+            @else
+                <div class="grid gap-4 md:grid-cols-3">
+                    <x-forms.listbox id="clusterId" htmlId="move-to-cluster-cluster" label="Cluster" :options="$clusterOptions" live portal />
+                    <x-forms.listbox id="environmentId" htmlId="move-to-cluster-environment" label="Project and environment"
+                        :options="$environmentOptions" live portal searchable />
+                    <x-forms.listbox id="nodeId" htmlId="move-to-cluster-node" label="Server" :options="$nodeOptions" live portal />
+                </div>
+
+                @if ($reasons !== null && $reasons !== [])
+                    <x-callout type="danger" title="This resource cannot move" class="mt-4">
+                        <ul class="list-disc pl-5">
+                            @foreach ($reasons as $reason)
+                                <li>{{ $reason }}</li>
+                            @endforeach
+                        </ul>
+                    </x-callout>
+                @elseif ($reasons === [])
+                    <x-callout type="success" title="The checks passed" class="mt-4">
+                        @if ($lostSettings !== [])
+                            These settings do not move: {{ implode(', ', $lostSettings) }}.
+                        @else
+                            Every setting moves.
+                        @endif
+                    </x-callout>
+                @endif
+
+                <div class="mt-4 flex justify-end gap-2">
+                    <x-forms.button wire:click="check">Check</x-forms.button>
+                    @if ($reasons === [])
+                        <x-modal-confirmation title="Move to the cluster?" buttonTitle="Move to cluster" submitAction="move"
+                            :actions="['Coolify creates the resource on the cluster and copies the data two times.', 'This resource stops before the second copy. The downtime lasts until the cluster resource is healthy and the domains point to the cluster.', 'This resource stays stopped for 7 days. Then Coolify deletes it and its volumes.']"
+                            :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Move to cluster" />
+                    @endif
+                </div>
+            @endif
+        @endif
+    </x-application.settings-section>
+</div>

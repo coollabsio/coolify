@@ -8185,6 +8185,176 @@ paths:
       security:
         -
           bearerAuth: []
+  '/applications/{uuid}/move-to-cluster':
+    post:
+      tags:
+        - Applications
+      summary: 'Move to Cluster'
+      description: 'Move a v4 application to a cluster. Coolify creates the cluster application, copies the volumes, stops the v4 application, deploys the cluster application, and moves the domains. The v4 application stays stopped for 7 days, then Coolify deletes it. Only Docker image, Dockerfile, Railpack, and static applications can move.'
+      operationId: move-application-to-cluster
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the application.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - cluster_uuid
+              properties:
+                cluster_uuid:
+                  description: 'UUID of the target cluster.'
+                  type: string
+                server_uuid:
+                  description: 'UUID of a server of the cluster. Default: Coolify selects one.'
+                  type: string
+                project_uuid:
+                  description: 'Target project, with environment_uuid. Default: the project of the resource.'
+                  type: string
+                environment_uuid:
+                  description: 'Target environment, with project_uuid. Default: the environment of the resource.'
+                  type: string
+                check_only:
+                  description: 'Only run the checks and list the reasons and the lost settings. Nothing changes.'
+                  type: boolean
+              type: object
+      responses:
+        '200':
+          description: 'The move started, or the result of `check_only`.'
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  '/databases/{uuid}/move-to-cluster':
+    post:
+      tags:
+        - Databases
+      summary: 'Move to Cluster'
+      description: 'Move a v4 database to a cluster. Coolify copies the data volume while the database runs, stops it, copies the volume again, and starts the cluster database with the same image and credentials. The v4 database stays stopped for 7 days, then Coolify deletes it.'
+      operationId: move-database-to-cluster
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the database.'
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - cluster_uuid
+              properties:
+                cluster_uuid:
+                  description: 'UUID of the target cluster.'
+                  type: string
+                server_uuid:
+                  description: 'UUID of a server of the cluster. Default: Coolify selects one.'
+                  type: string
+                project_uuid:
+                  description: 'Target project, with environment_uuid. Default: the project of the resource.'
+                  type: string
+                environment_uuid:
+                  description: 'Target environment, with project_uuid. Default: the environment of the resource.'
+                  type: string
+                check_only:
+                  description: 'Only run the checks and list the reasons and the lost settings. Nothing changes.'
+                  type: boolean
+              type: object
+      responses:
+        '200':
+          description: 'The move started, or the result of `check_only`.'
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          $ref: '#/components/responses/422'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-moves/{uuid}':
+    get:
+      tags:
+        - 'Cluster Applications'
+      summary: 'Get Cluster Move'
+      description: 'Get the status and the log of a move to a cluster.'
+      operationId: get-cluster-move
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the move.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The move.'
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/cluster-moves/{uuid}/move-back':
+    post:
+      tags:
+        - 'Cluster Applications'
+      summary: 'Move Back'
+      description: 'Start the v4 resource of a finished move again, give its domains back, and stop the cluster resource. Data that changed on the cluster after the move stays on the cluster.'
+      operationId: move-back-cluster-move
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the move.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The v4 resource starts again.'
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
   /cluster-stacks:
     get:
       tags:
@@ -29478,11 +29648,11 @@ tags:
     name: 'Cluster Stacks'
     description: 'Cluster Stacks'
   -
-    name: Clusters
-    description: Clusters
-  -
     name: Databases
     description: Databases
+  -
+    name: Clusters
+    description: Clusters
   -
     name: Deployments
     description: Deployments

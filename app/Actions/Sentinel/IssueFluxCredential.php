@@ -58,6 +58,7 @@ class IssueFluxCredential
             'database.dump.v1',
             'database.restore.v1',
             'database.import.v1',
+            'volume.import.v1',
             'workload.stop_timeout.v1',
             'workload.healthcheck.v1',
             'workload.healthcheck.exec.v1',

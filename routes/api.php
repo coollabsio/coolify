@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\ClusterDatabaseImportsController;
 use App\Http\Controllers\Api\ClusterDatabasesController;
 use App\Http\Controllers\Api\ClusterEnvironmentVariablesController;
 use App\Http\Controllers\Api\ClusterFilesController;
+use App\Http\Controllers\Api\ClusterMovesController;
 use App\Http\Controllers\Api\ClustersController;
 use App\Http\Controllers\Api\ClusterStacksController;
 use App\Http\Controllers\Api\ClusterVolumesController;
@@ -193,6 +194,10 @@ Route::group([
         Route::get('/cluster-applications/{uuid}/ports', [ClusterApplicationSettingsController::class, 'ports'])->middleware(['api.ability:read']);
         Route::post('/cluster-applications/{uuid}/ports', [ClusterApplicationSettingsController::class, 'publishPort'])->middleware(['api.ability:write']);
         Route::delete('/cluster-applications/{uuid}/ports/{port_uuid}', [ClusterApplicationSettingsController::class, 'removePort'])->middleware(['api.ability:delete']);
+        Route::post('/applications/{uuid}/move-to-cluster', [ClusterMovesController::class, 'application'])->middleware(['api.ability:write', 'api.ability:deploy', 'api.ability:delete', 'nodes.enabled:create']);
+        Route::post('/databases/{uuid}/move-to-cluster', [ClusterMovesController::class, 'database'])->middleware(['api.ability:write', 'api.ability:deploy', 'api.ability:delete', 'nodes.enabled:create']);
+        Route::get('/cluster-moves/{uuid}', [ClusterMovesController::class, 'show'])->middleware(['api.ability:read']);
+        Route::post('/cluster-moves/{uuid}/move-back', [ClusterMovesController::class, 'moveBack'])->middleware(['api.ability:write', 'api.ability:deploy']);
         Route::post('/cluster-applications/{uuid}/move', [ClusterApplicationSettingsController::class, 'move'])->middleware(['api.ability:write', 'api.ability:deploy']);
         Route::get('/cluster-applications/{uuid}/logs', [ClusterApplicationSettingsController::class, 'logs'])->middleware(['api.ability:read:sensitive']);
         Route::get('/cluster-applications', [ClusterApplicationsController::class, 'index'])->middleware(['api.ability:read']);

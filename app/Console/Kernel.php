@@ -21,6 +21,7 @@ use App\Jobs\NotifyNodeHealthJob;
 use App\Jobs\ProcessNodeBuildQueueJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullTemplatesFromCDN;
+use App\Jobs\PurgeMovedV4ResourcesJob;
 use App\Jobs\ReconcileGithubRunnersJob;
 use App\Jobs\RecoverStaleNodeOperationsJob;
 use App\Jobs\RefreshConnectedNodesJob;
@@ -110,6 +111,11 @@ class Kernel extends ConsoleKernel
             ->when(fn () => nodesInUse());
         $this->scheduleInstance->job(new RemoveClosedNodePreviewsJob)
             ->daily()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // The stopped v4 resources of moves to a cluster, 7 days after the move (decision 0041).
+        $this->scheduleInstance->job(new PurgeMovedV4ResourcesJob)
+            ->hourly()
             ->onOneServer()
             ->when(fn () => nodesInUse());
         // Host Sentinel follows the sentinel-host release of versions.json (the CDN), like the v4 Sentinel.
