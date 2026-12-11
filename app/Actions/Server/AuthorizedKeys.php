@@ -150,6 +150,10 @@ AWK;
     /** The SHA256 fingerprint in the format of PrivateKey::$fingerprint, or null when the key cannot be read. */
     public static function fingerprint(string $publicKeyBody): ?string
     {
+        if (str_starts_with($publicKeyBody, 'ssh-mldsa44-ed25519 ')) {
+            return rtrim(base64_encode(hash('sha256', base64_decode(explode(' ', $publicKeyBody)[1]), true)), '=');
+        }
+
         try {
             return PublicKeyLoader::load($publicKeyBody)->getFingerprint('sha256');
         } catch (\Throwable) {

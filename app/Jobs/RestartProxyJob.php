@@ -41,7 +41,7 @@ class RestartProxyJob implements ShouldBeEncrypted, ShouldQueue
     public function handle()
     {
         try {
-            $configuration = GetProxyConfiguration::run($this->server);
+            $configuration = addP384CertificateKeyType($this->server, GetProxyConfiguration::run($this->server));
             if (! $configuration) {
                 throw new \Exception('Configuration is not synced');
             }

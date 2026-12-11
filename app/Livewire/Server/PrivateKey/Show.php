@@ -81,7 +81,7 @@ class Show extends Component
             $this->authorize('create', PrivateKey::class);
             $this->authorize('update', $this->server);
 
-            if (! in_array($type, ['ed25519', 'rsa'], true)) {
+            if (! in_array($type, PrivateKey::GENERATABLE_TYPES, true)) {
                 $this->dispatch('error', 'Invalid private key type.');
 
                 return;

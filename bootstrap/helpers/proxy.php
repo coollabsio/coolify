@@ -47,6 +47,41 @@ function applyTrafficAnalyticsToProxyConfiguration(Server $server, string $confi
     return Yaml::dump($config, 12, 2, Yaml::DUMP_OBJECT_AS_MAP | Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE);
 }
 
+function withP384Certificates(Server $server, string $configuration): string
+{
+    [$path, $prefix, $value] = $server->proxyType() === ProxyTypes::CADDY->value
+        ? ['services.caddy.labels', 'caddy.key_type=', 'caddy.key_type=p384']
+        : ['services.traefik.command', '--certificatesresolvers.letsencrypt.acme.keytype=', '--certificatesresolvers.letsencrypt.acme.keytype=EC384'];
+    if (str_contains($configuration, $value)) {
+        return $configuration;
+    }
+    $config = parseProxyComposeYaml($configuration);
+    data_set($config, $path, updateTaggedProxyComposeList(
+        data_get($config, $path, []),
+        fn (array $items): array => array_is_list($items)
+            ? [...array_values(array_filter($items, fn (mixed $item): bool => ! str_starts_with((string) $item, $prefix))), $value]
+            : throw new RuntimeException('The proxy configuration must be a YAML list.'),
+        'The proxy configuration must be a YAML list.',
+    ));
+
+    return Yaml::dump($config, 12, 2, Yaml::DUMP_OBJECT_AS_MAP | Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE);
+}
+
+function addP384CertificateKeyType(Server $server, string $configuration): string
+{
+    $isTraefikWithLetsEncrypt = $server->proxyType() === ProxyTypes::TRAEFIK->value && str_contains($configuration, '--certificatesresolvers.letsencrypt.');
+    if (! ($isTraefikWithLetsEncrypt || $server->proxyType() === ProxyTypes::CADDY->value)
+        || str_contains($configuration, 'acme.keytype=') || str_contains($configuration, 'caddy.key_type')) {
+        return $configuration;
+    }
+
+    try {
+        return withP384Certificates($server, $configuration);
+    } catch (Throwable) {
+        return $configuration;
+    }
+}
+
 /**
  * Parses a proxy Compose file so that it can be written back with Yaml::DUMP_OBJECT_AS_MAP and
  * Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE without changes: Docker Compose merge tags such as `!reset`
@@ -818,6 +853,7 @@ function generateDefaultProxyConfiguration(Server $server, array $custom_command
                         '--certificatesresolvers.letsencrypt.acme.httpchallenge=true',
                         '--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=http',
                         '--certificatesresolvers.letsencrypt.acme.storage=/traefik/acme.json',
+                        '--certificatesresolvers.letsencrypt.acme.keytype=EC384',
                     ],
                     'labels' => $labels,
                 ],
@@ -882,6 +918,7 @@ function generateDefaultProxyConfiguration(Server $server, array $custom_command
                     'labels' => [
                         'coolify.managed=true',
                         'coolify.proxy=true',
+                        'caddy.key_type=p384',
                     ],
                     'volumes' => [
                         '/var/run/docker.sock:/var/run/docker.sock:ro',
