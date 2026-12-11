@@ -14,6 +14,36 @@ class SslHelper
 
     private const DEFAULT_STATE_NAME = 'Default';
 
+    /**
+     * Certificate names are limited to plain host names and IP addresses. 64 is the X.509 limit of a common name.
+     */
+    private const COMMON_NAME_PATTERN = '/\A[A-Za-z0-9*_][A-Za-z0-9 ._*-]{0,63}\z/';
+
+    private const DNS_NAME_PATTERN = '/\A[A-Za-z0-9*_][A-Za-z0-9._*-]{0,252}\z/';
+
+    public static function isValidCommonName(mixed $commonName): bool
+    {
+        return is_string($commonName) && preg_match(self::COMMON_NAME_PATTERN, $commonName) === 1;
+    }
+
+    /**
+     * A subject alternative name in the `DNS:<name>` or `IP:<address>` form.
+     */
+    public static function isValidSubjectAlternativeName(mixed $name): bool
+    {
+        if (! is_string($name) || ! str_contains($name, ':')) {
+            return false;
+        }
+
+        [$type, $value] = explode(':', $name, 2);
+
+        return match ($type) {
+            'DNS' => preg_match(self::DNS_NAME_PATTERN, $value) === 1,
+            'IP' => filter_var($value, FILTER_VALIDATE_IP) !== false,
+            default => false,
+        };
+    }
+
     public static function generateSslCertificate(
         string $commonName,
         array $subjectAlternativeNames = [],
@@ -31,8 +61,13 @@ class SslHelper
         $organizationName = self::DEFAULT_ORGANIZATION_NAME;
         $countryName = self::DEFAULT_COUNTRY_NAME;
         $stateName = self::DEFAULT_STATE_NAME;
+        $tempConfig = null;
 
         try {
+            if (! self::isValidCommonName($commonName)) {
+                throw new \InvalidArgumentException('Invalid certificate common name.');
+            }
+
             $privateKey = openssl_pkey_new([
                 'private_key_type' => OPENSSL_KEYTYPE_EC,
                 // Electron clients such as MongoDB Compass (BoringSSL) cannot use a P-521 server key.
@@ -76,6 +111,12 @@ class SslHelper
                         array_merge(["DNS:$commonName"], $subjectAlternativeNames)
                     )
                 );
+
+                foreach ($subjectAlternativeNames as $name) {
+                    if (! self::isValidSubjectAlternativeName($name)) {
+                        throw new \InvalidArgumentException('Invalid subject alternative name.');
+                    }
+                }
 
                 $formattedSubjectAltNames = array_map(
                     function ($index, $san) {
@@ -231,7 +272,9 @@ class SslHelper
         } catch (\Throwable $e) {
             throw new \RuntimeException('SSL Certificate generation failed: '.$e->getMessage(), 0, $e);
         } finally {
-            fclose($tempConfig);
+            if (is_resource($tempConfig)) {
+                fclose($tempConfig);
+            }
         }
     }
 

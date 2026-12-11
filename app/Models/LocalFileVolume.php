@@ -84,6 +84,7 @@ class LocalFileVolume extends BaseModel
     protected int $previewPullRequestId = 0;
 
     protected $casts = [
+        'is_based_on_git' => 'boolean',
         // 'fs_path' => 'encrypted',
         // 'mount_path' => 'encrypted',
         'content' => 'encrypted',
@@ -113,6 +114,17 @@ class LocalFileVolume extends BaseModel
     ];
 
     public $appends = ['is_binary', 'is_too_large', 'is_detached_from_compose'];
+
+    /**
+     * The unique index covers the hash of the host path, because the path can be longer than an index entry.
+     * A mutator sets it also when events are off, for example in the server transfer import.
+     */
+    protected function fsPath(): Attribute
+    {
+        return Attribute::make(
+            set: fn ($value): array => ['fs_path' => $value, 'fs_path_hash' => hash('sha256', (string) $value)],
+        );
+    }
 
     protected static function booted()
     {
@@ -822,99 +834,113 @@ class LocalFileVolume extends BaseModel
         return $this->isReadOnlyVolume();
     }
 
-    // Check if this volume is read-only by parsing the docker-compose content
     public function isReadOnlyVolume(): bool
     {
-        try {
-            // An application mounts files from all its Compose services; a service part only from its own.
-            $resource = $this->resource;
-            if ($resource instanceof Application) {
-                // Two Compose services can mount different host files at the same target, so prefer the
-                // mounts of this source. A source that Coolify cannot resolve (a variable) matches by target only.
-                $compose = $resource->docker_compose_raw ? parseDockerComposeYaml($resource->docker_compose_raw) : [];
-                $allVolumes = collect(data_get($compose, 'services', []))
-                    ->flatMap(fn ($service) => (array) data_get($service, 'volumes', []));
-                $sourceVolumes = $allVolumes->filter(function ($volume) {
-                    try {
-                        $source = is_string($volume) ? data_get(parseDockerVolumeString($volume), 'source') : data_get($volume, 'source');
-                    } catch (\Throwable) {
-                        return false;
-                    }
-
-                    return $this->isComposeSourceOfThisFile((string) $source);
-                });
-                $volumes = ($sourceVolumes->isNotEmpty() ? $sourceVolumes : $allVolumes)->all();
-            } else {
-                $service = $this->service;
-                if (! $service || ! method_exists($service, 'service')) {
-                    return false;
-                }
-
-                $actualService = $service->service;
-                if (! $actualService || ! $actualService->docker_compose_raw) {
-                    return false;
-                }
-
-                // Parse the docker-compose content
-                $compose = parseDockerComposeYaml($actualService->docker_compose_raw);
-                if (! isset($compose['services'])) {
-                    return false;
-                }
-
-                // Find the service that this volume belongs to
-                $serviceName = $service->name;
-                if (! isset($compose['services'][$serviceName]['volumes'])) {
-                    return false;
-                }
-
-                $volumes = $compose['services'][$serviceName]['volumes'];
-            }
-
-            // Check each volume to find a match
-            // Note: We match on mount_path (container path) only, since fs_path gets transformed
-            // from relative (./file) to absolute (/data/coolify/services/uuid/file) during parsing
-            foreach ($volumes as $volume) {
-                // Volume can be string like "host:container:ro" or "host:container"
-                if (is_string($volume)) {
-                    // A variable default such as ${CONFIG:-./config.yml} can contain a colon.
-                    try {
-                        $parsed = parseDockerVolumeString($volume);
-                    } catch (\Throwable) {
-                        continue;
-                    }
-                    $containerPath = (string) $parsed['target'];
-                    if ($containerPath === '' || $containerPath === (string) $parsed['source']) {
-                        continue;
-                    }
-
-                    // Match based on mount_path
-                    // Remove leading slash from mount_path if present for comparison
-                    $mountPath = str($this->mount_path)->ltrim('/')->toString();
-                    $containerPathClean = str($containerPath)->ltrim('/')->toString();
-
-                    if ($mountPath === $containerPathClean || $this->mount_path === $containerPath) {
-                        return (string) $parsed['mode'] === 'ro';
-                    }
-                } elseif (is_array($volume)) {
-                    // Long-form syntax: { type: bind, source: ..., target: ..., read_only: true }
-                    $containerPath = data_get($volume, 'target');
-                    $readOnly = data_get($volume, 'read_only', false);
-
-                    // Match based on mount_path
-                    // Remove leading slash from mount_path if present for comparison
-                    $mountPath = str($this->mount_path)->ltrim('/')->toString();
-                    $containerPathClean = str($containerPath)->ltrim('/')->toString();
-
-                    if ($mountPath === $containerPathClean || $this->mount_path === $containerPath) {
-                        return $readOnly === true;
-                    }
-                }
-            }
-
-            return false;
-        } catch (\Throwable $e) {
-
+        $volume = $this->composeVolume();
+        if (is_array($volume)) {
+            return (bool) data_get($volume, 'read_only', false);
+        }
+        if ($volume === null) {
             return false;
         }
+        $options = array_map('trim', explode(',', parseDockerVolumeString($volume)['mode']?->value() ?? ''));
+
+        return in_array('ro', $options, true);
+    }
+
+    /**
+     * Whether a volume of the Compose file of the resource still mounts this host path.
+     */
+    public function isUsedInCompose(Application|Service $composeResource): bool
+    {
+        return $this->composeVolume($composeResource) !== null;
+    }
+
+    /**
+     * The volume of the Compose file that mounts this host path at this mount path. Without a resource,
+     * it reads the saved Compose file.
+     *
+     * @return string|array<string, mixed>|null
+     */
+    private function composeVolume(Application|Service|null $composeResource = null): string|array|null
+    {
+        try {
+            $resource = $this->service;
+            if (! $resource) {
+                return null;
+            }
+
+            if ($this->isServiceResource()) {
+                $composeResource ??= $resource->service;
+                if (! $composeResource) {
+                    return null;
+                }
+
+                $baseDirectory = (int) $composeResource->compose_parsing_version >= 4
+                    ? 'services'
+                    : 'applications';
+                $mainDirectory = str(base_configuration_dir()."/{$baseDirectory}/{$composeResource->uuid}");
+                $services = [data_get(parseDockerComposeYaml($composeResource->docker_compose_raw), "services.{$resource->name}")];
+            } else {
+                $composeResource ??= $resource;
+                $mainDirectory = str(base_configuration_dir()."/applications/{$composeResource->uuid}");
+                $services = data_get(parseDockerComposeYaml($composeResource->docker_compose_raw), 'services', []);
+            }
+
+            // A preview of an application resolves the variables with its preview values, and the storage is used by both.
+            $previewModes = $composeResource instanceof Application ? [false, true] : [false];
+            $variables = [];
+            foreach ($services as $service) {
+                foreach (data_get($service, 'volumes', []) as $volume) {
+                    if (is_string($volume)) {
+                        $parsedVolume = parseDockerVolumeString($volume);
+                        $target = $parsedVolume['target']?->value();
+                        // Like the parser: the value of the variable, or the saved default path (keepSavedComposeBindSource()).
+                        $sources = [$parsedVolume['source']?->value()];
+                        if (str_contains($volume, '${')) {
+                            foreach ($previewModes as $isPreview) {
+                                $variables[(int) $isPreview] ??= composeVolumeSourceVariables($composeResource, $isPreview);
+                                $sources[] = parseDockerVolumeString($volume, $variables[(int) $isPreview])['source']?->value();
+                            }
+                        }
+                    } elseif (is_array($volume)) {
+                        $source = data_get($volume, 'source');
+                        $target = data_get($volume, 'target');
+                        $sources = is_string($source) && data_get($volume, 'type') === 'bind'
+                            ? array_map(fn (bool $isPreview): string => resolveComposeLongBindSource($source, $composeResource, $isPreview), $previewModes)
+                            : [$source];
+                    } else {
+                        continue;
+                    }
+                    if (! is_string($target)) {
+                        continue;
+                    }
+
+                    foreach (array_unique(array_filter($sources, is_string(...))) as $source) {
+                        if ($this->matchesComposeVolume($source, $target, $mainDirectory)) {
+                            return $volume;
+                        }
+                    }
+                }
+            }
+
+            return null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function matchesComposeVolume(string $source, string $target, Stringable $mainDirectory): bool
+    {
+        if (str($target)->ltrim('/')->value() !== str($this->mount_path)->ltrim('/')->value()) {
+            return false;
+        }
+
+        // A legacy row keeps `..` in its stored path, so compare with the stored spelling too.
+        $fsPath = (string) $this->fs_path;
+        $resolvedSource = resolveComposeBindSource(str($source), $mainDirectory, $fsPath)->value();
+
+        return $resolvedSource === $fsPath
+            || $resolvedSource === replaceLocalSource(str($fsPath), $mainDirectory)->value();
     }
 }

@@ -383,6 +383,7 @@ class ApiTokens extends Component
             'selectedScopes.required' => 'Select at least one project, environment, resource, or server.',
         ]);
         $permissions = array_values($validated['permissions']);
+        sort($permissions);
         $form->selectedScopes = $this->withoutCoveredScopes($form->selectedScopes);
         $scopes = $form->scopeMode === 'selected' ? $this->parseSelectedScopes($form->selectedScopes, $teamId) : null;
 

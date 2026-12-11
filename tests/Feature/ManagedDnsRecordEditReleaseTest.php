@@ -679,3 +679,51 @@ describe('domain edits after the session team changes', function () {
         assertReleaseQueuedForTeam($this->team->id, $serviceApplication->getMorphClass(), $serviceApplication->id);
     });
 });
+
+describe('release by a member with limited access', function () {
+    beforeEach(function () {
+        $this->cloudflare = fakeCloudflareDns();
+        $this->ownApplication = createDnsTestApplication($this, 'https://shared.example.com');
+
+        $otherProject = Project::factory()->create(['team_id' => $this->team->id]);
+        $this->otherApplication = Application::factory()->create([
+            'environment_id' => Environment::factory()->create(['project_id' => $otherProject->id])->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+            'fqdn' => 'https://shared.example.com',
+            'build_pack' => 'nixpacks',
+        ]);
+
+        $this->record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'shared.example.com', '203.0.113.10', $this->ownApplication);
+
+        $member = User::factory()->create();
+        $member->teams()->attach($this->team->id, ['role' => 'member', 'access' => json_encode([
+            ['scope' => 'environment', 'uuid' => $this->environment->uuid, 'levels' => ['read', 'write', 'deploy', 'delete']],
+        ])]);
+        $this->actingAs($member);
+        session(['currentTeam' => $this->team]);
+    });
+
+    test('keeps the record that another application references', function () {
+        $this->record->addReference($this->otherApplication);
+        expect(Application::query()->find($this->otherApplication->id))->toBeNull();
+
+        Livewire::test(Domains::class, ['application' => $this->ownApplication->fresh()])
+            ->call('removeDomain', 0, '', ['deleteManagedDns'])
+            ->assertHasNoErrors();
+
+        expect(sentDnsRequests('DELETE'))->toBe(0)
+            ->and($this->cloudflare['records'])->toHaveCount(1)
+            ->and($this->record->fresh()?->references()->pluck('resource_id')->all())->toBe([$this->otherApplication->id]);
+    });
+
+    test('keeps and tracks the record when another application uses the hostname', function () {
+        $this->ownApplication->update(['fqdn' => 'https://moved.example.com']);
+        $result = app(ManagedDnsRecordCleanup::class)->releaseHostname($this->ownApplication, 'shared.example.com', $this->team->id);
+
+        expect($result)->toBeNull()
+            ->and(sentDnsRequests('DELETE'))->toBe(0)
+            ->and($this->cloudflare['records'])->toHaveCount(1)
+            ->and($this->record->fresh()?->references()->pluck('resource_id')->all())->toBe([$this->otherApplication->id]);
+    });
+});

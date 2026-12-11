@@ -12533,14 +12533,14 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "User doesn't have permission to cancel this deployment.",
+                        "description": "The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.",
                         "content": {
                             "application\/json": {
                                 "schema": {
                                     "properties": {
                                         "message": {
                                             "type": "string",
-                                            "example": "You do not have permission to cancel this deployment."
+                                            "example": "Missing required permissions: deploy"
                                         }
                                     },
                                     "type": "object"
@@ -13469,7 +13469,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the application."
+                        "description": "No write access to the application, or other resources use the hostname and the token has no write access on the whole team."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -13595,7 +13595,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the service."
+                        "description": "No write access to the service, or other resources use the hostname and the token has no write access on the whole team."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -13676,7 +13676,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the application."
+                        "description": "No write access to the application. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -13747,7 +13747,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the service."
+                        "description": "No write access to the service. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -29421,6 +29421,43 @@
                 ]
             }
         },
+        "\/teams\/current\/members": {
+            "get": {
+                "tags": [
+                    "Teams"
+                ],
+                "summary": "Authenticated Team Members",
+                "description": "Deprecated alias of GET \/team\/members. Get members of the team bound to the API token.",
+                "operationId": "get-current-team-members-deprecated",
+                "responses": {
+                    "200": {
+                        "description": "Members of the team bound to the API token.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#\/components\/schemas\/User"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "400": {
+                        "$ref": "#\/components\/responses\/400"
+                    }
+                },
+                "deprecated": true,
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "\/auth\/oidc\/token": {
             "post": {
                 "tags": [
@@ -33327,6 +33364,26 @@
                         "type": "string",
                         "description": "The fingerprint of the private key."
                     },
+                    "key_type": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "ed25519",
+                            "ecdsa",
+                            "rsa",
+                            "dsa"
+                        ],
+                        "description": "The type of the key. Null when the key cannot be loaded."
+                    },
+                    "key_bits": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "The size of the key in bits. Null when the key cannot be loaded."
+                    },
+                    "is_weak": {
+                        "type": "boolean",
+                        "description": "True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys."
+                    },
                     "is_git_related": {
                         "type": "boolean"
                     },
@@ -34101,6 +34158,7 @@
                     },
                     "email_verified_at": {
                         "type": "string",
+                        "nullable": true,
                         "description": "The date when the user email was verified."
                     },
                     "created_at": {
@@ -34113,6 +34171,7 @@
                     },
                     "two_factor_confirmed_at": {
                         "type": "string",
+                        "nullable": true,
                         "description": "The date when the user two factor was confirmed."
                     },
                     "force_password_reset": {

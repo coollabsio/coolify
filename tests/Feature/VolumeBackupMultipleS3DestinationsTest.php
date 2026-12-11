@@ -237,7 +237,7 @@ it('applies S3 retention to each destination separately', function () {
         'retention_max_storage_s3' => 0,
     ]);
     $createExecution = function (string $name, int $daysAgo, array $uploadedTo) use ($backup, $first, $second): ScheduledVolumeBackupExecution {
-        $execution = ScheduledVolumeBackupExecution::create([
+        $execution = ScheduledVolumeBackupExecution::forceCreate([
             'scheduled_volume_backup_id' => $backup->id,
             's3_storage_id' => $first->id,
             'status' => 'success',

@@ -2,6 +2,7 @@
 
 use App\Jobs\DatabaseBackupJob;
 use App\Livewire\Project\Database\Backup\ExecutionHistory;
+use App\Livewire\Project\Database\BackupExecutions;
 use App\Livewire\Project\Database\ScheduledBackups;
 use App\Models\AuditEvent;
 use App\Models\Environment;
@@ -243,7 +244,12 @@ it('loads the latest execution and the execution count of all schedules at once'
 
 it('deletes the executions with their schedule and removes orphaned executions', function () {
     $migration = require database_path('migrations/2026_11_15_120000_cascade_database_backup_executions_on_schedule_delete.php');
-    DB::statement('PRAGMA defer_foreign_keys = ON');
+    // Allow the orphan: SQLite defers its foreign key check, PostgreSQL drops the key that up() adds again.
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        DB::statement('PRAGMA defer_foreign_keys = ON');
+    } else {
+        $migration->down();
+    }
     $orphan = executionHistoryExecution($this->backup, 'success', ['scheduled_database_backup_id' => 999999]);
     $migration->up();
 
@@ -251,4 +257,19 @@ it('deletes the executions with their schedule and removes orphaned executions',
 
     expect($orphan->fresh())->toBeNull()
         ->and($this->execution->fresh())->toBeNull();
+});
+
+it('hides the database password in stored backup outputs for members', function () {
+    $this->database->update(['postgres_password' => 'stored-backup-db-password']);
+    $failed = executionHistoryExecution($this->backup, 'failed', ['message' => 'pg_dump: connection to postgres://postgres:stored-backup-db-password@db failed']);
+    $this->actingAs(executionHistoryMember($this->team));
+
+    Livewire::test(ExecutionHistory::class, ['database' => $this->database])
+        ->call('openExecution', $failed->uuid)
+        ->assertSee('pg_dump: connection to')
+        ->assertDontSee('stored-backup-db-password');
+
+    Livewire::test(BackupExecutions::class, ['backup' => $this->backup])
+        ->assertSee('pg_dump: connection to')
+        ->assertDontSee('stored-backup-db-password');
 });

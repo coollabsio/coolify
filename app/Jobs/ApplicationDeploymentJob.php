@@ -167,6 +167,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private bool $restart_only;
 
+    /** The deployment is a restart, also for build packs that run a regular deployment for it. */
+    private bool $is_restart = false;
+
     private ?string $docker_compose_build_fingerprint = null;
 
     private ?string $dockerImage = null;
@@ -366,6 +369,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->force_rebuild = true;
         }
         $this->restart_only = $this->application_deployment_queue->restart_only;
+        $this->is_restart = $this->restart_only;
         // These build packs need the cloned repository to start, so a restart runs a regular deployment.
         // The deployment skips the build when the image for the commit exists.
         $this->restart_only = $this->restart_only && ! in_array($this->application->build_pack, ['dockerimage', 'dockerfile', 'dockercompose'], true) && ! $this->application->is_archive_source;
@@ -930,7 +934,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             return $this->dockerImagePreviewTag;
         }
 
-        if ($this->rollback && str($this->commit)->isNotEmpty()) {
+        // A restart reuses the tag of the running deployment, so it keeps a rollback.
+        if (($this->rollback || $this->is_restart) && str($this->commit)->isNotEmpty() && $this->commit !== 'HEAD') {
             return $this->commit;
         }
 
@@ -1047,7 +1052,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 'hidden' => true,
                 'ignore_errors' => true,
             ], [
-                "docker network connect {$networkId} coolify-proxy >/dev/null 2>&1 || true",
+                dockerProxyNetworkConnectCommand($networkId),
                 'hidden' => true,
                 'ignore_errors' => true,
             ]);
@@ -2513,6 +2518,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 validateDockerComposeForInjection($compose);
             } catch (Exception $e) {
                 $problem = "is not safe to use, so Coolify did not load it. {$e->getMessage()}";
+            }
+        }
+        if ($problem === null) {
+            try {
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this->application, $this->application->docker_compose_raw, $compose, denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $problem = "was not loaded. {$e->getMessage()}";
             }
         }
         if ($problem !== null) {
@@ -4298,6 +4310,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         return $queued;
     }
 
+    /**
+     * The domains of the main application, as the proxy routes them (see Application::publicUrls()).
+     */
+    private function productionFqdn(): ?string
+    {
+        return implode(',', $this->application->publicUrls()) ?: null;
+    }
+
     private function set_coolify_variables()
     {
         $this->coolify_variables = '';
@@ -4307,7 +4327,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->coolify_variables .= 'SOURCE_COMMIT='.escapeShellValue($this->commit).' ';
         }
         if ($this->pull_request_id === 0) {
-            $fqdn = $this->application->fqdn;
+            $fqdn = $this->productionFqdn();
         } else {
             $fqdn = $this->preview->fqdn;
         }
@@ -5434,7 +5454,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 WORKDIR /usr/share/nginx/html/
 LABEL coolify.deploymentId={$this->deployment_uuid}
 COPY --from={$this->build_image_name} /app{$publishDir} .
-COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
 
         if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
             $nginx_config = base64_encode($this->application->custom_nginx_configuration);
@@ -5526,13 +5547,13 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
             }
             if ($this->application->environment_variables->where('key', 'COOLIFY_FQDN')->isEmpty()) {
                 if ((int) $this->application->compose_parsing_version >= 3) {
-                    $coolify_envs->put('COOLIFY_URL', $this->application->fqdn);
+                    $coolify_envs->put('COOLIFY_URL', $this->productionFqdn());
                 } else {
-                    $coolify_envs->put('COOLIFY_FQDN', $this->application->fqdn);
+                    $coolify_envs->put('COOLIFY_FQDN', $this->productionFqdn());
                 }
             }
             if ($this->application->environment_variables->where('key', 'COOLIFY_URL')->isEmpty()) {
-                $url = $this->hostsFromFqdn($this->application->fqdn);
+                $url = $this->hostsFromFqdn($this->productionFqdn());
                 if ((int) $this->application->compose_parsing_version >= 3) {
                     $coolify_envs->put('COOLIFY_FQDN', $url);
                 } else {
@@ -6102,6 +6123,19 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         return $image->value;
     }
 
+    /**
+     * The stock nginx.conf has `worker_processes auto`, which starts one worker per host CPU, not per
+     * container CPU limit. Each worker reserves Linux AIO events, so many static sites on a large host
+     * use up fs.aio-max-nr. Use the CPU limit of the application (rounded up), or 2 without a limit.
+     */
+    private function staticNginxWorkerProcessesStep(): string
+    {
+        $cpuLimit = (float) $this->application->limits_cpus;
+        $workers = $cpuLimit > 0 ? (int) ceil($cpuLimit) : 2;
+
+        return "RUN sed -i 's/^worker_processes.*/worker_processes {$workers};/' /etc/nginx/nginx.conf";
+    }
+
     private function pull_latest_image(string $image): void
     {
         $image = StaticImageTypes::from($image)->value;
@@ -6129,7 +6163,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         RUN rm -f /usr/share/nginx/html/Dockerfile
         RUN rm -f /usr/share/nginx/html/docker-compose.yaml
         RUN rm -f /usr/share/nginx/html/.env
-        COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+        COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
         if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
             $nginx_config = base64_encode($this->application->custom_nginx_configuration);
         } else {
@@ -6193,11 +6228,15 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
     {
         // Add Coolify related variables to the build args/secrets
         if (! $this->dockerSecretsSupported) {
-            // Traditional build args approach - generate COOLIFY_ variables locally
+            // Traditional build args approach - generate COOLIFY_ variables locally.
+            // The build environment variables can contain them already, so each key is added once.
             $coolify_envs = $this->generate_coolify_env_variables(forBuildTime: true);
             $coolify_envs->each(function ($value, $key) {
                 $key = $this->validatedBuildtimeEnvironmentVariableKey((string) $key, 'the Coolify build environment');
-                $this->build_args->push('--build-arg '.escapeshellarg($key));
+                $buildArg = '--build-arg '.escapeshellarg($key);
+                if (! $this->build_args->contains($buildArg)) {
+                    $this->build_args->push($buildArg);
+                }
             });
         }
 
@@ -6329,7 +6368,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
 WORKDIR /usr/share/nginx/html/
 LABEL coolify.deploymentId={$this->deployment_uuid}
 COPY --from=$this->build_image_name /app{$publishDir} .
-COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
             if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
                 $nginx_config = base64_encode($this->application->custom_nginx_configuration);
             } else {

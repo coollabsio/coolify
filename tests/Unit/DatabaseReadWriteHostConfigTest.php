@@ -1,7 +1,5 @@
 <?php
 
-use Illuminate\Support\Env;
-
 function databaseConfigWithEnvironment(array $overrides): array
 {
     $keys = [
@@ -10,26 +8,35 @@ function databaseConfigWithEnvironment(array $overrides): array
         'DB_WRITE_HOST',
     ];
 
-    $repository = Env::getRepository();
+    // Laravel's environment repository is immutable, so it cannot replace a variable that the
+    // process has already (phpunit.pgsql.xml sets DB_HOST). Change the sources that it reads.
     $original = [];
-
     foreach ($keys as $key) {
-        $original[$key] = env($key);
-        $repository->clear($key);
+        $original[$key] = [$_SERVER[$key] ?? null, $_ENV[$key] ?? null, getenv($key)];
+        unset($_SERVER[$key], $_ENV[$key]);
+        putenv($key);
     }
 
     try {
         foreach ($overrides as $key => $value) {
-            $repository->set($key, (string) $value);
+            $_SERVER[$key] = $_ENV[$key] = (string) $value;
+            putenv("{$key}={$value}");
         }
 
         return require __DIR__.'/../../config/database.php';
     } finally {
         foreach ($keys as $key) {
-            $repository->clear($key);
-
-            if ($original[$key] !== null) {
-                $repository->set($key, (string) $original[$key]);
+            [$server, $env, $putenv] = $original[$key];
+            unset($_SERVER[$key], $_ENV[$key]);
+            putenv($key);
+            if ($server !== null) {
+                $_SERVER[$key] = $server;
+            }
+            if ($env !== null) {
+                $_ENV[$key] = $env;
+            }
+            if ($putenv !== false) {
+                putenv("{$key}={$putenv}");
             }
         }
     }

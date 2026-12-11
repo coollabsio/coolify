@@ -210,7 +210,7 @@ it('recommends the newest tag of the line when it has fewer findings and lists w
         ->and($line)->toMatchArray(['ref' => 'postgres:15.15-alpine', 'digest' => CANDIDATES_LINE, 'better' => true, 'eol' => null])
         ->and($line['fixed_ids'])->toContain('CVE-2025-1094')
         ->and($line['fixed_ids'])->toContain('CVE-2023-2650')
-        ->and($line['left'])->toBe(['critical' => 3, 'high' => 32, 'medium' => 0])
+        ->and($line['left'])->toEqual(['critical' => 3, 'high' => 32, 'medium' => 0])
         ->and($line['fixes']['critical'] + $line['fixes']['high'])->toBeGreaterThan(0)
         ->and($line['scanned_at'])->not->toBeNull()
         ->and($major)->toMatchArray(['ref' => 'postgres:16.4-alpine', 'better' => false])
@@ -623,7 +623,7 @@ it('looks for candidates for a fixable high known exploited finding', function (
     expect($scan->fresh()->candidateStatus())->toBe('ok')
         ->and($line['better'])->toBeTrue()
         ->and($line['fixed_ids'])->toBe(['CVE-2025-1094'])
-        ->and($line['fixes'])->toBe(['critical' => 0, 'high' => 1, 'medium' => 0])
+        ->and($line['fixes'])->toEqual(['critical' => 0, 'high' => 1, 'medium' => 0])
         // Every relevant critical, high, or medium finding of 15.15 is new: the current image had only the exploited one.
         ->and($line['added'])->toBe(array_sum($line['left']));
 });

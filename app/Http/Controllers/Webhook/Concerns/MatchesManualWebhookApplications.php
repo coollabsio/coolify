@@ -77,43 +77,44 @@ trait MatchesManualWebhookApplications
     }
 
     /**
-     * Respond to a delivery that could not be authenticated (no matching
-     * application or no valid signature). A locked scope gets a 429 without
-     * counting again; otherwise the delivery is counted as a failed attempt.
-     *
-     * Deliveries without a matching application are counted too: the failure
-     * key is scoped to the repository and branch, so this cannot lock out other
-     * applications, and it keeps the 429 response from revealing which
-     * repositories exist in this instance.
-     *
-     * @param  string  $attempt  Attempt identity from manualWebhookTokenAttempt() or manualWebhookSignedPayloadAttempt().
+     * Respond to a delivery that matched no application. No secret is tested,
+     * so nothing is counted, and the reply is the same as for a wrong secret.
      */
-    protected function unauthenticatedManualWebhookResponse(string $failureKey, string $attempt): Response
+    protected function unauthenticatedManualWebhookResponse(): Response
     {
-        if ($this->hasTooManyManualWebhookFailures($failureKey)) {
-            return $this->tooManyManualWebhookFailuresResponse($failureKey);
-        }
-
-        $this->recordManualWebhookFailure($failureKey, $attempt);
-
         return response([$this->unauthenticatedManualWebhookFailurePayload()]);
     }
 
     /**
      * Return the authorized payloads. When no matched application authorized
-     * the delivery, respond as an unauthenticated delivery.
+     * the delivery, count the failed secret checks and respond with 429 if a
+     * matched application is locked, or with the neutral failure otherwise.
+     *
+     * Failures are counted only then, so a valid delivery for one application
+     * does not count against another application of the same repository.
      *
      * @param  string  $attempt  Attempt identity from manualWebhookTokenAttempt() or manualWebhookSignedPayloadAttempt().
      */
-    protected function manualWebhookResponse(Collection $payloads, string $failureKey, string $attempt): Response
+    protected function manualWebhookResponse(Collection $payloads, string $attempt): Response
     {
         $failure = $this->unauthenticatedManualWebhookFailurePayload();
-        $authorizedPayloads = $payloads->reject(fn (array $payload): bool => $payload === $failure)->values();
-        if ($authorizedPayloads->isEmpty() && $payloads->isNotEmpty()) {
-            return $this->unauthenticatedManualWebhookResponse($failureKey, $attempt);
+        $authorizedPayloads = $payloads
+            ->reject(fn (array $payload): bool => $payload === $failure
+                || array_key_exists(self::MANUAL_WEBHOOK_FAILED_MARKER, $payload)
+                || array_key_exists(self::MANUAL_WEBHOOK_LOCKED_MARKER, $payload))
+            ->values();
+        if ($authorizedPayloads->isNotEmpty() || $payloads->isEmpty()) {
+            return response($authorizedPayloads);
         }
 
-        return response($authorizedPayloads);
+        $payloads->pluck(self::MANUAL_WEBHOOK_FAILED_MARKER)->filter()->unique()
+            ->each(fn (string $failureKey) => $this->recordManualWebhookFailure($failureKey, $attempt));
+
+        $lockedKey = $payloads->pluck(self::MANUAL_WEBHOOK_LOCKED_MARKER)->filter()->first();
+
+        return is_string($lockedKey)
+            ? $this->tooManyManualWebhookFailuresResponse($lockedKey)
+            : $this->unauthenticatedManualWebhookResponse();
     }
 
     protected function canonicalManualWebhookRepository(?string $gitRepository): ?string

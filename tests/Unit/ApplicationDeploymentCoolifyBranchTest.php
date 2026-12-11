@@ -23,7 +23,7 @@ class TestableCoolifyBranchDeploymentJob extends ApplicationDeploymentJob
 /**
  * @return array{shell: string, env: array<string, mixed>}
  */
-function coolifyBranchVariables(string $buildPack, int $pullRequestId, string $checkedOutBranch): array
+function coolifyBranchVariables(string $buildPack, int $pullRequestId, string $checkedOutBranch, array $attributes = [], array $settings = []): array
 {
     $team = Team::create(['name' => 'Branch Team', 'personal_team' => false, 'show_boarding' => false]);
     $project = Project::create(['name' => 'Branch Project', 'team_id' => $team->id]);
@@ -35,7 +35,11 @@ function coolifyBranchVariables(string $buildPack, int $pullRequestId, string $c
         'destination_type' => StandaloneDocker::class,
         'build_pack' => $buildPack,
         'git_branch' => 'main',
+        ...$attributes,
     ]);
+    if ($settings !== []) {
+        $application->settings()->update($settings);
+    }
     $preview = $pullRequestId === 0 ? null : ApplicationPreview::create([
         'application_id' => $application->id,
         'pull_request_id' => $pullRequestId,
@@ -82,4 +86,17 @@ it('uses the application branch for COOLIFY_BRANCH of a production deployment', 
 
     expect($variables['env']['COOLIFY_BRANCH'])->toBe('main')
         ->and($variables['shell'])->toContain("COOLIFY_BRANCH='main'");
+});
+
+it('uses the hosts of manually managed labels for COOLIFY_URL and COOLIFY_FQDN', function () {
+    $variables = coolifyBranchVariables('dockerfile', 0, 'main', [
+        'fqdn' => 'https://old.example.com',
+        'custom_labels' => base64_encode("traefik.http.routers.app.rule=Host(`new.example.com`)\ntraefik.http.routers.app.tls=true"),
+    ], ['is_container_label_readonly_enabled' => false]);
+
+    expect($variables['shell'])->toContain("COOLIFY_URL='https://new.example.com'")
+        ->toContain("COOLIFY_FQDN='new.example.com'")
+        ->not->toContain('old.example.com')
+        ->and(collect($variables['env'])->only(['COOLIFY_URL', 'COOLIFY_FQDN'])->all())
+        ->toBe(['COOLIFY_URL' => 'https://new.example.com', 'COOLIFY_FQDN' => 'new.example.com']);
 });

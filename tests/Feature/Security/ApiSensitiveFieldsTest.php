@@ -42,6 +42,7 @@ beforeEach(function () {
     InstanceSettings::query()->delete();
     $settings = new InstanceSettings;
     $settings->id = 0;
+    $settings->is_api_enabled = true;
     $settings->save();
 
     [$this->team, $this->user] = makeTeamUser();

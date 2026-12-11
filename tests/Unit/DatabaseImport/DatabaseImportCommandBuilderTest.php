@@ -50,7 +50,7 @@ test('decompresses gzip backups for single-database mysql and mariadb restores',
     expect($command)
         ->toStartWith("backup='/tmp/restore file.sql.gz'\n")
         ->toContain('is_gzip() { [ "$(head -c 2 "$backup" | od -An -tx1 | tr -d \' \n\')" = 1f8b ]; }')
-        ->toEndWith("stream | {$client}");
+        ->toContain("stream | {$client}\n");
 })->with([
     'mysql' => [StandaloneMysql::class, null, 'mysql $client_safety -u $MYSQL_USER -p$MYSQL_PASSWORD $MYSQL_DATABASE'],
     'mariadb' => [StandaloneMariadb::class, null, 'mariadb $client_safety -u $MARIADB_USER -p$MARIADB_PASSWORD $MARIADB_DATABASE'],

@@ -5,6 +5,7 @@ namespace App\Actions\Server;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Server;
+use App\Services\RcloneTransfer;
 use App\Support\Actions\UniqueUntilProcessingJobDecorator;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -275,6 +276,24 @@ class CleanupDocker implements ShouldBeUnique
     }
 
     /**
+     * Pattern that matches an image reference as `docker images` lists it, with any registry prefix.
+     * An image pulled by digest is listed as repo@digest, so its digest identifies it.
+     */
+    private static function imageListPattern(string $image): string
+    {
+        $escape = fn (string $value) => preg_replace('/([.\\\\+*?\[\]^$(){}|])/', '\\\\$1', $value);
+
+        if (str_contains($image, '@')) {
+            return '@'.$escape(substr($image, strrpos($image, '@') + 1)).'$';
+        }
+
+        $name = preg_replace('#^[^/]*[.:][^/]*/|^localhost/#', '', $image);
+        $name = preg_replace('#^library/#', '', $name);
+
+        return '(^|/)'.$escape(str_contains(basename($name), ':') ? $name : "{$name}:latest").'$';
+    }
+
+    /**
      * Build a docker image prune command that excludes application image repositories.
      *
      * Since docker image prune doesn't support excluding by repository name directly,
@@ -302,6 +321,9 @@ class CleanupDocker implements ShouldBeUnique
         // Pattern: (^|/)coollabsio/coolify-helper:VERSION$
         $escapedHelperVersion = preg_replace('/([.\\\\+*?\[\]^$(){}|])/', '\\\\$1', $helperImageVersion);
         $infraExcludePattern = "(^|/)coollabsio/coolify-helper:{$escapedHelperVersion}$";
+
+        // Keep the current rclone image of storage transfers (SFTP backups), so each backup does not pull it again.
+        $infraExcludePattern = "({$infraExcludePattern})|(".self::imageListPattern(RcloneTransfer::image()).')';
 
         // Delete unused images that:
         // - Are not application images (don't match app repos)

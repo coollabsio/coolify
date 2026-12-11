@@ -74,7 +74,7 @@ describe('POST /api/v1/deployments/{uuid}/cancel', function () {
         $response->assertJson(['message' => 'Deployment not found.']);
     });
 
-    test('returns 403 when user does not own the deployment', function () {
+    test('returns 404 for a deployment of another team', function () {
         $otherTeam = Team::factory()->create();
         $otherServer = Server::factory()->create(['team_id' => $otherTeam->id]);
         $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
@@ -92,11 +92,12 @@ describe('POST /api/v1/deployments/{uuid}/cancel', function () {
             'Content-Type' => 'application/json',
         ])->postJson("/api/v1/deployments/{$deployment->deployment_uuid}/cancel");
 
-        $response->assertStatus(403);
-        $response->assertJson(['message' => 'You do not have permission to cancel this deployment.']);
+        $response->assertStatus(404);
+        $response->assertJson(['message' => 'Deployment not found.']);
+        expect($deployment->fresh()->status)->toBe(ApplicationDeploymentStatus::IN_PROGRESS->value);
     });
 
-    test('returns 403 for a deployment of an application the caller does not own', function () {
+    test('returns 404 for a deployment of an application of another team on a server of the caller', function () {
         $otherTeam = Team::factory()->create();
         $otherApplication = createCancellationApiApplication($otherTeam, $this->destination);
 
@@ -111,7 +112,8 @@ describe('POST /api/v1/deployments/{uuid}/cancel', function () {
             'Authorization' => 'Bearer '.$this->bearerToken,
             'Content-Type' => 'application/json',
         ])->postJson("/api/v1/deployments/{$deployment->deployment_uuid}/cancel")
-            ->assertForbidden();
+            ->assertNotFound()
+            ->assertJson(['message' => 'Deployment not found.']);
 
         expect($deployment->fresh()->status)->toBe(ApplicationDeploymentStatus::IN_PROGRESS->value);
     });

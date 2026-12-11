@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -85,7 +85,7 @@ test('rejects invalid port mappings', function (string $portsMappings) {
 test('rejects duplicate host bindings', function (string $portsMappings) {
     patchPortMappings($this->bearerToken, $this->application, $portsMappings)
         ->assertUnprocessable()
-        ->assertJsonPath('errors.ports_mappings', 'Each host IP, port, and protocol can only be used once.');
+        ->assertJsonPath('errors.ports_mappings', ['Each host IP, port, and protocol can only be used once.']);
 })->with([
     'same host port' => '8080:80,8080:81',
     'same host port with explicit tcp' => '8080:80,8080:81/tcp',

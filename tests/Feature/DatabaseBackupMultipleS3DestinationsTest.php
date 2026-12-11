@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -26,6 +27,12 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Server::flushIdentityMap();
+    // Requests to a storage check its address, so the test hosts resolve to a public IP.
+    SafeWebhookUrl::resolveHostsUsing(fn (): array => ['93.184.216.34']);
+});
+
+afterEach(function () {
+    SafeWebhookUrl::resolveHostsUsing(null);
 });
 
 function multiS3Storage(Team $team, string $name): S3Storage
@@ -36,7 +43,7 @@ function multiS3Storage(Team $team, string $name): S3Storage
         'key' => 'key',
         'secret' => 'secret',
         'bucket' => strtolower($name).'-bucket',
-        'endpoint' => 'https://s3.example.com',
+        'endpoint' => 'https://8.8.8.8',
         'team_id' => $team->id,
     ]);
 }
@@ -268,7 +275,7 @@ describe('backup job', function () {
         Storage::fake('ssh-mux');
         Event::fake([BackupCreated::class]);
         Notification::fake();
-        InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+        InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     });
 
     it('uploads to every destination and deletes the local file when all uploads succeed', function () {
@@ -383,7 +390,7 @@ describe('backup job', function () {
 });
 
 it('deletes an execution from every S3 destination through the API', function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     $sshKeys = Storage::fake('ssh-keys');
     $sshMux = Storage::fake('ssh-mux');
     Process::fake();

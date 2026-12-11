@@ -4,6 +4,7 @@ namespace App\Livewire\Project\New;
 
 use App\Models\Application;
 use App\Models\Project;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\DockerImageParser;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -153,6 +154,7 @@ class DockerImage extends Component
             'name' => 'docker-image-'.$application->uuid,
             'fqdn' => $fqdn,
         ]);
+        app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
         return redirectRoute($this, 'project.application.configuration', [
             'application_uuid' => $application->uuid,

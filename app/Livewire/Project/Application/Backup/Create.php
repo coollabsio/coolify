@@ -67,7 +67,7 @@ class Create extends Component
         }
 
         $volumes = $this->application->persistentStorages()
-            ->orderBy('name')
+            ->reorder('name')
             ->get()
             ->map(fn (LocalPersistentVolume $volume): array => [
                 'key' => 'volume:'.$volume->id,
@@ -77,7 +77,7 @@ class Create extends Component
         $directories = $this->application->fileStorages()
             ->where('is_directory', true)
             ->where('is_host_file', false)
-            ->orderBy('fs_path')
+            ->reorder('fs_path')
             ->get()
             ->map(fn (LocalFileVolume $directory): array => [
                 'key' => 'directory:'.$directory->id,

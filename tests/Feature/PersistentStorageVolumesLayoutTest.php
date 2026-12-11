@@ -124,6 +124,18 @@ it('creates named volumes without a host path in swarm mode', function () {
         ->host_path->toBeNull();
 });
 
+it('rejects a new volume with the name of an existing volume of the resource', function () {
+    [$application] = createApplicationWithVolume();
+
+    Livewire::test(Storage::class, ['resource' => $application])
+        ->set('name', 'data')
+        ->set('mount_path', '/data2')
+        ->call('submitPersistentVolume')
+        ->assertHasErrors(['name']);
+
+    expect($application->persistentStorages()->count())->toBe(1);
+});
+
 it('uses a resource based default name for new volumes', function () {
     [$application] = createApplicationWithVolume(['name' => 'Storage App']);
 

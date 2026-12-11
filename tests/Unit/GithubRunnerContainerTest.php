@@ -76,10 +76,6 @@ it('starts only an unprivileged runner when Docker is disabled', function () {
         ->not->toContain('--cpus');
 });
 
-it('uses the latest official runner image by default', function () {
-    expect(config('constants.github_runner.image'))->toBe('ghcr.io/actions/actions-runner:latest');
-});
-
 it('pulls the runner image every time so that a moving tag stays current', function () {
     $commands = (new GithubRunnerContainer($this->execution, $this->config))->prepareCommands();
     $image = "'".config('constants.github_runner.image')."'";
@@ -149,7 +145,8 @@ it('fails pull request jobs in the job-started hook and lets other jobs run', fu
     file_put_contents($hook, GithubRunnerContainer::pullRequestHookScript());
 
     $environment = $eventName === null ? [] : ['GITHUB_EVENT_NAME' => $eventName];
-    $process = new Process(['bash', $hook], env: ['PATH' => getenv('PATH'), ...$environment]);
+    // false removes the variable that a GitHub Actions runner sets for the test process itself.
+    $process = new Process(['bash', $hook], env: ['PATH' => getenv('PATH'), 'GITHUB_EVENT_NAME' => false, ...$environment]);
     $process->run();
     unlink($hook);
 

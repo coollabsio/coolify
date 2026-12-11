@@ -1,0 +1,138 @@
+<?php
+
+use App\Livewire\Project\Application\Advanced;
+use App\Models\Application;
+use App\Models\Environment;
+use App\Models\InstanceSettings;
+use App\Models\Project;
+use App\Models\Server;
+use App\Models\StandaloneDocker;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Once;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Server::flushIdentityMap();
+    Queue::fake();
+    config()->set('app.maintenance.store', 'array');
+    config()->set('cache.default', 'array');
+
+    InstanceSettings::query()->delete();
+    $settings = new InstanceSettings(['is_api_enabled' => true]);
+    $settings->id = 0;
+    $settings->save();
+    Once::flush();
+
+    $this->team = Team::factory()->create();
+    $this->admin = User::factory()->create();
+    $this->team->members()->attach($this->admin->id, ['role' => 'admin']);
+
+    $this->shop = Project::factory()->create(['team_id' => $this->team->id]);
+    $shopProduction = Environment::factory()->create(['project_id' => $this->shop->id]);
+    $blog = Project::factory()->create(['team_id' => $this->team->id]);
+    $blogProduction = Environment::factory()->create(['project_id' => $blog->id]);
+
+    $server = Server::factory()->create(['team_id' => $this->team->id]);
+    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
+    $newApplication = fn (Environment $environment, array $attributes = []) => Application::factory()->create([
+        'environment_id' => $environment->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+        'build_pack' => 'dockerfile',
+        ...$attributes,
+    ]);
+    $this->shopApp = $newApplication($shopProduction);
+    $this->blogApp = $newApplication($blogProduction, ['docker_registry_image_name' => 'acme/blog']);
+
+    // Write and deploy on the shop project only.
+    $this->developer = User::factory()->create();
+    $this->team->members()->attach($this->developer->id, [
+        'role' => 'member',
+        'access' => json_encode([['scope' => 'project', 'uuid' => $this->shop->uuid, 'levels' => ['write', 'deploy']]]),
+    ]);
+    $token = $this->developer->createToken('build-server-test', ['read', 'write', 'deploy'], null, $this->team->id);
+    $token->accessToken->forceFill(['scopes' => [['scope' => 'project', 'uuid' => $this->shop->uuid]]])->save();
+    $this->developerToken = $token->plainTextToken;
+    $this->adminToken = $this->admin->createToken('build-server-test', ['root'], null, $this->team->id)->plainTextToken;
+});
+
+afterEach(function () {
+    Server::flushIdentityMap();
+});
+
+function buildServerTestPatch(string $token, Application $application, array $data)
+{
+    app('auth')->forgetGuards();
+
+    return test()->withHeaders(['Authorization' => 'Bearer '.$token])
+        ->patchJson("/api/v1/applications/{$application->uuid}", $data);
+}
+
+test('a project-scoped member cannot turn on build servers through the API', function () {
+    buildServerTestPatch($this->developerToken, $this->shopApp, ['use_build_server' => true])->assertForbidden();
+
+    expect((bool) $this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
+});
+
+test('a team admin can turn on build servers, and a project-scoped member can keep or turn them off', function () {
+    buildServerTestPatch($this->adminToken, $this->shopApp, ['use_build_server' => true])->assertOk();
+    expect((bool) $this->shopApp->settings->fresh()->is_build_server_enabled)->toBeTrue();
+
+    buildServerTestPatch($this->developerToken, $this->shopApp, ['use_build_server' => true])->assertOk();
+    buildServerTestPatch($this->developerToken, $this->shopApp, ['use_build_server' => false])->assertOk();
+
+    expect((bool) $this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
+});
+
+test('a project-scoped member cannot turn on build servers on the advanced page', function () {
+    $this->actingAs($this->developer);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(Advanced::class, ['application' => $this->shopApp])
+        ->set('isBuildServerEnabled', true)
+        ->call('instantSave');
+
+    expect((bool) $this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
+});
+
+test('build servers for a new resource need write on the whole team of its environment, not of the session team', function () {
+    $otherTeam = Team::factory()->create();
+    $otherTeam->members()->attach([$this->developer->id => ['role' => 'owner'], $this->admin->id => ['role' => 'owner']]);
+    $shopEnvironment = $this->shopApp->environment;
+
+    $this->actingAs($this->developer);
+    session(['currentTeam' => $otherTeam]);
+    expect(Gate::allows('useBuildServers', $shopEnvironment))->toBeFalse()
+        ->and(Gate::allows('useTeamCredentials', $shopEnvironment))->toBeFalse();
+
+    $this->actingAs($this->admin);
+    expect(Gate::allows('useBuildServers', $shopEnvironment))->toBeTrue()
+        ->and(Gate::allows('useTeamCredentials', $shopEnvironment))->toBeTrue();
+});
+
+test('a project-scoped member cannot use the image name of an application outside the grant', function (string $imageName) {
+    $response = buildServerTestPatch($this->developerToken, $this->shopApp, ['docker_registry_image_name' => $imageName]);
+
+    $response->assertForbidden();
+    expect($response->json('message'))->not->toContain($this->blogApp->name)
+        ->and($this->shopApp->fresh()->docker_registry_image_name)->not->toBe($imageName);
+})->with(['acme/blog', 'docker.io/acme/blog', 'index.docker.io/acme/blog']);
+
+test('image names resolve to their registry repository', function (string $imageName, string $repository) {
+    expect(Application::registryRepository($imageName))->toBe($repository);
+})->with([
+    ['nginx', 'docker.io/library/nginx'],
+    ['library/nginx', 'docker.io/library/nginx'],
+    ['docker.io/nginx', 'docker.io/library/nginx'],
+    ['acme/shop', 'docker.io/acme/shop'],
+    ['registry-1.docker.io/acme/shop', 'docker.io/acme/shop'],
+    ['ghcr.io/acme/shop', 'ghcr.io/acme/shop'],
+    ['localhost:5000/shop', 'localhost:5000/shop'],
+    ['acme/team/shop', 'docker.io/acme/team/shop'],
+]);

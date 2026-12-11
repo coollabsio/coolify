@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\ApplicationDeploymentStatus;
 use App\Jobs\DeleteResourceJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -510,6 +511,13 @@ test('rollback_application needs confirm and the deploy ability, then queues a r
         ->and(mcpAppText($unconfirmed))->toContain('confirm=true')
         ->and(ApplicationDeploymentQueue::count())->toBe(0);
 
+    // A rollback target must be a successful deployment of the application (c75e7078b7).
+    ApplicationDeploymentQueue::create([
+        'deployment_uuid' => 'mcp-rollback-source',
+        'application_id' => $this->application->id,
+        'commit' => 'abc1234',
+        'status' => ApplicationDeploymentStatus::FINISHED->value,
+    ]);
     $queued = mcpAppCall($deployToken, 'rollback_application', ['action' => 'rollback', 'uuid' => $this->application->uuid, 'confirm' => true, 'data' => ['commit' => 'abc1234']]);
     expect(mcpAppIsError($queued))->toBeFalse(mcpAppText($queued))
         ->and(ApplicationDeploymentQueue::where('application_id', $this->application->id)->where('commit', 'abc1234')->where('rollback', true)->exists())->toBeTrue();

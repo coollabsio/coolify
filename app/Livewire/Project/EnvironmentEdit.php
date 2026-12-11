@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\Project;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -27,14 +28,17 @@ class EnvironmentEdit extends Component
     protected function rules(): array
     {
         return [
-            'name' => ValidationPatterns::nameRules(),
+            'name' => [
+                ...ValidationPatterns::nameRules(),
+                Rule::unique('environments', 'name')->where('project_id', $this->project->id)->ignore($this->environment->id),
+            ],
             'description' => ValidationPatterns::descriptionRules(),
         ];
     }
 
     protected function messages(): array
     {
-        return ValidationPatterns::combinedMessages();
+        return [...ValidationPatterns::combinedMessages(), 'name.unique' => 'Environment with this name already exists.'];
     }
 
     public function mount(string $project_uuid, string $environment_uuid)

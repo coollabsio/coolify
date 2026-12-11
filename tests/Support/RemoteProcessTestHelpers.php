@@ -36,6 +36,18 @@ function fakeRemoteProcesses(array $handlers): void
 }
 
 /**
+ * Server commands as one script that runs on this machine. The commands write Git SSH files to
+ * /root/.ssh, because they run as root on the server (directly or through sudo). The test can run
+ * as a non-root user, so these files go to $sshDirectory.
+ *
+ * @param  iterable<string>  $commands
+ */
+function localServerScript(iterable $commands, string $sshDirectory): string
+{
+    return str_replace('/root/.ssh', $sshDirectory, collect($commands)->implode("\n"))."\n";
+}
+
+/**
  * The output of LocalFileVolume::remoteFileStateCommand() when every checked path has the same state.
  */
 function remoteFileStatesOutput(string $state, int $paths = 20): string
