@@ -10,7 +10,7 @@
 
 <div class="flex flex-col gap-6">
     @if ($offState === 'server')
-        <x-empty title="Image scanning is off for {{ $serverName }}."
+        <x-empty :title="'Image scanning is off for '.$serverName.'.'"
             :description="$serverUrl === null ? 'Ask a team admin to turn it on.' : null" icon-name="shield-alert">
             @if ($serverUrl !== null)
                 <x-slot:actions>

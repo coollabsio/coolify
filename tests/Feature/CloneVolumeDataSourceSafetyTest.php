@@ -50,7 +50,7 @@ YAML;
 beforeEach(function () {
     $this->withoutVite();
     Server::flushIdentityMap();
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     config(['constants.ssh.mux_enabled' => false]);
     Notification::fake();
     Process::fake(['*' => Process::result(output: '')]);

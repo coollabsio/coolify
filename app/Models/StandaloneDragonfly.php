@@ -82,6 +82,10 @@ class StandaloneDragonfly extends BaseModel
     ];
 
     protected $casts = [
+        'enable_ssl' => 'boolean',
+        'is_include_timestamps' => 'boolean',
+        'is_log_drain_enabled' => 'boolean',
+        'is_public' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'health_check_enabled' => 'boolean',
         'health_check_interval' => 'integer',
@@ -371,7 +375,7 @@ class StandaloneDragonfly extends BaseModel
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function destination()
@@ -381,7 +385,7 @@ class StandaloneDragonfly extends BaseModel
 
     public function runtime_environment_variables()
     {
-        return $this->morphMany(EnvironmentVariable::class, 'resourceable');
+        return $this->morphMany(EnvironmentVariable::class, 'resourceable')->orderBy('id');
     }
 
     /**
@@ -449,7 +453,7 @@ class StandaloneDragonfly extends BaseModel
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function scheduledBackups()

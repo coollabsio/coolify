@@ -26,8 +26,7 @@
 
                 @foreach (['general', 'danger'] as $modalSection)
                     <div x-show="activeSection === '{{ $modalSection }}'" x-cloak>
-                        <livewire:project.database.backup-edit :backup="$selectedBackup"
-                            :status="data_get($database, 'status')" :section="$modalSection"
+                        <livewire:project.database.backup-edit :backup="$selectedBackup" :section="$modalSection"
                             wire:key="database-backup-modal-{{ $selectedBackup->uuid }}-{{ $modalSection }}" />
                     </div>
                 @endforeach

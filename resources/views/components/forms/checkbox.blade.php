@@ -25,7 +25,8 @@
         <span
             class="flex min-w-0 grow items-center gap-1.5 break-words text-[12px] text-neutral-600 dark:text-fg-dim">
             @if ($label)
-                {!! $label !!}
+                {{-- the input is named by this span, so the helper button is not part of its name --}}
+                <span @if ($htmlId) id="{{ $htmlId }}-label" @endif>{!! $label !!}</span>
                 @if ($helper)
                     <x-helper :helper="$helper" />
                 @endif
@@ -37,15 +38,15 @@
                 <input type="checkbox" @disabled($disabled) {{ $attributes->class([$defaultClass]) }}
                     wire:loading.attr="disabled"
                     wire:click='{{ $instantSave === 'instantSave' || $instantSave == '1' ? 'instantSave' : $instantSave }}'
-                    wire:model={{ $modelBinding }} id="{{ $htmlId }}" @if ($checked) checked @endif />
+                    wire:model={{ $modelBinding }} id="{{ $htmlId }}" @if ($label && $htmlId) aria-labelledby="{{ $htmlId }}-label" @endif @if ($checked) checked @endif />
             @else
                 @if ($domValue)
                     <input type="checkbox" @disabled($disabled) {{ $attributes->class([$defaultClass]) }}
-                        value={{ $domValue }} id="{{ $htmlId }}" @if ($checked) checked @endif />
+                        value={{ $domValue }} id="{{ $htmlId }}" @if ($label && $htmlId) aria-labelledby="{{ $htmlId }}-label" @endif @if ($checked) checked @endif />
                 @else
                     <input type="checkbox" @disabled($disabled) {{ $attributes->class([$defaultClass]) }}
                         @if ($live) wire:model.live={{ $value ?? $modelBinding }} @else wire:model={{ $value ?? $modelBinding }} @endif
-                        id="{{ $htmlId }}" @if ($checked) checked @endif />
+                        id="{{ $htmlId }}" @if ($label && $htmlId) aria-labelledby="{{ $htmlId }}-label" @endif @if ($checked) checked @endif />
                 @endif
             @endif
 

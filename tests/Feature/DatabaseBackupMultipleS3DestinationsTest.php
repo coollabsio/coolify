@@ -275,7 +275,7 @@ describe('backup job', function () {
         Storage::fake('ssh-mux');
         Event::fake([BackupCreated::class]);
         Notification::fake();
-        InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+        InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     });
 
     it('uploads to every destination and deletes the local file when all uploads succeed', function () {
@@ -390,7 +390,7 @@ describe('backup job', function () {
 });
 
 it('deletes an execution from every S3 destination through the API', function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     $sshKeys = Storage::fake('ssh-keys');
     $sshMux = Storage::fake('ssh-mux');
     Process::fake();

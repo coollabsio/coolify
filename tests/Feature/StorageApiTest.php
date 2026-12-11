@@ -26,7 +26,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     config(['app.maintenance.store' => 'array', 'cache.default' => 'array']);
     Bus::fake();
-    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -845,7 +845,7 @@ test('rejects a second persistent storage with the same name through the API', f
     $this->withHeaders($headers)
         ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2']))
         ->assertUnprocessable()
-        ->assertJsonPath('errors.name', 'The name is in use by another storage of this resource.');
+        ->assertJsonPath('errors.name', ['The name is in use by another storage of this resource.']);
 
     expect($resource->persistentStorages()->where('mount_path', '/data2')->exists())->toBeFalse();
 })->with(['application', 'database', 'service']);
@@ -877,7 +877,7 @@ test('rejects renaming a persistent storage to the name of another storage throu
     $this->withHeaders($headers)
         ->patchJson($url, ['uuid' => $second->uuid, 'type' => 'persistent', 'name' => 'first'])
         ->assertUnprocessable()
-        ->assertJsonPath('errors.name', 'The name is in use by another storage of this resource.');
+        ->assertJsonPath('errors.name', ['The name is in use by another storage of this resource.']);
 
     expect($second->refresh()->name)->toBe('second');
 

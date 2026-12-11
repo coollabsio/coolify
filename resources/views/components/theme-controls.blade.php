@@ -286,7 +286,7 @@
             class="fixed inset-0 z-99 overflow-hidden">
             <div x-show="dialogOpen" x-transition.opacity.duration.200ms
                 class="absolute inset-0 h-full w-full bg-black/50 backdrop-blur-[2px]"></div>
-            <div @click.self="dialogOpen = false"
+            <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) dialogOpen = false"
                 class="relative flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4">
                 <div x-show="dialogOpen" x-trap.inert.noscroll="dialogOpen" role="dialog" aria-modal="true"
                     aria-labelledby="custom-theme-title"

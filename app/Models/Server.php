@@ -344,6 +344,9 @@ class Server extends BaseModel
     }
 
     protected $casts = [
+        'high_disk_usage_notification_sent' => 'boolean',
+        'is_validating' => 'boolean',
+        'log_drain_notification_sent' => 'boolean',
         'proxy' => SchemalessAttributes::class,
         'traefik_outdated_info' => 'array',
         'server_metadata' => 'array',

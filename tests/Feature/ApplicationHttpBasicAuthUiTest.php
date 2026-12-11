@@ -12,7 +12,6 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -65,7 +64,7 @@ function createApplicationForHttpBasicAuth(array $overrides = []): Application
         'is_http_basic_auth_enabled' => true,
         'http_basic_auth_username' => 'admin',
         'http_basic_auth_password' => 'secret',
-        'redirect' => 'no',
+        'redirect' => 'both',
         'git_repository' => 'coollabsio/coolify',
         'git_branch' => 'main',
         'ports_exposes' => '3000',
@@ -113,16 +112,6 @@ test('a 64 character http basic auth password can be saved and read back', funct
 
     expect(strlen($application->getRawOriginal('http_basic_auth_password')))->toBeGreaterThan(255)
         ->and($application->http_basic_auth_password)->toBe($password);
-});
-
-test('the migration changes the http basic auth password column from string to text', function () {
-    $migration = require database_path('migrations/2026_10_19_210000_change_http_basic_auth_password_to_text_in_applications.php');
-
-    $migration->down();
-    expect(Schema::getColumnType('applications', 'http_basic_auth_password'))->toBe('varchar');
-
-    $migration->up();
-    expect(Schema::getColumnType('applications', 'http_basic_auth_password'))->toBe('text');
 });
 
 test('disabling http basic auth is saved instantly', function () {

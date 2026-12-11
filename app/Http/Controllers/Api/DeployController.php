@@ -35,6 +35,8 @@ class DeployController extends Controller
                 'logs',
             ]);
         }
+        // The checks above load the application with its project, team, and server. They are not part of a deployment.
+        $deployment->unsetRelation('application');
 
         return serializeApiResponse($deployment);
     }
@@ -200,14 +202,14 @@ class DeployController extends Controller
             ),
             new OA\Response(
                 response: 403,
-                description: 'User doesn\'t have permission to cancel this deployment.',
+                description: 'The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.',
                 content: [
                     new OA\MediaType(
                         mediaType: 'application/json',
                         schema: new OA\Schema(
                             type: 'object',
                             properties: [
-                                'message' => ['type' => 'string', 'example' => 'You do not have permission to cancel this deployment.'],
+                                'message' => ['type' => 'string', 'example' => 'Missing required permissions: deploy'],
                             ]
                         )
                     ),
@@ -239,7 +241,7 @@ class DeployController extends Controller
         // Include soft-deleted apps so in-flight deploys stay cancellable.
         $application = $deployment->application()->withTrashed()->first();
         if (! $application || data_get($application->team(), 'id') !== (int) $teamId) {
-            return response()->json(['message' => 'You do not have permission to cancel this deployment.'], 403);
+            return response()->json(['message' => 'Deployment not found.'], 404);
         }
         // For an actor limited by access grants, deployments of applications outside the grants do not exist.
         // Soft-deleted applications stay included so a deploy that runs during a delete can still be cancelled.
@@ -598,9 +600,12 @@ class DeployController extends Controller
                 ]);
                 break;
             default:
-                // Database resource - check authorization
+                // Only standalone databases start here. A service database starts with its service.
+                if (! in_array($resource::class, STANDALONE_DATABASE_MODELS, true)) {
+                    return ['message' => 'Unauthorized to start this database.', 'deployment_uuid' => null];
+                }
                 try {
-                    $this->authorize('manage', $resource);
+                    $this->authorize('deploy', $resource);
                 } catch (AuthorizationException $e) {
                     return ['message' => 'Unauthorized to start this database.', 'deployment_uuid' => null];
                 }
@@ -765,7 +770,7 @@ class DeployController extends Controller
         $application = Application::ownedByCurrentTeamAPI($teamId)->where('uuid', $app_uuid)->first();
 
         if (is_null($application)) {
-            return response()->json(['message' => 'Application not found'], 404);
+            return response()->json(['message' => 'Application not found.'], 404);
         }
 
         // Check authorization to view application deployments

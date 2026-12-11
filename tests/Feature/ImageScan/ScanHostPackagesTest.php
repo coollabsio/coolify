@@ -81,7 +81,7 @@ it('saves the relevant host findings, exploited and fixable ones first', functio
     expect($scan->error_code)->toBeNull()
         ->and($scan->scanned_at)->not->toBeNull()
         ->and($scan->findings_truncated)->toBeFalse()
-        ->and($scan->summary)->toBe(['critical' => 2, 'high' => 1, 'medium' => 0, 'low' => 1, 'unknown' => 0, 'fixable' => 2, 'exploited' => 2, 'likely' => 1, 'other_kernels' => 0, 'total' => 5, 'running_kernel' => null])
+        ->and($scan->summary)->toEqual(['critical' => 2, 'high' => 1, 'medium' => 0, 'low' => 1, 'unknown' => 0, 'fixable' => 2, 'exploited' => 2, 'likely' => 1, 'other_kernels' => 0, 'total' => 5, 'running_kernel' => null])
         ->and(array_map(fn ($finding) => [$finding->displayId, $finding->package, $finding->fixedIn], $scan->findingList()))->toBe([
             ['CVE-2026-111497', 'libbrotli-dev', '1.1.0-2+deb13u1'],
             ['CVE-2023-5217', 'firefox-esr', null],

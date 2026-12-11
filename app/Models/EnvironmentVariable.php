@@ -113,6 +113,9 @@ class EnvironmentVariable extends BaseModel
     ];
 
     protected $casts = [
+        'is_required' => 'boolean',
+        'is_shared' => 'boolean',
+        'is_shown_once' => 'boolean',
         'key' => 'string',
         'value' => 'encrypted',
         'preserve_compose_null' => 'boolean',

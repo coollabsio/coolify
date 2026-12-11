@@ -10,6 +10,7 @@ use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -138,7 +139,8 @@ class GithubPrivateRepositoryDeployKey extends Component
         $this->authorize('create', [Application::class, $environment]);
         $this->authorize('useTeamCredentials');
 
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($private_key_id);
+        // The key column is an integer: PostgreSQL rejects another value with a query error (500), not a miss.
+        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail(filter_var($private_key_id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
         $this->private_key_id = $privateKey->id;
         $this->current_step = 'repository';
     }
@@ -227,6 +229,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             $application->fqdn = $fqdn;
             $application->name = generate_random_name($application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             $this->importDetectedEnvironmentVariables($application);
 

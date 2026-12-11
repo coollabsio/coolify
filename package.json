@@ -5,7 +5,8 @@
     "scripts": {
         "dev": "vite --host",
         "build": "vite build",
-        "clean": "docker compose -f docker-compose.yml -f docker-compose.dev.yml down --remove-orphans"
+        "clean": "docker compose -f docker-compose.yml -f docker-compose.dev.yml down --remove-orphans",
+        "test:js": "node --test resources/js/*.test.js"
     },
     "devDependencies": {
         "@sveltejs/vite-plugin-svelte": "7.3.2",

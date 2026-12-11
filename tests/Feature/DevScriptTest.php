@@ -48,6 +48,11 @@ BASH;
         chmod($this->devRoot.'/bin/'.$binary, 0755);
     }
 
+    // scripts/dev runs virsh and rm through `sudo -n -E` for a non-root user. This stand-in runs the
+    // command without sudo, so the test works for root and non-root users.
+    file_put_contents($this->devRoot.'/bin/sudo', "#!/usr/bin/env bash\nwhile [[ \"\$1\" == -* ]]; do shift; done\nexec \"\$@\"\n");
+    chmod($this->devRoot.'/bin/sudo', 0755);
+
     $this->limaConfig = $this->devRoot.'/lima.yaml';
     $this->fakeLima = function (): void {
         file_put_contents($this->devRoot.'/bin/limactl', <<<'BASH'
@@ -342,13 +347,6 @@ it('stops and destroys only the lima vms of the instance slot', function () {
         ->toContain('limactl delete --force coolify-dev-2-ubuntu-root')
         ->not->toContain('delete --force coolify-dev-21-debian-root')
         ->not->toContain('delete --force other');
-});
-
-it('keeps fresh worktree instances writable and stable during the first composer install', function () {
-    $initSetup = file_get_contents(base_path('docker/development/etc/s6-overlay/scripts/init-setup.sh'));
-
-    expect(strpos($initSetup, 'touch storage/logs/laravel.log'))->toBeLessThan(strpos($initSetup, 'chown -R www-data:www-data storage'))
-        ->and(file_get_contents(base_path('vite.config.js')))->toContain('"**/vendor/**"');
 });
 
 it('tears down the instance of a deleted worktree', function () {

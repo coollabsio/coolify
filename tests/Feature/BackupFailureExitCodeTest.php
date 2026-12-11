@@ -119,6 +119,7 @@ it('runs a dump only once when its SSH connection closes', function () {
 });
 
 it('fails the next database inside the job when the backup timeout of the run has passed', function () {
+    $this->freezeTime();
     $this->backup->update(['databases_to_backup' => 'first|second', 'timeout' => 600]);
     $dumpTimeouts = [];
     Process::fake(function ($process) use (&$dumpTimeouts) {

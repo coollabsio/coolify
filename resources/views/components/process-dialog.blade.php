@@ -6,6 +6,9 @@
 ])
 
 @php
+    // A name, not aria-labelledby: a random title id changes when Livewire renders the page again, and the
+    // dialog then keeps the old id and loses its name.
+    $dialogName = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) $title), ENT_QUOTES)));
     $panelWidth = match ($size) {
         'md' => 'min-w-0 w-full max-w-2xl sm:min-w-[28rem]',
         'xl' => 'min-w-0 w-full max-w-5xl sm:min-w-[36rem] lg:min-w-[48rem]',
@@ -56,7 +59,7 @@
                         x-transition:leave-end="opacity-0 translate-y-2 sm:scale-95"
                         role="dialog"
                         aria-modal="true"
-                        aria-labelledby="process-dialog-title"
+                        aria-label="{{ $dialogName }}"
                         @class([
                             'application-settings-section application-settings-form process-dialog relative flex flex-col overflow-hidden',
                             'process-dialog-mobile-fullscreen' => $mobileFullscreen,
@@ -67,7 +70,7 @@
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                         <header class="flex-nowrap!">
                             <div class="flex min-w-0 flex-1 items-center gap-2">
-                                <h3 id="process-dialog-title" class="min-w-0 truncate">
+                                <h3 class="min-w-0 truncate">
                                     {{ $title }}
                                 </h3>
                                 <x-loading compact class="process-dialog-status process-dialog-status-running text-accent!" />

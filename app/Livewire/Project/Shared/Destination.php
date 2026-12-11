@@ -130,6 +130,8 @@ class Destination extends Component
 
     public function stop($serverId)
     {
+        abort_unless($this->resource instanceof Application, 404);
+
         try {
             $this->authorize('deploy', $this->resource);
             $server = $this->resourceServers()->findOrFail((int) $serverId);
@@ -152,6 +154,8 @@ class Destination extends Component
 
     public function redeploy(int $network_id, int $server_id)
     {
+        abort_unless($this->resource instanceof Application, 404);
+
         try {
             $this->authorize('deploy', $this->resource);
             if ($this->resource->additional_servers->count() > 0 && str($this->resource->docker_registry_image_name)->isEmpty()) {

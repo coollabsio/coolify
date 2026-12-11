@@ -1,7 +1,7 @@
 <div class="w-full" x-data="{ hasEdgeSpace: false }">
     @if ($label)
         <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-            <label class="mb-0! flex items-center gap-1 text-sm font-medium leading-4">{{ $label }}
+            <label for="{{ $htmlId }}" class="mb-0! flex items-center gap-1 text-sm font-medium leading-4"><span id="{{ $htmlId }}-label">{{ $label }}</span>
                 @if ($required)
                     <x-highlighted text="*" />
                 @endif
@@ -250,7 +250,7 @@
             @if ($type !== 'password')
                 type="{{ $type }}"
             @endif
-            @if ($htmlId !== 'null') id="{{ $htmlId }}" @endif
+            @if ($htmlId !== 'null') id="{{ $htmlId }}" @endif @if ($label) aria-labelledby="{{ $htmlId }}-label" @endif
             name="{{ $name }}"
             placeholder="{{ $attributes->get('placeholder') }}"
             @if ($autofocus) autofocus @endif>

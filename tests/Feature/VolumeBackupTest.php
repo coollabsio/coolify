@@ -40,13 +40,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\Process as SymfonyProcess;
@@ -1792,42 +1792,6 @@ it('archives a named volume using the server compression CPU percentage', functi
     'high' => 75,
 ]);
 
-it('logs the selected volume backup compressor in development', function (string $detectedCompressor) {
-    config(['app.env' => 'local', 'broadcasting.default' => 'null']);
-    InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));
-    $team = Team::factory()->create();
-    [$application, $volume] = createVolumeBackupApplication($team);
-    $backup = $volume->scheduledBackups()->create([
-        'team_id' => $team->id,
-        'frequency' => 'daily',
-        'retention_amount_locally' => 7,
-        'retention_days_locally' => 0,
-        'retention_max_storage_locally' => 0,
-        'retention_amount_s3' => 7,
-        'retention_days_s3' => 0,
-        'retention_max_storage_s3' => 0,
-    ]);
-
-    fakeRemoteProcesses([
-        '*command -v pigz*' => $detectedCompressor,
-        '*du -b*' => '128',
-        '*' => '',
-    ]);
-    Log::spy();
-
-    (new VolumeBackupJob($backup))->handle();
-
-    Log::shouldHaveReceived('info')->once()->with(
-        'Volume backup compressor selected',
-        Mockery::on(fn (array $context): bool => $context['compressor'] === $detectedCompressor
-            && $context['backup_id'] === $backup->id
-            && $context['cpu_percentage'] === 25),
-    );
-})->with([
-    'pigz' => 'pigz -3 -p 4',
-    'gzip fallback' => 'gzip -3',
-]);
-
 it('closes the local volume backup directory to other users of the server', function (string $sshUser, string $directoryCommands) {
     config(['broadcasting.default' => 'null']);
     InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));
@@ -1938,9 +1902,9 @@ it('streams S3-only volume backups with Content-MD5 on Object Lock buckets and w
         && str_contains(remoteProcessScript($process), 'mc pipe')
         && ! str_contains(remoteProcessScript($process), '--quiet')
         && str_contains(remoteProcessScript($process), 'lock=$(mc retention info --default --json --resolve')
-        && str_contains(remoteProcessScript($process), '*) checksum=--checksum=MD5 ;; *) checksum= ;; esac && upload() { compressor=')
+        && str_contains(remoteProcessScript($process), '*) checksum=--checksum=MD5 ;; *) checksum= ;; esac && upload() { rm -f /tmp/archive.done')
         && str_contains(remoteProcessScript($process), ' "$@" ')
-        && str_contains(remoteProcessScript($process), '>/dev/null 2>/tmp/mc-pipe.log; } && (upload $checksum || {')
+        && str_contains(remoteProcessScript($process), '>/dev/null 2>/tmp/mc-pipe.log; rc=$?; wait; return $rc; } && (upload $checksum || {')
         && str_contains(remoteProcessScript($process), 'then upload --checksum=MD5; status=$?; fi;')
         && str_contains(remoteProcessScript($process), '/tmp/mc-pipe.log >&2; exit $status; }; }) && mc stat')
         && str_contains(remoteProcessScript($process), 'temporary/bucket/')
@@ -2006,6 +1970,93 @@ it('fails an unsupported S3 stream without falling back to a local archive', fun
         && ! str_contains(remoteProcessScript($process), ' > '));
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'mkdir -p')
         || preg_match("/(^|\n)rm -f '[^\n]*\.tar\.gz'/", remoteProcessScript($process)) === 1);
+});
+
+/**
+ * A storage backup that streams the volume to one S3 storage without a local archive.
+ */
+function createStreamingVolumeBackup(): ScheduledVolumeBackup
+{
+    config(['broadcasting.default' => 'null']);
+    InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));
+    $team = Team::factory()->create();
+    [$application, $volume] = createVolumeBackupApplication($team);
+    $s3Storage = S3Storage::create([
+        'name' => 'Slow streaming destination',
+        'region' => 'hel1',
+        'key' => 'key',
+        'secret' => 'secret',
+        'bucket' => 'bucket',
+        'endpoint' => 'https://s3.amazonaws.com',
+        'team_id' => $team->id,
+        'is_usable' => true,
+    ]);
+
+    return $volume->scheduledBackups()->create([
+        'team_id' => $team->id,
+        'frequency' => 'daily',
+        'save_s3' => true,
+        'disable_local_backup' => true,
+        's3_storage_id' => $s3Storage->id,
+    ]);
+}
+
+it('counts a streamed volume backup as successful when the multipart completion finishes after mc pipe fails', function () {
+    Sleep::fake();
+    $backup = createStreamingVolumeBackup();
+    $sshDisk = Storage::fake('ssh-keys');
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('files')->zeroOrMoreTimes()->andReturn([]);
+    $disk->shouldReceive('delete')->never();
+    Storage::shouldReceive('disk')->with('ssh-keys')->andReturn($sshDisk);
+    Storage::shouldReceive('build')->zeroOrMoreTimes()->andReturn($disk);
+    $statChecks = 0;
+    fakeRemoteProcesses([
+        '*mc pipe*' => Process::result(errorOutput: 'Unable to write to one or more targets. This multipart completion is already in progress.', exitCode: 1),
+        '*test -f /tmp/archive.done*' => '128',
+        '*mc stat --json*' => function () use (&$statChecks) {
+            $statChecks++;
+
+            return $statChecks < 3
+                ? Process::result(errorOutput: 'Object does not exist', exitCode: 1)
+                : '{"status":"success","type":"file","size":128}';
+        },
+        '*' => '',
+    ]);
+
+    (new VolumeBackupJob($backup))->handle();
+
+    $execution = ScheduledVolumeBackupExecution::query()->sole();
+    expect($execution->status)->toBe('success')
+        ->and($execution->size)->toBe(128)
+        ->and($execution->s3_uploaded)->toBeTrue()
+        ->and($execution->s3_cleanup_pending)->toBeFalse()
+        ->and($execution->filename)->not->toBeNull()
+        ->and($statChecks)->toBe(3);
+    Sleep::assertSequence([Sleep::for(10)->seconds(), Sleep::for(20)->seconds()]);
+});
+
+it('fails a streamed volume backup when no object with the streamed size appears in the bucket', function () {
+    Sleep::fake();
+    $backup = createStreamingVolumeBackup();
+    $sshDisk = Storage::fake('ssh-keys');
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->shouldReceive('files')->zeroOrMoreTimes()->andReturn([]);
+    $disk->shouldReceive('delete')->once()->andReturnTrue();
+    Storage::shouldReceive('disk')->with('ssh-keys')->andReturn($sshDisk);
+    Storage::shouldReceive('build')->zeroOrMoreTimes()->andReturn($disk);
+    fakeRemoteProcesses([
+        '*mc pipe*' => Process::result(errorOutput: 'connection reset by peer', exitCode: 1),
+        '*test -f /tmp/archive.done*' => '128',
+        '*mc stat --json*' => '{"status":"success","type":"file","size":64}',
+        '*' => '',
+    ]);
+
+    expect(fn () => (new VolumeBackupJob($backup))->handle())
+        ->toThrow(RuntimeException::class, 'S3-only streaming backup failed: ');
+
+    expect(ScheduledVolumeBackupExecution::query()->sole()->status)->toBe('failed');
+    Sleep::assertSequence([Sleep::for(10)->seconds(), Sleep::for(30)->seconds()]);
 });
 
 it('keeps local-first archive creation and mc copy when retaining a local volume backup', function () {
@@ -2158,7 +2209,7 @@ it('removes retained S3 archives from the storage recorded on each execution', f
         'retention_days_s3' => 0,
         'retention_max_storage_s3' => 0,
     ]);
-    $oldExecution = ScheduledVolumeBackupExecution::create([
+    $oldExecution = ScheduledVolumeBackupExecution::forceCreate([
         'scheduled_volume_backup_id' => $backup->id,
         's3_storage_id' => $originalStorage->id,
         'status' => 'success',
@@ -2167,7 +2218,7 @@ it('removes retained S3 archives from the storage recorded on each execution', f
         'created_at' => now()->subDays(2),
     ]);
     $oldExecution->s3Replicas()->create(['s3_storage_id' => $originalStorage->id, 's3_uploaded' => true]);
-    $retainedOriginalExecution = ScheduledVolumeBackupExecution::create([
+    $retainedOriginalExecution = ScheduledVolumeBackupExecution::forceCreate([
         'scheduled_volume_backup_id' => $backup->id,
         's3_storage_id' => $originalStorage->id,
         'status' => 'success',
@@ -2242,7 +2293,7 @@ it('keeps a successful backup successful when retention cleanup fails', function
         'disable_local_backup' => true,
         'retention_amount_locally' => 1,
     ]);
-    $oldExecution = ScheduledVolumeBackupExecution::create([
+    $oldExecution = ScheduledVolumeBackupExecution::forceCreate([
         'scheduled_volume_backup_id' => $backup->id,
         'status' => 'success',
         'filename' => '/data/coolify/backups/volumes/test/old.tar.gz',

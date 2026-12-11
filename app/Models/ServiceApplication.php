@@ -64,6 +64,13 @@ class ServiceApplication extends BaseModel
     protected function casts(): array
     {
         return [
+            'exclude_from_status' => 'boolean',
+            'is_gzip_enabled' => 'boolean',
+            'is_include_timestamps' => 'boolean',
+            'is_log_drain_enabled' => 'boolean',
+            'is_migrated' => 'boolean',
+            'is_stripprefix_enabled' => 'boolean',
+            'required_fqdn' => 'boolean',
             'domain_dns_statuses' => 'array',
             'domain_port_overrides' => 'array',
             'noindex_domains' => 'array',
@@ -190,12 +197,12 @@ class ServiceApplication extends BaseModel
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function environment_variables()

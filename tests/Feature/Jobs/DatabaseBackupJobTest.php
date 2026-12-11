@@ -230,7 +230,7 @@ test('failed method updates status when backup was not successful', function () 
         'database_name' => 'test_db',
         'filename' => '/backup/test.dmp',
         'scheduled_database_backup_id' => $backup->id,
-        'status' => 'pending',
+        'status' => 'running',
     ]);
 
     $job = new DatabaseBackupJob($backup);

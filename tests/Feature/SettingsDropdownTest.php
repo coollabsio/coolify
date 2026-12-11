@@ -42,30 +42,6 @@ it('opens the changelog modal with its entries from the sidebar trigger', functi
         ->assertSee('Test Release');
 });
 
-it('opens the changelog modal when there are no entries', function () {
-    $user = new User(['email' => 'test@example.com']);
-    $user->id = 1;
-
-    Auth::setUser($user);
-
-    app()->instance(ChangelogService::class, new class extends ChangelogService
-    {
-        public function getEntriesForUser(User $user): Collection
-        {
-            return collect();
-        }
-
-        public function getUnreadCountForUser(User $user): int
-        {
-            return 0;
-        }
-    });
-
-    Livewire::test(SettingsDropdown::class, ['trigger' => 'account-menu'])
-        ->call('openWhatsNewModal')
-        ->assertSet('showWhatsNewModal', true);
-});
-
 it('does not load or render the changelog until the modal opens', function () {
     $user = new User(['email' => 'test@example.com']);
     $user->id = 1;

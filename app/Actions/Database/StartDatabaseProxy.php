@@ -26,7 +26,7 @@ class StartDatabaseProxy
      * Version of the generated proxy configuration. Raise it when the configuration changes, so the
      * status checks recreate proxies that an older Coolify version started with the old configuration.
      */
-    public const CONFIG_VERSION = '2';
+    public const CONFIG_VERSION = '3';
 
     public const CONFIG_VERSION_LABEL = 'coolify.databaseProxyConfigVersion';
 
@@ -83,9 +83,11 @@ class StartDatabaseProxy
         $timeoutConfig = $this->buildProxyTimeoutConfig($database->public_port_timeout);
         $listenConfig = $this->buildListenConfig($database->public_port, $this->isNetworkIpv6Enabled($network, $server));
         $upstreamConfig = $this->buildUpstreamConfig($containerName, $internalPort);
+        // A fixed worker count: `auto` starts one worker per host CPU, and each worker reserves Linux
+        // AIO events, so many proxies on a large host use up fs.aio-max-nr (shared with MySQL/InnoDB).
         $nginxconf = <<<EOF
     user  nginx;
-    worker_processes  auto;
+    worker_processes  2;
 
     error_log  /var/log/nginx/error.log;
 

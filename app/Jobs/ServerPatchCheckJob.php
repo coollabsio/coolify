@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\Server\CheckUpdates;
+use App\Actions\Server\ConfigureAutomaticSecurityUpdates;
 use App\Events\ServerPatchCheckFinished;
 use App\Models\Server;
 use App\Notifications\Server\ServerPatchCheck;
@@ -82,6 +83,8 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
                 return;
             }
 
+            $this->ensureAutomaticSecurityUpdates($patchData['package_manager'] ?? null);
+
             if (! $this->manual && ($patchData['total_updates'] ?? 0) > 0) {
                 $team->notify(new ServerPatchCheck($this->server, $patchData));
             }
@@ -96,6 +99,26 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
         } finally {
             Cache::forget(self::runningCacheKey($this->server));
             ServerPatchCheckFinished::dispatch($this->server->team_id, $this->server->uuid);
+        }
+    }
+
+    /**
+     * Applies the automatic security updates configuration again when it is on in Coolify but missing on the server.
+     * A failure is only logged, so that the patch check result is still saved and notified.
+     */
+    private function ensureAutomaticSecurityUpdates(?string $packageManager): void
+    {
+        $settings = $this->server->settings;
+        if (! $settings->is_auto_security_updates_enabled || ! ConfigureAutomaticSecurityUpdates::supportFor($packageManager)) {
+            return;
+        }
+
+        try {
+            if (ConfigureAutomaticSecurityUpdates::ensureConfigured($this->server, $packageManager, (string) $settings->auto_security_updates_time)) {
+                Log::info('Automatic security updates were configured again on the server.', ['server_id' => $this->server->id]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Could not configure automatic security updates again: '.$e->getMessage(), ['server_id' => $this->server->id]);
         }
     }
 

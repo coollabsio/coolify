@@ -542,7 +542,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'destination_uuid' => 'Provided destination_uuid does not belong to the specified server.',
+                        'destination_uuid' => ['Provided destination_uuid does not belong to the specified server.'],
                     ],
                 ], 422);
             }
@@ -571,7 +571,7 @@ class ServicesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'docker_compose_raw' => $e->getMessage(),
+                            'docker_compose_raw' => [$e->getMessage()],
                         ],
                     ], 422);
                 }
@@ -741,7 +741,7 @@ class ServicesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'destination_uuid' => 'Provided destination_uuid does not belong to the specified server.',
+                            'destination_uuid' => ['Provided destination_uuid does not belong to the specified server.'],
                         ],
                     ], 422);
                 }
@@ -750,7 +750,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => 'The docker_compose_raw should be base64 encoded.',
+                        'docker_compose_raw' => ['The docker_compose_raw should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -759,7 +759,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => 'The docker_compose_raw should be base64 encoded.',
+                        'docker_compose_raw' => ['The docker_compose_raw should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -770,7 +770,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => $e->getMessage(),
+                        'docker_compose_raw' => [$e->getMessage()],
                     ],
                 ], 422);
             }
@@ -804,7 +804,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => $e->getMessage(),
+                        'docker_compose_raw' => [$e->getMessage()],
                     ],
                 ], 422);
             }
@@ -1298,7 +1298,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => 'The docker_compose_raw should be base64 encoded.',
+                        'docker_compose_raw' => ['The docker_compose_raw should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -1307,7 +1307,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => 'The docker_compose_raw should be base64 encoded.',
+                        'docker_compose_raw' => ['The docker_compose_raw should be base64 encoded.'],
                     ],
                 ], 422);
             }
@@ -1318,7 +1318,7 @@ class ServicesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'docker_compose_raw' => $e->getMessage(),
+                        'docker_compose_raw' => [$e->getMessage()],
                     ],
                 ], 422);
             }
@@ -1358,7 +1358,7 @@ class ServicesController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => [
-                    'docker_compose_raw' => $e->getMessage(),
+                    'docker_compose_raw' => [$e->getMessage()],
                 ],
             ], 422);
         }
@@ -2613,7 +2613,7 @@ class ServicesController extends Controller
             if (! $request->name) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['name' => 'The name field is required for persistent storages.'],
+                    'errors' => ['name' => ['The name field is required for persistent storages.']],
                 ], 422);
             }
 
@@ -2635,7 +2635,7 @@ class ServicesController extends Controller
             if ($storage->hasDuplicateName()) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                    'errors' => ['name' => ['The name is in use by another storage of this resource.']],
                 ], 422);
             }
             $storage->save();
@@ -2659,7 +2659,7 @@ class ServicesController extends Controller
         if ($isDirectory && $isHostFile) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['is_host_file' => 'Host file mounts cannot also be directory mounts.'],
+                'errors' => ['is_host_file' => ['Host file mounts cannot also be directory mounts.']],
             ], 422);
         }
 
@@ -2667,7 +2667,7 @@ class ServicesController extends Controller
             if (! $request->fs_path) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => 'The fs_path field is required for directory mounts.'],
+                    'errors' => ['fs_path' => ['The fs_path field is required for directory mounts.']],
                 ], 422);
             }
 
@@ -2687,7 +2687,7 @@ class ServicesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => $e->getMessage()],
+                    'errors' => ['fs_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -2702,14 +2702,14 @@ class ServicesController extends Controller
             if (! $request->fs_path) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => 'The fs_path field is required for host file mounts.'],
+                    'errors' => ['fs_path' => ['The fs_path field is required for host file mounts.']],
                 ], 422);
             }
 
             if ($request->filled('content')) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['content' => 'Content is not valid for host file mounts.'],
+                    'errors' => ['content' => ['Content is not valid for host file mounts.']],
                 ], 422);
             }
 
@@ -2719,7 +2719,7 @@ class ServicesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['mount_path' => $e->getMessage()],
+                    'errors' => ['mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -2738,7 +2738,7 @@ class ServicesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['mount_path' => $e->getMessage()],
+                    'errors' => ['mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -2760,7 +2760,7 @@ class ServicesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => [$request->filled('fs_path') ? 'fs_path' : 'mount_path' => $e->getMessage()],
+                    'errors' => [$request->filled('fs_path') ? 'fs_path' : 'mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -2919,7 +2919,7 @@ class ServicesController extends Controller
         if (! $storageUuid && ! $storageId) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['uuid' => 'Either uuid or id is required.'],
+                'errors' => ['uuid' => ['Either uuid or id is required.']],
             ], 422);
         }
 

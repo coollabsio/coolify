@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Project\Resource\Create;
+use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -65,8 +66,18 @@ test('pending creation rejects a destination transferred to another team', funct
     expect(StandaloneRedis::count())->toBe(0);
 });
 
+/**
+ * A member places resources only on a server that already runs a resource they can write (#12488),
+ * so the environment gets an application on the destination server.
+ */
 function pendingCreationMemberWithAccess(Team $team, array $access): User
 {
+    Application::factory()->create([
+        'environment_id' => test()->environment->id,
+        'destination_id' => test()->destination->id,
+        'destination_type' => test()->destination->getMorphClass(),
+    ]);
+
     $member = User::factory()->create();
     $member->teams()->attach($team, ['role' => 'member', 'access' => json_encode($access)]);
     test()->actingAs($member);
@@ -75,7 +86,7 @@ function pendingCreationMemberWithAccess(Team $team, array $access): User
     return $member;
 }
 
-test('pending creation allows a member with a write grant on the environment only', function () {
+test('pending creation allows a member with a write grant on the environment only, on a server of the environment', function () {
     pendingCreationMemberWithAccess($this->team, [
         ['scope' => 'environment', 'uuid' => $this->environment->uuid, 'levels' => ['write']],
     ]);

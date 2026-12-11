@@ -244,7 +244,12 @@ it('loads the latest execution and the execution count of all schedules at once'
 
 it('deletes the executions with their schedule and removes orphaned executions', function () {
     $migration = require database_path('migrations/2026_11_15_120000_cascade_database_backup_executions_on_schedule_delete.php');
-    DB::statement('PRAGMA defer_foreign_keys = ON');
+    // Allow the orphan: SQLite defers its foreign key check, PostgreSQL drops the key that up() adds again.
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        DB::statement('PRAGMA defer_foreign_keys = ON');
+    } else {
+        $migration->down();
+    }
     $orphan = executionHistoryExecution($this->backup, 'success', ['scheduled_database_backup_id' => 999999]);
     $migration->up();
 

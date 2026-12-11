@@ -70,7 +70,7 @@ test('switching from railpack to compose preserves the existing application doma
         'base_directory' => '/',
         'fqdn' => 'https://example.com,https://www.example.com',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     Livewire::test(GeneralWithoutBuildpackSubmitSideEffects::class, ['application' => $application])
@@ -91,7 +91,7 @@ test('Dockerfile location defaults to the Dockerfile only for the Dockerfile bui
         'static_image' => 'nginx:alpine',
         'base_directory' => '/',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     Livewire::test(General::class, ['application' => $application])

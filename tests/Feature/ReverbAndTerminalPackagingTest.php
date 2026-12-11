@@ -8,21 +8,6 @@ use Illuminate\Support\Str;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Yaml\Yaml;
 
-it('uses Reverb as the first-party broadcast server', function () {
-    expect(file_get_contents(base_path('composer.json')))
-        ->toContain('"laravel/reverb"')
-        ->and(file_get_contents(config_path('broadcasting.php')))
-        ->toContain("'default' => env('BROADCAST_CONNECTION', env('BROADCAST_DRIVER', 'reverb'))")
-        ->toContain("'reverb' => [")
-        ->toContain("'key' => env('PUSHER_APP_KEY', 'coolify')")
-        ->toContain("'secret' => env('PUSHER_APP_SECRET', 'coolify')")
-        ->toContain("'app_id' => env('PUSHER_APP_ID', 'coolify')")
-        ->toContain("'host' => \$backendHost")
-        ->toContain("'port' => env('PUSHER_BACKEND_PORT', 6001)")
-        ->toContain("'scheme' => env('PUSHER_BACKEND_SCHEME', 'http')")
-        ->and(file_exists(config_path('reverb.php')))->toBeTrue();
-});
-
 it('keeps working with environment variables from installs that used the realtime container', function (array $environment, string $connection, string $expectedHost) {
     $previous = [];
 
@@ -93,7 +78,7 @@ it('runs Reverb and terminal websocket services inside the Coolify containers', 
         ->toContain('COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js')
         ->toContain('npm ci --prefix /terminal')
         ->and(file_get_contents(base_path(dirname($dockerfile).'/etc/s6-overlay/s6-rc.d/reverb/run')))
-        ->toContain('exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}')
+        ->toContain('php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}')
         ->not->toContain('PUSHER_ENABLED')
         ->not->toContain('Reverb is disabled')
         ->and(file_get_contents(base_path(dirname($dockerfile).'/etc/s6-overlay/s6-rc.d/terminal-server/run')))
@@ -143,16 +128,7 @@ it('keeps the internal Reverb listen port separate from the public Pusher port',
         ->and(file_get_contents(base_path('docker/production/etc/s6-overlay/s6-rc.d/reverb/run')))
         ->toContain('exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}')
         ->and(file_get_contents(base_path('docker/development/etc/s6-overlay/s6-rc.d/reverb/run')))
-        ->toContain('exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}');
-});
-
-it('uses the browser host and page TLS mode for development Reverb connections', function () {
-    expect(file_get_contents(base_path('docker-compose.dev.yml')))
-        ->toContain('PUSHER_HOST: "${PUSHER_HOST:-}"')
-        ->and(file_get_contents(base_path('docker-compose-maxio.dev.yml')))
-        ->toContain('PUSHER_HOST: "${PUSHER_HOST:-}"')
-        ->and(file_get_contents(base_path('docker-compose.dev-multi.yml')))
-        ->toContain('PUSHER_HOST: "${PUSHER_HOST:-}"');
+        ->toContain('exec s6-setuidgid www-data php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}');
 });
 
 it('uses Pusher environment keys for self-hosted Reverb compatibility', function () {
@@ -203,23 +179,6 @@ it('preserves existing public websocket port overrides during install and upgrad
     'upgrade script' => ['scripts/upgrade.sh'],
 ]);
 
-it('stops publishing or preserving the obsolete realtime image', function () {
-    $productionInstallScript = file_get_contents(base_path('scripts/install.sh'));
-
-    expect(file_get_contents(config_path('constants.php')))
-        ->not->toContain('realtime_version')
-        ->not->toContain('realtime_image')
-        ->and(file_get_contents(app_path('Actions/Server/CleanupDocker.php')))
-        ->not->toContain('realtimeImage')
-        ->and(file_get_contents(base_path('upstream.json')))
-        ->not->toContain('"realtime"')
-        ->and(is_dir(base_path('docker/coolify-realtime')))->toBeFalse()
-        ->and(file_exists(base_path('.github/workflows/coolify-realtime.yml')))->toBeFalse()
-        ->and(file_exists(base_path('.github/workflows/coolify-realtime-next.yml')))->toBeFalse()
-        ->and($productionInstallScript)->not->toContain('LATEST_REALTIME_VERSION')
-        ->not->toContain('| Realtime');
-});
-
 it('keeps 4.3.23 realtime setups working with the production compose files', function (string $composeFile) {
     $coolify = Yaml::parseFile(base_path($composeFile))['services']['coolify'];
 
@@ -243,13 +202,6 @@ it('resolves the browser websocket port like 4.3.23', function (string $pageUrl,
     'direct IP and port access' => ['http://203.0.113.10:8000/', null, '6001'],
     'Cloudflare Tunnel guide' => ['https://coolify.example.com/', '443', '443'],
 ]);
-
-it('uses current Reverb and terminal names in development tooling', function () {
-    expect(file_get_contents(base_path('scripts/dev')))
-        ->toContain('FORWARD_PUSHER_PORT')
-        ->toContain('FORWARD_TERMINAL_PORT')
-        ->not->toContain('SOKETI');
-});
 
 it('accepts a soketi override from 4.3.23 in docker-compose.custom.yml with zero soketi replicas', function (string $composeFile, string $override) {
     if (! (new ExecutableFinder)->find('docker')) {

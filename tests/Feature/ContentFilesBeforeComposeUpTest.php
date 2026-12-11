@@ -650,6 +650,40 @@ test('the server file sync still marks a storage without content as a directory'
     expect($volume->fresh()->is_directory)->toBeTruthy();
 });
 
+test('the server file sync reads the content of a file storage that has no content from the server', function () {
+    $volume = contentFilesVolume($this->application, 'conf/app.conf', ['content' => null]);
+    Process::fake(function ($process) use ($volume) {
+        $command = remoteProcessScript($process);
+        ContentFilesUpRecorder::$commands[] = ['ssh', $command];
+
+        return match (true) {
+            str_contains($command, 'empty-directory') => Process::result(output: '1:file'),
+            str_contains($command, 'readlink -f') => Process::result(output: 'OK'),
+            str_contains($command, 'test -f '.escapeshellarg($volume->fs_path)) => Process::result(output: 'OK'),
+            str_contains($command, 'stat -c%s') => Process::result(output: '12'),
+            str_contains($command, 'head -c') => Process::result(output: CONTENT_FILES_UP_CONTENT),
+            default => Process::result(output: ''),
+        };
+    });
+
+    getFilesystemVolumesFromServer($this->application->fresh(), isInit: true);
+
+    expect($volume->fresh())
+        ->is_directory->toBeFalsy()
+        ->content->toBe(CONTENT_FILES_UP_CONTENT);
+    contentFilesAssertNoWrite();
+});
+
+test('the server file sync does not read a file storage that has content', function () {
+    $volume = contentFilesVolume($this->application, 'conf/app.conf');
+    fakeContentFilesServer([$volume->fs_path => 'file']);
+
+    getFilesystemVolumesFromServer($this->application->fresh(), isInit: true);
+
+    expect($volume->fresh()->content)->toBe(CONTENT_FILES_UP_CONTENT);
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'head -c'));
+});
+
 test('starting a service runs its commands on the deployment queue', function (bool $selfHosted, string $queue) {
     config(['constants.coolify.self_hosted' => $selfHosted]);
     $service = Service::factory()->create([

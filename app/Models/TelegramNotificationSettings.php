@@ -76,6 +76,8 @@ class TelegramNotificationSettings extends Model
     ];
 
     protected $casts = [
+        'docker_cleanup_failure_telegram_notifications' => 'boolean',
+        'docker_cleanup_success_telegram_notifications' => 'boolean',
         'telegram_enabled' => 'boolean',
         'telegram_token' => 'encrypted',
         'telegram_chat_id' => 'encrypted',

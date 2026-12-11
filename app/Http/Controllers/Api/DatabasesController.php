@@ -703,7 +703,7 @@ class DatabasesController extends Controller
 
         if ($instantDeploy) {
             abort_unless($request->user()->tokenCan('deploy') || $request->user()->tokenCan('root'), 403, 'Missing required permissions: deploy');
-            $this->authorize('manage', $database);
+            $this->authorize('deploy', $database);
         }
 
         if ($redactAllEnvValuesInLogs !== null || $includeCoolifyDefaultVariables !== null) {
@@ -745,7 +745,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'postgres_conf' => 'The postgres_conf should be base64 encoded.',
+                                'postgres_conf' => ['The postgres_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -754,7 +754,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'postgres_conf' => 'The postgres_conf should be base64 encoded.',
+                                'postgres_conf' => ['The postgres_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -785,7 +785,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'redis_conf' => 'The redis_conf should be base64 encoded.',
+                                'redis_conf' => ['The redis_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -794,7 +794,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'redis_conf' => 'The redis_conf should be base64 encoded.',
+                                'redis_conf' => ['The redis_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -812,7 +812,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'keydb_conf' => 'The keydb_conf should be base64 encoded.',
+                                'keydb_conf' => ['The keydb_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -821,7 +821,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'keydb_conf' => 'The keydb_conf should be base64 encoded.',
+                                'keydb_conf' => ['The keydb_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -842,7 +842,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'mariadb_conf' => 'The mariadb_conf should be base64 encoded.',
+                                'mariadb_conf' => ['The mariadb_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -851,7 +851,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'mariadb_conf' => 'The mariadb_conf should be base64 encoded.',
+                                'mariadb_conf' => ['The mariadb_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -871,7 +871,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'mongo_conf' => 'The mongo_conf should be base64 encoded.',
+                                'mongo_conf' => ['The mongo_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -880,7 +880,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'mongo_conf' => 'The mongo_conf should be base64 encoded.',
+                                'mongo_conf' => ['The mongo_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -902,7 +902,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'mysql_conf' => 'The mysql_conf should be base64 encoded.',
+                                'mysql_conf' => ['The mysql_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -911,7 +911,7 @@ class DatabasesController extends Controller
                         return response()->json([
                             'message' => 'Validation failed.',
                             'errors' => [
-                                'mysql_conf' => 'The mysql_conf should be base64 encoded.',
+                                'mysql_conf' => ['The mysql_conf should be base64 encoded.'],
                             ],
                         ], 422);
                     }
@@ -2238,7 +2238,7 @@ class DatabasesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'destination_uuid' => 'Provided destination_uuid does not belong to the specified server.',
+                        'destination_uuid' => ['Provided destination_uuid does not belong to the specified server.'],
                     ],
                 ], 422);
             }
@@ -2291,7 +2291,7 @@ class DatabasesController extends Controller
                 return response()->json([
                     'message' => 'Validation failed.',
                     'errors' => [
-                        'public_port' => 'The public port should be between 1024 and 65535.',
+                        'public_port' => ['The public port should be between 1024 and 65535.'],
                     ],
                 ], 422);
             }
@@ -2326,7 +2326,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'postgres_conf' => 'The postgres_conf should be base64 encoded.',
+                            'postgres_conf' => ['The postgres_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2335,7 +2335,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'postgres_conf' => 'The postgres_conf should be base64 encoded.',
+                            'postgres_conf' => ['The postgres_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2391,7 +2391,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'mariadb_conf' => 'The mariadb_conf should be base64 encoded.',
+                            'mariadb_conf' => ['The mariadb_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2400,7 +2400,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'mariadb_conf' => 'The mariadb_conf should be base64 encoded.',
+                            'mariadb_conf' => ['The mariadb_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2457,7 +2457,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'mysql_conf' => 'The mysql_conf should be base64 encoded.',
+                            'mysql_conf' => ['The mysql_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2466,7 +2466,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'mysql_conf' => 'The mysql_conf should be base64 encoded.',
+                            'mysql_conf' => ['The mysql_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2520,7 +2520,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'redis_conf' => 'The redis_conf should be base64 encoded.',
+                            'redis_conf' => ['The redis_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2529,7 +2529,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'redis_conf' => 'The redis_conf should be base64 encoded.',
+                            'redis_conf' => ['The redis_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2616,7 +2616,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'keydb_conf' => 'The keydb_conf should be base64 encoded.',
+                            'keydb_conf' => ['The keydb_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2625,7 +2625,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'keydb_conf' => 'The keydb_conf should be base64 encoded.',
+                            'keydb_conf' => ['The keydb_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2724,7 +2724,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'mongo_conf' => 'The mongo_conf should be base64 encoded.',
+                            'mongo_conf' => ['The mongo_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -2733,7 +2733,7 @@ class DatabasesController extends Controller
                     return response()->json([
                         'message' => 'Validation failed.',
                         'errors' => [
-                            'mongo_conf' => 'The mongo_conf should be base64 encoded.',
+                            'mongo_conf' => ['The mongo_conf should be base64 encoded.'],
                         ],
                     ], 422);
                 }
@@ -3589,7 +3589,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('manage', $database);
+        $this->authorize('deploy', $database);
 
         if (str($database->status)->contains('running')) {
             return response()->json(['message' => 'Database is already running.'], 400);
@@ -3693,7 +3693,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('manage', $database);
+        $this->authorize('deploy', $database);
 
         if (str($database->status)->contains('stopped') || str($database->status)->contains('exited')) {
             return response()->json(['message' => 'Database is already stopped.'], 400);
@@ -3791,7 +3791,7 @@ class DatabasesController extends Controller
             return response()->json(['message' => 'Database not found.'], 404);
         }
 
-        $this->authorize('manage', $database);
+        $this->authorize('deploy', $database);
 
         $prerequisiteError = StartDatabase::prerequisiteError($database);
         if ($prerequisiteError !== null) {
@@ -4591,7 +4591,7 @@ class DatabasesController extends Controller
             if (! $request->name) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['name' => 'The name field is required for persistent storages.'],
+                    'errors' => ['name' => ['The name field is required for persistent storages.']],
                 ], 422);
             }
 
@@ -4613,7 +4613,7 @@ class DatabasesController extends Controller
             if ($storage->hasDuplicateName()) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                    'errors' => ['name' => ['The name is in use by another storage of this resource.']],
                 ], 422);
             }
             $storage->save();
@@ -4637,7 +4637,7 @@ class DatabasesController extends Controller
         if ($isDirectory && $isHostFile) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['is_host_file' => 'Host file mounts cannot also be directory mounts.'],
+                'errors' => ['is_host_file' => ['Host file mounts cannot also be directory mounts.']],
             ], 422);
         }
 
@@ -4645,7 +4645,7 @@ class DatabasesController extends Controller
             if (! $request->fs_path) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => 'The fs_path field is required for directory mounts.'],
+                    'errors' => ['fs_path' => ['The fs_path field is required for directory mounts.']],
                 ], 422);
             }
 
@@ -4665,7 +4665,7 @@ class DatabasesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => $e->getMessage()],
+                    'errors' => ['fs_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -4680,14 +4680,14 @@ class DatabasesController extends Controller
             if (! $request->fs_path) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['fs_path' => 'The fs_path field is required for host file mounts.'],
+                    'errors' => ['fs_path' => ['The fs_path field is required for host file mounts.']],
                 ], 422);
             }
 
             if ($request->filled('content')) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['content' => 'Content is not valid for host file mounts.'],
+                    'errors' => ['content' => ['Content is not valid for host file mounts.']],
                 ], 422);
             }
 
@@ -4697,7 +4697,7 @@ class DatabasesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['mount_path' => $e->getMessage()],
+                    'errors' => ['mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -4716,7 +4716,7 @@ class DatabasesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => ['mount_path' => $e->getMessage()],
+                    'errors' => ['mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -4738,7 +4738,7 @@ class DatabasesController extends Controller
             } catch (\Throwable $e) {
                 return response()->json([
                     'message' => 'Validation failed.',
-                    'errors' => [$request->filled('fs_path') ? 'fs_path' : 'mount_path' => $e->getMessage()],
+                    'errors' => [$request->filled('fs_path') ? 'fs_path' : 'mount_path' => [$e->getMessage()]],
                 ], 422);
             }
 
@@ -4894,7 +4894,7 @@ class DatabasesController extends Controller
         if (! $storageUuid && ! $storageId) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['uuid' => 'Either uuid or id is required.'],
+                'errors' => ['uuid' => ['Either uuid or id is required.']],
             ], 422);
         }
 
@@ -4956,7 +4956,7 @@ class DatabasesController extends Controller
                     if ($storage->hasDuplicateName()) {
                         return response()->json([
                             'message' => 'Validation failed.',
-                            'errors' => ['name' => 'The name is in use by another storage of this resource.'],
+                            'errors' => ['name' => ['The name is in use by another storage of this resource.']],
                         ], 422);
                     }
                 }

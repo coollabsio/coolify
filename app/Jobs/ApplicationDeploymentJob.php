@@ -4968,7 +4968,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 WORKDIR /usr/share/nginx/html/
 LABEL coolify.deploymentId={$this->deployment_uuid}
 COPY --from={$this->build_image_name} /app{$publishDir} .
-COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
 
         if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
             $nginx_config = base64_encode($this->application->custom_nginx_configuration);
@@ -5626,6 +5627,19 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         return $image->value;
     }
 
+    /**
+     * The stock nginx.conf has `worker_processes auto`, which starts one worker per host CPU, not per
+     * container CPU limit. Each worker reserves Linux AIO events, so many static sites on a large host
+     * use up fs.aio-max-nr. Use the CPU limit of the application (rounded up), or 2 without a limit.
+     */
+    private function staticNginxWorkerProcessesStep(): string
+    {
+        $cpuLimit = (float) $this->application->limits_cpus;
+        $workers = $cpuLimit > 0 ? (int) ceil($cpuLimit) : 2;
+
+        return "RUN sed -i 's/^worker_processes.*/worker_processes {$workers};/' /etc/nginx/nginx.conf";
+    }
+
     private function pull_latest_image(string $image): void
     {
         $image = StaticImageTypes::from($image)->value;
@@ -5653,7 +5667,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         RUN rm -f /usr/share/nginx/html/Dockerfile
         RUN rm -f /usr/share/nginx/html/docker-compose.yaml
         RUN rm -f /usr/share/nginx/html/.env
-        COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+        COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
         if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
             $nginx_config = base64_encode($this->application->custom_nginx_configuration);
         } else {
@@ -5717,11 +5732,15 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
     {
         // Add Coolify related variables to the build args/secrets
         if (! $this->dockerSecretsSupported) {
-            // Traditional build args approach - generate COOLIFY_ variables locally
+            // Traditional build args approach - generate COOLIFY_ variables locally.
+            // The build environment variables can contain them already, so each key is added once.
             $coolify_envs = $this->generate_coolify_env_variables(forBuildTime: true);
             $coolify_envs->each(function ($value, $key) {
                 $key = $this->validatedBuildtimeEnvironmentVariableKey((string) $key, 'the Coolify build environment');
-                $this->build_args->push('--build-arg '.escapeshellarg($key));
+                $buildArg = '--build-arg '.escapeshellarg($key);
+                if (! $this->build_args->contains($buildArg)) {
+                    $this->build_args->push($buildArg);
+                }
             });
         }
 
@@ -5853,7 +5872,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
 WORKDIR /usr/share/nginx/html/
 LABEL coolify.deploymentId={$this->deployment_uuid}
 COPY --from=$this->build_image_name /app{$publishDir} .
-COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
             if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
                 $nginx_config = base64_encode($this->application->custom_nginx_configuration);
             } else {

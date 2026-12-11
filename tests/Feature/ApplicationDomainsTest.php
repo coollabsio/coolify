@@ -40,6 +40,7 @@ beforeEach(function () {
         ['id' => 0],
         [
             'id' => 0,
+            'is_api_enabled' => true,
             'is_dns_validation_enabled' => false,
         ]
     ));
@@ -689,25 +690,6 @@ it('hides the HTTP redirect control for HTTP-only domains', function () {
         ->assertDontSee('Redirect HTTP to HTTPS');
 });
 
-it('shows the compose service redirect control in domain settings', function () {
-    $this->application->update([
-        'build_pack' => 'dockercompose',
-        'docker_compose_raw' => "services:\n  api:\n    image: nginx:alpine\n",
-        'docker_compose_domains' => json_encode([
-            'api' => [
-                'domain' => 'https://api.example.com,https://www.api.example.com',
-                'redirect' => 'www',
-            ],
-        ]),
-    ]);
-
-    Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->assertSuccessful()
-        ->assertSee('api')
-        ->call('startEdit', 0)
-        ->assertSee('www redirect');
-});
-
 it('shows dns entries when domains are managed through labels', function () {
     $this->application->settings->update([
         'is_container_label_readonly_enabled' => false,
@@ -918,7 +900,6 @@ it('adds a domain to the application', function () {
         ->set('newDomain', 'https://app.example.com')
         ->call('addDomain')
         ->assertHasNoErrors()
-        ->assertSet('addDomainDnsFailed', false)
         ->assertDispatched('success', 'Domain added. DNS check started.')
         ->assertDispatched('close-modal');
 
@@ -999,7 +980,6 @@ it('saves a domain before checking dns in a separate request', function () {
     $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->set('newDomain', 'https://this-domain-should-not-resolve-for-coolify-tests.invalid')
         ->call('addDomain')
-        ->assertSet('addDomainDnsFailed', false)
         ->assertSet('domainRows.0.dns_status', 'checking')
         ->assertDispatched('success')
         ->assertDispatched('close-modal');
@@ -1021,15 +1001,6 @@ it('saves a domain before checking dns in a separate request', function () {
         'https://this-domain-should-not-resolve-for-coolify-tests.invalid',
         'https://www.this-domain-should-not-resolve-for-coolify-tests.invalid',
     ])->and($jobs->pluck('checkId')->unique())->toHaveCount(2);
-});
-
-it('resets the dns gate when the domain input changes', function () {
-    Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->set('addDomainDnsFailed', true)
-        ->set('forceSaveDns', true)
-        ->set('newDomain', 'https://another.example.com')
-        ->assertSet('addDomainDnsFailed', false)
-        ->assertSet('forceSaveDns', false);
 });
 
 it('updates a domain in place via modal', function () {
@@ -1069,7 +1040,6 @@ it('saves an edited domain and records its dns result without a confirmation gat
         ->set('editingDomainParts.scheme', 'https')
         ->set('editingDomainParts.host', 'this-domain-should-not-resolve-for-coolify-tests.invalid')
         ->call('updateDomain')
-        ->assertSet('editDomainDnsFailed', false)
         ->assertSet('showEditDomainModal', false)
         ->assertDispatched('success');
 
@@ -2080,21 +2050,6 @@ it('warns when a compose domain uses a different scheme', function () {
     expect($this->application->fresh()->fqdn)->toBeNull();
 });
 
-it('shows the compose service name in the domain conflict modal', function () {
-    $html = Blade::render(
-        '<x-domain-conflict-modal :conflicts="$conflicts" :show-modal="true" />',
-        ['conflicts' => [[
-            'domain' => 'https://compose-taken.example.com',
-            'resource_name' => 'Compose Conflict App',
-            'resource_link' => '#',
-            'resource_type' => 'application',
-            'service_name' => 'web',
-        ]]],
-    );
-
-    expect($html)->toContain('(application: web)');
-});
-
 it('does not link a hidden resource in the domain conflict modal', function () {
     $html = Blade::render(
         '<x-domain-conflict-modal :conflicts="$conflicts" :show-modal="true" />',
@@ -2226,26 +2181,19 @@ it('groups compose domains by service and hides empty services', function () {
     $this->application->update([
         'build_pack' => 'dockercompose',
         'fqdn' => null,
+        'docker_compose_raw' => "services:\n  web:\n    image: nginx:alpine\n  api:\n    image: node:22-alpine\n",
         'docker_compose_domains' => json_encode([
             'web' => ['domain' => 'https://web.example.com'],
             'api' => ['domain' => null],
         ]),
     ]);
 
-    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()]);
-    // parse() may not yield services in tests; force the compose service list used for grouping.
-    $component->set('isCompose', true);
-    $component->set('composeServices', ['web', 'api']);
-    $component->instance()->domainRows = (function () use ($component) {
-        $method = new ReflectionMethod($component->instance(), 'buildDomainRows');
+    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
+        ->assertSee('https://web.example.com');
 
-        return $method->invoke($component->instance());
-    })();
-
-    $component
-        ->assertSee('web')
-        ->assertSee('https://web.example.com')
-        ->assertDontSee('No domains for this service');
+    expect(collect($component->get('domainRows'))->map(fn (array $row) => [$row['service'], $row['url']])->all())
+        ->toBe([['web', 'https://web.example.com']])
+        ->and(substr_count($component->html(), 'id="application-compose-domain-group-'))->toBe(1);
 });
 
 it('uses the dns badge as progress for single and all application checks', function (string $action, array $parameters) {

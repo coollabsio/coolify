@@ -145,7 +145,7 @@ it('stages clone archives in a random mktemp directory only for a non-root SSH u
         ->and($commands)->not->toContain('/var/tmp/coolify-clone/')
         ->and($rootDirectory)->toBe('/data/coolify/clone/volume-a')
         ->and($commands)->toContain("mkdir -p '/data/coolify/clone/volume-a'")
-        ->and($commands)->toContain("chmod 777 '/data/coolify/clone/volume-a'");
+        ->and($commands)->toContain("chmod 700 '/data/coolify/clone/volume-a'");
 });
 
 it('rejects a clone archive directory that mktemp did not create', function (string $output) {

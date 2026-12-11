@@ -7606,12 +7606,12 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: "User doesn't have permission to cancel this deployment."
+          description: 'The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.'
           content:
             application/json:
               schema:
                 properties:
-                  message: { type: string, example: 'You do not have permission to cancel this deployment.' }
+                  message: { type: string, example: 'Missing required permissions: deploy' }
                 type: object
         '404':
           $ref: '#/components/responses/404'
@@ -16509,6 +16509,30 @@ paths:
       security:
         -
           bearerAuth: []
+  /teams/current/members:
+    get:
+      tags:
+        - Teams
+      summary: 'Authenticated Team Members'
+      description: 'Deprecated alias of GET /team/members. Get members of the team bound to the API token.'
+      operationId: get-current-team-members-deprecated
+      responses:
+        '200':
+          description: 'Members of the team bound to the API token.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/401'
+        '400':
+          $ref: '#/components/responses/400'
+      deprecated: true
+      security:
+        -
+          bearerAuth: []
   '/applications/{uuid}/storages/{storage_uuid}/backups':
     put:
       tags:
@@ -19294,6 +19318,7 @@ components:
           description: 'The user email.'
         email_verified_at:
           type: string
+          nullable: true
           description: 'The date when the user email was verified.'
         created_at:
           type: string
@@ -19303,6 +19328,7 @@ components:
           description: 'The date when the user was updated.'
         two_factor_confirmed_at:
           type: string
+          nullable: true
           description: 'The date when the user two factor was confirmed.'
         force_password_reset:
           type: boolean

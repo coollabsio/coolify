@@ -195,6 +195,7 @@ it('rejects another users active session', function () {
 });
 
 it('audits the end reason and duration only once', function () {
+    $this->freezeSecond();
     [$server, $id] = activeTerminalSecuritySession($this->user, $this->team);
     $this->travel(42)->seconds();
     $service = app(TerminalSessionService::class);

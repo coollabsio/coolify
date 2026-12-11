@@ -2,6 +2,8 @@
 
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -35,23 +37,6 @@ require_once __DIR__.'/Support/ManagedDnsTestHelpers.php';
 require_once __DIR__.'/Support/StripeTestHelpers.php';
 require_once __DIR__.'/Support/RemoteProcessTestHelpers.php';
 
-function remoteOutputSource(string $path): string
-{
-    $fixturePath = dirname(__DIR__).'/'.$path;
-
-    if (! is_readable($fixturePath)) {
-        throw new RuntimeException("Unable to read source fixture: {$fixturePath}");
-    }
-
-    $source = file_get_contents($fixturePath);
-
-    if ($source === false) {
-        throw new RuntimeException("Unable to read source fixture: {$fixturePath}");
-    }
-
-    return $source;
-}
-
 /**
  * Trigger the deferred mount of a #[Lazy] Livewire component the way the browser would
  * via its x-intersect `__lazyLoad(...)` call, so assertions can run against the real
@@ -71,6 +56,37 @@ function loadLazy(Testable $component): Testable
     return $component->call('__lazyLoad', $matches[1]);
 }
 
+/**
+ * Start every id sequence after the highest id of its table, as on a fresh database. PostgreSQL sequences
+ * keep counting across the rolled-back transactions of RefreshDatabase, while SQLite starts again after the
+ * highest id. Many tests and the development seeders expect the ids of a fresh database (private key 1, ...).
+ * Only sequences that gave a value since their last reset are reset: pg_sequence_last_value() is null after
+ * setval(..., false), so a test pays for the tables it used, not for every table.
+ */
+function restartIdSequences(): void
+{
+    if (DB::connection()->getDriverName() !== 'pgsql') {
+        return;
+    }
+
+    DB::unprepared(<<<'SQL'
+        DO $$
+        DECLARE item record;
+        BEGIN
+            FOR item IN
+                SELECT s.oid::regclass::text AS sequence_name, t.oid::regclass::text AS table_name, a.attname AS column_name
+                FROM pg_class s
+                JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
+                JOIN pg_class t ON t.oid = d.refobjid
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
+                WHERE s.relkind = 'S' AND CASE WHEN s.relkind = 'S' THEN pg_sequence_last_value(s.oid) END IS NOT NULL
+            LOOP
+                EXECUTE format('SELECT setval(%L, COALESCE((SELECT max(%I) FROM %s), 0) + 1, false)', item.sequence_name, item.column_name, item.table_name);
+            END LOOP;
+        END $$;
+        SQL);
+}
+
 /*
 |--------------------------------------------------------------------------
 | Test Hooks
@@ -86,6 +102,10 @@ uses()->beforeEach(function () {
 
     // Flush the Server identity map cache to ensure tests get fresh data
     Server::flushIdentityMap();
+
+    if (array_intersect([RefreshDatabase::class, LazilyRefreshDatabase::class], class_uses_recursive($this)) !== []) {
+        restartIdSequences();
+    }
 
 })->in('Feature', 'Unit', 'v4');
 

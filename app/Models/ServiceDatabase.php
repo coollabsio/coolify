@@ -34,6 +34,7 @@ class ServiceDatabase extends BaseModel
     ];
 
     protected $casts = [
+        'is_migrated' => 'boolean',
         'exclude_from_status' => 'boolean',
         'is_removed_from_compose' => 'boolean',
         'is_public' => 'boolean',
@@ -178,12 +179,12 @@ class ServiceDatabase extends BaseModel
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function getFilesFromServer(bool $isInit = false)
