@@ -108,6 +108,7 @@ test('a deployment that a newer deployment cancels records when it ended', funct
 });
 
 test('the migration fills the end time of ended deployments from their last update', function () {
+    $this->freezeTime();
     $ended = inProgressDeployment($this->server, $this->application);
     $running = inProgressDeployment($this->server, $this->application);
     ApplicationDeploymentQueue::whereKey($ended->id)->update(['status' => 'failed', 'finished_at' => null, 'updated_at' => now()->subDay()]);

@@ -1,0 +1,31 @@
+# Deploy a static site from a public Git repository: Coolify copies the files into an nginx image.
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldenstatic000000000001
+  name: golden-static
+  build_pack: static
+  git_repository: 'https://github.com/coollabsio/coolify-examples'
+  git_branch: main
+  base_directory: /static
+  ports_exposes: '80'
+  domains: 'https://static.example.com'
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+variants:
+  non-root:
+    server: { user: ubuntu }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /home/ubuntu }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+  cpu-limit:
+    application: { limits_cpus: '2.5' }

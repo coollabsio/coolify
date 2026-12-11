@@ -6,9 +6,12 @@ use App\Enums\ManagedDnsDeletionResult;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Models\ServiceApplication;
+use App\Services\Access\AccessResolver;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -268,7 +271,7 @@ class ManagedDnsRecordCleanup
     /**
      * Runs under the hostname lock, so a concurrent create or reference for the same hostname either finishes before
      * the usage re-check or starts after the record is gone. When the lock is not free in time, nothing changes and
-     * Busy is returned so the caller can retry.
+     * Busy is returned so the caller can retry. The usage checks see every resource in the team.
      *
      * @param  array<int, array{0: string, 1: int|string}>  $releasingKeys
      * @param  Model|null  $contextResource  The releasing resource of a hostname release; it keeps the record when it uses the hostname again.
@@ -279,7 +282,9 @@ class ManagedDnsRecordCleanup
             return $this->hostnameLock->run(
                 (int) $record->team_id,
                 $record->name,
-                fn (): ?ManagedDnsDeletionResult => $this->releaseLocked($record, $releasingKeys, $deleteRecord, $contextResource),
+                fn (): ?ManagedDnsDeletionResult => app(AccessResolver::class)->withoutVisibilityScope(
+                    fn (): ?ManagedDnsDeletionResult => $this->releaseLocked($record, $releasingKeys, $deleteRecord, $contextResource),
+                ),
             );
         } catch (LockTimeoutException) {
             $this->auditSkipped($record, 'hostname_busy');
@@ -350,7 +355,35 @@ class ManagedDnsRecordCleanup
     }
 
     /**
-     * Live applications, previews and service applications (any team) that use the hostname, except the given resource keys.
+     * True when Coolify created the provider record (owned, and the provider comment still proves it) and no resource
+     * other than the given ones references the record or uses the hostname, in any team.
+     *
+     * @param  array<int, Model>  $resources
+     */
+    public function isUnusedCoolifyRecord(DnsProviderZone $zone, string $providerRecordId, ?string $currentComment, string $hostname, array $resources): bool
+    {
+        if ($resources === []) {
+            return false;
+        }
+
+        $record = ManagedDnsRecord::query()->with('references.resource')
+            ->where('dns_provider_zone_id', $zone->id)
+            ->where('provider_record_id', $providerRecordId)
+            ->first();
+        if ($record === null || ! $record->owned || $currentComment !== $record->ownershipComment()) {
+            return false;
+        }
+
+        $resourceKeys = array_map(fn (Model $resource): string => $resource->getMorphClass().'|'.$resource->getKey(), $resources);
+        $usedByOtherResource = $record->references->contains(fn (ManagedDnsRecordReference $reference): bool => $reference->resource !== null
+            && ! in_array($reference->resource_type.'|'.$reference->resource_id, $resourceKeys, true));
+
+        return ! $usedByOtherResource && $this->resourcesUsingHostname($hostname, $resourceKeys)->isEmpty();
+    }
+
+    /**
+     * Live applications, previews and service applications (any team, also outside the actor's access grants) that use
+     * the hostname, except the given resource keys.
      *
      * @param  array<int, string>  $exceptKeys  "morph-class|id" keys
      * @return Collection<int, Model>
@@ -363,13 +396,42 @@ class ManagedDnsRecordCleanup
             ->whereRaw('LOWER(fqdn) LIKE ?', [$pattern])
             ->orWhereRaw('LOWER(docker_compose_domains) LIKE ?', [$pattern]));
 
+        // Manually managed labels are stored encoded, so every such application is a candidate.
+        $applications = Application::withoutGlobalScope(VisibleThroughAccessGrants::class)
+            ->where(fn (Builder $query) => $query
+                ->where($matchesFqdnOrCompose)
+                ->orWhere(fn (Builder $query) => $query
+                    ->whereNotNull('custom_labels')
+                    ->whereHas('settings', fn (Builder $query) => $query->where('is_container_label_readonly_enabled', false))))
+            ->get();
+
         return collect()
-            ->concat(Application::query()->where($matchesFqdnOrCompose)->get())
+            ->concat($applications)
             ->concat(ApplicationPreview::query()->where($matchesFqdnOrCompose)->get())
             ->concat(ServiceApplication::query()->whereRaw('LOWER(fqdn) LIKE ?', [$pattern])->get())
             ->reject(fn (Model $resource): bool => in_array($resource->getMorphClass().'|'.$resource->getKey(), $exceptKeys, true))
-            ->filter(fn (Model $resource): bool => in_array($hostname, $this->hostnamesOf($resource), true))
+            ->filter(fn (Model $resource): bool => in_array($hostname, $this->hostnamesOf($resource), true)
+                || in_array($hostname, $this->labelHostnamesOf($resource), true))
             ->values();
+    }
+
+    /**
+     * Hostnames that manually managed container labels route. A DNS record for them stays in use.
+     *
+     * @return array<int, string>
+     */
+    private function labelHostnamesOf(Model $resource): array
+    {
+        if (! $resource instanceof Application) {
+            return [];
+        }
+
+        return collect($resource->proxyLabelUrls() ?? [])
+            ->map(fn (string $url) => parse_url($url, PHP_URL_HOST))
+            ->filter(fn ($host): bool => is_string($host) && $host !== '')
+            ->map(fn (string $host): string => $this->normalizeHostname($host))
+            ->values()
+            ->all();
     }
 
     /**

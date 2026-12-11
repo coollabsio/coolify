@@ -10,6 +10,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Stripe\Customer;
 use Stripe\Stripe;
 
 class UpdateStripeCustomerEmailJob implements ShouldBeEncrypted, ShouldQueue
@@ -70,7 +71,7 @@ class UpdateStripeCustomerEmailJob implements ShouldBeEncrypted, ShouldQueue
             Stripe::setApiKey(config('subscription.stripe_api_key'));
 
             try {
-                $stripeCustomer = \Stripe\Customer::retrieve($stripe_customer_id);
+                $stripeCustomer = Customer::retrieve($stripe_customer_id);
                 $currentStripeEmail = $stripeCustomer->email;
 
                 // Only update if the current Stripe email matches the user's old email
@@ -78,15 +79,14 @@ class UpdateStripeCustomerEmailJob implements ShouldBeEncrypted, ShouldQueue
                     Log::info('Skipping Stripe email update - Stripe customer email does not match user old email', [
                         'team_id' => $this->team->id,
                         'user_id' => $this->userId,
-                        'stripe_email' => $currentStripeEmail,
-                        'user_old_email' => $this->oldEmail,
+                        'stripe_customer_id' => $stripe_customer_id,
                     ]);
 
                     return;
                 }
 
                 // Update Stripe customer email
-                \Stripe\Customer::update($stripe_customer_id, ['email' => $this->newEmail]);
+                Customer::update($stripe_customer_id, ['email' => $this->newEmail]);
 
             } catch (\Exception $e) {
                 Log::error('Failed to retrieve or update Stripe customer', [
@@ -102,15 +102,12 @@ class UpdateStripeCustomerEmailJob implements ShouldBeEncrypted, ShouldQueue
             Log::info('Successfully updated Stripe customer email', [
                 'team_id' => $this->team->id,
                 'user_id' => $this->userId,
-                'old_email' => $this->oldEmail,
-                'new_email' => $this->newEmail,
+                'stripe_customer_id' => $stripe_customer_id,
             ]);
         } catch (\Exception $e) {
             Log::error('Failed to update Stripe customer email', [
                 'team_id' => $this->team->id,
                 'user_id' => $this->userId,
-                'old_email' => $this->oldEmail,
-                'new_email' => $this->newEmail,
                 'error' => $e->getMessage(),
                 'attempt' => $this->attempts(),
             ]);
@@ -125,8 +122,6 @@ class UpdateStripeCustomerEmailJob implements ShouldBeEncrypted, ShouldQueue
         Log::error('Permanently failed to update Stripe customer email after all retries', [
             'team_id' => $this->team->id,
             'user_id' => $this->userId,
-            'old_email' => $this->oldEmail,
-            'new_email' => $this->newEmail,
             'error' => $exception->getMessage(),
         ]);
     }

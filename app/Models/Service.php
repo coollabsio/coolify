@@ -85,6 +85,8 @@ class Service extends BaseModel
     private ?string $listedStatus = null;
 
     protected $casts = [
+        'connect_to_docker_network' => 'boolean',
+        'is_container_label_escape_enabled' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'redact_all_env_values_in_logs' => 'boolean',
     ];
@@ -123,7 +125,7 @@ class Service extends BaseModel
         });
         static::saving(function ($service) {
             if ($service->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw);
             }
         });
     }

@@ -7,13 +7,11 @@ use App\Models\InstanceSettings;
 use App\Models\S3Storage;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\SftpConnection;
+use App\Support\SftpHostKeyChanged;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use League\Flysystem\PhpseclibV3\ConnectionProvider;
-use League\Flysystem\PhpseclibV3\SftpConnectionProvider;
-use League\Flysystem\PhpseclibV3\UnableToEstablishAuthenticityOfHost;
 use Livewire\Livewire;
-use phpseclib3\Net\SFTP;
 
 uses(RefreshDatabase::class);
 
@@ -22,34 +20,38 @@ const SFTP_TEST_HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILhw/KsYTF9TQOwQ
 const SFTP_TEST_HOST_KEY_FINGERPRINT = 'SHA256:eWi1PeTgK0w2iDxELFYDaIMDP8CTLk3iJ/RR3e5u52U';
 
 /**
- * Replaces the phpseclib connection with a stub: the server presents `$serverKey`, or the connection fails with
+ * Replaces the OpenSSH connection with a stub: the server presents `$serverKey`, or the connection fails with
  * `$failure`. `$parameters` receives the options of the SFTP connection.
  */
 function fakeSftpServer(string $serverKey, ?Throwable $failure = null, ?array &$parameters = null): void
 {
-    app()->bind(SftpConnectionProvider::class, function ($app, array $options) use ($serverKey, $failure, &$parameters) {
+    app()->bind(SftpConnection::class, function ($app, array $options) use ($serverKey, $failure, &$parameters) {
         $parameters = $options;
-        $connection = Mockery::mock(SFTP::class);
-        $connection->allows('getServerPublicHostKey')->andReturn($serverKey);
-        $connection->allows('rawlist')->andReturn([]);
+        $connection = Mockery::mock(SftpConnection::class);
         $connection->allows('disconnect');
+        if ($failure) {
+            $connection->allows('listDirectory')->andThrow($failure);
 
-        return new class($connection, $failure) implements ConnectionProvider
-        {
-            public function __construct(private SFTP $connection, private ?Throwable $failure) {}
+            return $connection;
+        }
+        $connection->allows('presentedHostKey')->andReturn($serverKey);
+        $connection->allows('listDirectory')->andReturn([]);
+        $connection->allows('stat')->andReturn(['type' => 'directory', 'size' => null, 'modified' => null]);
+        $connection->allows('upload');
+        $connection->allows('remove');
 
-            public function provideConnection(): SFTP
-            {
-                if ($this->failure) {
-                    throw $this->failure;
-                }
-
-                return $this->connection;
-            }
-
-            public function disconnect(): void {}
-        };
+        return $connection;
     });
+}
+
+/**
+ * The ssh command line of a connection with these options.
+ *
+ * @return array<int, string>
+ */
+function sftpCommand(?string $pinnedHostKey): array
+{
+    return (new SftpConnection('sftp.example.com', '1.1.1.1', 2222, 'backup', 'password', null, $pinnedHostKey, 15))->command('/tmp/sftp');
 }
 
 function sftpHostKeyStorage(Team $team, array $attributes = []): S3Storage
@@ -86,18 +88,19 @@ it('saves the host key on the first successful connection', function () {
 
     expect($storage->fresh()->sftp_host_key)->toBe(SFTP_TEST_HOST_KEY)
         ->and($storage->sftpHostKeyFingerprint())->toBe(SFTP_TEST_HOST_KEY_FINGERPRINT)
-        ->and($parameters['hostFingerprint'])->toBeNull();
+        ->and($parameters['pinnedHostKey'])->toBeNull();
 });
 
-it('saves the key type of an RSA host key, not the signature algorithm', function () {
-    $blob = base64_encode(pack('N', 7).'ssh-rsa'.pack('N', 1)."\x01".pack('N', 1)."\x02");
-    fakeSftpServer('rsa-sha2-512 '.$blob);
-    $storage = sftpHostKeyStorage($this->team);
+it('accepts only the saved host key, and asks for its type', function (?string $pinnedHostKey, string $checking, ?string $algorithms) {
+    $command = sftpCommand($pinnedHostKey);
 
-    $storage->testConnection(shouldSave: true, acceptNewHostKey: true);
-
-    expect($storage->fresh()->sftp_host_key)->toBe('ssh-rsa '.$blob);
-});
+    expect($command)->toContain("StrictHostKeyChecking={$checking}")
+        ->and(collect($command)->first(fn (string $argument): bool => str_starts_with($argument, 'HostKeyAlgorithms=')))->toBe($algorithms);
+})->with([
+    'no saved key' => [null, 'accept-new', null],
+    'ed25519' => [SFTP_TEST_HOST_KEY, 'yes', 'HostKeyAlgorithms=ssh-ed25519'],
+    'rsa' => ['ssh-rsa AAAAB3NzaC1yc2E=', 'yes', 'HostKeyAlgorithms=rsa-sha2-512,rsa-sha2-256,ssh-rsa'],
+]);
 
 it('checks a saved host key on every connection', function () {
     fakeSftpServer(SFTP_TEST_HOST_KEY, parameters: $parameters);
@@ -105,12 +108,11 @@ it('checks a saved host key on every connection', function () {
 
     $storage->filesystem()->files();
 
-    expect($parameters['hostFingerprint'])->toBe(SFTP_TEST_HOST_KEY_FINGERPRINT)
-        ->and($parameters['preferredAlgorithms'])->toBe(['hostkey' => ['ssh-ed25519']]);
+    expect($parameters['pinnedHostKey'])->toBe(SFTP_TEST_HOST_KEY);
 });
 
 it('refuses a server whose host key changed', function () {
-    fakeSftpServer(SFTP_TEST_HOST_KEY, UnableToEstablishAuthenticityOfHost::becauseTheAuthenticityCantBeEstablished('1.1.1.1'));
+    fakeSftpServer(SFTP_TEST_HOST_KEY, SftpHostKeyChanged::atHost('1.1.1.1', new RuntimeException('Host key verification failed.')));
     $storage = sftpHostKeyStorage($this->team, ['sftp_host_key' => SFTP_TEST_HOST_KEY]);
 
     expect(fn () => $storage->testConnection(shouldSave: true))
@@ -246,7 +248,7 @@ it('still checks a saved host key in a background connection test', function () 
     $storage->testConnection(shouldSave: true);
 
     expect($storage->fresh()->is_usable)->toBeTrue()
-        ->and($parameters['hostFingerprint'])->toBe(SFTP_TEST_HOST_KEY_FINGERPRINT);
+        ->and($parameters['pinnedHostKey'])->toBe(SFTP_TEST_HOST_KEY);
 });
 
 it('does not let a member reset the host key', function () {

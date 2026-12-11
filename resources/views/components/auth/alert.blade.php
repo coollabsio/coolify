@@ -18,7 +18,7 @@
     };
 @endphp
 
-<div {{ $attributes->merge(['class' => "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm {$styles}"]) }}>
+<div role="{{ $type === 'error' ? 'alert' : 'status' }}" {{ $attributes->merge(['class' => "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm {$styles}"]) }}>
     <x-reicon :name="$icon" class="mt-0.5 size-4 shrink-0" />
     <div class="min-w-0 flex-1 leading-5">
         {{ $slot }}

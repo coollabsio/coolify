@@ -1,0 +1,244 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo bash -c 'sh -c '\''resolve() {
+          path=$1
+          rest=
+          case $path in /*) ;; *) return 1 ;; esac
+          while [ ! -e "$path" ]; do
+              if [ -L "$path" ]; then return 1; fi
+              rest=/${path##*/}$rest
+              path=${path%/*}
+              [ -n "$path" ] || path=/
+          done
+          case "$rest/" in */./*|*/../*) return 1 ;; esac
+          path=$(readlink -f "$path") || return 1
+          printf "%s\n" "${path%/}$rest"
+      }
+      base=$(resolve "$1") || exit 1
+      target=$(resolve "$2") || exit 1
+      case $target in "$base"|"$base"/*) echo OK ;; *) echo NOK ;; esac'\'' sh '\''/data/coolify/databases/goldenmongodb00000000001'\'' '\''/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'\'''
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo bash -c 'sh -c '\''i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done'\'' sh '\''/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'\'''
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo mkdir -p '/data/coolify/databases/goldenmongodb00000000001/ssl' > /dev/null 2>&1 || sudo true
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/ssl/server.pem>' | sudo base64 -d | sudo tee '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem' > /dev/null
+      sudo chmod a+rx '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'
+      sudo chmod -- '600' '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo bash -c 'sh -c '\''i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done'\'' sh '\''/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'\'''
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo bash -c 'sh -c '\''resolve() {
+          path=$1
+          rest=
+          case $path in /*) ;; *) return 1 ;; esac
+          while [ ! -e "$path" ]; do
+              if [ -L "$path" ]; then return 1; fi
+              rest=/${path##*/}$rest
+              path=${path%/*}
+              [ -n "$path" ] || path=/
+          done
+          case "$rest/" in */./*|*/../*) return 1 ;; esac
+          path=$(readlink -f "$path") || return 1
+          printf "%s\n" "${path%/}$rest"
+      }
+      base=$(resolve "$1") || exit 1
+      target=$(resolve "$2") || exit 1
+      case $target in "$base"|"$base"/*) echo OK ;; *) echo NOK ;; esac'\'' sh '\''/data/coolify/databases/goldenmongodb00000000001'\'' '\''/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'\'''
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo bash -c 'sh -c '\''i=0
+      for path in "$@"; do
+          i=$((i + 1))
+          if [ -L "$path" ]; then
+              if [ -f "$path" ]; then state=file; else state=other; fi
+          elif [ -f "$path" ]; then
+              state=file
+          elif [ -d "$path" ]; then
+              state=directory
+              if entries=$(ls -A "$path" 2>/dev/null); then
+                  if [ -z "$entries" ]; then state=empty-directory; fi
+              fi
+          elif [ -e "$path" ]; then
+              state=other
+          else
+              state=missing
+          fi
+          printf "%s:%s\n" "$i" "$state"
+      done'\'' sh '\''/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'\'''
+  - via: batch
+    host: golden-server
+    script: |-
+      sudo mkdir -p '/data/coolify/databases/goldenmongodb00000000001/ssl' > /dev/null 2>&1 || sudo true
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/ssl/server.pem>' | sudo base64 -d | sudo tee '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem' > /dev/null
+      sudo chmod a+rx '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'
+      sudo chmod -- '600' '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem'
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      echo 'Creating directories.'
+      sudo mkdir -p /data/coolify/databases/goldenmongodb00000000001 && sudo find /data/coolify/databases/goldenmongodb00000000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldenmongodb00000000001
+      echo 'Directories created successfully.'
+      echo 'Setting up SSL for this database.'
+      sudo mkdir -p /data/coolify/databases/goldenmongodb00000000001/ssl && sudo find /data/coolify/databases/goldenmongodb00000000001/ssl -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldenmongodb00000000001/ssl
+      sudo mkdir -p /data/coolify/ssl && sudo find /data/coolify/ssl -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/ssl
+      sudo chown 9999:root /data/coolify/ssl
+      sudo chmod 700 /data/coolify/ssl
+      sudo find /data/coolify/ssl -mindepth 1 -maxdepth 1 -name coolify-ca.crt -type d -exec rm -rf {} +
+      echo '<file /data/coolify/ssl/coolify-ca.crt>' | sudo base64 -d | sudo tee /data/coolify/ssl/coolify-ca.crt > /dev/null
+      sudo chmod 644 /data/coolify/ssl/coolify-ca.crt
+      echo 'No SSL certificate found, generating new SSL certificate for this database.'
+      echo 'Writing 1 missing configuration file.'
+      sudo mkdir -p /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d && sudo find /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js>' | sudo base64 -d | sudo tee /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js > /dev/null
+      sudo chmod 755 /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d
+      sudo chmod 644 /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml>' | sudo base64 -d | sudo tee /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/README.md>' | sudo tee /data/coolify/databases/goldenmongodb00000000001/README.md > /dev/null
+      echo 'Pulling mongo:8.0 image.'
+      sudo DOCKER_CONTEXT=default DOCKER_CONFIG="$(sudo find "$HOME/.docker/config.json" -maxdepth 0 -exec dirname {} \; 2>/dev/null)" docker compose -f /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml pull
+      sudo docker compose -f /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml run --rm --no-deps --user root --entrypoint chown goldenmongodb00000000001 mongodb:mongodb /etc/mongo/certs/server.pem < /dev/null
+      sudo docker stop --time=30 goldenmongodb00000000001 2>/dev/null || sudo true
+      sudo docker rm -f goldenmongodb00000000001 2>/dev/null || sudo true
+      sudo docker compose -f /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "sudo docker container inspect 'goldenmongodb00000000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/README.md': |
+    Resource name: golden-mongodb
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/docker-compose.yml': |
+    services:
+        goldenmongodb00000000001:
+            image: 'mongo:8.0'
+            command:
+                - mongod
+                - '--tlsMode=requireTLS'
+                - '--tlsAllowConnectionsWithoutCertificates'
+                - '--tlsAllowInvalidHostnames'
+                - '--tlsCAFile'
+                - /etc/mongo/certs/ca.pem
+                - '--tlsCertificateKeyFile'
+                - /etc/mongo/certs/server.pem
+            container_name: goldenmongodb00000000001
+            environment:
+                - MONGO_INITDB_ROOT_USERNAME=root
+                - MONGO_INITDB_ROOT_PASSWORD=fixture-mongo-password
+                - MONGO_INITDB_DATABASE=golden
+                - COOLIFY_RESOURCE_UUID=goldenmongodb00000000001
+                - COOLIFY_CONTAINER_NAME=goldenmongodb00000000001
+                - COOLIFY_APP_NAME=golden-mongodb
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldenmongodb00000000001
+                - coolify.resourceName=golden-mongodb
+                - coolify.serviceName=golden-mongodb
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-mongodb
+            healthcheck:
+                test:
+                    - CMD-SHELL
+                    - "if command -v mongosh >/dev/null 2>&1; then 'mongosh' '--quiet' '--host' 'goldenmongodb00000000001' '--tls' '--tlsCAFile' '/etc/mongo/certs/ca.pem' '--eval' 'quit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'; else 'mongo' '--quiet' '--host' 'goldenmongodb00000000001' '--ssl' '--sslCAFile' '/etc/mongo/certs/ca.pem' '--eval' 'quit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'; fi"
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'mongodb-configdb-goldenmongodb00000000001:/data/configdb'
+                - 'mongodb-db-goldenmongodb00000000001:/data/db'
+                - '/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem:/etc/mongo/certs/server.pem'
+                -
+                    type: bind
+                    source: /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d
+                    target: /docker-entrypoint-initdb.d
+                    read_only: true
+                -
+                    type: bind
+                    source: /data/coolify/ssl/coolify-ca.crt
+                    target: /etc/mongo/certs/ca.pem
+                    read_only: true
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        mongodb-configdb-goldenmongodb00000000001:
+            name: mongodb-configdb-goldenmongodb00000000001
+            external: false
+        mongodb-db-goldenmongodb00000000001:
+            name: mongodb-db-goldenmongodb00000000001
+            external: false
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js': 'db = db.getSiblingDB("golden");db.createCollection(''init_collection'');db.createUser({user: "root", pwd: "fixture-mongo-password", roles: [{role:"readWrite",db:"golden"}]});'
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/ssl/server.pem': |
+    <pem:CERTIFICATE:1>
+
+    <pem:PRIVATE_KEY:1>
+  'golden-server:/data/coolify/ssl/coolify-ca.crt': |
+    <pem:CERTIFICATE:2>
+http: []
+error: null

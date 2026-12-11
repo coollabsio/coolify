@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -21,6 +22,7 @@ final class ServerTransferFuzzer
     public static function fill(Model $model, array $keep = [], array $values = []): Model
     {
         $casts = $model->getCasts();
+        $allowed = self::allowedValues($model->getTable());
         $fuzzed = [];
         foreach (Schema::getColumns($model->getTable()) as $column) {
             $name = $column['name'];
@@ -29,10 +31,13 @@ final class ServerTransferFuzzer
                 || (in_array($morph, ServerTransferSnapshot::MORPHS, true) && Schema::hasColumn($model->getTable(), "{$morph}_type"))) {
                 continue;
             }
+            $current = $model->getAttributes()[$name] ?? null;
             // config_key is unique per environment, so each record gets its own.
-            $value = $name === 'config_key'
-                ? 'fuzz-key-'.$model->getKey()
-                : self::value($name, strtolower($column['type_name']), (string) ($casts[$name] ?? ''), $column['default'], $model->getAttributes()[$name] ?? null);
+            $value = match (true) {
+                $name === 'config_key' => 'fuzz-key-'.$model->getKey(),
+                isset($allowed[$name]) => collect($allowed[$name])->first(fn (string $value) => $value !== ($current ?? trim((string) $column['default'], "'")), $allowed[$name][0]),
+                default => self::value($name, strtolower($column['type_name']), (string) ($casts[$name] ?? ''), $column['default'], $current),
+            };
             // Text must fit the column, such as character varying(10).
             $fuzzed[$name] = is_string($value) && preg_match('/char[a-z ]*\((\d+)\)/', (string) $column['type'], $length) ? substr($value, 0, (int) $length[1]) : $value;
         }
@@ -40,6 +45,28 @@ final class ServerTransferFuzzer
         $model->saveQuietly();
 
         return $model;
+    }
+
+    /**
+     * The values that a CHECK constraint allows, per column (PostgreSQL only; the SQLite test schema has none).
+     *
+     * @return array<string, list<string>>
+     */
+    private static function allowedValues(string $table): array
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            return [];
+        }
+
+        $allowed = [];
+        foreach (DB::select("select pg_get_constraintdef(oid) as definition from pg_constraint where contype = 'c' and conrelid = ?::regclass", [$table]) as $constraint) {
+            if (preg_match('/\(\((\w+)\)::text = ANY \(\(ARRAY\[(.+)\]\)/', $constraint->definition, $match)
+                && preg_match_all("/'((?:[^']|'')*)'::/", $match[2], $values)) {
+                $allowed[$match[1]] = $values[1];
+            }
+        }
+
+        return $allowed;
     }
 
     private static function value(string $name, string $type, string $cast, mixed $default, mixed $current): mixed

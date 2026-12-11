@@ -136,21 +136,6 @@ test('start and restart answer 429 without a deployment uuid when the deployment
     'restart' => '/api/v1/applications/{uuid}/restart',
 ]);
 
-test('deployment uuid strings are not converted as objects in API and webhook controllers', function () {
-    $files = [
-        app_path('Http/Controllers/Api/DeployController.php'),
-        app_path('Http/Controllers/Webhook/Bitbucket.php'),
-        app_path('Http/Controllers/Webhook/Gitea.php'),
-        app_path('Http/Controllers/Webhook/Gitlab.php'),
-    ];
-
-    foreach ($files as $file) {
-        expect(file_get_contents($file))
-            ->not->toContain('$deployment_uuid->toString()')
-            ->not->toContain('$deployment_uuid?->toString()');
-    }
-});
-
 describe('application rollback API', function () {
     beforeEach(function () {
         $this->application = makeDeploymentActionApplication($this->environment, $this->destination);

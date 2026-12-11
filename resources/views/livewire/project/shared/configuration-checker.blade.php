@@ -58,7 +58,7 @@
                         <div x-show="configurationDiffModalOpen" x-transition.opacity
                             class="absolute inset-0 h-full w-full bg-black/55 backdrop-blur-[3px]"
                             @click="configurationDiffModalOpen = false"></div>
-                        <div x-show="configurationDiffModalOpen" x-trap.inert.noscroll="configurationDiffModalOpen"
+                        <div x-show="configurationDiffModalOpen" x-trap.inert.noscroll="configurationDiffModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-configuration-changes-title"
                             x-transition:enter="ease-out duration-100"
                             x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                             x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -71,7 +71,7 @@
                                 <div class="flex items-center gap-1.5">
                                     <x-reicon name="alert-triangle"
                                         class="size-3.5 text-amber-600 dark:text-warning" />
-                                    <h3>Configuration changes</h3>
+                                    <h3 id="{{ $this->getId() }}-configuration-changes-title">Configuration changes</h3>
                                 </div>
                                 <button type="button" @click="configurationDiffModalOpen = false"
                                     class="flex size-6 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-black/5 hover:text-neutral-800 dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">

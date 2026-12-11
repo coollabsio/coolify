@@ -42,7 +42,7 @@
                         @if ($isDetachedFromCompose || !auth()->user()?->can('update', $resource))
                             <span>{{ $isPreviewSuffixEnabled ? 'Add suffix' : 'Share path' }}</span>
                         @else
-                            <x-forms.listbox id="isPreviewSuffixEnabled" portal onChange="instantSave" :options="[
+                            <x-forms.listbox id="isPreviewSuffixEnabled" htmlId="{{ $this->getId() }}-isPreviewSuffixEnabled" portal onChange="instantSave" :options="[
                                 ['value' => true, 'label' => 'Add suffix'],
                                 ['value' => false, 'label' => 'Share path'],
                             ]" />

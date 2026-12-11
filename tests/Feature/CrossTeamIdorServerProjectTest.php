@@ -17,6 +17,8 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -189,6 +191,7 @@ describe('DeployController API Server IDOR', function () {
         $token = $this->userA->createToken('test-token', ['*']);
         // Authenticate the API call with the bearer token only, not the session user from beforeEach.
         $this->app['auth']->forgetGuards();
+        fakeRemoteProcesses([]);
 
         $response = $this->withHeaders([
             'Authorization' => 'Bearer '.$token->plainTextToken,
@@ -198,6 +201,8 @@ describe('DeployController API Server IDOR', function () {
         // (team-scoped query returns null for Team B's server)
         // The deployment gets cancelled but no remote process runs on the wrong server
         $response->assertOk();
+        Process::assertRan(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), $this->serverA->ip));
+        Process::assertDidntRun(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), $this->serverB->ip));
 
         // Verify the deployment was cancelled
         $deployment->refresh();

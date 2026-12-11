@@ -179,16 +179,18 @@ EOF
 compose() {
   local name="$1"
   shift
+  # Never empty: bash 3.2 (macOS) fails on "${empty[@]}" under set -u.
   local -a env_files=()
   if [[ -f .env ]]; then
     env_files+=(--env-file .env)
   fi
+  env_files+=(--env-file "$(env_file "$name")")
   local -a compose_files=(-f "$COMPOSE_FILE")
   if is_side_by_side "$name"; then
     compose_files+=(-f "$SIDE_BY_SIDE_COMPOSE_FILE")
   fi
   docker compose -p "$(project_name "$name")" "${compose_files[@]}" \
-    "${env_files[@]}" --env-file "$(env_file "$name")" "${profiles[@]}" "$@"
+    "${env_files[@]}" "${profiles[@]}" "$@"
 }
 
 select_backend() {

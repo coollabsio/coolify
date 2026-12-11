@@ -82,7 +82,7 @@ describe('githubRateLimitMessage', function () {
 describe('POST /api/v1/applications/private-github-app', function () {
     beforeEach(function () {
         Storage::fake('ssh-keys');
-        InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+        InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
         $this->team = Team::factory()->create();
         $user = User::factory()->create();

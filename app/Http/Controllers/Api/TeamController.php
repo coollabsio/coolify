@@ -328,6 +328,39 @@ class TeamController extends Controller
             ),
         ]
     )]
+    #[OA\Get(
+        summary: 'Authenticated Team Members',
+        description: 'Deprecated alias of GET /team/members. Get members of the team bound to the API token.',
+        path: '/teams/current/members',
+        deprecated: true,
+        operationId: 'get-current-team-members-deprecated',
+        security: [
+            ['bearerAuth' => []],
+        ],
+        tags: ['Teams'],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Members of the team bound to the API token.',
+                content: [
+                    new OA\MediaType(
+                        mediaType: 'application/json',
+                        schema: new OA\Schema(
+                            type: 'array',
+                            items: new OA\Items(ref: '#/components/schemas/User')
+                        )
+                    ),
+                ]),
+            new OA\Response(
+                response: 401,
+                ref: '#/components/responses/401',
+            ),
+            new OA\Response(
+                response: 400,
+                ref: '#/components/responses/400',
+            ),
+        ]
+    )]
     public function current_team_members(Request $request)
     {
         $teamId = getTeamIdFromToken();

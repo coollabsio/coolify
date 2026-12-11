@@ -21,9 +21,10 @@ class CleanupDatabaseImportUploads extends Command
     protected $description = 'Delete staged database import uploads and static site archives (on the instance or in S3) that were not used within a day';
 
     /**
-     * Uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore. Starting an import
-     * copies the file to the server and deletes it while it holds the import lock of the database, so an
-     * upload is only deleted while this command holds that lock too.
+     * API uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore and uploads
+     * from the UI at upload/{database uuid}/restore. Starting an import copies the file to the server
+     * and deletes it while it holds the import lock of the database, so an upload is only deleted while
+     * this command holds that lock too.
      */
     public function handle(): int
     {
@@ -45,6 +46,14 @@ class CleanupDatabaseImportUploads extends Command
         // Browser uploads to S3: the marker is saved again when an import starts, so a day counts from that start.
         foreach (DatabaseImportS3Upload::staleUploads($cutoff) as $upload) {
             if ($this->discardUnlessImporting($upload)) {
+                $deleted++;
+            }
+        }
+
+        // Browser uploads on the instance, at upload/{database uuid}/restore.
+        $otherDirectories = ['upload/imports', DatabaseImportS3Upload::MARKER_DIRECTORY, 'upload/static-archives'];
+        foreach (Storage::directories('upload') as $uploadDirectory) {
+            if (! in_array($uploadDirectory, $otherDirectories, true) && $this->lastModified($uploadDirectory) < $cutoff && $this->deleteUnlessImporting($uploadDirectory, basename($uploadDirectory))) {
                 $deleted++;
             }
         }

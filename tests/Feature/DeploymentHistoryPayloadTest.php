@@ -219,6 +219,19 @@ it('loads only the commit of the last successful deployment for the application 
     ($this->assertNoPayloadQueries)();
 });
 
+it('loads the restart plan from the last deployment only when the Restart dialog opens', function () {
+    $deployment = ($this->createDeployment)('restart-plan-deployment', '2026-10-01 10:00:00');
+    $this->application->markDeploymentConfigurationApplied($deployment);
+    $this->application->update(['git_branch' => 'other-branch']);
+
+    Livewire::test(Heading::class, ['application' => $this->application])
+        ->assertSet('restartPlan', null)
+        ->call('loadRestartPlan')
+        ->assertSet('restartPlan.builds', true)
+        ->assertSet('restartPlan.reasons', ['Branch'])
+        ->assertSee('This restart builds a new image, because a build setting changed: Branch.');
+});
+
 it('orders and pages deployments with equal timestamps by id in both directions', function () {
     $uuids = collect(['first', 'second', 'third', 'fourth', 'fifth'])
         ->each(fn (string $uuid) => ($this->createDeployment)($uuid, '2026-10-01 10:00:00'));

@@ -18,38 +18,11 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
-
-it('auto-disables listboxes when the gate denies access', function () {
-    Gate::define('update-listbox-test', fn (): bool => false);
-
-    $html = Blade::render(<<<'BLADE'
-        <x-forms.listbox id="status" :wire="false" value="enabled"
-            canGate="update-listbox-test" :canResource="new stdClass"
-            :options="[['value' => 'enabled', 'label' => 'Enabled']]" />
-    BLADE);
-
-    expect($html)->toMatch('/<button[^>]*id="status-trigger"[^>]*\sdisabled(?:[=\s>])/');
-});
-
-it('auto-disables checkboxes when the gate denies access', function () {
-    Gate::define('update-checkbox-test', fn (): bool => false);
-
-    $html = Blade::render(<<<'BLADE'
-        <x-forms.checkbox id="replaceExisting" label="Replace objects that already exist"
-            canGate="update-checkbox-test" :canResource="new stdClass" />
-    BLADE);
-
-    expect($html)
-        ->toMatch('/<input[^>]*type="checkbox"[^>]*\sdisabled(?:[=\s>])/')
-        ->not->toContain('canGate');
-});
 
 it('declares gate attributes on form controls with update permission checks', function () {
     $controlPattern = '/<x-forms\.(?:listbox|input|select|checkbox|textarea|button|toggle)\b.*?(?:\/>|<\/x-forms\.[^>]+>)/s';

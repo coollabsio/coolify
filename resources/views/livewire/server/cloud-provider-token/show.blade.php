@@ -58,7 +58,7 @@
                             @endif
                         </div>
                     @empty
-                        <x-empty size="sm" title="No {{ $providerName }} tokens"
+                        <x-empty size="sm" :title="'No '.$providerName.' tokens'"
                             description="Add a token to manage this server through {{ $providerName }}."
                             icon-name="keys" />
                     @endforelse

@@ -156,8 +156,6 @@ Thank you for your support!
 | :--- | :--- |
 | [Vanaways](https://www.vanaways.co.uk) | New vans for sale and lease across the UK |
 | [Cloudways](https://www.cloudways.com/en/?id=2125302) | Managed cloud hosting platform by DigitalOcean |
-| [ByteBase](https://www.bytebase.com) | Database CI/CD and Security at Scale |
-| [Ramnode](https://ramnode.com/) | High Performance Cloud VPS Hosting |
 | [23M](https://23m.com) | Your experts for high-availability hosting solutions! |
 | [Macarne](https://macarne.com) | Best IP Transit & Carrier Ethernet Solutions for Simplified Network Connectivity |
 | [Hetzner](http://htznr.li/CoolifyXHetzner) | Server, cloud, hosting, and data center solutions |
@@ -240,6 +238,9 @@ Thank you for your support!
 <a href="https://bragly.io"><img width="60px" alt="Bragly" src="https://cdn.coollabs.io/sponsors/bragly.png"/></a>
 <a href="https://github.com/vaultbase-sh"><img width="60px" alt="vaultbase.sh" src="https://github.com/vaultbase-sh.png"/></a>
 <a href="https://github.com/pckt-sh"><img width="60px" alt="pckt.sh" src="https://github.com/pckt-sh.png"/></a>
+<a href="https://www.blogseo.io"><img width="60px" alt="BlogSEO" src="https://cdn.coollabs.io/sponsors/blogseo.png"/></a>
+<a href="https://www.innovapps.de"><img width="60px" alt="Innovapps" src="https://github.com/Innovapps-de.png"/></a>
+<a href="https://hetscale.com/go/coolify?utm_source=coolify.io&utm_medium=sponsor"><img width="60px" alt="Hetscale" src="https://cdn.coollabs.io/sponsors/hetscale.svg"/></a>
 
 ...and many more at [GitHub Sponsors](https://github.com/sponsors/coollabsio)
 

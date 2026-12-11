@@ -302,10 +302,16 @@
                             <span class="min-w-0">
                                 @if (data_get($deployment, 'commit'))
                                     <span class="flex min-w-0 items-center gap-2">
-                                        <a href="{{ $commitUrl }}" target="_blank" rel="noopener noreferrer"
-                                            class="shrink-0 font-mono text-xs text-neutral-950 underline decoration-neutral-400 underline-offset-2 dark:text-fg dark:decoration-neutral-600 group-hover:text-neutral-950 dark:group-hover:text-white">
-                                            {{ substr(data_get($deployment, 'commit'), 0, 7) }}
-                                        </a>
+                                        @if ($commitUrl)
+                                            <a href="{{ $commitUrl }}" target="_blank" rel="noopener noreferrer"
+                                                class="shrink-0 font-mono text-xs text-neutral-950 underline decoration-neutral-400 underline-offset-2 dark:text-fg dark:decoration-neutral-600 group-hover:text-neutral-950 dark:group-hover:text-white">
+                                                {{ substr(data_get($deployment, 'commit'), 0, 7) }}
+                                            </a>
+                                        @else
+                                            <span class="shrink-0 font-mono text-xs text-neutral-950 dark:text-fg group-hover:text-neutral-950 dark:group-hover:text-white">
+                                                {{ substr(data_get($deployment, 'commit'), 0, 7) }}
+                                            </span>
+                                        @endif
                                         @if ($commitMessage)
                                             <a href="{{ $deploymentUrl }}" {!! $deploymentLinkAttributes !!}
                                                 class="truncate text-neutral-500 dark:text-fg-faint group-hover:text-neutral-950 dark:group-hover:text-white"
