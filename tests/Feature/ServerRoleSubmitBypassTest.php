@@ -25,7 +25,7 @@ beforeEach(function () {
     $this->team->members()->attach($this->user->id, ['role' => 'owner']);
     session(['currentTeam' => $this->team]);
 
-    $this->server = Server::factory()->create(['team_id' => $this->team->id]);
+    $this->server = Server::factory()->create(['name' => 'deployment-server', 'team_id' => $this->team->id]);
     $this->server->settings()->update([
         'is_reachable' => true,
         'is_usable' => true,
@@ -77,4 +77,18 @@ it('still saves a confirmed role change', function () {
         ->assertSet('serverRole', 'both');
 
     expect($this->server->settings->fresh()->server_role->value)->toBe('both');
+});
+
+it('saves the build role for all servers only for the Coolify server', function () {
+    $coolifyServer = Server::factory()->create(['id' => 0, 'name' => 'localhost', 'team_id' => $this->team->id]);
+    $coolifyServer->settings()->update(['is_sentinel_enabled' => false]);
+
+    foreach ([$coolifyServer, $this->server] as $server) {
+        $page = Livewire::actingAs($this->user)->test(Show::class, ['server_uuid' => $server->uuid]);
+        $server->is($coolifyServer) ? $page->assertSee('Deployments and builds for all servers') : $page->assertDontSee('Deployments and builds for all servers');
+        $page->set('coolifyServerRole', 'build_for_other_servers')->call('submit')->assertDispatched('success');
+    }
+
+    expect($coolifyServer->settings->fresh()->is_also_build_server)->toBeTrue()
+        ->and($this->server->settings->fresh()->is_also_build_server)->toBeFalse();
 });
