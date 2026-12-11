@@ -6,17 +6,34 @@ use App\Enums\GithubRunnerStatus;
 use App\Jobs\CleanupGithubRunnerJob;
 use App\Models\GithubRunnerExecution;
 use App\Models\Server;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Livewire\Attributes\Computed;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 class GithubRunnerExecutions extends Component
 {
     use AuthorizesRequests;
+    use WithPagination;
+
+    public const PAGE_NAME = 'runnersPage';
+
+    /** @var array<string, array<int, GithubRunnerStatus>> */
+    private const STATUS_FILTERS = [
+        'active' => [GithubRunnerStatus::Queued, GithubRunnerStatus::Provisioning, GithubRunnerStatus::Idle, GithubRunnerStatus::Running],
+        'completed' => [GithubRunnerStatus::Completed],
+        'failed' => [GithubRunnerStatus::Failed, GithubRunnerStatus::TimedOut],
+        'cancelled' => [GithubRunnerStatus::Cancelled],
+    ];
 
     public Server $server;
+
+    public string $search = '';
+
+    public string $status = 'all';
+
+    public int $perPage = 25;
 
     public function mount(Server $server): void
     {
@@ -24,13 +41,29 @@ class GithubRunnerExecutions extends Component
         $this->server = $server;
     }
 
-    /**
-     * Runners of this server, plus queued jobs of its GitHub App that wait for free capacity.
-     */
-    #[Computed]
-    public function executions(): Collection
+    public function updatedSearch(): void
     {
-        return $this->query()->latest('id')->limit(25)->get();
+        $this->resetPage(self::PAGE_NAME);
+    }
+
+    public function updatedStatus(): void
+    {
+        if ($this->status !== 'all' && ! array_key_exists($this->status, self::STATUS_FILTERS)) {
+            $this->status = 'all';
+        }
+        $this->resetPage(self::PAGE_NAME);
+    }
+
+    public function updatedPerPage(): void
+    {
+        $this->perPage = max(1, min(100, $this->perPage));
+        $this->resetPage(self::PAGE_NAME);
+    }
+
+    public function resetFilters(): void
+    {
+        $this->reset('search', 'status');
+        $this->resetPage(self::PAGE_NAME);
     }
 
     public function cancel(int $executionId)
@@ -47,13 +80,31 @@ class GithubRunnerExecutions extends Component
             if ($hadServer) {
                 CleanupGithubRunnerJob::dispatch($execution->id);
             }
-            unset($this->executions);
             $this->dispatch('success', 'Runner cancelled.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
     }
 
+    public function render(): View
+    {
+        $executions = $this->filteredQuery()->paginate($this->perPage, pageName: self::PAGE_NAME);
+        if ($executions->currentPage() > $executions->lastPage()) {
+            $this->setPage($executions->lastPage(), self::PAGE_NAME);
+            $executions = $this->filteredQuery()->paginate($this->perPage, pageName: self::PAGE_NAME);
+        }
+
+        $isFiltered = trim($this->search) !== '' || $this->status !== 'all';
+
+        return view('livewire.server.github-runner-executions', [
+            'executions' => $executions,
+            'hasAnyRunner' => $isFiltered ? $this->query()->exists() : $executions->total() > 0,
+        ]);
+    }
+
+    /**
+     * Runners of this server, plus queued jobs of its GitHub App that wait for free capacity.
+     */
     private function query(): Builder
     {
         $githubAppId = $this->server->githubRunnerConfig()->value('github_app_id');
@@ -69,8 +120,17 @@ class GithubRunnerExecutions extends Component
         });
     }
 
-    public function render()
+    private function filteredQuery(): Builder
     {
-        return view('livewire.server.github-runner-executions');
+        $search = trim($this->search);
+        $statuses = self::STATUS_FILTERS[$this->status] ?? null;
+
+        return $this->query()
+            ->when($statuses, fn (Builder $query) => $query->whereIn('status', $statuses))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->whereLike('repository_full_name', "%{$search}%")
+                ->orWhereLike('workflow_name', "%{$search}%")
+                ->orWhereLike('job_name', "%{$search}%")))
+            ->latest('id');
     }
 }
