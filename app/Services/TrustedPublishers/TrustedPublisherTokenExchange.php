@@ -132,8 +132,9 @@ class TrustedPublisherTokenExchange
             if (parse_url($url, PHP_URL_SCHEME) !== 'https') {
                 throw new OidcJwksException('Only HTTPS URLs are allowed.');
             }
-            // Pins the checked addresses and does not follow redirects, so the URL cannot reach a blocked network.
-            $options = SafeWebhookUrl::httpClientOptions($url, allowPrivateNetworks: SafeWebhookUrl::gitSourcesMayUsePrivateNetworks());
+            // Pins the checked addresses and does not follow redirects. Any team member can name an issuer, so a private
+            // address is allowed only when an instance admin allow-lists it in `Allowed internal targets`.
+            $options = SafeWebhookUrl::httpClientOptions($url);
             $response = Http::withOptions($options)->timeout(10)->acceptJson()->get($url);
         } catch (OidcJwksException $e) {
             throw $e;

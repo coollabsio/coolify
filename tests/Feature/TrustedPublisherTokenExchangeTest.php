@@ -241,20 +241,60 @@ test('a trusted publisher cannot have unsafe settings', function (string $field,
     'lifetime over one hour' => ['tokenTtlMinutes', 61],
 ]);
 
-test('a custom issuer must not point to a private address', function () {
-    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => ['127.0.0.1']);
+test('a custom issuer must not point to a private address that the instance admin did not allow', function (string $address) {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => [$address]);
     $this->actingAs($this->owner);
     session(['currentTeam' => $this->team]);
 
     Livewire::test(ApiTokens::class)
-        ->set('publisherForm.description', 'Loopback publisher')
+        ->set('publisherForm.description', 'Internal publisher')
         ->set('publisherForm.issuerPreset', 'custom')
         ->set('publisherForm.customIssuer', 'https://issuer.internal.example')
         ->set('publisherForm.subject', 'repo:acme/shop:ref:refs/heads/main')
         ->call('addTrustedPublisher')
         ->assertDispatched('error', fn (string $event, array $params) => str_contains($params[0], 'local or private address'));
 
-    expect(TrustedPublisher::query()->where('name', 'Loopback publisher')->exists())->toBeFalse();
+    expect(TrustedPublisher::query()->where('name', 'Internal publisher')->exists())->toBeFalse();
+})->with([
+    'loopback' => ['127.0.0.1'],
+    'private network' => ['10.0.0.5'],
+]);
+
+test('a custom issuer can point to a private address that the instance admin allowed', function () {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => ['10.0.0.5']);
+    InstanceSettings::query()->whereKey(0)->update(['webhook_allowed_internal_hosts' => json_encode(['issuer.internal.example'])]);
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ApiTokens::class)
+        ->set('publisherForm.description', 'Internal publisher')
+        ->set('publisherForm.issuerPreset', 'custom')
+        ->set('publisherForm.customIssuer', 'https://issuer.internal.example')
+        ->set('publisherForm.audience', TP_TEST_AUDIENCE)
+        ->set('publisherForm.subject', 'repo:acme/shop:ref:refs/heads/main')
+        ->set('publisherForm.permissions', ['deploy'])
+        ->call('addTrustedPublisher')
+        ->assertHasNoErrors()
+        ->assertNotDispatched('error');
+
+    expect(TrustedPublisher::query()->where('name', 'Internal publisher')->value('issuer'))->toBe('https://issuer.internal.example');
+});
+
+test('the exchange fetches the keys of a private issuer only when the instance admin allowed it', function () {
+    $issuer = 'https://issuer.internal.example';
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => $host === 'issuer.internal.example' ? ['10.0.0.5'] : ['140.82.112.21']);
+    $this->publisher->update(['issuer' => $issuer]);
+    $jwks = Http::get(TP_TEST_GITHUB_ISSUER.'/.well-known/jwks')->json();
+    Http::fake([
+        $issuer.'/.well-known/openid-configuration' => Http::response(['issuer' => $issuer, 'jwks_uri' => $issuer.'/jwks']),
+        $issuer.'/jwks' => Http::response($jwks),
+    ]);
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => $issuer])])->assertUnauthorized();
+    Http::assertNotSent(fn ($request) => str_starts_with($request->url(), $issuer));
+
+    InstanceSettings::query()->whereKey(0)->update(['webhook_allowed_internal_hosts' => json_encode(['issuer.internal.example'])]);
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => $issuer])])->assertOk();
 });
 
 test('a user cannot delete a trusted publisher of another user', function () {

@@ -45,7 +45,7 @@ class TrustedPublisherForm extends ApiTokenForm
     {
         $validated = $this->validate([
             'issuerPreset' => ['required', Rule::in(['github', 'gitlab', 'custom'])],
-            'customIssuer' => ['exclude_unless:issuerPreset,custom', 'required', 'string', 'max:255', 'starts_with:https://', SafeWebhookUrl::forGitSource()],
+            'customIssuer' => ['exclude_unless:issuerPreset,custom', 'required', 'string', 'max:255', 'starts_with:https://', new SafeWebhookUrl],
             'audience' => ['required', 'string', 'max:255'],
             'subject' => ['required', 'string', 'max:255', 'not_regex:/^\*+$/'],
             'claims' => ['nullable', 'string', 'max:2000'],
