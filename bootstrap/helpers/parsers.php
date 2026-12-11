@@ -489,19 +489,24 @@ function validateComposeContentVolumeSource(array $volume): void
  * default, else `${VAR}` as written. A default can contain variables, for example `${DATA:-${HOME_DIR:-/data}}`.
  *
  * @param  array<string, string>  $values
+ * @param  bool  $keepEmptyDefault  An empty default, as in `${VAR:-}`, gives an empty string instead of `${VAR}`
  */
-function resolveComposeVolumeVariables(string $path, array $values): string
+function resolveComposeVolumeVariables(string $path, array $values, bool $keepEmptyDefault = false): string
 {
     return preg_replace_callback(
         COMPOSE_VOLUME_VARIABLE_PATTERN,
-        function (array $match) use ($values): string {
+        function (array $match) use ($values, $keepEmptyDefault): string {
             $value = $values[$match[1]] ?? '';
             if ($value !== '') {
                 return $value;
             }
-            $default = resolveComposeVolumeVariables($match[2] ?? '', $values);
+            $hasDefault = array_key_exists(2, $match);
+            $default = resolveComposeVolumeVariables($match[2] ?? '', $values, $keepEmptyDefault);
+            if ($default !== '' || ($hasDefault && $keepEmptyDefault)) {
+                return $default;
+            }
 
-            return $default !== '' ? $default : '${'.$match[1].'}';
+            return '${'.$match[1].'}';
         },
         $path
     );
@@ -1209,7 +1214,7 @@ function composeExternalVolumeMounts(?string $compose, array $values = []): arra
                 continue;
             }
             $source = (string) $source;
-            $target = resolveComposeVolumeVariables((string) $target, $values);
+            $target = resolveComposeVolumeVariables((string) $target, $values, keepEmptyDefault: true);
             $declaration = $topLevelVolumes[$source] ?? null;
             if (! isComposeExternalVolume($declaration)) {
                 continue;
@@ -1325,17 +1330,45 @@ function resolveComposeVolumeTarget(string $target, array $values, string $prefi
     }
     preg_match_all(COMPOSE_VOLUME_VARIABLE_PATTERN, $target, $variables, PREG_SET_ORDER);
     foreach ($variables as [$variable, $name]) {
-        if (str_contains(resolveComposeVolumeVariables($variable, $values), '${')) {
+        if (str_contains(resolveComposeVolumeVariables($variable, $values, keepEmptyDefault: true), '${')) {
             throw new Exception(
                 "{$prefix}: the container path {$target} uses the variable {$name}, which has no value. ".
                 "Set {$name} in the environment variables of the resource, or add a default, for example \${{$name}:-/data}."
             );
         }
     }
-    $resolved = resolveComposeVolumeVariables($target, $values);
+    $resolved = resolveComposeVolumeVariables($target, $values, keepEmptyDefault: true);
     validateComposeVolumeTarget($resolved, $prefix);
 
     return $resolved;
+}
+
+/**
+ * The container path of a Compose volume as the parsers save it as the mount path of a storage
+ * (resolveComposeVolumeTarget()), for comparison with that mount path. A variable without a value stays as written.
+ */
+function composeVolumeMountPath(?string $target, mixed $resource): ?string
+{
+    if ($target === null || ! str_contains($target, '${') || ! ($resource instanceof Application || $resource instanceof Service)) {
+        return $target;
+    }
+
+    return resolveComposeVolumeVariables($target, composeVolumeSourceVariables($resource));
+}
+
+/**
+ * A short-syntax volume with its resolved container path, so the Compose file mounts the path that Coolify saves.
+ *
+ * @param  array{source: ?Stringable, target: ?Stringable, mode: ?Stringable}  $parsed  parseDockerVolumeString()
+ */
+function composeShortVolumeWithTarget(string $volume, array $parsed, Stringable $target): string
+{
+    if ($parsed['target']?->value() === $target->value()) {
+        return $volume;
+    }
+    $volume = "{$parsed['source']}:{$target}";
+
+    return $parsed['mode'] ? $volume.':'.$parsed['mode']->value() : $volume;
 }
 
 function parseDockerVolumeString(string $volumeString, ?array $variables = null): array
@@ -2147,6 +2180,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
                 } elseif ($type->value() === 'volume') {
+                    if (is_string($volume)) {
+                        $volume = composeShortVolumeWithTarget($volume, $parsed, $target);
+                    }
                     // A preview never mounts an external or network (NFS, CIFS) volume: two deployments
                     // that write into the same data directory (for example two databases) can corrupt it.
                     // The preview gets its own volume with the name that older Coolify versions gave
@@ -3574,6 +3610,9 @@ function serviceParser(Service $resource): Collection
                         }
                     }
                 } elseif ($type->value() === 'volume') {
+                    if (is_string($volume)) {
+                        $volume = composeShortVolumeWithTarget($volume, $parsed, $target);
+                    }
                     if (useComposeExternalVolumeAsWritten($resource, $originalResource, $topLevel->get('volumes'), $source->value(), "{$uuid}_".Str::slug($source, '-'))) {
                         // The external volume gets an external row, so it can have a backup schedule and Coolify never removes it.
                         saveComposeExternalVolumeStorage($resource, $originalResource, $source->value(), $topLevel->get('volumes')->get($source->value()), (string) $target);
