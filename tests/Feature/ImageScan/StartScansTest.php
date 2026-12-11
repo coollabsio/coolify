@@ -7,6 +7,8 @@ use App\Enums\ImageScanErrorCode;
 use App\Enums\ImageScanStatus;
 use App\Events\ImageScanUpdated;
 use App\Jobs\ScanResourceImagesJob;
+use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\ImageScan;
 use App\Models\InstanceSettings;
@@ -19,15 +21,18 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Services\DatabaseStartCommandExecutor;
+use App\Services\ImageScan\ResourceScans;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
@@ -478,4 +483,113 @@ it('gives a scan job of many images the time limits of its server, so it stays b
 
     expect($job->timeout)->toBe(8 * ScanImage::lockTtl($this->server))
         ->and($job->timeout)->toBeLessThan(config('queue.connections.redis.retry_after'));
+});
+
+describe('application container images', function () {
+    beforeEach(function () {
+        Storage::fake('ssh-keys');
+        config(['constants.ssh.mux_enabled' => false, 'constants.ssh.max_retries' => 1]);
+        $this->server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->saveQuietly();
+        $this->application = Application::factory()->create([
+            'environment_id' => $this->environment->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+            'build_pack' => 'dockercompose',
+        ]);
+        $this->runningId = 'sha256:'.str_repeat('b', 64);
+        $this->staleId = 'sha256:'.str_repeat('a', 64);
+    });
+
+    /**
+     * The server lists the containers of the application with the image ID that each one runs.
+     *
+     * @param  list<string>  $lines  `{image ID} {image ref}` per container.
+     */
+    function startScansContainers(array $lines): void
+    {
+        Process::fake(fn (PendingProcess $process) => Process::result(
+            output: str_contains(remoteProcessScript($process), 'docker container inspect') ? implode("\n", $lines) : '',
+        ));
+    }
+
+    function startScansDeployment(string $status = 'finished'): ApplicationDeploymentQueue
+    {
+        return ApplicationDeploymentQueue::query()->create([
+            'application_id' => (string) test()->application->id,
+            'deployment_uuid' => (string) Str::uuid(),
+            'server_id' => test()->server->id,
+            'status' => $status,
+            'pull_request_id' => 0,
+        ]);
+    }
+
+    it('scans the image IDs that the containers run on Scan now, not the images of earlier scans', function () {
+        startScansContainers(["{$this->runningId} custom-seaweedfs:4.56", "{$this->runningId} custom-seaweedfs:4.56"]);
+        $runs = [];
+        ScanImage::shouldRun()->once()
+            ->andReturnUsing(function ($server, $resource, $ref, $deployment, $wait, $base, $queueCandidateCheck, $retryWhenBusy, $pullWhenMissing, $imageId) use (&$runs) {
+                $runs[] = [$ref, $imageId, $deployment];
+
+                return new ImageScan;
+            });
+
+        (new ScanResourceImagesJob($this->application, null, ['custom-seaweedfs:3.80'], pullWhenMissing: true))->handle();
+
+        expect($runs)->toBe([['custom-seaweedfs:4.56', $this->runningId, null]]);
+    });
+
+    it('stops showing the results of images that no container runs anymore on Scan now', function () {
+        startScansContainers(["{$this->runningId} custom-seaweedfs:4.56"]);
+        $older = startScansDeployment();
+        $latest = startScansDeployment();
+        $failed = startScansDeployment('failed');
+        $attributes = ['server_id' => $this->server->id, 'resource_type' => $this->application->getMorphClass(), 'resource_id' => $this->application->id];
+        $stale = ImageScan::factory()->create([...$attributes, 'image_id' => $this->staleId, 'deployment_queue_id' => $latest->id]);
+        $running = ImageScan::factory()->create([...$attributes, 'image_id' => $this->runningId, 'deployment_queue_id' => $latest->id]);
+        $history = ImageScan::factory()->create([...$attributes, 'deployment_queue_id' => $older->id]);
+        $otherDeployment = ImageScan::factory()->create([...$attributes, 'deployment_queue_id' => $failed->id]);
+        ScanImage::shouldRun()->once()->andReturn(new ImageScan);
+
+        (new ScanResourceImagesJob($this->application, null, ['custom-seaweedfs:3.80'], pullWhenMissing: true))->handle();
+
+        expect($stale->fresh()->deployment_queue_id)->toBeNull()
+            ->and($running->fresh()->deployment_queue_id)->toBe($latest->id)
+            ->and($history->fresh()->deployment_queue_id)->toBe($older->id)
+            ->and($otherDeployment->fresh()->deployment_queue_id)->toBe($failed->id)
+            ->and(ResourceScans::currentFor($this->application)->pluck('id')->all())->toBe([$running->id]);
+    });
+
+    it('scans the image ID that the container of a deployed image runs, not the image that its tag points to now', function () {
+        startScansContainers(["{$this->runningId} custom-seaweedfs:4.56"]);
+        $deployment = startScansDeployment();
+        $runs = [];
+        ScanImage::shouldRun()->twice()
+            ->andReturnUsing(function ($server, $resource, $ref, $scanDeployment, $wait, $base, $queueCandidateCheck, $retryWhenBusy, $pullWhenMissing, $imageId) use (&$runs) {
+                $runs[] = [$ref, $imageId, $scanDeployment?->id];
+
+                return new ImageScan;
+            });
+
+        (new ScanResourceImagesJob($this->application, $deployment->id, ['custom-seaweedfs:4.56', 'redis:7']))->handle();
+
+        expect($runs)->toBe([
+            ['custom-seaweedfs:4.56', $this->runningId, $deployment->id],
+            ['redis:7', null, $deployment->id],
+        ]);
+    });
+
+    it('scans the given images by their tag when the server lists no container', function () {
+        startScansContainers([]);
+        $runs = [];
+        ScanImage::shouldRun()->once()
+            ->andReturnUsing(function ($server, $resource, $ref, $deployment, $wait, $base, $queueCandidateCheck, $retryWhenBusy, $pullWhenMissing, $imageId) use (&$runs) {
+                $runs[] = [$ref, $imageId];
+
+                return new ImageScan;
+            });
+
+        (new ScanResourceImagesJob($this->application, null, ['custom-seaweedfs:4.56'], pullWhenMissing: true))->handle();
+
+        expect($runs)->toBe([['custom-seaweedfs:4.56', null]]);
+    });
 });

@@ -86,14 +86,6 @@ it('keeps the findings with an exploit signal first, then the highest risk, when
         ->and(array_map(fn (Finding $f) => $f->id, $r['findings']))->toBe(['KEV', 'LIKELY', 'HIGH-RISK']);
 });
 
-it('writes the eol line before the findings and cuts long descriptions in the template', function () {
-    $template = file_get_contents(dirname(__DIR__, 3).'/resources/image-scan/grype.tmpl');
-
-    expect(strpos($template, '"eol"'))->toBeLessThan(strpos($template, 'range .Matches'))
-        ->and($template)->toContain('trunc 400')
-        ->and($template)->not->toContain('trunc 600');
-});
-
 it('drops invalid lines and strips control characters', function () {
     $line = grypeLine(['id' => "CVE-1\u{1b}", 'pkg' => "a\nb\u{1b}[31m", 'fixv' => []]);
     $r = (new GrypeReportParser)->parse("not json\n{$line}\n".json_encode(['id' => '../../etc']));

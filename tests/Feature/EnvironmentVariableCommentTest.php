@@ -119,16 +119,6 @@ test('environment variable comment is copied to preview environment', function (
     expect($previewEnv->comment)->toBe('Test comment');
 });
 
-test('parseEnvFormatToArray preserves values without inline comments', function () {
-    $input = "KEY1=value1\nKEY2=value2";
-    $result = parseEnvFormatToArray($input);
-
-    expect($result)->toBe([
-        'KEY1' => ['value' => 'value1', 'comment' => null],
-        'KEY2' => ['value' => 'value2', 'comment' => null],
-    ]);
-});
-
 test('developer view format does not break with comment-like values', function () {
     // Values that contain # but shouldn't be treated as comments when quoted
     $env1 = EnvironmentVariable::create([

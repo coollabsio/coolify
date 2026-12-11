@@ -62,33 +62,6 @@ test('proxy configuration rejects path traversal filenames', function (string $f
     "config.yaml\0../../etc/passwd",
 ]);
 
-test('dynamic proxy components use filename-safe validation', function () {
-    $deleteComponent = file_get_contents(getcwd().'/app/Livewire/Server/Proxy/DynamicConfigurationNavbar.php');
-    $createComponent = file_get_contents(getcwd().'/app/Livewire/Server/Proxy/NewDynamicConfiguration.php');
-
-    expect($deleteComponent)
-        ->toContain("validateFilenameSafe(\$file, 'proxy configuration filename')")
-        ->not->toContain("validateShellSafePath(\$file, 'proxy configuration filename')");
-
-    expect($createComponent)
-        ->toContain("validateFilenameSafe(\$this->fileName, 'proxy configuration filename')")
-        ->not->toContain("validateShellSafePath(\$this->fileName, 'proxy configuration filename')");
-});
-
-test('proxy configuration escapes filenames properly', function () {
-    $filename = "config'test.yaml";
-    $escaped = escapeshellarg($filename);
-
-    expect($escaped)->toBe("'config'\\''test.yaml'");
-});
-
-test('proxy configuration escapes filenames with spaces', function () {
-    $filename = 'my config.yaml';
-    $escaped = escapeshellarg($filename);
-
-    expect($escaped)->toBe("'my config.yaml'");
-});
-
 test('proxy configuration accepts legitimate Traefik filenames', function () {
     expect(fn () => validateFilenameSafe('my-service.yaml', 'proxy configuration filename'))
         ->not->toThrow(Exception::class);

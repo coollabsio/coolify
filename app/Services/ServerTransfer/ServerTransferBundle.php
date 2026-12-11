@@ -2,6 +2,10 @@
 
 namespace App\Services\ServerTransfer;
 
+use App\Enums\BackupStorageType;
+use App\Helpers\SslHelper;
+use App\Rules\SafeWebhookUrl;
+use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
 use Closure;
 use Illuminate\Support\Facades\Validator;
@@ -191,9 +195,41 @@ class ServerTransferBundle
             }
         }
 
+        // Coolify connects to a backup storage from this instance, so the endpoint gets the same check as a storage
+        // made with the API: no local or private address, unless the instance allows it.
+        foreach (self::items(data_get($bundle, 's3_storages')) as $i => $storage) {
+            $type = BackupStorageType::tryFrom((string) ($storage['type'] ?? '')) ?? BackupStorageType::S3;
+            $rules = ['endpoint' => ['required', 'string', 'max:255', new SafeWebhookUrl(schemes: $type->endpointSchemes())]];
+            if ($type === BackupStorageType::S3) {
+                $rules['bucket'] = ['required', new ValidS3BucketName];
+            }
+            // SafeWebhookUrl names the field in some messages without the :attribute placeholder, so the path is a prefix.
+            foreach (Validator::make($storage, $rules)->errors()->all() as $message) {
+                $errors[] = "s3_storages.{$i}: {$message}";
+            }
+        }
+
         foreach (self::items(data_get($bundle, 'ssl_certificates')) as $i => $certificate) {
             self::checkPath($errors, "ssl_certificates.{$i}.configuration_dir", $certificate['configuration_dir'] ?? null);
             self::checkPath($errors, "ssl_certificates.{$i}.mount_path", $certificate['mount_path'] ?? null);
+            // Coolify makes the certificate again from these names, so they must be plain host names or IPs.
+            $commonName = $certificate['common_name'] ?? null;
+            if ($commonName !== null && $commonName !== '' && ! SslHelper::isValidCommonName($commonName)) {
+                $errors[] = "The ssl_certificates.{$i}.common_name is not a valid certificate name.";
+            } elseif (is_string($commonName) && $commonName !== '' && ! ($certificate['is_ca_certificate'] ?? false) && ! SslHelper::isValidSubjectAlternativeName('DNS:'.$commonName)) {
+                // A server certificate also gets its common name as a DNS name.
+                $errors[] = "The ssl_certificates.{$i}.common_name must be a valid DNS name for a server certificate.";
+            }
+            $alternativeNames = $certificate['subject_alternative_names'] ?? null;
+            if ($alternativeNames !== null && ! (is_array($alternativeNames) && array_is_list($alternativeNames))) {
+                $errors[] = "The ssl_certificates.{$i}.subject_alternative_names must be a list.";
+            } else {
+                foreach ((array) $alternativeNames as $n => $name) {
+                    if (! SslHelper::isValidSubjectAlternativeName($name)) {
+                        $errors[] = "The ssl_certificates.{$i}.subject_alternative_names.{$n} is not a valid subject alternative name.";
+                    }
+                }
+            }
         }
 
         foreach (self::items(data_get($bundle, 'volume_backups')) as $i => $backup) {

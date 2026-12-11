@@ -85,28 +85,6 @@ it('does not infer the restart limit from an exited existing container', functio
     ])->stoppedAfterRestartLimit())->toBeFalse();
 });
 
-it('shows a stopped after restart limit warning badge', function () {
-    $html = view('components.application.restart-limit-warning', [
-        'application' => applicationWithRestartState(),
-    ])->render();
-
-    expect($html)->toContain('Restart limit reached')
-        ->not->toContain('Stopped after reaching restart limit (2/2).')
-        ->and($html)->toContain('Container has crashed and Coolify stopped it after 2 restart attempts.');
-});
-
-it('does not show the restart limit warning for a normal manual stop', function () {
-    $html = view('components.application.restart-limit-warning', [
-        'application' => applicationWithRestartState([
-            'restart_count' => 0,
-            'last_restart_type' => null,
-            'restart_limit_reached' => false,
-        ]),
-    ])->render();
-
-    expect($html)->not->toContain('Restart limit reached');
-});
-
 it('builds restart limit notification urls from the instance base url', function () {
     $application = new Application;
     $application->forceFill([

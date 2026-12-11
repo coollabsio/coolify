@@ -155,10 +155,10 @@
                                     ])->values()->all()" />
                             </div>
 
-                            <div class="grid gap-3 lg:grid-cols-3">
-                                <x-forms.checkbox id="enable_ipv4" label="Enable IPv4" fullWidth />
-                                <x-forms.checkbox id="enable_ipv6" label="Enable IPv6" fullWidth />
-                                <x-forms.checkbox id="enable_backups" label="Enable Hetzner backups" fullWidth
+                            <div class="grid justify-items-start gap-3 lg:grid-cols-3">
+                                <x-forms.checkbox id="enable_ipv4" label="Enable IPv4" />
+                                <x-forms.checkbox id="enable_ipv6" label="Enable IPv6" />
+                                <x-forms.checkbox id="enable_backups" label="Enable Hetzner backups"
                                     helper="Adds 20% to the provider server price." />
                             </div>
 

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\ImageScan\ScanImage;
+use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\ImageScanErrorCode;
 use App\Enums\ImageScanStatus;
 use App\Events\ImageScanUpdated;
@@ -72,6 +73,10 @@ class ScanResourceImagesJob implements ShouldBeEncrypted, ShouldQueue
         // Self-hosted Horizon works through 'high' first, so scans there would delay deployments.
         $this->onQueue(isCloud() ? maintenance_queue() : 'default');
         $images = $imageRefs === [] ? $this->derivedImageCount() : count($imageRefs);
+        if ($resource instanceof Application && $deploymentQueueId === null) {
+            // "Scan now" scans the images of the containers, which can be more than the given images.
+            $images = max($images, self::MAX_DERIVED_IMAGES, count(ResourceScans::composeServiceNames($resource)));
+        }
         // The limits of the scan server, not the highest ones: a service with many images stays below `retry_after`.
         $server = $this->server($this->deployment());
         $this->timeout = $images * ($server instanceof Server ? ScanImage::lockTtl($server) : ScanImage::MAX_LOCK_TTL);
@@ -124,15 +129,20 @@ class ScanResourceImagesJob implements ShouldBeEncrypted, ShouldQueue
         $done = $this->doneTargets();
         $missing = [];
         $lastAttempt = $this->attempts() >= $this->tries;
-        foreach ($this->scanTargets() as [$resource, $imageRef]) {
-            $key = $this->targetKey($resource, $imageRef);
+        $targets = $this->scanTargets($server, $deployment);
+        if ($deployment === null && $this->resource instanceof Application) {
+            $this->unlinkStoppedImages($server, array_values(array_filter(array_column($targets, 2))));
+        }
+
+        foreach ($targets as [$resource, $imageRef, $imageId]) {
+            $key = $this->targetKey($resource, $imageRef, $imageId);
             if (in_array($key, $done, true)) {
                 continue;
             }
 
             $baseImageRef = $resource === $this->resource && $resource instanceof Application ? $this->baseImageRef : null;
             // Never sleeps on the server lock: a deploy gate may need it. A busy lock retries the job later.
-            $scan = ScanImage::run($server, $resource, $imageRef, $deployment, 0, $baseImageRef, retryWhenBusy: ! $lastAttempt, pullWhenMissing: $this->pullWhenMissing);
+            $scan = ScanImage::run($server, $resource, $imageRef, $deployment, 0, $baseImageRef, retryWhenBusy: ! $lastAttempt, pullWhenMissing: $this->pullWhenMissing, imageId: $imageId);
 
             if (! $lastAttempt && ScanImage::lockWasBusy($scan)) {
                 $this->rememberDoneTargets($done);
@@ -213,9 +223,9 @@ class ScanResourceImagesJob implements ShouldBeEncrypted, ShouldQueue
             && $scan->error_code === ImageScanErrorCode::ImageMissing;
     }
 
-    private function targetKey(Model $resource, string $imageRef): string
+    private function targetKey(Model $resource, string $imageRef, ?string $imageId = null): string
     {
-        return $resource->getMorphClass().':'.$resource->getKey().':'.$imageRef;
+        return $resource->getMorphClass().':'.$resource->getKey().':'.$imageRef.($imageId === null ? '' : '@'.$imageId);
     }
 
     /**
@@ -267,28 +277,27 @@ class ScanResourceImagesJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Each image with the resource its result belongs to. A service keeps results per application and database.
+     * Each image with the resource its result belongs to, and the image ID to scan when Coolify knows it. A service
+     * keeps results per application and database.
      *
-     * @return list<array{0: Model, 1: string}>
+     * @return list<array{0: Model, 1: string, 2: ?string}>
      */
-    private function scanTargets(): array
+    private function scanTargets(Server $server, ?ApplicationDeploymentQueue $deployment): array
     {
-        if ($this->imageRefs !== []) {
-            $targets = array_map(fn ($imageRef): array => [$this->resource, $imageRef], $this->imageRefs);
-        } elseif ($this->resource instanceof Application) {
-            $targets = array_map(fn (string $imageRef): array => [$this->resource, $imageRef], $this->imageRefsFor($this->resource));
-        } else {
-            $targets = $this->scanTargetsFor($this->resource);
-        }
+        $targets = match (true) {
+            $this->resource instanceof Application => $this->applicationTargets($server, $deployment),
+            $this->imageRefs !== [] => array_map(fn ($imageRef): array => [$this->resource, $imageRef, null], $this->imageRefs),
+            default => array_map(fn (array $target): array => [...$target, null], $this->scanTargetsFor($this->resource)),
+        };
 
         $seen = [];
 
         return array_values(array_filter($targets, function (array $target) use (&$seen): bool {
-            [$resource, $imageRef] = $target;
+            [$resource, $imageRef, $imageId] = $target;
             if (! is_string($imageRef)) {
                 return false;
             }
-            $key = $this->targetKey($resource, $imageRef);
+            $key = $this->targetKey($resource, $imageRef, $imageId);
             if (isset($seen[$key])) {
                 return false;
             }
@@ -296,6 +305,87 @@ class ScanResourceImagesJob implements ShouldBeEncrypted, ShouldQueue
 
             return true;
         }));
+    }
+
+    /**
+     * The images of an application with the image ID that its containers on the server run. A tag can point to
+     * another image than a container runs (a later build, or another application that builds the same tag), so the
+     * ID decides what is scanned. Without a deployment ("Scan now"), every image that a container of the application
+     * runs is scanned, and the given images only when Coolify finds no container.
+     *
+     * @return list<array{0: Model, 1: string, 2: ?string}>
+     */
+    private function applicationTargets(Server $server, ?ApplicationDeploymentQueue $deployment): array
+    {
+        $containers = $this->containerImages($server, (int) ($deployment?->pull_request_id ?? 0));
+        if ($deployment === null && $containers !== []) {
+            return array_map(fn (array $container): array => [$this->resource, $container['ref'], $container['id']], $containers);
+        }
+
+        $refs = $this->imageRefs !== [] ? $this->imageRefs : $this->imageRefsFor($this->resource);
+
+        return array_map(fn ($imageRef): array => [
+            $this->resource,
+            $imageRef,
+            collect($containers)->firstWhere('ref', $imageRef)['id'] ?? null,
+        ], $refs);
+    }
+
+    /**
+     * The image ID and the image ref of each container of the application (also stopped ones) with the pull request
+     * ID, each image ID once. Empty when the containers cannot be listed.
+     *
+     * @return list<array{id: string, ref: string}>
+     */
+    private function containerImages(Server $server, int $pullRequestId): array
+    {
+        $script = containerIdsByOwnerScript('application', (string) $this->resource->getAttribute('uuid'), ["label=coolify.pullRequestId={$pullRequestId}"])
+            .'; [ -z "$container_ids" ] || docker container inspect --format '.escapeshellarg('{{.Image}} {{.Config.Image}}').' $container_ids';
+
+        try {
+            $output = (string) instant_remote_process(['sh -c '.escapeshellarg($script)], $server, false);
+        } catch (Throwable $e) {
+            report($e);
+
+            return [];
+        }
+
+        return collect(explode("\n", $output))
+            ->map(fn (string $line): array => preg_split('/\s+/', trim($line), 2, PREG_SPLIT_NO_EMPTY) ?: [])
+            ->filter(fn (array $parts): bool => preg_match('/\Asha256:[a-f0-9]{64}\z/', $parts[0] ?? '') === 1)
+            ->map(fn (array $parts): array => ['id' => $parts[0], 'ref' => trim($parts[1] ?? '') ?: $parts[0]])
+            ->unique('id')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * "Scan now" links its results to the latest finished deployment of the application (see `ScanImage`). Rows of
+     * images that no container of the application runs leave that deployment first, so they stop being current
+     * results. They stay as history.
+     *
+     * @param  list<string>  $runningImageIds
+     */
+    private function unlinkStoppedImages(Server $server, array $runningImageIds): void
+    {
+        if ($runningImageIds === []) {
+            return;
+        }
+
+        $latest = ApplicationDeploymentQueue::query()
+            ->where('application_id', (string) $this->resource->getKey())
+            ->where('pull_request_id', 0)
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->max('id');
+        if ($latest === null) {
+            return;
+        }
+
+        $this->resource->imageScans()
+            ->where('server_id', $server->id)
+            ->where('deployment_queue_id', $latest)
+            ->whereNotIn('image_id', $runningImageIds)
+            ->update(['deployment_queue_id' => null]);
     }
 
     /**

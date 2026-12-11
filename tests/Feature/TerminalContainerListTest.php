@@ -2,7 +2,12 @@
 
 use App\Livewire\Terminal\Index;
 use App\Models\Server;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+
+uses(RefreshDatabase::class);
 
 function terminalServer(string $uuid, string $name, array $containers): Server
 {
@@ -15,6 +20,13 @@ function terminalServer(string $uuid, string $name, array $containers): Server
 }
 
 it('keeps containers with the same name on different servers as distinct terminal targets', function () {
+    // Only admins and owners can list terminal targets.
+    $team = Team::factory()->create();
+    $owner = User::factory()->create();
+    $team->members()->attach($owner->id, ['role' => 'owner']);
+    $this->actingAs($owner);
+    session(['currentTeam' => $team]);
+
     $component = new Index;
     $component->servers = new Collection([
         terminalServer('pulse-uuid', 'Pulse', [

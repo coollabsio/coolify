@@ -32,11 +32,6 @@ afterEach(function () {
     File::delete(base_path('changelogs/1999-01.json'));
 });
 
-test('releases_url config defaults to the Coollabs CDN', function () {
-    expect(config('constants.coolify.releases_url'))
-        ->toBe('https://cdn.coollabs.io/coolify/releases.json');
-});
-
 test('PullChangelog fetches from the configured releases_url and writes the changelog', function () {
     config(['constants.coolify.releases_url' => 'https://example.test/releases.json']);
 

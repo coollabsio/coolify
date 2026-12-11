@@ -5,6 +5,9 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\Pool;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
 use phpseclib3\Crypt\EC;
@@ -175,4 +178,22 @@ it('rewrites the key file when the private key is updated', function () {
     $storedContent = Storage::disk('ssh-keys')->get("ssh_key@{$privateKey->uuid}");
     expect($storedContent)->toBe(formatPrivateKey($newPrivateKey))
         ->and($storedContent)->toBe($privateKey->fresh()->private_key);
+});
+
+it('stores keys from concurrent processes in a writable directory without errors', function () {
+    $root = sys_get_temp_dir().'/coolify-ssh-keys-'.uniqid();
+    File::ensureDirectoryExists($root, 0700);
+
+    $results = Process::pool(function (Pool $pool) use ($root) {
+        foreach (range(1, 4) as $worker) {
+            $pool->env(['APP_ENV' => 'testing', 'APP_KEY' => config('app.key')])
+                ->command([PHP_BINARY, base_path('tests/Support/store-private-key.php'), $root, '2']);
+        }
+    })->start()->wait();
+    File::deleteDirectory($root);
+
+    foreach ($results->collect() as $result) {
+        expect($result->successful())->toBeTrue($result->errorOutput())
+            ->and(trim($result->output()))->toBe('0', $result->errorOutput());
+    }
 });

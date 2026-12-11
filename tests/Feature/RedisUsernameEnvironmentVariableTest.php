@@ -66,9 +66,11 @@ it('creates one REDIS_USERNAME variable and starts with unique environment entri
         }
     }
 
-    expect($environment)->toHaveCount(2)
-        ->and($environment)->toContain('REDIS_USERNAME=default')
-        ->and(array_unique($environment))->toBe($environment);
+    // The entries also hold the Coolify default variables (8ed31bb96e), so the test checks keys, not the count.
+    $keys = array_map(fn (string $entry): string => explode('=', $entry, 2)[0], $environment);
+    expect($environment)->toContain('REDIS_USERNAME=default')
+        ->and(array_count_values($keys)['REDIS_USERNAME'])->toBe(1)
+        ->and(array_unique($keys))->toBe($keys);
 });
 
 it('removes duplicate REDIS_USERNAME variables and keeps the most recently changed one', function () {

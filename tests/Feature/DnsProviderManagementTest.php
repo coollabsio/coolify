@@ -162,6 +162,37 @@ test('queued dns configuration creates the record and broadcasts completion', fu
         && $event->hostname === 'app.example.com');
 });
 
+test('queued dns configuration creates no record for a hostname that another resource started to use, unless the actor had team-wide access', function (bool $onlyUnusedHostname, bool $created) {
+    Event::fake([DnsRecordConfigurationFinished::class]);
+    ['application' => $application, 'zone' => $zone] = prepareManagedDnsApplication();
+    Application::factory()->create([
+        'environment_id' => Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $application->team()->id])->id])->id,
+        'destination_id' => $application->destination_id,
+        'destination_type' => $application->destination_type,
+        'fqdn' => 'https://app.example.com',
+    ]);
+    Http::fake([
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records?*' => Http::response(['success' => true, 'result' => []]),
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records' => Http::response(['success' => true, 'result' => ['id' => 'record-1']]),
+    ]);
+
+    (new ConfigureDnsRecordJob(
+        $application->team()->id, $zone->id, $application->getMorphClass(), $application->id, 'app.example.com', '203.0.113.10', $onlyUnusedHostname,
+    ))->handle(app(CloudflareDnsProvider::class));
+
+    expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBe($created);
+    if ($created) {
+        Http::assertSent(fn ($request) => $request->method() === 'POST');
+    } else {
+        Http::assertNotSent(fn ($request) => $request->method() === 'POST');
+        Event::assertDispatched(DnsRecordConfigurationFinished::class, fn ($event) => $event->successful === false
+            && $event->message === CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+    }
+})->with([
+    'without team-wide access' => [true, false],
+    'with team-wide access' => [false, true],
+]);
+
 test('queued dns configuration refuses a private record address without calling the provider', function (string $address) {
     Event::fake([DnsRecordConfigurationFinished::class]);
     $token = IntegrationToken::factory()->create(['provider' => 'cloudflare', 'token' => 'secret']);

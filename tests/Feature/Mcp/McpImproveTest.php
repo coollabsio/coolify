@@ -69,7 +69,7 @@ function mcpImproveJson($response): array
     return json_decode($response->json('result.content.0.text'), true);
 }
 
-test('get_logs returns structured next_tools when not running', function () {
+test('get_logs returns structured next_tools when the server is not reachable', function () {
     $response = mcpImproveCall('get_logs', [
         'resource' => 'application',
         'uuid' => $this->application->uuid,
@@ -77,7 +77,7 @@ test('get_logs returns structured next_tools when not running', function () {
     $response->assertOk();
     $body = mcpImproveJson($response);
     expect($body['data']['ok'])->toBeFalse()
-        ->and($body['data']['reason'])->toBe('not_running')
+        ->and($body['data']['reason'])->toBe('server_unreachable')
         ->and(collect($body['data']['next_tools'])->pluck('tool')->all())
         ->toContain('list_deployments', 'list_unhealthy_resources');
 });

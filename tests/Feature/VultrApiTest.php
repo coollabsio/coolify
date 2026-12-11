@@ -253,6 +253,7 @@ describe('POST /api/v1/servers/vultr', function () {
     });
 
     test('waits for Vultr to assign a real public IP when creation returns placeholder IP', function () {
+        // The assigned IP must differ from Server::PLACEHOLDER_IP (1.2.3.4).
         $createdIp = null;
         Server::created(function (Server $server) use (&$createdIp): void {
             $createdIp = (string) $server->ip;
@@ -276,7 +277,7 @@ describe('POST /api/v1/servers/vultr', function () {
             'https://api.vultr.com/v2/instances/instance-1' => Http::response([
                 'instance' => [
                     'id' => 'instance-1',
-                    'main_ip' => '1.2.3.4',
+                    'main_ip' => '203.0.113.7',
                     'status' => 'active',
                 ],
             ], 200),
@@ -295,13 +296,13 @@ describe('POST /api/v1/servers/vultr', function () {
         ]);
 
         $response->assertStatus(201);
-        $response->assertJsonFragment(['ip' => '1.2.3.4']);
+        $response->assertJsonFragment(['ip' => '203.0.113.7']);
 
         expect($createdIp)->toBe(Server::PLACEHOLDER_IP);
 
         $this->assertDatabaseHas('servers', [
             'name' => 'test-server',
-            'ip' => '1.2.3.4',
+            'ip' => '203.0.113.7',
             'vultr_instance_status' => 'active',
         ]);
     });

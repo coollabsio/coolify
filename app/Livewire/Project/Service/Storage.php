@@ -342,8 +342,8 @@ class Storage extends Component
                     ...ValidationPatterns::volumeNameRules(required: false),
                     Rule::in($this->existingVolumes),
                 ],
-                'mount_path' => 'required|string',
-            ], array_merge(ValidationPatterns::volumeNameMessages(), [
+                'mount_path' => ['required', ...ValidationPatterns::volumeMountPathRules()],
+            ], array_merge(ValidationPatterns::volumeNameMessages(), ValidationPatterns::volumeMountPathMessages(), [
                 'existing_volume.in' => 'The selected volume is not available on this server.',
                 'existing_volume.regex' => 'The selected volume has an invalid Docker volume name.',
             ]));
@@ -358,7 +358,7 @@ class Storage extends Component
                 ? $this->existing_volume
                 : $this->resource->uuid.'-'.$this->name;
 
-            $volume = LocalPersistentVolume::create([
+            $volume = new LocalPersistentVolume([
                 'name' => $name,
                 'mount_path' => $this->mount_path,
                 'host_path' => null,
@@ -367,6 +367,12 @@ class Storage extends Component
                 'is_external' => filled($this->existing_volume),
                 'is_preview_suffix_enabled' => blank($this->existing_volume),
             ]);
+            if ($volume->hasDuplicateName()) {
+                $this->addError(filled($this->existing_volume) ? 'existing_volume' : 'name', 'The name is in use by another volume of this resource.');
+
+                return;
+            }
+            $volume->save();
             $this->auditStorageChange($this->resource, 'created', $volume);
             $this->existingVolumes = array_values(array_diff($this->existingVolumes, [$name]));
             $this->clearForm();

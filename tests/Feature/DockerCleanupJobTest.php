@@ -570,7 +570,7 @@ it('broadcasts DockerCleanupDone without the cleanup log so large logs fit the R
     $execution = DockerCleanupExecution::create([
         'server_id' => $server->id,
         'status' => 'success',
-        'cleanup_log' => str_repeat('x', 50_000),
+        'cleanup_log' => json_encode([['command' => 'docker image prune -af', 'output' => str_repeat('x', 50_000)]]),
     ]);
     $event = new DockerCleanupDone($execution);
     $event->broadcastOn();
@@ -973,3 +973,29 @@ it('does not fail a cleanup again when it finished after the stale lookup read i
         ->and($finishesMeanwhile->fresh()->only(['status', 'message']))->toBe(['status' => 'success', 'message' => 'done']);
     Event::assertDispatchedTimes(DockerCleanupDone::class, 1);
 });
+
+it('keeps the current rclone image of storage transfers, so each SFTP backup does not pull it again', function (string $configured, string $listed) {
+    config(['constants.coolify.rclone_image' => $configured]);
+    $commands = dockerCleanupFakeProcesses();
+
+    CleanupDocker::run(dockerCleanupReachableServer());
+
+    $pruneCommand = $commands->first(fn (string $command) => str_contains($command, 'docker images --digests'));
+    $remoteScript = str($pruneCommand)->after("\n")->toString();
+    $output = dockerCleanupRunImageCommand($remoteScript, [
+        $listed,
+        'rclone/rclone@sha256:0000000000000000000000000000000000000000000000000000000000000000',
+        'rclone/rclone:1.70.0',
+        'postgres:16',
+    ]);
+
+    expect(explode("\n", $output))->toBe([
+        'rmi rclone/rclone@sha256:0000000000000000000000000000000000000000000000000000000000000000',
+        'rmi rclone/rclone:1.70.0',
+        'rmi postgres:16',
+    ]);
+})->with([
+    'default image from Docker Hub' => ['docker.io/rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5', 'rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5'],
+    'default image from GitHub Container Registry' => ['ghcr.io/rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5', 'ghcr.io/rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5'],
+    'custom image by tag' => ['registry.example.com/mirror/rclone:1.75.2', 'registry.example.com/mirror/rclone:1.75.2'],
+]);

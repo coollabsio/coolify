@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Resource;
 
 use App\Models\Service;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\TemplateFingerprint;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -168,6 +169,7 @@ class Create extends Component
             });
         }
         $service->parse(isNew: true);
+        app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
 
         // Apply service-specific application prerequisites
         applyServiceApplicationPrerequisites($service);

@@ -9,6 +9,7 @@ use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
 use App\Services\Dns\CloudflareDnsProvider;
 use App\Services\Dns\ManagedDnsRecordCleanup;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
@@ -61,6 +62,12 @@ trait InteractsWithDnsProviders
 
             return;
         }
+        $dns = app(ResourceDnsRecords::class);
+        if (! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
+            $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+
+            return;
+        }
         try {
             $cloudflare->createRecord(
                 $zone,
@@ -68,6 +75,7 @@ trait InteractsWithDnsProviders
                 $content,
                 $this->dnsResourceForHostname($hostname),
                 $this->otherDnsResourcesForHostname($hostname),
+                onlyUnusedHostname: ! $dns->canUseTeamDns($this->dnsResource()),
             );
             $this->markDnsManaged($hostname, $zone->integrationToken->name);
             $this->dispatch('success', "DNS record created for {$hostname}.");
@@ -117,8 +125,9 @@ trait InteractsWithDnsProviders
         $this->markDnsPending($hostnames);
 
         $proposalsByHostname = collect($this->dnsProviderProposals)->groupBy('hostname');
-        $canConfigureAutomatically = $proposalsByHostname->every(function ($proposals): bool {
-            if ($proposals->count() !== 1) {
+        $dns = app(ResourceDnsRecords::class);
+        $canConfigureAutomatically = $proposalsByHostname->every(function ($proposals, string $hostname) use ($dns): bool {
+            if ($proposals->count() !== 1 || ! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
                 return false;
             }
 
@@ -133,6 +142,7 @@ trait InteractsWithDnsProviders
             return true;
         }
 
+        $onlyUnusedHostname = ! $dns->canUseTeamDns($this->dnsResource());
         foreach ($this->dnsProviderProposals as $proposal) {
             $zone = $this->findTeamZone((int) $proposal['zone_id']);
             if ($zone === null) {
@@ -147,6 +157,7 @@ trait InteractsWithDnsProviders
                 $resource?->getKey(),
                 $proposal['hostname'],
                 $content,
+                $onlyUnusedHostname,
             );
             $this->dispatch('info', "Adding DNS record for {$proposal['hostname']}.");
         }
@@ -201,6 +212,12 @@ trait InteractsWithDnsProviders
 
             return;
         }
+        $dns = app(ResourceDnsRecords::class);
+        if (! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
+            $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+
+            return;
+        }
         try {
             app(CloudflareDnsProvider::class)->replaceRecord(
                 $zone,
@@ -210,6 +227,7 @@ trait InteractsWithDnsProviders
                 $this->dnsResourceForHostname($hostname),
                 (string) ($conflict['current'] ?? ''),
                 $this->otherDnsResourcesForHostname($hostname),
+                onlyUnusedCoolifyRecord: ! $dns->canUseTeamDns($this->dnsResource()),
             );
             unset($this->dnsProviderConflicts[$key]);
             $this->dispatch('success', "DNS record replaced for {$hostname}.");

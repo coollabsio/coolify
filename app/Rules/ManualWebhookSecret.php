@@ -17,6 +17,13 @@ class ManualWebhookSecret implements ValidationRule
 {
     public const MIN_LENGTH = 16;
 
+    /**
+     * Secrets of at least this length are not locked after failed deliveries.
+     * Shorter secrets can be human-chosen and guessable, so the manual webhook
+     * endpoints throttle guesses for them.
+     */
+    public const UNTHROTTLED_MIN_LENGTH = 32;
+
     public function __construct(private ?string $currentValue = null) {}
 
     /**

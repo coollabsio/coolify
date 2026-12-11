@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\GiteaApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Route;
@@ -225,6 +226,7 @@ class GiteaPrivateRepository extends Component
             $application->fqdn = $fqdn;
             $application->name = generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             return redirect()->route('project.application.configuration', [
                 'application_uuid' => $application->uuid,

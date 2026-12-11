@@ -163,7 +163,7 @@ it('creates a new oidc user in the root team only when provider root auto-join i
         ->and($rootMembership->pivot->role)->toBe('member');
 
     $this->assertDatabaseMissing('teams', [
-        'name' => "Root Member's Team",
+        'name' => 'Root Member Team',
     ]);
     expect(session('currentTeam')->id)->toBe(0);
     $this->assertAuthenticatedAs($user);

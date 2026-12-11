@@ -105,7 +105,8 @@ describe('with a local WebDAV server', function () {
         $adapter = localWebdavTestAdapter($this->port);
         $started = microtime(true);
 
-        expect(fn () => $adapter->write('stall.sql', 'contents', new Config))->toThrow(UnableToWriteFile::class)
+        // One byte: curl averages the speed over its last seconds, so a larger body keeps it above the limit longer.
+        expect(fn () => $adapter->write('stall.sql', 'x', new Config))->toThrow(UnableToWriteFile::class)
             ->and(microtime(true) - $started)->toBeLessThan(15);
     });
 

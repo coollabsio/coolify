@@ -4,6 +4,8 @@ use App\Actions\Application\LookupGitAppRepository;
 use App\Models\Application;
 use App\Models\EnvironmentConfigLink;
 use App\Models\GithubApp;
+use App\Models\LocalFileVolume;
+use App\Models\LocalPersistentVolume;
 use App\Models\PrivateKey;
 use App\Models\StandaloneDocker;
 use App\Services\ProjectConfig\AdapterRegistry;
@@ -149,4 +151,30 @@ it('treats health check timings from the Dockerfile as derived while the file le
     $this->adapter->update($app->fresh(), writeTestDesired(['health_check' => ['enabled' => true, 'retries' => 7]]), $this->ctx);
     expect($app->fresh()->health_check_retries)->toBe(7)
         ->and($app->fresh()->health_check_timeout)->toBe(5);
+});
+
+it('leaves the volumes and file mounts of a Docker Compose application to the Compose file', function () {
+    $desired = writeTestDesired(['build' => ['pack' => 'dockercompose']]);
+    $app = $this->adapter->create('api', $desired, $this->ctx);
+    $volume = LocalPersistentVolume::create(['name' => $app->uuid.'_netbird-client', 'mount_path' => '/var/lib/netbird', 'resource_type' => $app->getMorphClass(), 'resource_id' => $app->id]);
+    $file = LocalFileVolume::create(['fs_path' => '/etc/os-release', 'mount_path' => '/etc/os-release', 'resource_type' => $app->getMorphClass(), 'resource_id' => $app->id]);
+
+    expect(writeTestPlanIsEmpty($desired))->toBeTrue();
+
+    $this->adapter->update($app->fresh(), $desired, $this->ctx);
+
+    expect(LocalPersistentVolume::find($volume->id))->not->toBeNull()
+        ->and(LocalFileVolume::find($file->id))->not->toBeNull();
+});
+
+it('rejects storages and files on a Docker Compose application', function () {
+    $file = ['version' => 1, 'resources' => ['api' => writeTestDesired([
+        'build' => ['pack' => 'dockercompose'],
+        'storages' => ['data' => ['mount_path' => '/data']],
+        'files' => ['/etc/app.conf' => ['content' => 'x']],
+    ])], 'environments' => ['production' => ['branch' => 'main']]];
+    $resolved = app(ConfigResolver::class)->forBranch(app(ConfigParser::class)->parse(json_encode($file)), 'main');
+    $plan = app(ConfigPlanner::class)->plan($resolved, $this->ctx);
+
+    expect(array_map(fn ($error) => $error->path, $plan->errors))->toContain('resources.api.storages', 'resources.api.files');
 });

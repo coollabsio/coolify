@@ -25,6 +25,7 @@ class SslCertificate extends Model
     ];
 
     protected $casts = [
+        'is_ca_certificate' => 'boolean',
         'ssl_certificate' => 'encrypted',
         'ssl_private_key' => 'encrypted',
         'subject_alternative_names' => 'array',

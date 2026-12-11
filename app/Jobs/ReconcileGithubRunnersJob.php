@@ -108,9 +108,29 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
             }
         }
 
-        $containers->keys()
-            ->diff($executions->pluck('uuid'))
+        $this->orphanUuids($containers->keys()->diff($executions->pluck('uuid')))
             ->each(fn (string $uuid) => instant_remote_process(GithubRunnerContainer::cleanupCommands($uuid), $server, false));
+    }
+
+    /**
+     * Containers without an execution that occupies a runner. One host can be added as more than
+     * one server, so the list of a host also has the runners of the other servers on it.
+     *
+     * @param  Collection<int, string>  $uuids
+     * @return Collection<int, string>
+     */
+    private function orphanUuids(Collection $uuids): Collection
+    {
+        if ($uuids->isEmpty()) {
+            return $uuids;
+        }
+
+        $occupied = GithubRunnerExecution::query()
+            ->whereIn('uuid', $uuids)
+            ->whereIn('status', GithubRunnerStatus::occupying())
+            ->pluck('uuid');
+
+        return $uuids->diff($occupied);
     }
 
     /**

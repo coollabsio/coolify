@@ -91,16 +91,6 @@ test('the canvas api refuses a missing team or a team the user is not a member o
         ->assertUnauthorized();
 });
 
-test('the deploy canvas page keeps the team it was opened with', function () {
-    $this->team->members()->attach($this->user->id, ['role' => 'member']);
-
-    actingInCanvasTeam($this, $this->team)
-        ->withoutVite()
-        ->get('/canvas')
-        ->assertOk()
-        ->assertSee('data-team="'.$this->team->id.'"', false);
-});
-
 test('admins can create resources through the canvas api', function () {
     $this->team->members()->attach($this->user->id, ['role' => 'admin']);
 

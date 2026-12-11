@@ -69,12 +69,11 @@ class Bitbucket extends Controller
                     return count($parts) === 2 && $parts[0] === 'sha256' && hash_equals(hash_hmac('sha256', $request->getContent(), $secret), $parts[1]);
                 });
             }
-            $failure_key = $this->manualWebhookFailureRateLimitKey($request, 'bitbucket', $full_names->first(), $context->branch);
             // A redelivery of the same signed payload is one guess.
             $failure_attempt = $this->manualWebhookSignedPayloadAttempt($request, $x_bitbucket_token);
             $applications = $this->bitbucketWebhookApplications($context, $full_names);
             if ($applications->isEmpty()) {
-                return $this->unauthenticatedManualWebhookResponse($failure_key, $failure_attempt);
+                return $this->unauthenticatedManualWebhookResponse();
             }
 
             foreach ($applications as $application) {
@@ -87,6 +86,14 @@ class Bitbucket extends Controller
                         'event' => $raw_bitbucket_event,
                     ]);
                     $return_payloads->push($this->unauthenticatedManualWebhookFailurePayload());
+
+                    continue;
+                }
+                // A locked application is refused before its secret is compared, so
+                // the response does not tell a guesser whether the guess was right.
+                $failure_key = $this->manualWebhookFailureKey($request, 'bitbucket', $application, $webhook_secret);
+                if ($this->hasTooManyManualWebhookFailures($failure_key)) {
+                    $return_payloads->push($this->lockedManualWebhookPayload($failure_key));
 
                     continue;
                 }
@@ -113,7 +120,7 @@ class Bitbucket extends Controller
                         'repository' => $repositoryLabel,
                         'event' => $raw_bitbucket_event,
                     ]);
-                    $return_payloads->push($this->unauthenticatedManualWebhookFailurePayload());
+                    $return_payloads->push($this->failedManualWebhookPayload($failure_key));
 
                     continue;
                 }
@@ -135,7 +142,7 @@ class Bitbucket extends Controller
                 }
             }
 
-            return $this->manualWebhookResponse($return_payloads, $failure_key, $failure_attempt);
+            return $this->manualWebhookResponse($return_payloads, $failure_attempt);
         } catch (HttpResponseException $e) {
             return $e->getResponse();
         } catch (InvalidWebhookPayloadException $e) {

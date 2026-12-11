@@ -20,6 +20,7 @@ beforeEach(function () {
     InstanceSettings::query()->delete();
     $settings = new InstanceSettings;
     $settings->id = 0;
+    $settings->is_api_enabled = true;
     $settings->save();
 
     $team = Team::factory()->create();
@@ -42,7 +43,7 @@ beforeEach(function () {
         'dragonfly' => ['dragonfly_password' => 'secret'],
         'clickhouse' => ['clickhouse_admin_password' => 'secret'],
         'influxdb' => ['influxdb_admin_password' => 'secret', 'influxdb_admin_token' => 'secret-token'],
-        'sqlite' => [],
+        'sqlite' => ['image' => 'peakimages/sqlite:3.54.1-v0.2.0'],
     ];
 
     $this->databases = collect(STANDALONE_DATABASE_MODELS)->map(fn (string $class, string $engine) => $class::create($passwords[$engine] + [

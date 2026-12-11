@@ -12,7 +12,7 @@
 <div id="application-domains-section" class="domains-overview-container flex flex-col gap-4"
     x-data="{
         domainSearch: '',
-        modalOpen: @js($showEditDomainModal || $editDomainDnsFailed),
+        modalOpen: @js($showEditDomainModal),
         editingServiceLabel: @js($editingService ?? ''),
         openEditDomain(index, domain, parts, service, indexing, redirect, inheritedPort) {
             if (index !== undefined) {
@@ -117,31 +117,14 @@
 
                                     <x-forms.domain-input id="newDomainParts" errorId="newDomain" />
 
-                                    @if ($addDomainDnsFailed)
-                                        <x-callout type="danger" title="DNS is not pointing to the right IP">
-                                            This domain does not currently resolve to this server.
-                                            Traffic may not reach Coolify until you update DNS.
-                                            Are you sure you want to add it anyway?
-                                            @if (filled($addDomainDnsMessage))
-                                                <div class="pt-2">{{ $addDomainDnsMessage }}</div>
-                                            @endif
-                                        </x-callout>
-                                    @endif
-
                                     <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
                                         <x-forms.button type="button" wire:click="generateDomain">
                                             Generate domain
                                         </x-forms.button>
                                         <div class="flex flex-wrap gap-2">
-                                            @if ($addDomainDnsFailed)
-                                                <x-forms.button type="button" wire:click="confirmAddDomainDespiteDns" isError>
-                                                    Continue
-                                                </x-forms.button>
-                                            @else
-                                                <x-forms.button type="submit" isHighlighted>
-                                                    Save
-                                                </x-forms.button>
-                                            @endif
+                                            <x-forms.button type="submit" isHighlighted>
+                                                Save
+                                            </x-forms.button>
                                         </div>
                                     </div>
                                 </form>
@@ -291,7 +274,7 @@
                     class="absolute inset-0 h-full w-full bg-black/50 backdrop-blur-[2px]"
                     @click="closeEditDomain()"></div>
                 <div class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-domain-settings-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -301,7 +284,7 @@
                         class="application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden lg:w-auto lg:min-w-2xl lg:max-w-4xl"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                         <header class="flex-nowrap!">
-                            <h3 class="min-w-0 flex-1 truncate">Domain settings</h3>
+                            <h3 id="{{ $this->getId() }}-domain-settings-title" class="min-w-0 flex-1 truncate">Domain settings</h3>
                             <button type="button" @click="closeEditDomain()"
                                 class="icon-button shrink-0" aria-label="Close">
                                 <x-reicon name="x" class="size-4" />
@@ -313,24 +296,13 @@
                                     class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pb-4">
                                 <div x-show="editingServiceLabel" x-cloak class="w-full">
                                     <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                                        <label class="mb-0! flex items-center gap-1 text-sm font-medium leading-4">Service</label>
+                                        <label for="{{ $this->getId() }}-service" class="mb-0! flex items-center gap-1 text-sm font-medium leading-4">Service</label>
                                     </div>
-                                    <input type="text" class="input" readonly x-bind:value="editingServiceLabel" />
+                                    <input id="{{ $this->getId() }}-service" type="text" class="input" readonly x-bind:value="editingServiceLabel" />
                                 </div>
 
                                 <x-forms.domain-input id="editingDomainParts" errorId="editingDomain"
                                     inheritedPortExpression="$wire.editingInheritedPort" />
-
-                                @if ($editDomainDnsFailed)
-                                    <x-callout type="danger" title="DNS is not pointing to the right IP">
-                                        This domain does not currently resolve to this server.
-                                        Traffic may not reach Coolify until you update DNS.
-                                        Are you sure you want to save it anyway?
-                                        @if (filled($editDomainDnsMessage))
-                                            <div class="pt-2">{{ $editDomainDnsMessage }}</div>
-                                        @endif
-                                    </x-callout>
-                                @endif
 
                                 @unless ($labelsAreWritable)
                                     @can('update', $application)
@@ -363,15 +335,9 @@
                                         wire:target="regenerateEditingDomain">
                                         Regenerate hostname
                                     </x-forms.button>
-                                    @if ($editDomainDnsFailed)
-                                        <x-forms.button type="button" isError wire:click="confirmUpdateDomainDespiteDns">
-                                            Continue
-                                        </x-forms.button>
-                                    @else
-                                        <x-forms.button type="submit" wire:target="updateDomain" isHighlighted>
-                                            Save
-                                        </x-forms.button>
-                                    @endif
+                                    <x-forms.button type="submit" wire:target="updateDomain" isHighlighted>
+                                        Save
+                                    </x-forms.button>
                                     </div>
                                 </div>
                             </form>
@@ -393,11 +359,11 @@
                 <div x-show="modalOpen"
                     class="fixed inset-0 z-99 flex min-h-full items-center justify-center overflow-y-auto p-4" x-cloak>
                     <div class="absolute inset-0 bg-black/50 backdrop-blur-[2px]"></div>
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-use-a-different-port-title"
                         class="application-settings-form application-settings-section relative w-full lg:min-w-[36rem] lg:max-w-2xl"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                         <header>
-                            <h3>Use a different port?</h3>
+                            <h3 id="{{ $this->getId() }}-use-a-different-port-title">Use a different port?</h3>
                             <button type="button"
                                 @click="modalOpen = false; $wire.call('cancelUseUnknownPort')"
                                 class="icon-button" aria-label="Close">

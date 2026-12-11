@@ -25,7 +25,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     if (! InstanceSettings::query()->whereKey(0)->exists()) {
-        InstanceSettings::forceCreate(['id' => 0]);
+        InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     }
 
     $this->team = Team::factory()->create();

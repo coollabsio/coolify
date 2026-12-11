@@ -2,14 +2,12 @@
 
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackupExecution;
+use App\Support\SftpConnection;
 use App\Support\StreamsDownloads;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Filesystem\FilesystemAdapter;
 use League\Flysystem\FilesystemAdapter as FlysystemAdapter;
-use League\Flysystem\PhpseclibV3\ConnectionProvider;
-use League\Flysystem\PhpseclibV3\SftpConnectionProvider;
 use League\Flysystem\UnableToRetrieveMetadata;
-use phpseclib3\Net\SFTP;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -123,35 +121,15 @@ it('skips a storage whose adapter cannot stream a download', function () {
 });
 
 it('streams an SFTP replica to the response without a temporary copy, at most the file size', function () {
-    // phpseclib defines these in the SFTP constructor, which the mock skips.
-    defined('NET_SFTP_TYPE_REGULAR') || define('NET_SFTP_TYPE_REGULAR', 1);
-    defined('NET_SFTP_TYPE_DIRECTORY') || define('NET_SFTP_TYPE_DIRECTORY', 2);
-    $connection = Mockery::mock(SFTP::class);
-    $connection->allows('getServerPublicHostKey')->andReturn(false);
-    $connection->allows('stat')->with('/backups/backup.sql')->andReturn(['size' => 15, 'mode' => 0100644, 'type' => NET_SFTP_TYPE_REGULAR]);
-    // Like phpseclib: a resource destination must support fstat(), which php://output does not; a callable gets each chunk.
-    $connection->expects('get')->with('/backups/backup.sql', Mockery::any(), 0, 15)
-        ->andReturnUsing(function (string $path, $destination): bool {
-            if (is_resource($destination)) {
-                $offset = fstat($destination)['size'];
-                fwrite($destination, substr('backup contents', $offset));
-            } else {
-                $destination('backup contents');
-            }
-
-            return true;
+    $connection = Mockery::mock(SftpConnection::class);
+    $connection->allows('disconnect');
+    $connection->allows('stat')->with('/backups/backup.sql')->andReturn(['type' => 'file', 'size' => 15, 'modified' => null]);
+    // The connection passes each chunk to a callable, so php://output needs no fstat() or temporary copy.
+    $connection->expects('download')->with('/backups/backup.sql', Mockery::type('callable'), 15)
+        ->andReturnUsing(function (string $path, callable $write): void {
+            $write('backup contents');
         });
-    app()->bind(SftpConnectionProvider::class, fn () => new class($connection) implements ConnectionProvider
-    {
-        public function __construct(private SFTP $connection) {}
-
-        public function provideConnection(): SFTP
-        {
-            return $this->connection;
-        }
-
-        public function disconnect(): void {}
-    });
+    app()->bind(SftpConnection::class, fn () => $connection);
     $storage = new S3Storage;
     $storage->forceFill(['type' => 'sftp', 'endpoint' => 'sftp://1.1.1.1/backups', 'key' => 'backup', 'secret' => 'password', 'sftp_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILhw/KsYTF9TQOwQX1EAM3gI5oxDS9Daz5nNuCixSRXT']);
 

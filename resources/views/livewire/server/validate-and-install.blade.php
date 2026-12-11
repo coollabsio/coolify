@@ -88,9 +88,9 @@
             <div class="border-b border-neutral-200 px-4 py-2.5 dark:border-white/[0.08]">
                 <h3 class="text-[13px] font-medium text-neutral-600 dark:text-fg-dim">Validation checkpoints</h3>
             </div>
-            <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
+            <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]" role="list" aria-label="Validation checkpoints">
                 @foreach ($checkpoints as $checkpoint)
-                    <x-checkpoint-item :title="$checkpoint['title']" :description="$checkpoint['description']"
+                    <x-checkpoint-item role="listitem" :title="$checkpoint['title']" :description="$checkpoint['description']"
                         :status="$checkpoint['status']" />
                 @endforeach
             </div>

@@ -15,6 +15,11 @@ class ValidationPatterns
     public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/u';
 
     /**
+     * Pattern for removing characters not allowed in names (the opposite of NAME_PATTERN).
+     */
+    public const INVALID_NAME_CHARACTERS_PATTERN = '/[^\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]/u';
+
+    /**
      * Pattern for descriptions excluding all dangerous characters with some additional allowed characters
      */
     public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/u';
@@ -859,6 +864,58 @@ class ValidationPatterns
     {
         return [
             "{$field}.regex" => 'Port mappings must be a comma-separated list of port pairs or ranges with optional IP and protocol (e.g. 3000:3000, 8080:80/udp, 127.0.0.1:8080:80, [::1]::80).',
+        ];
+    }
+
+    /**
+     * Get validation rules for exposed ports: a comma-separated list of ports from 1 to 65535.
+     */
+    public static function exposedPortsRules(): array
+    {
+        return ['string', 'regex:/^(\d+)(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail): void {
+            foreach (explode(',', (string) $value) as $port) {
+                if ((int) $port < 1 || (int) $port > 65535) {
+                    $fail('Each exposed port must be between 1 and 65535.');
+
+                    return;
+                }
+            }
+        }];
+    }
+
+    /**
+     * Get validation rules for a CPU limit: a number (integer or decimal), 0 for no limit.
+     */
+    public static function cpuLimitRules(): array
+    {
+        return ['string', 'regex:/^\d*\.?\d+$/'];
+    }
+
+    /**
+     * Get validation rules for a CPU set: CPU numbers or ranges, for example 0-2 or 0,1,3.
+     */
+    public static function cpusetRules(): array
+    {
+        return ['string', 'regex:/^\d+([,-]\d+)*$/'];
+    }
+
+    /**
+     * Get validation rules for the container path of a persistent volume:
+     * an absolute path with safe characters and without '..' segments.
+     */
+    public static function volumeMountPathRules(): array
+    {
+        return ['string', 'max:255', 'regex:'.self::DIRECTORY_PATH_PATTERN, 'not_regex:#(^|/)\.\.(/|$)#'];
+    }
+
+    /**
+     * Get validation messages for the container path of a persistent volume.
+     */
+    public static function volumeMountPathMessages(string $field = 'mount_path'): array
+    {
+        return [
+            "{$field}.regex" => 'The mount path must be an absolute path (start with /) and contain only letters, numbers, and . _ - / ~ @ +.',
+            "{$field}.not_regex" => "The mount path must not contain '..' segments.",
         ];
     }
 

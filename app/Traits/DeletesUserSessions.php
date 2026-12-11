@@ -2,7 +2,6 @@
 
 namespace App\Traits;
 
-use App\Actions\User\RevokeUserTeamTokens;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
@@ -12,6 +11,7 @@ trait DeletesUserSessions
     /**
      * Delete all sessions for this user.
      * This will force the user to log in again on all devices.
+     * API tokens stay valid: they are separate credentials, which the user reviews and revokes on the API tokens page.
      */
     public function deleteAllSessions(): void
     {
@@ -21,7 +21,6 @@ trait DeletesUserSessions
             Session::regenerateToken();
         }
         DB::table('sessions')->where('user_id', $this->id)->delete();
-        RevokeUserTeamTokens::forUser($this->id);
     }
 
     /**
