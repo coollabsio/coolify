@@ -450,7 +450,8 @@ function collectDockerNetworksByServer(Server $server)
 
 /**
  * On a standalone server, connects coolify-proxy to every network of the Coolify-managed containers.
- * A network with the label coolify.proxy.connect=false is skipped, so the proxy stays out of internal networks.
+ * A network with the label coolify.proxy.connect=false, or a network that cannot be inspected, is skipped,
+ * so the proxy stays out of internal networks.
  */
 function connectProxyToNetworks(Server $server)
 {
@@ -474,12 +475,10 @@ function connectProxyToNetworks(Server $server)
         '    if [ -z "$network" ] || [ "$network" = "bridge" ] || [ "$network" = "host" ] || [ "$network" = "none" ] || [ "$network" = "default" ]; then',
         '        continue',
         '    fi',
-        '    if [ "$(docker network inspect --format \'{{index .Labels "coolify.proxy.connect"}}\' "$network" 2>/dev/null)" = "false" ]; then',
-        '        continue',
-        '    fi',
-        '    if docker network inspect "$network" >/dev/null 2>&1; then',
-        '        docker network connect --gw-priority -1 "$network" coolify-proxy >/dev/null 2>&1 || docker network connect "$network" coolify-proxy >/dev/null 2>&1 || true',
-        '    fi',
+        // One inspection checks that the network exists and reads its label. A failed inspection prints nothing, so it skips the network.
+        // A one-line case keeps parseCommandsByLineForSudo from adding sudo before a pattern.
+        '    case "$(docker network inspect --format \'connect={{index .Labels "coolify.proxy.connect"}}\' "$network" 2>/dev/null)" in connect=false) continue ;; connect=*) ;; *) continue ;; esac',
+        '    docker network connect --gw-priority -1 "$network" coolify-proxy >/dev/null 2>&1 || docker network connect "$network" coolify-proxy >/dev/null 2>&1 || true',
         'done',
     ]);
 }
