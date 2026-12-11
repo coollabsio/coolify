@@ -232,10 +232,12 @@ class Storage extends Component
             $compose = $this->resource->docker_compose_raw;
             $uuid = $this->resource->uuid;
             $serviceName = null;
+            $values = composeVolumeSourceVariables($this->resource);
         } elseif ($this->resource instanceof ServiceApplication || $this->resource instanceof ServiceDatabase) {
             $compose = $this->resource->service?->docker_compose_raw;
             $uuid = $this->resource->service?->uuid;
             $serviceName = $this->resource->name;
+            $values = $this->resource->service ? composeVolumeSourceVariables($this->resource->service) : [];
         } else {
             return;
         }
@@ -243,7 +245,7 @@ class Storage extends Component
         $storages = $this->resource->persistentStorages()->get(['name', 'mount_path', 'is_external']);
         $storageNames = $storages->pluck('name')->all();
         $externalMountPaths = $storages->where('is_external', true)->pluck('mount_path')->all();
-        $this->externalVolumes = collect(composeExternalVolumeMounts($compose))
+        $this->externalVolumes = collect(composeExternalVolumeMounts($compose, $values))
             ->when($serviceName !== null, fn ($mounts) => $mounts->where('service', $serviceName))
             ->reject(fn (array $mount): bool => in_array("{$uuid}_".Str::slug($mount['key'], '-'), $storageNames, true))
             // A deployment gives the volume an external storage entry, which the volume list shows with its backup.

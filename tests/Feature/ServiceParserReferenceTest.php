@@ -344,6 +344,7 @@ function serviceParserReferenceCases(): array
         'reference with migrated services' => [$reference, null, ['migrated' => ['db' => 'application', 'sidecar' => 'database']]],
         'unsafe volume path' => ['tests/Fixtures/parser/service-unsafe.yaml', null, []],
         'unsafe service name' => ['tests/Fixtures/parser/service-unsafe-name.yaml', null, []],
+        'volume target without value' => ['tests/Fixtures/parser/service-volume-target-without-value.yaml', null, []],
         'invalid yaml' => ['tests/Fixtures/parser/service-invalid-yaml.yaml', null, []],
     ];
 

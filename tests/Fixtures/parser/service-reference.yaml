@@ -189,8 +189,22 @@ services:
     extends:
       service: slow-stop
 
+  # Variables in the container path of a volume: the value of the service, else the default. A default can have variables.
+  target-variables:
+    image: alpine:3
+    environment:
+      - TARGET_FROM_ENVIRONMENT=${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}
+    volumes:
+      - ./target-config:${TARGET_CONFIG_DIR:-/etc/target}
+      - target-environment:${TARGET_FROM_ENVIRONMENT:-/srv/default}
+      - ${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:ro
+      - type: bind
+        source: ./target-long
+        target: ${TARGET_LONG_DIR:-/opt/long}
+
 volumes:
   web-data:
+  target-environment:
   db-data:
     driver_opts:
       type: none
