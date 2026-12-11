@@ -154,11 +154,11 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
                     $this->startStreamHelper($streamS3, $verifySourceCommand, $source, $containerName, $image, $server, $streamResolveOptions);
                 }
                 try {
-                    $archiveOutput = instant_remote_process(array_filter([
+                    $archiveOutput = instant_remote_process([
                         $verifySourceCommand,
-                        $streamToS3 ? null : 'mkdir -p '.escapeshellarg($backupDirectory),
+                        ...($streamToS3 ? [] : backupDirectoryCommands($backupDirectory, $server)),
                         $archiveCommand,
-                    ]), $server, timeout: $this->timeout, disableMultiplexing: true);
+                    ], $server, timeout: $this->timeout, disableMultiplexing: true);
                 } catch (Throwable $exception) {
                     $streamedSize = $streamToS3
                         ? $this->completedStreamSize($streamS3, $exception, $backupLocation, $containerName, $server, $streamResolveOptions)

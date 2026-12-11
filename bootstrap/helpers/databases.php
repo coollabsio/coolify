@@ -236,6 +236,26 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
 }
 
 /**
+ * Creates a local backup directory that only its owner can open. Backup files are written by a root shell with the
+ * default umask (0644), so the closed directory keeps them from other users of the server. On a server with a
+ * non-root SSH user, the directory gets the ownership step that the sudo parser adds only to unquoted paths, as
+ * every other directory that Coolify creates there. Backup downloads read the files with sudo.
+ *
+ * @return list<string>
+ */
+function backupDirectoryCommands(string $directory, Server $server): array
+{
+    $directory = escapeshellarg($directory);
+    $commands = [...closeDataDirectoryCommands($server), 'mkdir -p '.$directory];
+    if ($server->isNonRoot()) {
+        $commands[] = ownershipCommand($directory, $server);
+    }
+    $commands[] = 'chmod 700 '.$directory;
+
+    return $commands;
+}
+
+/**
  * Streams a backup file from the server through the server's SSH connection: the same host key check, Cloudflare
  * tunnel, and sudo rules as every other command on the server.
  */

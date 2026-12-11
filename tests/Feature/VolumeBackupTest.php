@@ -1792,6 +1792,32 @@ it('archives a named volume using the server compression CPU percentage', functi
     'high' => 75,
 ]);
 
+it('closes the local volume backup directory to other users of the server', function (string $sshUser, string $directoryCommands) {
+    config(['broadcasting.default' => 'null']);
+    InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));
+    $team = Team::factory()->create();
+    [$application, $volume] = createVolumeBackupApplication($team);
+    $application->destination->server->update(['user' => $sshUser]);
+    $backup = $volume->scheduledBackups()->create([
+        'team_id' => $team->id,
+        'frequency' => 'daily',
+    ]);
+    $scripts = collect();
+    Process::fake(function ($process) use ($scripts) {
+        $scripts->push(remoteProcessScript($process));
+
+        return Process::result(output: str_contains(remoteProcessScript($process), 'du -b') ? '128' : '');
+    });
+
+    (new VolumeBackupJob($backup))->handle();
+
+    $archiveScript = $scripts->first(fn (string $script) => str_contains($script, '.tar.gz'));
+    expect($archiveScript)->toMatch('~'.$directoryCommands.'\n[^\n]*docker run --rm --name~m');
+})->with([
+    'root' => ['root', "^mkdir -p '(/data/coolify/backups/volumes/[^']+)'\\nchmod 700 '\\1'"],
+    'non-root' => ['ubuntu', "^sudo mkdir -p '(/data/coolify/backups/volumes/[^']+)'\\nsudo find '\\1' -user root -exec chown [^{]*ubuntu:ubuntu \\{\\} \\+ && sudo chmod o-rwx '\\1'\\nsudo chmod 700 '\\1'"],
+]);
+
 it('keeps the upload destination on the volume backup execution', function () {
     config(['broadcasting.default' => 'null']);
     InstanceSettings::unguarded(fn () => InstanceSettings::create(['id' => 0]));

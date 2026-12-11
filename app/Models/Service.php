@@ -1704,7 +1704,7 @@ class Service extends BaseModel
         $workdir = $this->workdir();
         // Absolute paths and tee, no cd or scp: a non-root SSH user cannot enter /data/coolify on the Coolify host.
         // File content goes over SSH stdin: inline in the command, a compose over ~96 KB exceeds the argument limit.
-        instant_remote_process(["mkdir -p $workdir"], $this->server);
+        instant_remote_process([...closeDataDirectoryCommands($this->server), "mkdir -p $workdir"], $this->server);
         instant_remote_write_file($this->server, "$workdir/docker-compose.yml", $this->docker_compose);
         $environmentFile = "$workdir/".new_public_id().'.env.tmp';
 
