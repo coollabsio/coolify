@@ -27,7 +27,7 @@
             Margin is only on this wrapper — mb-0! beats .application-settings-form label rules.
         --}}
         <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-            <label class="mb-0! flex items-center gap-1 text-sm font-medium leading-4">{{ $label }}
+            <label @unless ($loading) for="{{ $htmlId }}" @endunless class="mb-0! flex items-center gap-1 text-sm font-medium leading-4"><span id="{{ $htmlId }}-label">{{ $label }}</span>
                 @if ($required)
                     <x-highlighted text="*" />
                 @elseif ($requiredWhen)
@@ -54,7 +54,7 @@
                 {{ $attributes->merge(['class' => $defaultClass]) }} @required($required) @if ($requiredWhen) x-bind:required="{{ $requiredWhen }}" @endif
                 @if ($modelBinding !== 'null') wire:model={{ $modelBinding }} wire:dirty.class="[box-shadow:inset_4px_0_0_#6b16ed,inset_0_0_0_2px_#e5e5e5] dark:[box-shadow:inset_4px_0_0_#fcd452,inset_0_0_0_2px_#242424]" @endif
                 wire:loading.attr="disabled"
-                @readonly($readonly) @disabled($disabled) id="{{ $htmlId }}"
+                @readonly($readonly) @disabled($disabled) id="{{ $htmlId }}" @if ($label) aria-labelledby="{{ $htmlId }}-label" @endif
                 name="{{ $name }}" placeholder="{{ $attributes->get('placeholder') }}"
                 aria-placeholder="{{ $attributes->get('placeholder') }}"
                 @if ($autofocus) x-ref="autofocusInput" autofocus @endif>
@@ -87,7 +87,7 @@
             type="{{ $type }}" @disabled($disabled) min="{{ $attributes->get('min') }}"
             max="{{ $attributes->get('max') }}" minlength="{{ $attributes->get('minlength') }}"
             maxlength="{{ $attributes->get('maxlength') }}"
-            @if ($htmlId !== 'null') id={{ $htmlId }} @endif name="{{ $name }}"
+            @if ($htmlId !== 'null') id={{ $htmlId }} @endif @if ($label) aria-labelledby="{{ $htmlId }}-label" @endif name="{{ $name }}"
             placeholder="{{ $attributes->get('placeholder') }}"
             @if ($autofocus) x-ref="autofocusInput" autofocus @endif>
         @if ($type === 'number')

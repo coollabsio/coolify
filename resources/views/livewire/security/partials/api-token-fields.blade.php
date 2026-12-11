@@ -36,7 +36,7 @@
             return ($wire.{{ $form }}.permissions ?? []).includes('root');
         },
         get summary() {
-            return ($wire.{{ $form }}.permissions ?? [])
+            return [...($wire.{{ $form }}.permissions ?? [])].sort()
                 .map((permission) => permission.split(':').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' '))
                 .join(', ');
         },

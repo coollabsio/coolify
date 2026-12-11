@@ -412,6 +412,8 @@ it('records a failed execution and notifies when no service database to back up 
 // --- Worker timeout (M16) ---
 
 it('stops the backup command at the backup timeout, before the worker timeout', function () {
+    // The job gives the command the time that is left until the deadline. A slow run loses a second.
+    $this->freezeTime();
     $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
     $backup = backupRunSafetySchedule($database, $this->team, ['timeout' => 600]);
     $commands = backupRunSafetyFakeRemoteCommands();

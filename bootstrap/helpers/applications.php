@@ -30,6 +30,9 @@ function queue_application_deployment(Application $application, string $deployme
     if ($is_webhook && (int) $pull_request_id === 0 && ! $rollback && app(ConfigPushRouter::class)->hold($application)) {
         return ['status' => 'skipped', 'message' => 'The deployment waits until coolify.json of this push is applied.', 'deployment_uuid' => null];
     }
+    if ($restart_only && blank($commit) && (int) $pull_request_id === 0) {
+        $commit = $application->restartCommit();
+    }
     $commit = $commit ?: ($application->git_commit_sha ?: 'HEAD');
     $commit = validateGitRef($commit, 'deployment commit');
     $application_id = $application->id;

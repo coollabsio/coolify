@@ -1,0 +1,81 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      echo 'Creating directories.'
+      mkdir -p /data/coolify/databases/goldendragonfly000000001
+      echo 'Directories created successfully.'
+      rm -rf /data/coolify/databases/goldendragonfly000000001/ssl
+      echo '<file /data/coolify/databases/goldendragonfly000000001/docker-compose.yml>' | base64 -d | tee /data/coolify/databases/goldendragonfly000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldendragonfly000000001/README.md>' | tee /data/coolify/databases/goldendragonfly000000001/README.md > /dev/null
+      echo 'Pulling docker.dragonflydb.io/dragonflydb/dragonfly image.'
+      docker compose -f /data/coolify/databases/goldendragonfly000000001/docker-compose.yml pull
+      docker stop --time=30 goldendragonfly000000001 2>/dev/null || true
+      docker rm -f goldendragonfly000000001 2>/dev/null || true
+      docker compose -f /data/coolify/databases/goldendragonfly000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "docker container inspect 'goldendragonfly000000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldendragonfly000000001/README.md': |
+    Resource name: golden-dragonfly
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldendragonfly000000001/docker-compose.yml': |
+    services:
+        goldendragonfly000000001:
+            image: docker.dragonflydb.io/dragonflydb/dragonfly
+            command: "dragonfly --requirepass 'fixture-dragonfly-password'"
+            container_name: goldendragonfly000000001
+            environment:
+                - REDIS_PASSWORD=fixture-dragonfly-password
+                - COOLIFY_RESOURCE_UUID=goldendragonfly000000001
+                - COOLIFY_CONTAINER_NAME=goldendragonfly000000001
+                - COOLIFY_APP_NAME=golden-dragonfly
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldendragonfly000000001
+                - coolify.resourceName=golden-dragonfly
+                - coolify.serviceName=golden-dragonfly
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-dragonfly
+            healthcheck:
+                test:
+                    - CMD
+                    - redis-cli
+                    - '-a'
+                    - fixture-dragonfly-password
+                    - ping
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'dragonfly-data-goldendragonfly000000001:/data'
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        dragonfly-data-goldendragonfly000000001:
+            name: dragonfly-data-goldendragonfly000000001
+            external: false
+http: []
+error: null

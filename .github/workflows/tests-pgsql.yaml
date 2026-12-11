@@ -1,0 +1,154 @@
+name: Tests on PostgreSQL
+
+# The PHP suites on PostgreSQL 15, the database of production. The main lane (test-suite.yaml)
+# runs on SQLite, which hides boolean, CHECK constraint and foreign key behavior.
+# The ratchet checks the run against tests/known-failures-pgsql.txt: it fails on a new failure
+# and on a listed test that passes.
+# The tests run in 3 shards on 3 runners (the Shard1, Shard2 and Shard3 suites of phpunit.pgsql.xml), because
+# one 4-vCPU runner needs about 17 minutes for all of them. The last job checks the JUnit files of all shards
+# together and keeps the check name "PHP tests (PostgreSQL)".
+
+on:
+  pull_request:
+    branches: [main, next]
+  push:
+    branches: [main, next]
+
+permissions: {}
+
+# No cache-mode here: the trigger default lets pushes to main and next save the
+# Composer cache, and pull requests only restore it.
+
+concurrency:
+  group: tests-pgsql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  php:
+    name: PHP tests (PostgreSQL) shard ${{ matrix.shard }} of 3
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 60
+    services:
+      postgres:
+        # The major version of the coolify-db container of an install.
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+          # The base database of phpunit.pgsql.xml. Parallel runs connect to it to create one database per process.
+          POSTGRES_DB: coolify_testing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.4, the version of the production image
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: "8.4"
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+
+      - name: Find the Composer cache directory
+        id: composer
+        run: echo "cache=$(composer config cache-files-dir)" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Cache the Composer packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ steps.composer.outputs.cache }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install the Composer packages
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Build the frontend assets that the rendered pages load
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Run one shard of the Feature, Unit, and Golden tests on PostgreSQL
+        env:
+          JUNIT: ${{ runner.temp }}/shard/junit.xml
+          SHARD: ${{ matrix.shard }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: "5432"
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+        run: |
+          mkdir -p "$(dirname "$JUNIT")"
+          status=0
+          php artisan test -c phpunit.pgsql.xml --compact --parallel --testsuite="Shard$SHARD" --log-junit "$JUNIT" || status=$?
+          echo "$status" > "$(dirname "$JUNIT")/exit-code"
+
+      - name: Upload the JUnit report of the shard
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: junit-php-pgsql-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard
+          if-no-files-found: ignore
+
+  ratchet:
+    name: PHP tests (PostgreSQL)
+    needs: php
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04 # https://github.com/actions/runner-images
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.4, the version of the production image
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: "8.4"
+          coverage: none
+
+      - name: Download the JUnit reports of the shards
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: junit-php-pgsql-shard-*
+          path: ${{ runner.temp }}/shards
+
+      - name: Check the tests of all shards against the known failures
+        env:
+          SHARDS: ${{ runner.temp }}/shards
+          SHARD_JOBS: ${{ needs.php.result }}
+        run: |
+          if [ "$SHARD_JOBS" != success ]; then
+            echo "A shard job failed before its tests finished."
+            exit 1
+          fi
+          status=0
+          junits=()
+          for shard in 1 2 3; do
+            dir="$SHARDS/junit-php-pgsql-shard-$shard"
+            junits+=(--junit "$dir/junit.xml")
+            code=$(cat "$dir/exit-code")
+            if [ "$code" -gt "$status" ]; then status=$code; fi
+          done
+          scripts/test-ratchet --list tests/known-failures-pgsql.txt "${junits[@]}" --exit-code "$status"

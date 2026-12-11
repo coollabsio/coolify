@@ -7,6 +7,8 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use App\Models\StandaloneDocker;
+use App\Models\SwarmDocker;
 use App\Rules\ValidIpAllowlist;
 use App\Support\DomainPortOverrides;
 use App\Support\ServiceEndpoint;
@@ -14,6 +16,7 @@ use App\Support\ServiceEndpoints;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Spatie\Url\Url;
@@ -130,7 +133,7 @@ function resolveContainerOwner(Collection $resources, Collection|array|string $l
  * @param  array<string, int>|null  $applicationIdsByUuid  Owners outside $applications, preloaded with
  *                                                         containerApplicationIdsByUuid(); null queries per call.
  */
-function resolveContainerApplicationId(Collection $applications, Collection|array|string $labels, ?array $applicationIdsByUuid = null): ?int
+function resolveContainerApplicationId(Server $server, Collection $applications, Collection|array|string $labels, ?array $applicationIdsByUuid = null): ?int
 {
     $labels = is_string($labels) ? format_docker_labels_to_json($labels) : collect($labels);
 
@@ -147,9 +150,7 @@ function resolveContainerApplicationId(Collection $applications, Collection|arra
         return $applicationIdsByUuid[$uuid] ?? null;
     }
 
-    $id = Application::withTrashed()->where('uuid', $uuid)->value('id');
-
-    return $id !== null ? (int) $id : null;
+    return applicationIdsOnServerByUuid($server, [$uuid])[$uuid] ?? null;
 }
 
 /**
@@ -160,7 +161,7 @@ function resolveContainerApplicationId(Collection $applications, Collection|arra
  * @param  iterable<Collection|array|string>  $containerLabels
  * @return array<string, int>
  */
-function containerApplicationIdsByUuid(Collection $applications, iterable $containerLabels): array
+function containerApplicationIdsByUuid(Server $server, Collection $applications, iterable $containerLabels): array
 {
     $uuids = [];
     foreach ($containerLabels as $labels) {
@@ -176,8 +177,24 @@ function containerApplicationIdsByUuid(Collection $applications, iterable $conta
         return [];
     }
 
+    return applicationIdsOnServerByUuid($server, array_keys($uuids));
+}
+
+/**
+ * Ids of the applications (including trashed ones) with the given UUIDs that deploy to $server, as primary
+ * or additional destination, keyed by UUID. Container labels are not trusted: a container on one server
+ * must not resolve to an application of another server or team.
+ *
+ * @param  array<int, string>  $uuids
+ * @return array<string, int>
+ */
+function applicationIdsOnServerByUuid(Server $server, array $uuids): array
+{
     return Application::withTrashed()
-        ->whereIn('uuid', array_keys($uuids))
+        ->whereIn('uuid', $uuids)
+        ->where(fn ($query) => $query
+            ->whereHasMorph('destination', [StandaloneDocker::class, SwarmDocker::class], fn ($destination) => $destination->where('server_id', $server->id))
+            ->orWhereIn('id', DB::table('additional_destinations')->where('server_id', $server->id)->select('application_id')))
         ->pluck('id', 'uuid')
         ->map(fn ($id) => (int) $id)
         ->all();
@@ -215,15 +232,24 @@ function resolveServiceContainerOwner(Collection $services, Collection|array $fl
     $subType = $labels->get('coolify.service.subType');
     $parts = $subType === 'database' ? $service->databases : $service->applications;
     $subUuid = $labels->get('coolify.service.subUuid');
-    if (filled($subUuid)) {
-        return [$service, $subType, $parts->firstWhere('uuid', $subUuid)];
+    $part = filled($subUuid) ? $parts->firstWhere('uuid', $subUuid) : null;
+    if ($part) {
+        return [$service, $subType, $part];
     }
 
+    // No UUID label, or the part was converted (application <-> database) after the container started:
+    // the compose service name stays the same, while the UUID and type labels change only on a restart.
+    $composeServiceName = $labels->get('com.docker.compose.service');
+    $otherParts = $subType === 'database' ? $service->applications : $service->databases;
     $legacySubId = $labels->get('coolify.service.subId');
-    $part = $parts->firstWhere('name', $labels->get('com.docker.compose.service'))
-        ?? (is_numeric($legacySubId) ? $parts->first(fn ($part) => (int) $part->id === (int) $legacySubId) : null);
+    $part = $parts->firstWhere('name', $composeServiceName)
+        ?? $otherParts->firstWhere('name', $composeServiceName)
+        ?? (blank($subUuid) && is_numeric($legacySubId) ? $parts->first(fn ($part) => (int) $part->id === (int) $legacySubId) : null);
+    if (! $part) {
+        return [$service, $subType, null];
+    }
 
-    return [$service, $subType, $part];
+    return [$service, $part instanceof ServiceDatabase ? 'database' : 'application', $part];
 }
 
 /**
@@ -1389,6 +1415,7 @@ function generateLabelsApplication(Application $application, ?ApplicationPreview
                             http_basic_auth_bcrypt_cost: $application->http_basic_auth_bcrypt_cost,
                             ip_allowlist: $application->ip_allowlist,
                             noindex_domains: $noindexDomains,
+                            escape_redirect_replacement_for_compose: false,
                             domainPortOverrides: $application->domain_port_overrides ?? [],
                             is_retry_enabled: true,
                             certificate_resolver: $application->destination->server->traefikCertificateResolver($application->settings?->traefik_certificate_resolver),

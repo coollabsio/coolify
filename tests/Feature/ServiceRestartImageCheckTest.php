@@ -120,5 +120,9 @@ it('stops the containers of a service only after the image check of a restart', 
         ->and($position('up --no-start --no-recreate'))->toBeInt()
         ->and($position('up --no-start --no-recreate'))->toBeLessThan($position('docker stop'))
         ->and($position('docker stop'))->toBeLessThan($position('up -d'))
-        ->and($calls)->toContain("docker rm -f web-{$service->uuid} oneshot-{$service->uuid}");
+        // The database returns the applications of a service in no fixed order.
+        ->and(collect($calls)->contains(fn (string $call) => in_array($call, [
+            "docker rm -f web-{$service->uuid} oneshot-{$service->uuid}",
+            "docker rm -f oneshot-{$service->uuid} web-{$service->uuid}",
+        ], true)))->toBeTrue();
 })->with(['root' => 'root', 'non-root' => 'deploy']);

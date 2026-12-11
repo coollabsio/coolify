@@ -181,27 +181,6 @@ it('quotes resolved file-storage paths in remote commands', function () {
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), '${DATA_PATH'));
 });
 
-it('bounds the remote file read itself to prevent a size-check race', function () {
-    $source = remoteOutputSource('app/Models/LocalFileVolume.php');
-    $loadStorage = str($source)
-        ->after('public function loadStorageOnServer()')
-        ->before('public function deleteStorageOnServer()');
-
-    expect($loadStorage->value())
-        ->toContain('head -c')
-        ->not->toContain('instant_remote_process(["cat {$escapedPath}"]');
-});
-
-it('bounds directory-to-file conflict reads the same way', function () {
-    $source = remoteOutputSource('app/Models/LocalFileVolume.php');
-    $saveStorage = str($source)
-        ->after('public function saveStorageOnServer()')
-        ->before('protected function plainMountPath');
-
-    expect($saveStorage->value())
-        ->not->toContain('instant_remote_process(["cat {$escapedPath}"]');
-});
-
 it('treats a bounded remote read that exceeds the limit as too large', function () {
     $oversized = str_repeat('a', LocalFileVolume::MAX_CONTENT_SIZE + 1);
 

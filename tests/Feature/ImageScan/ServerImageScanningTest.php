@@ -421,7 +421,28 @@ describe('prepare image scanner job', function () {
         $lock->release();
 
         Process::assertNothingRan();
-        expect(Cache::get(PrepareImageScannerJob::stateCacheKey($this->server)))->toBe('pulling');
+        expect(Cache::has(PrepareImageScannerJob::stateCacheKey($this->server)))->toBeFalse();
+        Event::assertNotDispatched(ImageScanUpdated::class);
+    });
+
+    it('tells that a scan kept the server busy when the last attempt cannot get the scan lock', function () {
+        fakeScannerPreparation();
+        Cache::put(PrepareImageScannerJob::stateCacheKey($this->server), 'pulling');
+        $lock = ScanImage::serverLock($this->server);
+        $lock->get();
+
+        $job = new PrepareImageScannerJob($this->server);
+        $queueJob = Mockery::mock(Job::class);
+        $queueJob->shouldReceive('attempts')->andReturn($job->tries);
+        $queueJob->shouldNotReceive('release');
+        $job->setJob($queueJob);
+        $job->handle();
+        $lock->release();
+
+        Process::assertNothingRan();
+        expect(Cache::get(PrepareImageScannerJob::stateCacheKey($this->server)))->toBe('failed')
+            ->and(Cache::get(PrepareImageScannerJob::failedStepCacheKey($this->server)))->toBe('busy');
+        imageScanningPage()->assertSee('A scan used the server the whole time.')->assertDontSee('could not pull');
     });
 
     it('is unique per server', function () {
@@ -570,12 +591,16 @@ describe('create server image scanning choice', function () {
     });
 
     it('turns scanning on for a server created by a provider flow', function () {
+        Process::fake();
         Http::fake([
             'https://api.hetzner.cloud/v1/ssh_keys' => Http::response(['ssh_key' => ['id' => 42, 'fingerprint' => 'ff:ff']], 201),
             'https://api.hetzner.cloud/v1/ssh_keys*' => Http::response(['ssh_keys' => []], 200),
             'https://api.hetzner.cloud/v1/servers' => Http::response([
                 'server' => ['id' => 777, 'status' => 'running', 'public_net' => ['ipv4' => ['ip' => '203.0.113.30']]],
             ], 201),
+            'https://api.hetzner.cloud/v1/servers/777' => Http::response([
+                'server' => ['id' => 777, 'status' => 'running', 'public_net' => ['ipv4' => ['ip' => '203.0.113.30']]],
+            ]),
         ]);
         $token = CloudProviderToken::create(['team_id' => $this->team->id, 'provider' => 'hetzner', 'token' => 'test-hetzner-token', 'name' => 'Test token']);
 

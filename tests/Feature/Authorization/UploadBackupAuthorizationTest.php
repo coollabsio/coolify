@@ -10,11 +10,16 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\DatabaseImport\UploadByteQuota;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -218,4 +223,37 @@ test('unauthenticated request is redirected to login', function () {
     $response = $this->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]));
 
     $response->assertRedirect('/login');
+});
+
+// --- Received bytes count against a per-user quota, not the declared size ---
+
+function postBackupChunk(mixed $test, string $databaseUuid, string $uploadId): TestResponse
+{
+    return $test->withHeader('Accept', 'application/json')->post(route('upload.backup', ['databaseUuid' => $databaseUuid]), [
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
+        'dzuuid' => $uploadId,
+        'dzchunkindex' => 0,
+        'dztotalchunkcount' => 1000000,
+        'dzTotalFilesize' => 1,
+        'dztotalfilesize' => 1,
+    ]);
+}
+
+test('backup upload chunks are refused when the received bytes pass the user quota', function () {
+    Storage::fake('local');
+    RateLimiter::clear(UploadByteQuota::key($this->admin->id));
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $uploadId = (string) Str::uuid();
+
+    postBackupChunk($this, $this->database->uuid, $uploadId)->assertOk()->assertJson(['status' => true]);
+    expect(RateLimiter::attempts(UploadByteQuota::key($this->admin->id)))->toBe(1024);
+
+    RateLimiter::increment(UploadByteQuota::key($this->admin->id), 3600, UploadByteQuota::BYTES_PER_HOUR - 1024);
+    expect(Storage::allFiles('chunks'))->toHaveCount(1);
+
+    postBackupChunk($this, $this->database->uuid, $uploadId)->assertStatus(429);
+
+    expect(Storage::allFiles('chunks'))->toHaveCount(1)
+        ->and(RateLimiter::attempts(UploadByteQuota::key($this->admin->id)))->toBe(UploadByteQuota::BYTES_PER_HOUR);
 });

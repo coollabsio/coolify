@@ -10,10 +10,12 @@ use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
 use App\Models\Service;
 use App\Support\DnsRecordHints;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -21,6 +23,8 @@ use RuntimeException;
  * Managed DNS records for the saved domains of an application or a service (the DNS API).
  * A service domain belongs to one of its service applications; that application references the record.
  * Only zones of the resource's team are used, and records only point to the public addresses of the resource's server.
+ * The zones use the team's integration token, so without write access on the whole team (useTeamCredentials) the actor
+ * can only change records of hostnames that no other resource uses, and only replace records that Coolify created.
  */
 class ResourceDnsRecords
 {
@@ -84,6 +88,7 @@ class ResourceDnsRecords
 
     /**
      * @throws ValidationException when the hostname, provider, or content is not valid for the resource
+     * @throws AuthorizationException when other resources use the hostname and the actor has no write access on the whole team
      * @throws DnsRecordConflictException when another record already uses the hostname
      * @throws LockTimeoutException when another DNS change for the hostname is in progress
      * @throws RuntimeException when Cloudflare rejects the change
@@ -92,14 +97,18 @@ class ResourceDnsRecords
     {
         [$hostname, $users, $zone, $content] = $this->prepare($resource, $hostname, $integrationTokenUuid, $content);
 
-        return $this->provider->createRecord($zone, $hostname, $content, $users[0], array_slice($users, 1));
+        return $this->provider->createRecord(
+            $zone, $hostname, $content, $users[0], array_slice($users, 1),
+            onlyUnusedHostname: ! $this->canUseTeamDns($resource),
+        );
     }
 
     /**
      * Points the conflicting record from a create response at the server. The record must still have the ID and
-     * the content that the conflict reported.
+     * the content that the conflict reported. Without write access on the whole team, only a record that Coolify
+     * created and that no other resource uses can be replaced.
      *
-     * @throws ValidationException|LockTimeoutException|RuntimeException
+     * @throws ValidationException|AuthorizationException|LockTimeoutException|RuntimeException
      */
     public function replace(
         Application|Service $resource,
@@ -111,7 +120,10 @@ class ResourceDnsRecords
     ): ManagedDnsRecord {
         [$hostname, $users, $zone, $content] = $this->prepare($resource, $hostname, $integrationTokenUuid, $content);
 
-        return $this->provider->replaceRecord($zone, $recordId, $hostname, $content, $users[0], $currentContent, array_slice($users, 1));
+        return $this->provider->replaceRecord(
+            $zone, $recordId, $hostname, $content, $users[0], $currentContent, array_slice($users, 1),
+            onlyUnusedCoolifyRecord: ! $this->canUseTeamDns($resource),
+        );
     }
 
     /**
@@ -157,7 +169,11 @@ class ResourceDnsRecords
      */
     public function queueAutomaticRecords(Application|Service $resource, array $previousHostnames): array
     {
-        $addedUsers = array_diff_key($this->hostnameUsers($resource), array_flip($previousHostnames));
+        $addedUsers = array_filter(
+            array_diff_key($this->hostnameUsers($resource), array_flip($previousHostnames)),
+            fn (string $hostname): bool => $this->mayClaimHostname($resource, $hostname),
+            ARRAY_FILTER_USE_KEY,
+        );
         if ($addedUsers === []) {
             return [];
         }
@@ -172,12 +188,33 @@ class ResourceDnsRecords
             return [];
         }
 
+        $onlyUnusedHostname = ! $this->canUseTeamDns($resource);
         foreach ($automaticZones as $hostname => $zone) {
             $user = $addedUsers[$hostname][0];
-            ConfigureDnsRecordJob::dispatch($teamId, $zone->id, $user->getMorphClass(), $user->getKey(), $hostname, $content)->afterCommit();
+            ConfigureDnsRecordJob::dispatch($teamId, $zone->id, $user->getMorphClass(), $user->getKey(), $hostname, $content, $onlyUnusedHostname)->afterCommit();
         }
 
         return $automaticZones->keys()->all();
+    }
+
+    /**
+     * Whether the actor may point the hostname at the resource with the team's integration token: with write access on
+     * the whole team, or when no other resource (in any team) uses the hostname.
+     */
+    public function mayClaimHostname(Application|Service $resource, string $hostname): bool
+    {
+        if ($this->canUseTeamDns($resource)) {
+            return true;
+        }
+
+        $ownKeys = array_map(fn (Model $model): string => $model->getMorphClass().'|'.$model->getKey(), $this->domainModels($resource));
+
+        return $this->cleanup->resourcesUsingHostname($hostname, $ownKeys)->isEmpty();
+    }
+
+    public function canUseTeamDns(Application|Service $resource): bool
+    {
+        return Gate::allows('useTeamCredentials', $resource);
     }
 
     /**
@@ -198,7 +235,7 @@ class ResourceDnsRecords
     /**
      * @return array{0: string, 1: array<int, Model>, 2: DnsProviderZone, 3: string}
      *
-     * @throws ValidationException
+     * @throws ValidationException|AuthorizationException
      */
     private function prepare(Application|Service $resource, string $hostname, ?string $integrationTokenUuid, ?string $content): array
     {
@@ -206,6 +243,9 @@ class ResourceDnsRecords
         $users = $this->hostnameUsers($resource)[$hostname] ?? null;
         if ($users === null) {
             throw ValidationException::withMessages(['hostname' => "{$hostname} is not a domain of this resource."]);
+        }
+        if (! $this->mayClaimHostname($resource, $hostname)) {
+            throw new AuthorizationException(CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
         }
 
         $addresses = $this->addresses($resource);

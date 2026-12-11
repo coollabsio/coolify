@@ -9,7 +9,6 @@ use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ServiceDatabase;
 use App\Services\Access\AccessResolver;
-use App\Traits\ListensToTeamChannel;
 use Exception;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,7 +22,6 @@ use Livewire\Component;
 class BackupEdit extends Component
 {
     use AuthorizesRequests;
-    use ListensToTeamChannel;
     use ManagesDatabaseBackup;
 
     public ScheduledDatabaseBackup $backup;
@@ -44,9 +42,6 @@ class BackupEdit extends Component
 
     #[Validate(['required', 'boolean'])]
     public bool $delete_associated_backups_sftp = false;
-
-    #[Validate(['nullable', 'string'])]
-    public ?string $status = null;
 
     #[Validate(['required', 'boolean'])]
     public bool $backupEnabled = false;
@@ -97,29 +92,6 @@ class BackupEdit extends Component
     #[Validate(['required', 'integer', 'min:0', 'max:365'])]
     public int $missingBackupNotificationDays = 0;
 
-    public function getListeners(): array
-    {
-        // Keep "Backup Now" in sync when the database starts/stops without a full page refresh.
-        $listeners = [
-            'databaseUpdated' => 'refreshStatus',
-        ];
-
-        $user = Auth::user();
-        if (! $user) {
-            return $listeners;
-        }
-
-        $listeners["echo-private:user.{$user->id},DatabaseStatusChanged"] = 'refreshStatus';
-
-        return [
-            ...$listeners,
-            ...$this->teamChannelListeners([
-                'ServiceChecked' => 'refreshStatus',
-                'ServiceStatusChanged' => 'refreshStatus',
-            ]),
-        ];
-    }
-
     public function mount()
     {
         try {
@@ -130,7 +102,6 @@ class BackupEdit extends Component
                 ->get();
             $this->parameters = get_route_parameters();
             $this->syncData();
-            $this->refreshStatus();
         } catch (Exception $e) {
             return handleError($e, $this);
         }
@@ -139,21 +110,10 @@ class BackupEdit extends Component
     public function hydrate(): void
     {
         // Livewire restores a deleted backup as an empty model. Requests that arrive after the delete
-        // (for example status events before the redirect completes) must not render it.
+        // (before the redirect completes) must not render it.
         if (! $this->backup->exists) {
             $this->skipRender();
         }
-    }
-
-    public function refreshStatus(): void
-    {
-        $database = $this->backup->database;
-        if (! $database) {
-            return;
-        }
-
-        $database->refresh();
-        $this->status = $database->status;
     }
 
     /**
@@ -275,17 +235,6 @@ class BackupEdit extends Component
         } catch (Exception $e) {
             $this->dispatch('error', 'Failed to delete backup: '.$e->getMessage());
 
-            return handleError($e, $this);
-        }
-    }
-
-    public function backupNow()
-    {
-        try {
-            $this->status = $this->backup->database->refresh()->status;
-
-            return $this->queueDatabaseBackup($this->backup);
-        } catch (\Throwable $e) {
             return handleError($e, $this);
         }
     }

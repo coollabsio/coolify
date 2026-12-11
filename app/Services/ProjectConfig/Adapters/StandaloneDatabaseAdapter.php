@@ -135,7 +135,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
         ],
         'sqlite' => [
             'model' => StandaloneSqlite::class, 'table' => 'standalone_sqlites', 'create' => 'create_standalone_sqlite',
-            'port' => null, 'image' => 'peakimages/sqlite:3.54.1-v0.2.0', 'volumes' => ['sqlite-data'], 'variables' => [],
+            'port' => null, 'image' => 'peakimages/sqlite:3.54.1-v0.4.0', 'volumes' => ['sqlite-data'], 'variables' => [],
             'secrets' => [],
             'fields' => [
                 ['sqlite_databases', 'config.databases', 'database.sqlite', 'string'],

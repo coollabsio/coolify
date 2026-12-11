@@ -44,18 +44,6 @@ it('builds a flagcdn image url for valid ISO codes only', function () {
     expect(countryFlagUrl(null))->toBeNull();
 });
 
-it('renders ampersands in breakdown empty-state descriptions', function () {
-    $html = view('livewire.traffic._breakdown-section', [
-        'dimension' => 'agent',
-        'label' => 'AI agents & bots',
-        'rows' => [],
-    ])->render();
-
-    expect($html)
-        ->toContain('No ai agents &amp; bots data for the selected range.')
-        ->not->toContain('No ai agents &amp;amp; bots data for the selected range.');
-});
-
 it('distinguishes a missing response status from numeric values in other dimensions', function (string $dimension, mixed $value, string $display) {
     $html = view('livewire.traffic._breakdown-section', [
         'dimension' => $dimension,

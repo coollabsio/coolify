@@ -167,6 +167,8 @@ test('a preview stops when the Compose file of its pull request cannot be used',
     'too large' => ["__COOLIFY_COMPOSE_TOO_LARGE__\n", 'exceeds the 5 MiB size limit.'],
     'empty' => ['', 'is empty.'],
     'not safe' => ["services:\n  'web;touch /tmp/pwned':\n    image: nginx\n", 'is not safe to use, so Coolify did not load it.'],
+    'new shared variable reference' => ["services:\n  web:\n    image: nginx\n    environment:\n      API_TOKEN: '{{team.TEAM_KEY}}'\n", 'was not loaded. It adds a reference to the shared variable team.TEAM_KEY'],
+    'new shared variable reference in YAML escapes' => ["services:\n  web:\n    image: nginx\n    environment:\n      API_TOKEN: \"\\u007b\\u007bteam.TEAM_KEY\\u007d\\u007d\"\n", 'was not loaded. It adds a reference to the shared variable team.TEAM_KEY'],
 ]);
 
 test('a preview resolves the includes of the Compose file of its pull request in the deployment container', function () {

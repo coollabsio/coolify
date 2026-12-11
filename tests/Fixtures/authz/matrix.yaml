@@ -1,0 +1,818 @@
+# Authorization matrix: who can do which operation on which resource.
+#
+# This file is the contract. It has no PHP class names, so another stack can run the same table
+# (for example from Playwright over HTTP). tests/Feature/AuthorizationMatrixTest.php runs it today.
+#
+# Each cell of `expect` is one test: the operation, run by the actor on the fixture, gives the result.
+#   allow  the operation passed authorization and gave the `allow` status (default 200)
+#   403    refused (HTTP 403; a page can also send the user to the dashboard; a UI action can also show an
+#          error and have no effect)
+#   404    the record is not visible to the actor (HTTP 404)
+#   login  no login (API: HTTP 401; page: redirect to /login)
+#
+# Operation kinds:
+#   API    `METHOD /api/...`: sent with the bearer token of the actor.
+#   page   `GET /...` (not /api): sent with a browser session of the actor.
+#   UI     `ui <action>`: a UI action that has no HTTP route of its own. The runner maps the key to the
+#          current UI code and checks the `effect`. A new stack maps the same keys to its own UI.
+#
+# `{name}` in a path is the route key of the fixture record `name` (its uuid, or its `key`).
+#
+# Add a row when you add a protected route or UI action. Derive the result from the access rules:
+#   - Owner and admin of the team have every level. A member without stored grants has team-wide `read`.
+#   - Grants and token scopes reach a team, project, environment, or resource. A route outside
+#     projects and their resources (servers, notifications, keys, team, ...) needs whole-team access.
+#   - A token needs each ability of the route (`root` has all). A token never exceeds its user.
+#   - Records of another team are not found (404). A refused level is 403.
+#   - A page GET of a record of another team of the user switches the session to that team first.
+
+fixture:
+  teams:
+    main: {name: Matrix team}
+    other: {name: Other team}
+  records:
+    server: {type: server, team: main, uuid: mxserver00000000000000001}
+    additional_server: {type: server, team: main, uuid: mxserver00000000000000002}
+    additional_destination: {type: destination, server: additional_server, uuid: mxdestination000000000002}
+    project: {type: project, team: main, uuid: mxproject0000000000000001}
+    production: {type: environment, project: project, uuid: mxenvironment000000000001}
+    staging: {type: environment, project: project, uuid: mxenvironment000000000002}
+    application:
+      type: application
+      environment: production
+      server: server
+      additional_destinations: [additional_destination]
+      uuid: mxapplication000000000001
+      status: running:healthy
+      successful_deployment_commit: a1b2c3d4e5f60718293a4b5c6d7e8f9012345678
+    application_secret_source: {type: secret_manager_link, resource: application, uuid: mxsecretlink0000000000001}
+    database: {type: postgresql, environment: production, server: server, uuid: mxdatabase000000000000001, status: running:healthy}
+    database_volume: {type: volume, resource: database, uuid: mxvolume00000000000000001, backup_schedule: true}
+    service: {type: service, environment: production, server: server, uuid: mxservice0000000000000001}
+    service_application: {type: service_application, service: service, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
+    service_database: {type: service_database, service: service, uuid: mxservicedb00000000000001, status: exited}
+    service_volume: {type: volume, resource: service_application, uuid: mxvolume00000000000000002, backup_schedule: true}
+    service_hostname: {type: route_value, value: app.matrix.example.com}
+    production_variable: {type: shared_variable, environment: production, key: id, name: MATRIX_ENV_VAR}
+    server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
+
+# Every actor has its own user. `team` and `role` give the membership, `grants` the stored member grants
+# (none = the default for the role), `token` the abilities of the API token of the actor, and
+# `token_scopes` limit that token. `token_of` uses the user of another actor with a second token.
+# `session_team: own` gives the user a personal team too, and the session starts on it.
+actors:
+  owner: {team: main, role: owner, token: [root]}
+  admin: {team: main, role: admin, token: [root]}
+  member: {team: main, role: member, token: [read]}
+  grant_env_root:
+    team: main
+    role: member
+    grants: [{scope: environment, target: production, levels: [root]}]
+    token: [root]
+    token_scopes: [{scope: environment, target: production}]
+  grant_env_deploy:
+    team: main
+    role: member
+    grants: [{scope: environment, target: production, levels: [deploy]}]
+    token: [deploy]
+    token_scopes: [{scope: environment, target: production}]
+  grant_env_delete:
+    team: main
+    role: member
+    grants: [{scope: environment, target: production, levels: [delete]}]
+    token: [delete]
+    token_scopes: [{scope: environment, target: production}]
+  grant_project_write:
+    team: main
+    role: member
+    grants: [{scope: project, target: project, levels: [write]}]
+    token: [write]
+    token_scopes: [{scope: project, target: project}]
+  grant_app_root:
+    team: main
+    role: member
+    grants: [{scope: resource, target: application, levels: [root]}]
+    token: [root]
+    token_scopes: [{scope: resource, target: application}]
+  grant_staging_root:
+    team: main
+    role: member
+    grants: [{scope: environment, target: staging, levels: [root]}]
+    token: [root]
+    token_scopes: [{scope: environment, target: staging}]
+  member_other_session: {team: main, role: member, session_team: own}
+  other_team: {team: other, role: owner, token: [root]}
+  instance_admin: {team: root, role: owner}
+  instance_member: {team: root, role: member}
+  guest: {}
+  token_read: {token_of: owner, token: [read]}
+  token_read_sensitive: {token_of: owner, token: ['read:sensitive']}
+  token_deploy: {token_of: owner, token: [deploy]}
+  token_write: {token_of: owner, token: [write]}
+  token_delete: {token_of: owner, token: [delete]}
+  token_scoped_staging: {token_of: owner, token: [root], token_scopes: [{scope: environment, target: staging}]}
+
+operations:
+  # Public: no login needed.
+  - operation: POST /api/feedback
+    body: {"content": "Authorization matrix feedback"}
+    expect:
+      owner: allow
+      guest: allow
+  - operation: PATCH /api/v1/notifications/slack
+    body: {"slack_enabled": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: PATCH /api/v1/notifications/telegram
+    body: {"telegram_enabled": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: PATCH /api/v1/notifications/pushover
+    body: {"pushover_enabled": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: PATCH /api/v1/notifications/webhook
+    body: {"webhook_enabled": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: POST /api/v1/projects/{project}/environments
+    allow: 201
+    body: {"name": "matrix-new"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: PATCH /api/v1/projects/{project}/environments/{production}/envs/{production_variable}
+    body: {"value": "changed"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+  # Needs the delete ability and the write level.
+  - operation: DELETE /api/v1/projects/{project}/environments/{production}/envs/{production_variable}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+  - operation: POST /api/v1/servers/{server}/envs
+    allow: 201
+    body: {"key": "MATRIX_NEW", "value": "new"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: PATCH /api/v1/servers/{server}/envs/{server_variable}
+    body: {"value": "changed"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: DELETE /api/v1/servers/{server}/envs/{server_variable}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 403
+  # Allowed: imports the keys of the linked secret manager.
+  - operation: POST /api/v1/applications/{application}/secret-manager/import
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/applications/{application}/rollback
+    body: {"commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  # Needs the delete ability and the write level.
+  - operation: DELETE /api/v1/applications/{application}/destinations/{additional_destination}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+  - operation: POST /api/v1/applications/{application}/restart
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/applications/{application}/stop
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/databases/{database}/storages/{database_volume}/backups/run
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  # Database start, stop, and restart need the deploy level. Flush needs write.
+  # Allowed: the fixture database runs, so start stops after authorization (400).
+  - operation: POST /api/v1/databases/{database}/start
+    allow: 400
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/databases/{database}/stop
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/databases/{database}/restart
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  # Allowed: a volume of a service comes from its compose file, so the delete stops after authorization with 422.
+  - operation: DELETE /api/v1/services/{service}/storages/{service_volume}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+  - operation: POST /api/v1/services/{service}/storages/{service_volume}/backups/run
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  # Allowed: stops after authorization at the body validation (422).
+  - operation: POST /api/v1/services/{service}/dns/replace
+    allow: 422
+    body: {"hostname": "app.matrix.example.com"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+  # Needs the delete ability and the write level. Allowed: stops after authorization, because the service still uses the hostname (422).
+  - operation: DELETE /api/v1/services/{service}/dns/{service_hostname}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: allow
+      token_scoped_staging: 404
+  - operation: POST /api/v1/services/{service}/start
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/services/{service}/restart
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/services/{service}/stop
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  # Allowed: stops after authorization at the upload validation (422).
+  - operation: POST /api/v1/services/{service}/databases/{service_database}/imports/uploads
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/services/{service}/databases/{service_database}/start
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  - operation: POST /api/v1/services/{service}/databases/{service_database}/stop
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: allow
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
+  # Pages. The status, internal access, metrics chart, and log parts of a page get their record from the page,
+  # so the page row covers their actions too.
+  # Dashboard, with the server metrics charts of the team
+  - operation: GET /
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: allow
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Needs access to the whole team
+  - operation: GET /dashboard/canvas
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Shows the status and internal access of the application
+  - operation: GET /project/{project}/environment/{production}/application/{application}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: GET /project/{project}/environment/{production}/application/{application}/logs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  # Shows the status of the database. A refused user is sent to the dashboard (403)
+  - operation: GET /project/{project}/environment/{production}/database/{database}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: GET /project/{project}/environment/{production}/database/{database}/logs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  # Shows the status of the service
+  - operation: GET /project/{project}/environment/{production}/service/{service}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: GET /project/{project}/environment/{production}/service/{service}/logs
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  # UI actions without a route of their own.
+  - operation: ui instance.upgrade
+    effect: the Coolify upgrade starts
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+  - operation: ui help.send-feedback
+    effect: the feedback is sent
+    expect:
+      owner: allow
+      member: allow
+      other_team: allow
+  # The database actions get their record from the database page; the page row covers other teams.
+  - operation: ui database.stop
+    effect: the database stops
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403

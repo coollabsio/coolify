@@ -93,39 +93,43 @@ function validateDockerComposeForInjection(string $composeYaml): void
         }
         validateComposeServiceName((string) $serviceName);
 
-        // Validate volumes in this service (both string and array formats)
-        if (isset($serviceConfig['volumes']) && is_array($serviceConfig['volumes'])) {
-            foreach ($serviceConfig['volumes'] as $volume) {
-                if (is_string($volume)) {
-                    // String format: "source:target" or "source:target:mode"
-                    validateVolumeStringForInjection($volume);
-                } elseif (is_array($volume)) {
-                    // Array format: {type: bind, source: ..., target: ...}
-                    if (isset($volume['source'])) {
-                        $source = $volume['source'];
-                        if (is_string($source)) {
-                            validateComposeBindSource($source);
-                        }
-                    }
-                    if (isset($volume['target'])) {
-                        $target = $volume['target'];
-                        if (is_string($target)) {
-                            rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition (array syntax)');
-                            try {
-                                validateShellSafePath($target, 'volume target');
-                            } catch (Exception $e) {
-                                throw new Exception(
-                                    'Invalid Docker volume definition (array syntax): '.$e->getMessage().
-                                    ' Please use safe path names without shell metacharacters.',
-                                    0,
-                                    $e
-                                );
+        // Validate volumes in this service (both string and array formats). The error names the service, so the user can find the volume.
+        try {
+            if (isset($serviceConfig['volumes']) && is_array($serviceConfig['volumes'])) {
+                foreach ($serviceConfig['volumes'] as $volume) {
+                    if (is_string($volume)) {
+                        // String format: "source:target" or "source:target:mode"
+                        validateVolumeStringForInjection($volume);
+                    } elseif (is_array($volume)) {
+                        // Array format: {type: bind, source: ..., target: ...}
+                        if (isset($volume['source'])) {
+                            $source = $volume['source'];
+                            if (is_string($source)) {
+                                validateComposeBindSource($source);
                             }
                         }
+                        if (isset($volume['target'])) {
+                            $target = $volume['target'];
+                            if (is_string($target)) {
+                                rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition (array syntax)');
+                                try {
+                                    validateShellSafePath($target, 'volume target');
+                                } catch (Exception $e) {
+                                    throw new Exception(
+                                        'Invalid Docker volume definition (array syntax): '.$e->getMessage().
+                                        ' Please use safe path names without shell metacharacters.',
+                                        0,
+                                        $e
+                                    );
+                                }
+                            }
+                        }
+                        validateComposeContentVolumeSource($volume);
                     }
-                    validateComposeContentVolumeSource($volume);
                 }
             }
+        } catch (Exception $e) {
+            throw new Exception("Service {$serviceName}: {$e->getMessage()}", 0, $e);
         }
 
         if (is_array($serviceConfig) && isset($serviceConfig['networks']) && is_array($serviceConfig['networks'])) {
@@ -364,9 +368,10 @@ function composeBindKeepsMissingHostPath(mixed $volume): bool
  * path. Otherwise, the storage jobs still create that path. The files on the server stay. A storage
  * with a backup schedule stays, because it cannot be deleted before its schedule.
  */
-function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string $mountPath): void
+function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string $fsPath, string $mountPath): void
 {
     $resource->fileStorages()
+        ->where('fs_path', $fsPath)
         ->where('mount_path', $mountPath)
         ->where('is_host_file', false)
         ->whereDoesntHave('scheduledBackups')
@@ -390,6 +395,20 @@ function syncComposeFileStorageStatuses(Application|ServiceApplication|ServiceDa
         ->whereNotIn('id', $mountedIds)
         ->where('compose_status', LocalFileVolume::COMPOSE_STATUS_ACTIVE)
         ->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+}
+
+/**
+ * Removes the bind storage that an earlier parse made from the host path that the variables give a short-syntax
+ * volume (saved with the source as written, or with the host path), when keepSavedComposeNamedVolume() keeps the
+ * named volume. Only that host path: another Compose service
+ * can still bind a different host path at the same mount path.
+ */
+function forgetComposeVariableBindStorage(Application|ServiceApplication|ServiceDatabase $resource, Stringable $source, string $hostPath, Stringable $mainDirectory, string $mountPath): void
+{
+    collect([$source, str($hostPath)])
+        ->flatMap(fn (Stringable $path) => [legacyReplaceLocalSource($path, $mainDirectory)->value(), replaceLocalSource($path, $mainDirectory)->value()])
+        ->unique()
+        ->each(fn (string $fsPath) => forgetComposeBindStorage($resource, $fsPath, $mountPath));
 }
 
 /**
@@ -617,7 +636,8 @@ function keepSavedComposeNamedVolume(Stringable $source, string $mountPath, stri
         return;
     }
     if (! $isPreview) {
-        forgetComposeBindStorage($owner, $mountPath);
+        $mainDirectory = $resource instanceof Service && (int) $resource->compose_parsing_version >= 4 ? 'services' : 'applications';
+        forgetComposeVariableBindStorage($owner, $source, $hostPath, str(base_configuration_dir()."/{$mainDirectory}/{$uuid}"), $mountPath);
     }
     $resource->addComposeVolumeWarning("The volume {$name} stays in use, so its data does not move. Its variable gives the host path {$hostPath}. To use that path, copy the data, delete the storage entry {$name} in Persistent Storage, and redeploy.");
 }
@@ -1354,7 +1374,11 @@ function parseDockerVolumeString(string $volumeString): array
     $mode = $parts[2] ?? null;
     validateComposeBindSource($source);
     rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition');
-    validateShellSafePath($target, 'volume target');
+    try {
+        validateShellSafePath($target, 'volume target');
+    } catch (Exception $e) {
+        throw new Exception('Invalid Docker volume definition: '.$e->getMessage(), 0, $e);
+    }
     /** Compose accepts options such as `ro`, `z`, and `nocopy`, and ignores unknown ones. */
     if ($mode !== null && preg_match('/^[A-Za-z]+(?:,[A-Za-z]+)*$/', $mode) !== 1) {
         throw new Exception('Invalid Docker volume mode.');
@@ -1861,7 +1885,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $target = $parsed['target'];
                     $source = composeShortVolumeVariableSource($source, $uuid, $originalResource, $resource, $isPullRequest);
                     // Mode is available in $parsed['mode'] if needed
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
                     if (composeShortSyntaxIsBind($source, $originalResource, $uuid)) {
                         validateComposeBindVariables($source, $resource, $isPullRequest);
                         $type = str('bind');
@@ -1904,7 +1928,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
 
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
@@ -1929,6 +1953,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         } else {
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
+                        // The host path of the mount changed in the Compose file: the storage moves to it with its content.
+                        $renamedStorage = $foundConfig || $keepsApplicationRows ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        if ($renamedStorage) {
+                            $foundConfig = $renamedStorage;
+                            $content = $renamedStorage->content;
+                            $isDirectory = $renamedStorage->is_directory;
+                        }
                         $source = resolveComposeBindSource($source, $mainDirectory, $foundConfig?->fs_path);
                         [$source, $variableSource] = keepSavedComposeBindSource($source, $writtenSource, $foundConfig, $resource);
                         // The file storage keeps the path of the application; a preview deployment adds the suffix (LocalFileVolume::forPullRequest()).
@@ -1943,14 +1974,16 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         // A preview with the Compose file of its pull request writes the file storages of the application and does not change them.
                         $keepsMissingHostPath = composeBindKeepsMissingHostPath($volume);
                         if (! $keepsApplicationRows && ! $keepsMissingHostPath) {
+                            $renamedStorage?->update(['fs_path' => (string) $storedSource]);
                             $mountedFileStorageIds[] = LocalFileVolume::updateOrCreate(
                                 [
+                                    'fs_path' => (string) $storedSource,
                                     'mount_path' => $target,
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ],
                                 [
-                                    'fs_path' => $storedSource,
+                                    'fs_path' => (string) $storedSource,
                                     'variable_fs_path' => $variableSource,
                                     'mount_path' => $target,
                                     'content' => $content,
@@ -1960,7 +1993,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                 ]
                             )->id;
                         } elseif (! $keepsApplicationRows) {
-                            forgetComposeBindStorage($originalResource, $target->value());
+                            forgetComposeBindStorage($originalResource, $storedSource->value(), $target->value());
                         }
                         // The file storage keeps the path that Coolify writes; the Docker daemon may need another one.
                         $source = $source->replace($mainDirectory, devHostDockerPath($server, $mainDirectory->value()));
@@ -3286,7 +3319,7 @@ function serviceParser(Service $resource): Collection
                     $target = $parsed['target'];
                     $source = composeShortVolumeVariableSource($source, $uuid, $originalResource, $resource, false);
                     // Mode is available in $parsed['mode'] if needed
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
                     if (composeShortSyntaxIsBind($source, $originalResource, $uuid)) {
                         validateComposeBindVariables($source, $resource, false);
                         $type = str('bind');
@@ -3329,7 +3362,7 @@ function serviceParser(Service $resource): Collection
                         }
                     }
 
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
@@ -3354,18 +3387,27 @@ function serviceParser(Service $resource): Collection
                         } else {
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
+                        // The host path of the mount changed in the Compose file: the storage moves to it with its content.
+                        $renamedStorage = $foundConfig ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        if ($renamedStorage) {
+                            $foundConfig = $renamedStorage;
+                            $content = $renamedStorage->content;
+                            $isDirectory = $renamedStorage->is_directory;
+                        }
                         $source = resolveComposeBindSource($source, $mainDirectory, $foundConfig?->fs_path);
                         [$source, $variableSource] = keepSavedComposeBindSource($source, $writtenSource, $foundConfig, $resource);
                         // With `bind.create_host_path: false`, the host path must exist already: Coolify does not create or manage it.
                         if (! composeBindKeepsMissingHostPath($volume)) {
+                            $renamedStorage?->update(['fs_path' => (string) $source]);
                             $mountedFileStorages->push(LocalFileVolume::updateOrCreate(
                                 [
+                                    'fs_path' => (string) $source,
                                     'mount_path' => $target,
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ],
                                 [
-                                    'fs_path' => $source,
+                                    'fs_path' => (string) $source,
                                     'variable_fs_path' => $variableSource,
                                     'mount_path' => $target,
                                     'content' => $content,
@@ -3375,7 +3417,7 @@ function serviceParser(Service $resource): Collection
                                 ]
                             ));
                         } else {
-                            forgetComposeBindStorage($originalResource, $target->value());
+                            forgetComposeBindStorage($originalResource, $source->value(), $target->value());
                         }
                         // The file storage keeps the path that Coolify writes; the Docker daemon may need another one.
                         $source = $source->replace($mainDirectory, devHostDockerPath($server, $mainDirectory->value()));
@@ -3912,6 +3954,12 @@ function serviceParser(Service $resource): Collection
             'restart' => $restart->value(),
             'labels' => $serviceLabels,
         ]);
+        // Compose recreates a running container with no timeout, so Docker uses the stop timeout of the
+        // container: its stop_grace_period, else 10 seconds. Give at least what a plain Restart gives.
+        // A service that extends another can inherit a value, so it keeps its own.
+        if (! $payload->has('stop_grace_period') && ! $payload->has('extends')) {
+            $payload['stop_grace_period'] = DEFAULT_STOP_GRACE_PERIOD_SECONDS.'s';
+        }
         if (! $use_network_mode) {
             $payload['networks'] = $networks_temp;
         }

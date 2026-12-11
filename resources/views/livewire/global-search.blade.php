@@ -408,7 +408,7 @@
                 x-transition:leave="animate-out fade-out-0 duration-100 fill-mode-forwards"
                 class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]">
             </div>
-            <div x-show="modalOpen" x-trap.inert="modalOpen"
+            <div x-show="modalOpen" x-trap.inert="modalOpen" role="dialog" aria-modal="true" aria-label="Search"
                 x-transition:enter="animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150"
                 x-transition:leave="animate-out fade-out-0 zoom-out-95 slide-out-to-top-2 duration-100 fill-mode-forwards"
                 class="command-palette relative mx-auto"
@@ -828,9 +828,10 @@
             </div>
     </div>
 
-    {{-- Create resource modals: always mounted with stable Livewire keys so
-         Alpine teleport can open them. Do not loop @livewire() — Livewire
-         ignores a third positional key arg and collides component ids. --}}
+    {{-- Create resource modals: placed with stable Livewire keys so Alpine
+         teleport can open them. Do not loop @livewire() — Livewire ignores a
+         third positional key arg and collides component ids. The forms are lazy:
+         they load when their modal first shows, not on every page. --}}
     @php
         $createModalShell = 'application-settings-form application-settings-section relative max-h-[calc(100dvh-2rem)] w-full lg:w-auto lg:min-w-2xl lg:max-w-4xl';
         $createModalClose = 'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg';
@@ -841,10 +842,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -852,9 +856,9 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-project-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -864,13 +868,13 @@
                         class="{{ $createModalShell }}"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-dropdown)">
                         <header class="flex-nowrap!">
-                            <h3 class="min-w-0 flex-1 truncate">New project</h3>
+                            <h3 id="{{ $this->getId() }}-new-project-title" class="min-w-0 flex-1 truncate">New project</h3>
                             <button type="button" @click="modalOpen=false" class="{{ $createModalClose }}">
                                 <x-reicon name="x" class="size-4" />
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:project.add-empty key="create-modal-project" />
+                            <livewire:project.add-empty key="create-modal-project" lazy />
                         </div>
                     </div>
                 </div>
@@ -883,10 +887,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -894,9 +901,9 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-team-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -906,13 +913,13 @@
                         class="{{ $createModalShell }}"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-dropdown)">
                         <header class="flex-nowrap!">
-                            <h3 class="min-w-0 flex-1 truncate">New team</h3>
+                            <h3 id="{{ $this->getId() }}-new-team-title" class="min-w-0 flex-1 truncate">New team</h3>
                             <button type="button" @click="modalOpen=false" class="{{ $createModalClose }}">
                                 <x-reicon name="x" class="size-4" />
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:team.create key="create-modal-team" />
+                            <livewire:team.create key="create-modal-team" lazy />
                         </div>
                     </div>
                 </div>
@@ -925,10 +932,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -936,9 +946,9 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-s3-storage-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -948,13 +958,13 @@
                         class="{{ $createModalShell }}"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-dropdown)">
                         <header class="flex-nowrap!">
-                            <h3 class="min-w-0 flex-1 truncate">New S3 storage</h3>
+                            <h3 id="{{ $this->getId() }}-new-s3-storage-title" class="min-w-0 flex-1 truncate">New S3 storage</h3>
                             <button type="button" @click="modalOpen=false" class="{{ $createModalClose }}">
                                 <x-reicon name="x" class="size-4" />
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:storage.create key="create-modal-storage" />
+                            <livewire:storage.create key="create-modal-storage" lazy />
                         </div>
                     </div>
                 </div>
@@ -967,10 +977,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -978,9 +991,9 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-private-key-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -990,13 +1003,13 @@
                         class="{{ $createModalShell }}"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-dropdown)">
                         <header class="flex-nowrap!">
-                            <h3 class="min-w-0 flex-1 truncate">New private key</h3>
+                            <h3 id="{{ $this->getId() }}-new-private-key-title" class="min-w-0 flex-1 truncate">New private key</h3>
                             <button type="button" @click="modalOpen=false" class="{{ $createModalClose }}">
                                 <x-reicon name="x" class="size-4" />
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:security.private-key.create key="create-modal-private-key" />
+                            <livewire:security.private-key.create key="create-modal-private-key" lazy />
                         </div>
                     </div>
                 </div>
@@ -1009,10 +1022,13 @@
         <template x-teleport="body">
             <div x-show="modalOpen" x-init="$watch('modalOpen', value => {
                 if (value) {
-                    setTimeout(() => {
+                    // The form is lazy, so it can arrive after the modal opens: retry for up to 3 s.
+                    const focusFirstInput = (tries) => {
                         const firstInput = $el.querySelector('input, textarea, select');
                         if (firstInput) firstInput.focus();
-                    }, 200);
+                        else if (tries > 0) setTimeout(() => focusFirstInput(tries - 1), 100);
+                    };
+                    setTimeout(() => focusFirstInput(28), 200);
                 }
             })" class="fixed inset-0 z-99 overflow-y-auto" x-cloak>
                 <div x-show="modalOpen" x-transition:enter="ease-out duration-100"
@@ -1020,9 +1036,9 @@
                     x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                     x-transition:leave-end="opacity-0" @click="modalOpen=false"
                     class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                <div @click.self="modalOpen=false"
+                <div x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false"
                     class="relative flex min-h-full items-start justify-center p-4 sm:items-center">
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-new-github-app-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -1032,13 +1048,13 @@
                         class="{{ $createModalShell }}"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-dropdown)">
                         <header class="flex-nowrap!">
-                            <h3 class="min-w-0 flex-1 truncate">New GitHub app</h3>
+                            <h3 id="{{ $this->getId() }}-new-github-app-title" class="min-w-0 flex-1 truncate">New GitHub app</h3>
                             <button type="button" @click="modalOpen=false" class="{{ $createModalClose }}">
                                 <x-reicon name="x" class="size-4" />
                             </button>
                         </header>
                         <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
-                            <livewire:source.github.create key="create-modal-source" />
+                            <livewire:source.github.create key="create-modal-source" lazy />
                         </div>
                     </div>
                 </div>

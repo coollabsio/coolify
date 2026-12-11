@@ -46,6 +46,8 @@ class SharedEnvironmentVariable extends Model
     ];
 
     protected $casts = [
+        'is_multiline' => 'boolean',
+        'is_shown_once' => 'boolean',
         'key' => 'string',
         'value' => 'encrypted',
         'is_literal' => 'boolean',

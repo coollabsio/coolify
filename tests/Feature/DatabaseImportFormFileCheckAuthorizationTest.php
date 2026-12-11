@@ -11,9 +11,9 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\SftpConnection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use League\Flysystem\PhpseclibV3\SftpConnectionProvider;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -118,7 +118,7 @@ it('does not check a file on an SFTP storage without a saved host key', function
         'is_usable' => true,
     ]);
     $connected = false;
-    app()->bind(SftpConnectionProvider::class, function () use (&$connected) {
+    app()->bind(SftpConnection::class, function () use (&$connected) {
         $connected = true;
 
         throw new RuntimeException('Connected.');

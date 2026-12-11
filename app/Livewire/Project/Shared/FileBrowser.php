@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared;
 
 use App\Exceptions\ContainerShellUnavailableException;
 use App\Http\Controllers\FileBrowserDownloadController;
+use App\Http\Middleware\LimitLivewireUploads;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Application;
 use App\Models\Server;
@@ -30,6 +31,9 @@ class FileBrowser extends Component
 
     #[Locked]
     public Model $resource;
+
+    /** 250 MB in KB, the PHP `post_max_size` of the Coolify container. */
+    private const MAX_UPLOAD_KILOBYTES = 256000;
 
     /** Uploads to S3 hold a queue worker, so each user may only start a few. */
     private const MAX_PENDING_S3_DOWNLOADS = 3;
@@ -278,10 +282,19 @@ class FileBrowser extends Component
         $this->editorContent = '';
     }
 
+    /**
+     * The global Livewire upload rule is small, so only users who may use the file browser get a URL with its larger limit.
+     */
+    public function _startUpload($name, $fileInfo, $isMultiple): void
+    {
+        $this->authorizeFileAccess();
+        $this->dispatch('upload:generatedSignedUrl', name: $name, url: LimitLivewireUploads::signedUploadUrl(self::MAX_UPLOAD_KILOBYTES))->self();
+    }
+
     public function uploadFile(): void
     {
         $this->guard();
-        $this->validate(['upload' => 'required|file|max:1048576']); // 1 GB (KB units)
+        $this->validate(['upload' => 'required|file|max:'.self::MAX_UPLOAD_KILOBYTES]);
         try {
             $localTmp = $this->upload->getRealPath();
             $filename = $this->sanitizeUploadName($this->upload->getClientOriginalName());

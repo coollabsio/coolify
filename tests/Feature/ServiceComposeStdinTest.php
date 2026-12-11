@@ -112,7 +112,7 @@ it('runs the proxy network connect after a service compose up that reads stdin',
 
     $calls = runServiceScriptLikeSsh(RemoteProcessCommand::read($activity), $this->stubDirectory);
     expect($calls)
-        ->toContain("docker network connect {$service->uuid} coolify-proxy")
+        ->toContain("docker network connect --gw-priority -1 {$service->uuid} coolify-proxy")
         ->and(collect($calls)->filter(fn (string $call) => str_starts_with($call, 'prompt read:'))->all())->toBe([]);
 })->with(['root' => 'root', 'non-root' => 'deploy']);
 
@@ -124,7 +124,7 @@ it('runs the proxy network connect after a single service application compose up
 
     $calls = runServiceScriptLikeSsh(RemoteProcessCommand::read($activity), $this->stubDirectory);
     expect($calls)
-        ->toContain("docker network connect {$service->uuid} coolify-proxy")
+        ->toContain("docker network connect --gw-priority -1 {$service->uuid} coolify-proxy")
         ->and(collect($calls)->filter(fn (string $call) => str_starts_with($call, 'prompt read:'))->all())->toBe([]);
 })->with(['root' => 'root', 'non-root' => 'deploy']);
 

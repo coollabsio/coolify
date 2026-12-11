@@ -181,6 +181,27 @@ test('uploaded backups use the same preparation as server backups', function (st
     'bz2 SQL' => ["BZh91AY&SY\x00\x00", true],
 ]);
 
+test('uploaded backups reach the server readable only by the ssh user', function () {
+    Storage::fake();
+    Storage::put("upload/{$this->database->uuid}/restore", "SELECT 1;\n");
+    chmod(Storage::path("upload/{$this->database->uuid}/restore"), 0644);
+    $modeAtCopy = null;
+    Process::fake([
+        '*scp *' => function ($process) use (&$modeAtCopy) {
+            // scp creates the remote file with the mode of the local file.
+            preg_match("#scp .* '?(/\\S+/restore)'? #", $process->command, $matches);
+            $modeAtCopy = fileperms($matches[1]) & 0777;
+
+            return Process::result();
+        },
+        '*' => Process::result(),
+    ]);
+
+    app(StartDatabaseImport::class)->handle($this->database, new DatabaseImportSource('upload'), $this->team->id);
+
+    expect($modeAtCopy)->toBe(0600);
+});
+
 test('s3 backups are prepared in the s3 helper and streamed into the database container', function () {
     $storage = S3Storage::create([
         'name' => 'Import S3',

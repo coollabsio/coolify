@@ -32,7 +32,7 @@
 
     <div class="application-settings-form flex w-full min-w-0 flex-col gap-6">
         @if (! $server->isFunctional())
-            <x-empty size="sm" icon-name="shield-alert" title="Coolify cannot reach {{ $server->name }}."
+            <x-empty size="sm" icon-name="shield-alert" :title="'Coolify cannot reach '.$server->name.'.'"
                 description="Patching runs commands on the server. Validate the server first." />
         @else
         <form wire:submit="submit">
@@ -223,6 +223,20 @@
                                 helper="Daily start time (24-hour HH:MM) in the time zone of the server. Updates that need a reboot are installed, but the server is not rebooted." />
                         @endif
                     </div>
+
+                    @if ($autoUpdatesSupported)
+                        <div class="flex flex-col gap-2">
+                            <div class="flex items-center gap-2">
+                                <x-forms.button type="button" wire:click="loadAutomaticUpdatesLog">
+                                    {{ $automaticUpdatesLog === null ? 'Show update log' : 'Reload update log' }}
+                                </x-forms.button>
+                                <x-helper helper="Shows the last and the next run of the automatic updates, and the log of the last runs on the server. Use it to check that security updates are installed." />
+                            </div>
+                            @if ($automaticUpdatesLog !== null)
+                                <pre class="max-h-96 overflow-auto rounded-lg bg-white p-4 font-mono text-xs leading-5 text-neutral-700 ring-1 ring-neutral-200 dark:bg-neutral-950 dark:text-neutral-300 dark:ring-white/[0.08]">{{ $automaticUpdatesLog }}</pre>
+                            @endif
+                        </div>
+                    @endif
 
                     <x-callout type="info" title="Supported package managers">
                         Automated package discovery currently supports apk, apt, dnf, pacman, and zypper. Automatic

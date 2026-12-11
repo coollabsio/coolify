@@ -18,6 +18,9 @@
     empty-lists:
       exclude_from_status: false
       ports: ''
+    extended:
+      exclude_from_status: false
+      ports: ''
     gateway:
       fqdn: 'http://gateway-referenceservice00000001.10.0.0.1.sslip.io'
       exclude_from_status: false
@@ -42,6 +45,9 @@
       ports: ''
     sidecar:
       exclude_from_status: true
+      ports: ''
+    slow-stop:
+      exclude_from_status: false
       ports: ''
     web:
       fqdn: 'http://web-referenceservice00000001.10.0.0.1.sslip.io'
@@ -228,6 +234,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -281,6 +289,7 @@
           - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
       api:
@@ -317,6 +326,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         ports:
           - '3000:3000'
           -
@@ -365,6 +376,7 @@
           - 'traefik.http.routers.http-0-referenceservice00000001-api-8a5d.rule=Host(`api-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/api`)'
           - traefik.http.routers.http-0-referenceservice00000001-api-8a5d.service=http-0-referenceservice00000001-api-8a5d
           - traefik.http.services.http-0-referenceservice00000001-api-8a5d.loadbalancer.server.port=3000
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -395,6 +407,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -420,6 +434,7 @@
           - 'traefik.http.routers.http-0-referenceservice00000001-my-app-4dcb.rule=Host(`my_app-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/`)'
           - traefik.http.routers.http-0-referenceservice00000001-my-app-4dcb.service=http-0-referenceservice00000001-my-app-4dcb
           - traefik.http.services.http-0-referenceservice00000001-my-app-4dcb.loadbalancer.server.port=80
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -450,6 +465,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -473,6 +490,7 @@
           - traefik.http.routers.http-0-referenceservice00000001-www-4eae.entryPoints=http
           - traefik.http.routers.http-0-referenceservice00000001-www-4eae.middlewares=gzip-no-media
           - 'traefik.http.routers.http-0-referenceservice00000001-www-4eae.rule=Host(`www-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/`)'
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -503,6 +521,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -533,6 +553,7 @@
           - 'traefik.http.routers.http-0-referenceservice00000001-blog-126a.rule=Host(`blog-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/blog`)'
           - traefik.http.routers.http-0-referenceservice00000001-blog-126a.service=http-0-referenceservice00000001-blog-126a
           - traefik.http.services.http-0-referenceservice00000001-blog-126a.loadbalancer.server.port=2368
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -563,6 +584,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -586,6 +609,7 @@
           - traefik.http.routers.http-0-referenceservice00000001-gateway-3e21.entryPoints=http
           - traefik.http.routers.http-0-referenceservice00000001-gateway-3e21.middlewares=gzip-no-media
           - 'traefik.http.routers.http-0-referenceservice00000001-gateway-3e21.rule=Host(`gateway-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/`)'
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -616,6 +640,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -640,6 +666,7 @@
           - traefik.http.routers.http-0-referenceservice00000001-gateway-ws-d203.entryPoints=http
           - 'traefik.http.routers.http-0-referenceservice00000001-gateway-ws-d203.middlewares=http-0-referenceservice00000001-gateway-ws-d203-stripprefix,gzip-no-media'
           - 'traefik.http.routers.http-0-referenceservice00000001-gateway-ws-d203.rule=Host(`gateway-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/ws`)'
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -672,6 +699,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: multi-endpoint-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -702,6 +731,7 @@
           - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.service=http-1-referenceservice00000001-multi-endpoint-e0ba
           - traefik.http.services.http-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
           - traefik.http.services.http-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -734,6 +764,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -750,6 +782,7 @@
           - 'coolify.service.subUuid=<uuid:worker>'
           - coolify.service.subType=application
           - coolify.service.subName=worker
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -780,6 +813,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -796,6 +831,7 @@
           - 'coolify.service.subUuid=<uuid:scheduler>'
           - coolify.service.subType=application
           - coolify.service.subName=scheduler
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -827,6 +863,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -854,6 +892,7 @@
           - 'coolify.service.subUuid=<uuid:db>'
           - coolify.service.subType=database
           - coolify.service.subName=db
+        stop_grace_period: 30s
         env_file:
           - .coolify.db.env
       cache:
@@ -878,6 +917,7 @@
           - 'coolify.service.subUuid=<uuid:cache>'
           - coolify.service.subType=database
           - coolify.service.subName=cache
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: cache-referenceservice00000001
@@ -899,6 +939,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.cache.env
       sidecar:
@@ -922,6 +964,7 @@
           - 'coolify.service.subUuid=<uuid:sidecar>'
           - coolify.service.subType=application
           - coolify.service.subName=sidecar
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: sidecar-referenceservice00000001
@@ -943,6 +986,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.sidecar.env
       empty-lists:
@@ -963,6 +1008,7 @@
           - 'coolify.service.subUuid=<uuid:empty-lists>'
           - coolify.service.subType=application
           - coolify.service.subName=empty-lists
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         environment:
@@ -986,8 +1032,102 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.empty-lists.env
+      slow-stop:
+        image: 'nginx:alpine'
+        stop_grace_period: 2m
+        container_name: slow-stop-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=slow-stop-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=slow-stop
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:slow-stop>'
+          - coolify.service.subType=application
+          - coolify.service.subName=slow-stop
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: slow-stop-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .coolify.slow-stop.env
+      extended:
+        extends:
+          service: slow-stop
+        container_name: extended-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=extended-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=extended
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:extended>'
+          - coolify.service.subType=application
+          - coolify.service.subName=extended
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: extended-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .coolify.extended.env
     volumes:
       db-data:
         driver_opts:
@@ -1038,6 +1178,9 @@
     empty-lists:
       exclude_from_status: false
       ports: ''
+    extended:
+      exclude_from_status: false
+      ports: ''
     gateway:
       fqdn: 'https://gateway.example.com'
       exclude_from_status: false
@@ -1062,6 +1205,9 @@
       ports: ''
     sidecar:
       exclude_from_status: true
+      ports: ''
+    slow-stop:
+      exclude_from_status: false
       ports: ''
     web:
       fqdn: 'https://web.example.com'
@@ -1248,6 +1394,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -1308,6 +1456,7 @@
           - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
       api:
@@ -1344,6 +1493,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         ports:
           - '3000:3000'
           -
@@ -1399,6 +1550,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-api-8a5d.tls=true
           - traefik.http.services.http-0-referenceservice00000001-api-8a5d.loadbalancer.server.port=3000
           - traefik.http.services.https-0-referenceservice00000001-api-8a5d.loadbalancer.server.port=3000
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1429,6 +1581,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1461,6 +1615,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-my-app-4dcb.tls=true
           - traefik.http.services.http-0-referenceservice00000001-my-app-4dcb.loadbalancer.server.port=80
           - traefik.http.services.https-0-referenceservice00000001-my-app-4dcb.loadbalancer.server.port=80
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1491,6 +1646,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1519,6 +1676,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-www-4eae.rule=Host(`www.example.com`) && PathPrefix(`/`)'
           - traefik.http.routers.https-0-referenceservice00000001-www-4eae.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-www-4eae.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1549,6 +1707,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1586,6 +1746,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-blog-126a.tls=true
           - traefik.http.services.http-0-referenceservice00000001-blog-126a.loadbalancer.server.port=2368
           - traefik.http.services.https-0-referenceservice00000001-blog-126a.loadbalancer.server.port=2368
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1616,6 +1777,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1644,6 +1807,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-gateway-3e21.rule=Host(`gateway.example.com`) && PathPrefix(`/`)'
           - traefik.http.routers.https-0-referenceservice00000001-gateway-3e21.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-gateway-3e21.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1674,6 +1838,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1703,6 +1869,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-gateway-ws-d203.rule=Host(`gateway.example.com`) && PathPrefix(`/ws`)'
           - traefik.http.routers.https-0-referenceservice00000001-gateway-ws-d203.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-gateway-ws-d203.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1735,6 +1902,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: multi-endpoint-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1779,6 +1948,7 @@
           - traefik.http.services.http-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
           - traefik.http.services.https-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
           - traefik.http.services.https-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1811,6 +1981,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1827,6 +1999,7 @@
           - 'coolify.service.subUuid=<uuid:worker>'
           - coolify.service.subType=application
           - coolify.service.subName=worker
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1857,6 +2030,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1873,6 +2048,7 @@
           - 'coolify.service.subUuid=<uuid:scheduler>'
           - coolify.service.subType=application
           - coolify.service.subName=scheduler
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -1904,6 +2080,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -1931,6 +2109,7 @@
           - 'coolify.service.subUuid=<uuid:db>'
           - coolify.service.subType=database
           - coolify.service.subName=db
+        stop_grace_period: 30s
         env_file:
           - .coolify.db.env
       cache:
@@ -1955,6 +2134,7 @@
           - 'coolify.service.subUuid=<uuid:cache>'
           - coolify.service.subType=database
           - coolify.service.subName=cache
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: cache-referenceservice00000001
@@ -1976,6 +2156,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.cache.env
       sidecar:
@@ -1999,6 +2181,7 @@
           - 'coolify.service.subUuid=<uuid:sidecar>'
           - coolify.service.subType=application
           - coolify.service.subName=sidecar
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: sidecar-referenceservice00000001
@@ -2020,6 +2203,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.sidecar.env
       empty-lists:
@@ -2040,6 +2225,7 @@
           - 'coolify.service.subUuid=<uuid:empty-lists>'
           - coolify.service.subType=application
           - coolify.service.subName=empty-lists
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         environment:
@@ -2063,8 +2249,102 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.empty-lists.env
+      slow-stop:
+        image: 'nginx:alpine'
+        stop_grace_period: 2m
+        container_name: slow-stop-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=slow-stop-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=slow-stop
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:slow-stop>'
+          - coolify.service.subType=application
+          - coolify.service.subName=slow-stop
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: slow-stop-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .coolify.slow-stop.env
+      extended:
+        extends:
+          service: slow-stop
+        container_name: extended-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=extended-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=extended
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:extended>'
+          - coolify.service.subType=application
+          - coolify.service.subName=extended
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: extended-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .coolify.extended.env
     volumes:
       db-data:
         driver_opts:
@@ -2116,6 +2396,10 @@
       fqdn: 'https://empty-lists-extra.example.com'
       exclude_from_status: false
       ports: ''
+    extended:
+      fqdn: 'https://extended-extra.example.com'
+      exclude_from_status: false
+      ports: ''
     gateway:
       fqdn: 'https://gateway.example.com'
       exclude_from_status: false
@@ -2142,6 +2426,10 @@
     sidecar:
       fqdn: 'https://sidecar-extra.example.com'
       exclude_from_status: true
+      ports: ''
+    slow-stop:
+      fqdn: 'https://slow-stop-extra.example.com'
+      exclude_from_status: false
       ports: ''
     web:
       fqdn: 'https://web.example.com'
@@ -2329,6 +2617,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -2389,6 +2679,7 @@
           - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
       api:
@@ -2425,6 +2716,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         ports:
           - '3000:3000'
           -
@@ -2480,6 +2773,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-api-8a5d.tls=true
           - traefik.http.services.http-0-referenceservice00000001-api-8a5d.loadbalancer.server.port=3000
           - traefik.http.services.https-0-referenceservice00000001-api-8a5d.loadbalancer.server.port=3000
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2510,6 +2804,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2542,6 +2838,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-my-app-4dcb.tls=true
           - traefik.http.services.http-0-referenceservice00000001-my-app-4dcb.loadbalancer.server.port=80
           - traefik.http.services.https-0-referenceservice00000001-my-app-4dcb.loadbalancer.server.port=80
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2572,6 +2869,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2600,6 +2899,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-www-4eae.rule=Host(`www.example.com`) && PathPrefix(`/`)'
           - traefik.http.routers.https-0-referenceservice00000001-www-4eae.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-www-4eae.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2630,6 +2930,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2667,6 +2969,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-blog-126a.tls=true
           - traefik.http.services.http-0-referenceservice00000001-blog-126a.loadbalancer.server.port=2368
           - traefik.http.services.https-0-referenceservice00000001-blog-126a.loadbalancer.server.port=2368
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2697,6 +3000,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2725,6 +3030,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-gateway-3e21.rule=Host(`gateway.example.com`) && PathPrefix(`/`)'
           - traefik.http.routers.https-0-referenceservice00000001-gateway-3e21.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-gateway-3e21.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2755,6 +3061,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2784,6 +3092,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-gateway-ws-d203.rule=Host(`gateway.example.com`) && PathPrefix(`/ws`)'
           - traefik.http.routers.https-0-referenceservice00000001-gateway-ws-d203.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-gateway-ws-d203.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2816,6 +3125,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: multi-endpoint-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2860,6 +3171,7 @@
           - traefik.http.services.http-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
           - traefik.http.services.https-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
           - traefik.http.services.https-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2894,6 +3206,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2926,6 +3240,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-worker-b618.tls=true
           - traefik.http.services.http-0-referenceservice00000001-worker-b618.loadbalancer.server.port=8080
           - traefik.http.services.https-0-referenceservice00000001-worker-b618.loadbalancer.server.port=8080
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -2958,6 +3273,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2990,6 +3307,7 @@
           - traefik.http.routers.https-0-referenceservice00000001-scheduler-499f.tls=true
           - traefik.http.services.http-0-referenceservice00000001-scheduler-499f.loadbalancer.server.port=8080
           - traefik.http.services.https-0-referenceservice00000001-scheduler-499f.loadbalancer.server.port=8080
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         env_file:
@@ -3021,6 +3339,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -3048,6 +3368,7 @@
           - 'coolify.service.subUuid=<uuid:db>'
           - coolify.service.subType=database
           - coolify.service.subName=db
+        stop_grace_period: 30s
         env_file:
           - .coolify.db.env
       cache:
@@ -3072,6 +3393,7 @@
           - 'coolify.service.subUuid=<uuid:cache>'
           - coolify.service.subType=database
           - coolify.service.subName=cache
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: cache-referenceservice00000001
@@ -3093,6 +3415,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.cache.env
       sidecar:
@@ -3127,6 +3451,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-sidecar-9523.rule=Host(`sidecar-extra.example.com`) && PathPrefix(`/`)'
           - traefik.http.routers.https-0-referenceservice00000001-sidecar-9523.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-sidecar-9523.tls=true
+        stop_grace_period: 30s
         environment:
           COOLIFY_RESOURCE_UUID: referenceservice00000001
           COOLIFY_CONTAINER_NAME: sidecar-referenceservice00000001
@@ -3150,6 +3475,8 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.sidecar.env
       empty-lists:
@@ -3182,6 +3509,7 @@
           - 'traefik.http.routers.https-0-referenceservice00000001-empty-lists-625d.rule=Host(`empty-lists-extra.example.com`) && PathPrefix(`/`)'
           - traefik.http.routers.https-0-referenceservice00000001-empty-lists-625d.tls.certresolver=letsencrypt
           - traefik.http.routers.https-0-referenceservice00000001-empty-lists-625d.tls=true
+        stop_grace_period: 30s
         networks:
           referenceservice00000001: null
         environment:
@@ -3207,8 +3535,130 @@
           SERVICE_NAME_CACHE: cache
           SERVICE_NAME_SIDECAR: sidecar
           SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
         env_file:
           - .coolify.empty-lists.env
+      slow-stop:
+        image: 'nginx:alpine'
+        stop_grace_period: 2m
+        container_name: slow-stop-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=slow-stop-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=slow-stop
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:slow-stop>'
+          - coolify.service.subType=application
+          - coolify.service.subName=slow-stop
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-slow-stop-429f.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-slow-stop-429f.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-0-referenceservice00000001-slow-stop-429f.rule=Host(`slow-stop-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-slow-stop-429f.entryPoints=https
+          - traefik.http.routers.https-0-referenceservice00000001-slow-stop-429f.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-0-referenceservice00000001-slow-stop-429f.rule=Host(`slow-stop-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-slow-stop-429f.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-0-referenceservice00000001-slow-stop-429f.tls=true
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: slow-stop-referenceservice00000001
+          COOLIFY_FQDN: slow-stop-extra.example.com
+          COOLIFY_URL: 'https://slow-stop-extra.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .coolify.slow-stop.env
+      extended:
+        extends:
+          service: slow-stop
+        container_name: extended-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=extended-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=extended
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:extended>'
+          - coolify.service.subType=application
+          - coolify.service.subName=extended
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-extended-d3e7.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-extended-d3e7.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-0-referenceservice00000001-extended-d3e7.rule=Host(`extended-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-extended-d3e7.entryPoints=https
+          - traefik.http.routers.https-0-referenceservice00000001-extended-d3e7.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-0-referenceservice00000001-extended-d3e7.rule=Host(`extended-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-extended-d3e7.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-0-referenceservice00000001-extended-d3e7.tls=true
+        networks:
+          referenceservice00000001: null
+        environment:
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: extended-referenceservice00000001
+          COOLIFY_FQDN: extended-extra.example.com
+          COOLIFY_URL: 'https://extended-extra.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+        env_file:
+          - .coolify.extended.env
     volumes:
       db-data:
         driver_opts:

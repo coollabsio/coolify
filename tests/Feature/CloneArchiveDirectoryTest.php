@@ -124,7 +124,7 @@ it('removes the random non-root clone directories when the copy fails', function
     expect($commands)->not->toContain('tar xzf');
 })->with('clone jobs');
 
-it('keeps the /data/coolify/clone directory for a root SSH user and removes it', function (Closure $makeJob, string $archive, bool $fail) {
+it('stages a root clone in /data/coolify/clone with mode 700 and removes it', function (Closure $makeJob, string $archive, bool $fail) {
     $source = ($this->makeServer)('root');
     $target = ($this->makeServer)('root');
     fakeCloneArchiveServers($this, failScp: $fail);
@@ -147,9 +147,11 @@ it('keeps the /data/coolify/clone directory for a root SSH user and removes it',
 
     expect($this->mktempDirectories)->toBe([])
         ->and($all)->not->toContain('/var/tmp')
-        ->and($directories)->toHaveCount(2);
+        ->and($directories)->toHaveCount(2)
+        ->and($all)->not->toContain('chmod 777')
+        ->and($all)->toContain("chmod 700 '/data/coolify/clone'");
     foreach ($directories as $directory) {
-        expect($all)->toContain('chmod 777 '.escapeshellarg($directory))
+        expect($all)->toContain('chmod 700 '.escapeshellarg($directory))
             ->and($all)->toContain('rm -rf '.escapeshellarg($directory));
     }
 })->with('clone jobs')->with(['success' => false, 'failure' => true]);

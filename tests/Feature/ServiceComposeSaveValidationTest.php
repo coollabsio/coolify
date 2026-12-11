@@ -149,7 +149,7 @@ test('the API does not update a service with a Compose file that Docker Compose 
     $this->withToken($token)->patchJson("/api/v1/services/{$this->service->uuid}", [
         'docker_compose_raw' => base64_encode("services:\n  app:\n    image: nginx:alpine\n    worker:\n      image: busybox:latest\n"),
     ])->assertUnprocessable()
-        ->assertJsonPath('errors.docker_compose_raw', fn (string $error) => str_contains($error, 'services.app.worker false schema'));
+        ->assertJsonPath('errors.docker_compose_raw.0', fn (string $error) => str_contains($error, 'services.app.worker false schema'));
 
     expect($this->composeChecks)->toHaveCount(1)
         ->and($this->service->fresh()->docker_compose_raw)->toBe($this->originalCompose);
@@ -206,7 +206,7 @@ test('the API does not create a service with a Compose file that Docker Compose 
         'server_uuid' => $this->server->uuid,
         'docker_compose_raw' => base64_encode($rejected),
     ])->assertUnprocessable()
-        ->assertJsonPath('errors.docker_compose_raw', fn (string $error) => str_contains($error, 'services.app.imag false schema'));
+        ->assertJsonPath('errors.docker_compose_raw.0', fn (string $error) => str_contains($error, 'services.app.imag false schema'));
 
     expect(Service::withTrashed()->count())->toBe(1)
         ->and(ServiceApplication::query()->count())->toBe($existing['applications'])

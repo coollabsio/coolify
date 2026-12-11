@@ -90,8 +90,8 @@ function domainConflictKey(string $domain): string
  */
 function applicationDomainEntries(Application $application): Collection
 {
-    $entries = collect(explode(',', (string) $application->fqdn))
-        ->filter(fn ($domain) => $domain !== '')
+    // Manually managed labels route their own hosts, not the stored domains.
+    $entries = collect($application->publicUrls())
         ->map(fn ($domain) => [
             'domain' => str($domain)->finish('/')->beforeLast('/')->toString(),
             'service_name' => null,
@@ -177,7 +177,7 @@ function checkDomainUsage(ServiceApplication|Application|null $resource = null, 
 
     // A member limited to some projects must still see conflicts with every resource of the team.
     [$apps, $serviceApps] = app(AccessResolver::class)->withoutVisibilityScope(function () use ($currentTeam) {
-        $appsQuery = Application::query();
+        $appsQuery = Application::query()->with('settings');
         $serviceAppsQuery = ServiceApplication::query()->with('service');
         if ($currentTeam) {
             $appsQuery->whereHas('environment.project', function ($query) use ($currentTeam) {
@@ -291,7 +291,7 @@ function checkIfDomainIsAlreadyUsedViaAPI(Collection|array $domains, ?string $te
 
     // A token or member limited to some projects must still see conflicts with every resource of the team.
     [$applications, $serviceApplications] = app(AccessResolver::class)->withoutVisibilityScope(fn () => [
-        Application::ownedByCurrentTeamAPI($teamId)->get(['fqdn', 'uuid', 'name', 'id', 'docker_compose_domains', 'build_pack', 'environment_id']),
+        Application::ownedByCurrentTeamAPI($teamId)->with('settings')->get(['fqdn', 'custom_labels', 'uuid', 'name', 'id', 'docker_compose_domains', 'build_pack', 'environment_id']),
         ServiceApplication::ownedByCurrentTeamAPI($teamId)->with('service:id,name,uuid,environment_id')->get(['fqdn', 'uuid', 'id', 'service_id']),
     ]);
 

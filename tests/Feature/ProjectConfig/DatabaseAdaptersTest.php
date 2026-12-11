@@ -99,6 +99,14 @@ it('keeps the default data volume when the file lists no storages', function () 
         ->and(app(AdapterRegistry::class)->for('postgresql')->read($db, $this->ctx))->not->toHaveKey('storages');
 });
 
+it('creates a SQLite database with the image of new SQLite databases when the file sets no image', function () {
+    $revision = dbApply(['db' => ['type' => 'sqlite', 'server' => 'prod-1']]);
+    $created = create_standalone_sqlite($this->fx['environment']->id, $this->fx['destination']);
+
+    expect($revision->status->value)->toBe('applied', (string) $revision->error)
+        ->and(app(AdapterRegistry::class)->for('sqlite')->find($this->fx['environment'], 'db')->image)->toBe($created->image);
+});
+
 it('classifies image changes', function (string $from, string $to, bool $destructive) {
     expect(app(AdapterRegistry::class)->for('postgresql')->destructiveFieldChange('image', $from, $to))->toBe($destructive);
 })->with([

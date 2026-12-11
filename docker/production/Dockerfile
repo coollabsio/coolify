@@ -3,14 +3,14 @@
 ARG BASE_IMAGE=docker.io/serversideup/php:8.4-fpm-nginx-alpine-v5.2.2@sha256:04c4f61d2d5d8d9f01f34cfbf137606bbdf8f082dcafc4d4162e62401ecad976
 ARG DISTRO=alpine-3.24
 # https://hub.docker.com/r/peakimages/cloudflared/tags
-ARG CLOUDFLARED_IMAGE=docker.io/peakimages/cloudflared:2026.11.2-v0.1.4@sha256:66a2432a4d4f848d5bb9d88bb214202ed268236ced98bfa757e7d52d1df8b7a2
+ARG CLOUDFLARED_IMAGE=docker.io/peakimages/cloudflared:2026.12.0-v0.2.0@sha256:96c500319b991cfd130f641657255b3d4febdd7cf8d01ce9090dd0d19e21a37a
 # https://www.postgresql.org/support/versioning/
 # Note: We are using version 18 of the postgres client (while still using postgres 15 for the postgres server) as version 15 has been removed from Alpine 3.23+ https://pkgs.alpinelinux.org/packages?name=postgresql*-client&branch=v3.23&repo=&arch=x86_64&origin=&flagged=&maintainer=
 ARG POSTGRES_VERSION=18
 # https://nginx.org/en/linux_packages.html
 ARG NGINX_VERSION=1.31.10-r1
 # https://hub.docker.com/r/peakimages/aube/tags?name=node26
-ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.0-node26-v0.1.0@sha256:77780eeb44d92b07585af01d089b678e2410b513014d0d136749d91dc7aa4e31
+ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.3-node26-v0.2.0@sha256:1ed46620b7ed93a3295df72bee3041226fe2a70cae00e218c0a2ebebd3c51377
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
 

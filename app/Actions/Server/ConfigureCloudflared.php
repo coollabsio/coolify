@@ -16,7 +16,7 @@ class ConfigureCloudflared
     /**
      * https://hub.docker.com/r/peakimages/cloudflared/tags
      */
-    public const IMAGE = 'peakimages/cloudflared:2026.11.2-v0.1.4';
+    public const IMAGE = 'peakimages/cloudflared:2026.12.0-v0.2.0';
 
     public function handle(Server $server, string $cloudflare_token, string $ssh_domain): Activity
     {

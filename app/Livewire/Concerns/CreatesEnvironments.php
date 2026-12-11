@@ -4,6 +4,7 @@ namespace App\Livewire\Concerns;
 
 use App\Models\Environment;
 use App\Support\ValidationPatterns;
+use Illuminate\Validation\Rule;
 
 /**
  * "New environment" modal of the project page and the project canvas.
@@ -18,14 +19,14 @@ trait CreatesEnvironments
     protected function rules(): array
     {
         return [
-            'name' => ValidationPatterns::nameRules(),
+            'name' => [...ValidationPatterns::nameRules(), Rule::unique('environments', 'name')->where('project_id', $this->project->id)],
             'description' => ValidationPatterns::descriptionRules(),
         ];
     }
 
     protected function messages(): array
     {
-        return ValidationPatterns::combinedMessages();
+        return [...ValidationPatterns::combinedMessages(), 'name.unique' => 'Environment with this name already exists.'];
     }
 
     public function submit()

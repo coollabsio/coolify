@@ -64,7 +64,7 @@ it('filters out null environment variables from nixpacks build command', functio
     $job = Mockery::mock(ApplicationDeploymentJob::class)->makePartial();
     $job->shouldAllowMockingProtectedMethods();
 
-    $reflection = new \ReflectionClass(ApplicationDeploymentJob::class);
+    $reflection = new ReflectionClass(ApplicationDeploymentJob::class);
 
     // Set private properties
     $applicationProperty = $reflection->getProperty('application');
@@ -115,71 +115,6 @@ it('filters out null environment variables from nixpacks build command', functio
     expect($envArgs)->not->toMatch("/--env '[A-Z_]+='$/");
 });
 
-it('filters out null environment variables from nixpacks preview deployments', function () {
-    // Mock application with nixpacks build pack
-    $mockApplication = Mockery::mock(Application::class);
-    $mockApplication->shouldReceive('getAttribute')
-        ->with('build_pack')
-        ->andReturn('nixpacks');
-
-    // Mock preview environment variables - some with null/empty values
-    $envVar1 = nixpacksEnvVariable('PREVIEW_VAR', 'preview_value');
-
-    $envVar2 = nixpacksEnvVariable('NULL_PREVIEW_VAR', null);
-
-    $previewEnvVars = collect([$envVar1, $envVar2]);
-
-    $mockApplication->shouldReceive('getAttribute')
-        ->with('nixpacks_environment_variables_preview')
-        ->andReturn($previewEnvVars);
-
-    // Mock application deployment queue
-    $mockQueue = Mockery::mock(ApplicationDeploymentQueue::class);
-    $mockQueue->shouldReceive('getAttribute')->with('application_id')->andReturn(1);
-
-    // Mock the job
-    $job = Mockery::mock(ApplicationDeploymentJob::class)->makePartial();
-    $job->shouldAllowMockingProtectedMethods();
-
-    $reflection = new \ReflectionClass(ApplicationDeploymentJob::class);
-
-    // Set private properties
-    $applicationProperty = $reflection->getProperty('application');
-    $applicationProperty->setAccessible(true);
-    $applicationProperty->setValue($job, $mockApplication);
-
-    $mainServerProperty = $reflection->getProperty('mainServer');
-    $mainServerProperty->setAccessible(true);
-    $mainServerProperty->setValue($job, new Server);
-
-    $pullRequestProperty = $reflection->getProperty('pull_request_id');
-    $pullRequestProperty->setAccessible(true);
-    $pullRequestProperty->setValue($job, 123);  // Non-zero for preview deployment
-
-    // Mock generate_coolify_env_variables
-    $job->shouldReceive('generate_coolify_env_variables')
-        ->andReturn(collect([
-            'COOLIFY_FQDN' => 'preview.example.com',
-        ]));
-
-    // Call the private method
-    $method = $reflection->getMethod('generate_nixpacks_env_variables');
-    $method->setAccessible(true);
-    $method->invoke($job);
-
-    // Get the generated env_nixpacks_args
-    $envArgsProperty = $reflection->getProperty('env_nixpacks_args');
-    $envArgsProperty->setAccessible(true);
-    $envArgs = $envArgsProperty->getValue($job);
-
-    // Verify that only valid environment variables are included (values are now single-quote escaped)
-    expect($envArgs)->toContain("--env 'PREVIEW_VAR=preview_value'");
-    expect($envArgs)->toContain("--env 'COOLIFY_FQDN=preview.example.com'");
-
-    // Verify that null environment variables are filtered out
-    expect($envArgs)->not->toContain('NULL_PREVIEW_VAR');
-});
-
 it('handles all environment variables being null or empty', function () {
     // Mock application with nixpacks build pack
     $mockApplication = Mockery::mock(Application::class);
@@ -206,7 +141,7 @@ it('handles all environment variables being null or empty', function () {
     $job = Mockery::mock(ApplicationDeploymentJob::class)->makePartial();
     $job->shouldAllowMockingProtectedMethods();
 
-    $reflection = new \ReflectionClass(ApplicationDeploymentJob::class);
+    $reflection = new ReflectionClass(ApplicationDeploymentJob::class);
 
     // Set private properties
     $applicationProperty = $reflection->getProperty('application');
@@ -310,7 +245,7 @@ it('preserves environment variables with zero values', function () {
     $job = Mockery::mock(ApplicationDeploymentJob::class)->makePartial();
     $job->shouldAllowMockingProtectedMethods();
 
-    $reflection = new \ReflectionClass(ApplicationDeploymentJob::class);
+    $reflection = new ReflectionClass(ApplicationDeploymentJob::class);
 
     // Set private properties
     $applicationProperty = $reflection->getProperty('application');

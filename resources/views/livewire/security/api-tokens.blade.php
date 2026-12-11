@@ -182,7 +182,7 @@
                                     </div>
                                     <div class="flex items-center justify-end gap-1">
                                         @if (auth()->id() === $token->tokenable_id)
-                                            <x-table.row-actions label="Token actions">
+                                            <x-table.row-actions label="Actions for {{ $token->name }}">
                                                 <x-table.row-action
                                                     x-on:click="editToken({{ \Illuminate\Support\Js::from(App\Livewire\Forms\ApiTokenForm::valuesOf($token)) }})">
                                                     Edit

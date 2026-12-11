@@ -43,12 +43,14 @@ beforeEach(function () {
     $this->acmeContents = json_encode(['letsencrypt' => ['Certificates' => $certificates]]);
 
     $this->uploadedContents = null;
+    $this->uploadedPath = null;
     // Every certificate except app1 and app2 is unused unless a test adds a route or a resource.
     $this->routingOutput = '{"traefik.http.routers.http-0-app1.rule":"Host(`app1.example.com`)"}';
     Process::fake(function ($process) {
         $command = remoteProcessScript($process);
         if (str_starts_with($command, 'timeout') && str_contains($command, ' scp ')
             && preg_match("~'(".preg_quote(sys_get_temp_dir(), '~')."/coolify-acme-[^']+)'~", $command, $matches)) {
+            $this->uploadedPath = $matches[1];
             $this->uploadedContents = file_get_contents($matches[1]);
 
             return Process::result();
@@ -85,7 +87,9 @@ it('uploads a large ACME file instead of passing it as a shell argument', functi
         && str_contains(remoteProcessScript($process), 'chmod 600')
         && str_contains(remoteProcessScript($process), 'mv --'));
     Process::assertDidntRun(fn ($process) => strlen($process->command) > 128 * 1024);
-    expect(glob(sys_get_temp_dir().'/coolify-acme-*'))->toBeEmpty();
+    // Other tests can write their own coolify-acme-* files at the same time, so check only the uploaded file.
+    expect($this->uploadedPath)->not->toBeNull()
+        ->and(file_exists($this->uploadedPath))->toBeFalse();
 });
 
 it('asks for a proxy restart after a certificate is deleted until the proxy is restarted', function () {

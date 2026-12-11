@@ -40,7 +40,10 @@ use App\Livewire\Destination\Index as DestinationIndex;
 use App\Livewire\Destination\Resources as DestinationResources;
 use App\Livewire\Destination\Show as DestinationShow;
 use App\Livewire\Dev\LivewireRequestFailurePreview;
+use App\Livewire\Fleet\Backups as FleetBackups;
 use App\Livewire\Fleet\Metrics as FleetMetrics;
+use App\Livewire\Fleet\Security as FleetSecurity;
+use App\Livewire\Fleet\Usage as FleetUsage;
 use App\Livewire\ForcePasswordReset;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Livewire\ImageScan\InstanceImageScanning;
@@ -222,13 +225,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('two-factor.required.switch-team');
 
     Route::get('/', Dashboard::class)->name('dashboard');
-    // Members limited to some projects see the resources they have access to.
-    Route::get('/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    // The tabs of the dashboard (App\Services\Dashboard\CheckProviders). Members limited to some projects see the
+    // resources they have access to.
+    Route::get('/dashboard/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    Route::get('/dashboard/backups', FleetBackups::class)->name('backups');
+    // The tabs were top-level pages before. Route::redirect() drops the query string, which holds the filters.
+    foreach (['security', 'vulnerabilities', 'backups'] as $dashboardTab) {
+        Route::get("/{$dashboardTab}", fn (Request $request) => redirect()->to(
+            '/dashboard/'.$dashboardTab.($request->getQueryString() ? '?'.$request->getQueryString() : ''),
+            301,
+        ));
+    }
     Route::middleware('access.team-wide')->group(function () {
         Route::get('/dashboard/canvas', DashboardCanvas::class)->name('dashboard.canvas');
         Route::get('/analytics', Analytics::class)->name('analytics');
         Route::get('/deployments', DeploymentsIndex::class)->name('deployments.index');
         Route::get('/metrics', FleetMetrics::class)->name('metrics');
+        Route::get('/dashboard/usage', FleetUsage::class)->name('usage');
+        // Admins and owners only; the page checks the role.
+        Route::get('/dashboard/security', FleetSecurity::class)->name('security');
         Route::get('/canvas', DeployCanvas::class)->name('deploy-canvas');
         Route::get('/canvas/tags', TagsCanvas::class)->name('tags.canvas');
     });
@@ -592,7 +607,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/destination/{destination_uuid}/danger', DestinationShow::class)->name('destination.danger');
         Route::get('/destination/{destination_uuid}/resources', DestinationResources::class)->name('destination.resources');
 
-        // Route::get('/security', fn () => view('security.index'))->name('security.index');
         Route::get('/security/private-key', SecurityPrivateKeyIndex::class)->name('security.private-key.index');
         // The key page was merged into the list; keep old bookmarks working.
         Route::get('/security/private-key/{private_key_uuid}', fn () => redirect()->route('security.private-key.index'))

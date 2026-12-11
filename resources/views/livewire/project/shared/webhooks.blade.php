@@ -82,7 +82,7 @@
                                             <div class="flex items-end gap-2">
                                                 <x-forms.input type="password" :id="$provider['secret']"
                                                     label="Webhook secret"
-                                                    helper="Must exactly match the secret configured in {{ $provider['name'] }}. New secrets need at least 16 characters. Leave empty to disable this webhook."
+                                                    helper="Must exactly match the secret configured in {{ $provider['name'] }}. New secrets need at least 16 characters. Secrets shorter than 32 characters are locked for a minute after 30 failed deliveries, also for valid deliveries. Leave empty to disable this webhook."
                                                     autocomplete="new-password" copyable />
                                                 <x-forms.button type="button"
                                                     wire:click="generateSecret('{{ $provider['key'] }}')"

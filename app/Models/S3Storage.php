@@ -8,12 +8,16 @@ use App\Helpers\SshRetryHandler;
 use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidS3BucketName;
 use App\Support\FtpsFilesystemAdapter;
-use App\Support\PinnedSftpConnectionProvider;
+use App\Support\SftpConnection;
+use App\Support\SftpConnectionFailed;
 use App\Support\SftpFilesystemAdapter;
+use App\Support\SftpHostKeyChanged;
 use App\Support\WebdavFilesystemAdapter;
 use App\Traits\Auditable;
 use App\Traits\HasSafeStringAttribute;
+use Aws\Handler\Guzzle\GuzzleHandler;
 use GuzzleHttp\Client;
+use GuzzleHttp\HandlerStack;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -28,7 +32,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemAdapter as FlysystemAdapter;
-use phpseclib3\Exception\UnableToConnectException;
 
 class S3Storage extends BaseModel
 {
@@ -64,6 +67,11 @@ class S3Storage extends BaseModel
      * Part of the error of AWS when an upload to an Object Lock bucket has no Content-MD5 or checksum header.
      */
     public const CHECKSUM_REQUIRED_ERROR = 'content-md5 or x-amz-checksum';
+
+    /**
+     * Part of the error of a provider that gets `CompleteMultipartUpload` again while it still completes the upload.
+     */
+    public const MULTIPART_COMPLETION_IN_PROGRESS_ERROR = 'multipart completion is already in progress';
 
     private const MINIO_CLIENT_STAT_TIMEOUT_SECONDS = 60;
 
@@ -137,6 +145,7 @@ class S3Storage extends BaseModel
     ];
 
     protected $casts = [
+        'unusable_email_sent' => 'boolean',
         'type' => BackupStorageType::class,
         'is_usable' => 'boolean',
         'use_path_style_endpoint' => 'boolean',
@@ -504,7 +513,7 @@ class S3Storage extends BaseModel
      */
     public function sftpHostKeyFingerprint(): ?string
     {
-        return $this->sftp_host_key ? PinnedSftpConnectionProvider::fingerprint($this->sftp_host_key) : null;
+        return $this->sftp_host_key ? SftpConnection::fingerprint($this->sftp_host_key) : null;
     }
 
     /**
@@ -670,16 +679,18 @@ class S3Storage extends BaseModel
      */
     private function sftpFilesystem(): FilesystemAdapter
     {
-        return $this->adapterFilesystem(new SftpFilesystemAdapter(PinnedSftpConnectionProvider::create(
-            host: trim((string) parse_url((string) $this->endpoint, PHP_URL_HOST), '[]'),
-            address: $this->pinnedHost(),
-            port: $this->endpointPort(),
-            username: (string) $this->key,
-            password: $this->sftpPrivateKey() ? null : (string) $this->secret,
-            privateKey: $this->sftpPrivateKey()?->private_key,
-            pinnedHostKey: $this->sftp_host_key,
-            timeout: self::CONNECTION_TIMEOUT_SECONDS,
-        ), $this->basePath()));
+        $privateKey = $this->sftpPrivateKey();
+
+        return $this->adapterFilesystem(new SftpFilesystemAdapter(app(SftpConnection::class, [
+            'host' => trim((string) parse_url((string) $this->endpoint, PHP_URL_HOST), '[]'),
+            'address' => $this->pinnedHost(),
+            'port' => $this->endpointPort(),
+            'username' => (string) $this->key,
+            'password' => $privateKey ? null : (string) $this->secret,
+            'privateKey' => $privateKey?->private_key,
+            'pinnedHostKey' => $this->sftp_host_key,
+            'timeout' => self::CONNECTION_TIMEOUT_SECONDS,
+        ]), $this->basePath()));
     }
 
     private function requireSftpHostKey(): string
@@ -747,9 +758,11 @@ class S3Storage extends BaseModel
             'region' => $this['region'],
             'key' => $this['key'],
             'secret' => $this['secret'],
+            'credentials' => $this->awsCredentials(),
             'bucket' => $this['bucket'],
             'endpoint' => $this['endpoint'],
             'use_path_style_endpoint' => $this->usesPathStyleEndpoint(),
+            'http_handler' => $this->httpHandler(),
             'http' => array_merge($this->httpClientOptions(), [
                 'connect_timeout' => self::CONNECTION_TIMEOUT_SECONDS,
                 'timeout' => self::REQUEST_TIMEOUT_SECONDS,
@@ -758,8 +771,9 @@ class S3Storage extends BaseModel
     }
 
     /**
-     * The Guzzle options of every request from Coolify to the endpoint: the DNS pin of SafeWebhookUrl, and the TLS
-     * certificate check, which a storage with a self-signed or private CA certificate can turn off.
+     * The Guzzle options of every request from Coolify to the endpoint: the DNS pin of SafeWebhookUrl, which throws
+     * before a client is built when the endpoint is not allowed, and the TLS certificate check, which a storage with
+     * a self-signed or private CA certificate can turn off. Use them with httpHandler(), which checks each request host.
      *
      * @return array<string, mixed>
      */
@@ -768,6 +782,27 @@ class S3Storage extends BaseModel
         return array_merge(SafeWebhookUrl::httpClientOptions((string) $this->endpoint, $this->trustedInternalHosts()), [
             'verify' => ! $this->skip_tls_verification,
         ]);
+    }
+
+    /**
+     * The access key of the storage. The AWS SDK must never use the default credentials of the Coolify host.
+     *
+     * @return array{key: string, secret: string}
+     */
+    public function awsCredentials(): array
+    {
+        return ['key' => (string) $this->key, 'secret' => (string) $this->secret];
+    }
+
+    /**
+     * The AWS SDK HTTP handler for the storage. It checks and pins the host of each request with SafeWebhookUrl.
+     */
+    public function httpHandler(): GuzzleHandler
+    {
+        $stack = HandlerStack::create();
+        $stack->push(SafeWebhookUrl::pinEachRequestMiddleware($this->trustedRequestHosts()), 'pin_request_host');
+
+        return new GuzzleHandler(new Client(['handler' => $stack]));
     }
 
     /**
@@ -1054,6 +1089,23 @@ class S3Storage extends BaseModel
      *
      * @return array<int, string>
      */
+    /**
+     * The host names that S3 requests may send to a private address. When the endpoint host is a trusted name,
+     * its virtual-hosted-style host `bucket.endpoint` is trusted too.
+     *
+     * @return array<int, string>
+     */
+    public function trustedRequestHosts(): array
+    {
+        $trustedHosts = $this->trustedInternalHosts();
+        $endpointHost = parse_url((string) $this->endpoint, PHP_URL_HOST);
+        if (is_string($endpointHost) && filled($this->bucket) && SafeWebhookUrl::isTrustedHostname($endpointHost, $trustedHosts)) {
+            $trustedHosts[] = strtolower($this->bucket.'.'.$endpointHost);
+        }
+
+        return $trustedHosts;
+    }
+
     public function trustedInternalHosts(): array
     {
         return $this->uuid === 'minio' && parse_url($this->endpoint, PHP_URL_HOST) === 'coolify-minio'
@@ -1065,10 +1117,14 @@ class S3Storage extends BaseModel
     {
         $rootCause = $exception;
         while ($rootCause->getPrevious() !== null) {
+            if ($rootCause instanceof SftpHostKeyChanged) {
+                // Flysystem wraps it in "Unable to list contents"; the host key message alone tells the admin what to do.
+                return $rootCause;
+            }
             $rootCause = $rootCause->getPrevious();
         }
-        if ($rootCause instanceof UnableToConnectException) {
-            // Flysystem shows only "Unable to connect to host". The network error (refused, timed out) is in phpseclib.
+        if ($rootCause instanceof SftpConnectionFailed) {
+            // The error of the ssh client: refused, timed out, permission denied.
             return new \RuntimeException('Could not connect to the '.$this->storageType()->label().' server: '.$rootCause->getMessage(), previous: $exception);
         }
 

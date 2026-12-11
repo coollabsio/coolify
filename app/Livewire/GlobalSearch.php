@@ -293,16 +293,11 @@ class GlobalSearch extends Component
 
         // Get all applications
         $applications = Application::ownedByCurrentTeam()
-            ->with(['environment.project', 'previews:id,application_id,pull_request_id'])
+            ->with(['environment.project', 'previews:id,application_id,pull_request_id', 'settings'])
             ->get()
             ->map(function ($app) {
-                // Collect all FQDNs from the application
-                $fqdns = collect([]);
-
                 // For regular applications
-                if ($app->fqdn) {
-                    $fqdns = collect(explode(',', $app->fqdn))->map(fn ($fqdn) => trim($fqdn));
-                }
+                $fqdns = collect($app->publicUrls());
 
                 // For docker compose based applications
                 if ($app->build_pack === 'dockercompose' && $app->docker_compose_domains) {
@@ -845,7 +840,7 @@ class GlobalSearch extends Component
                 'search_text' => 'team audit log activity history events',
             ] : null,
             [
-                'name' => 'Security',
+                'name' => 'Vulnerabilities',
                 'type' => 'navigation',
                 'description' => 'What each resource of your team needs, from its last image scan',
                 'link' => route('vulnerabilities'),

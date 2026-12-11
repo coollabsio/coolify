@@ -109,9 +109,10 @@ class GithubRunnerExecution extends BaseModel
                 return null;
             }
 
-            // A queued execution of the job is waiting for a runner that does not exist yet. That wait now
-            // belongs to the original job, so it moves there instead of being dropped by the attempt limit.
-            $movesQueuedExecution = $jobExecution?->status === GithubRunnerStatus::Queued;
+            // The runner served a job that Coolify already had demand for (queued, timed out, or failed).
+            // That demand moves to the original job instead of being dropped by the attempt limit, which
+            // only stops runners that jobs unknown to Coolify keep taking.
+            $servedKnownJob = $jobExecution !== null;
             $replacement = [
                 ...$execution->only(['github_app_id', 'trigger_workflow_job_id', 'workflow_job_html_url', 'workflow_name', 'job_name', 'repository_full_name', 'labels', 'is_pull_request', 'provision_attempts']),
                 'workflow_job_id' => $execution->trigger_workflow_job_id,
@@ -121,7 +122,7 @@ class GithubRunnerExecution extends BaseModel
             $jobExecution?->delete();
             $execution->update([...$running, 'trigger_workflow_job_id' => $jobId]);
 
-            if (! $movesQueuedExecution && $replacement['provision_attempts'] >= ProvisionGithubRunnerJob::MAX_ATTEMPTS) {
+            if (! $servedKnownJob && $replacement['provision_attempts'] >= ProvisionGithubRunnerJob::MAX_ATTEMPTS) {
                 Log::warning('GitHub runner taken by another job too often; no new runner is started.', [
                     'github_app_id' => $execution->github_app_id,
                     'workflow_job_id' => $replacement['trigger_workflow_job_id'],

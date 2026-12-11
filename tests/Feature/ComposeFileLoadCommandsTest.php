@@ -63,11 +63,15 @@ test('the Compose file loads through the server commands for root and non-root u
 
     // Servers read the command list from stdin with `bash -se`, like instant_remote_process() over SSH.
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')]);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $this->root.'/ssh'));
     $process->run();
+    $stagingMode = fileperms("/tmp/{$uuid}") & 0777;
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 
-    expect($commands->implode("\n"))->not->toContain("cd '/artifacts/")
+    // The folder belongs to root, so a non-root user cannot `cd` into it outside a sudo `sh -c` line.
+    expect($stagingMode)->toBe(0700)
+        ->and($commands->filter(fn (string $line) => str_starts_with($line, 'cd ')))->toBeEmpty()
+        ->and($commands->implode("\n"))->not->toContain("cd '/artifacts/")
         ->and($process->getErrorOutput())->not->toContain('syntax error')
         ->and($process->getExitCode())->toBe(0)
         ->and($process->getOutput())->toBe($this->compose);
@@ -109,7 +113,7 @@ function runComposeReadWithSymlinks(object $test, array $symlinks, string $baseD
     $commands = (new ReflectionMethod(Application::class, 'composeFileReadCommands'))->invoke($application->fresh(), $uuid);
 
     $process = new Process(['bash', '-se'], env: ['PATH' => $test->root.'/bin:'.getenv('PATH')]);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $test->root.'/ssh'));
     $process->run();
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 
@@ -184,7 +188,7 @@ test('the Compose file loads from inside a Git submodule', function (string $sub
     }
 
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')] + $gitEnv);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $this->root.'/ssh'));
     $process->run();
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 
@@ -249,7 +253,7 @@ test('included Compose files are read from the Git submodule that contains them'
     }
 
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')] + $gitEnv);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $this->root.'/ssh'));
     $process->run();
     $copied = @file_get_contents("/tmp/{$uuid}/flat/{$file}");
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
@@ -302,7 +306,7 @@ test('a symlinked Compose file inside a Git submodule is rejected', function () 
     $commands = (new ReflectionMethod(Application::class, 'composeFileReadCommands'))->invoke($application->fresh(), $uuid);
 
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')] + $gitEnv);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $this->root.'/ssh'));
     $process->run();
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 
@@ -371,7 +375,7 @@ test('the Compose file loads from a Git submodule with a deploy key', function (
     }
 
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')] + $gitEnv);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $this->root.'/ssh'));
     $process->run();
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 
@@ -453,7 +457,7 @@ test('a pinned commit loads the Compose file of that commit for every source typ
     }
 
     $process = new Process(['bash', '-se'], env: ['PATH' => $this->root.'/bin:'.getenv('PATH')]);
-    $process->setInput($commands->implode("\n")."\n");
+    $process->setInput(localServerScript($commands, $this->root.'/ssh'));
     $process->run();
     (new Process(['rm', '-rf', "/tmp/{$uuid}"]))->run();
 

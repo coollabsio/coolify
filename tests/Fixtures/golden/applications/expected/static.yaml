@@ -1,0 +1,357 @@
+operation: application.deploy
+calls:
+  - via: batch
+    host: golden-server
+    script: "docker network inspect 'coolify' -f '{{json .Containers}}' "
+  - via: batch
+    host: golden-server
+    script: "docker version --format '{{.Server.Version}}'"
+  - via: batch
+    host: golden-server
+    script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
+  - via: batch
+    host: golden-server
+    script: 'echo $HOME'
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /root/.docker/buildx'
+  - via: batch
+    host: golden-server
+    script: "test -f /root/.docker/config.json && echo 'OK' || echo 'NOK'"
+  - via: batch
+    host: golden-server
+    script: 'for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do if [ -f "$f" ]; then echo "$f"; break; fi; done'
+  - via: batch
+    host: golden-server
+    script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
+  - via: batch
+    host: golden-server
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001  --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /root/.ssh && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts > /dev/null && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.config>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.config > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -p 22 -o Port=22 -o LogLevel=ERROR\" git ls-remote -- '\\''https://github.com/coollabsio/coolify-examples'\\'' '\\''refs/heads/main'\\'''"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: 'docker images -q goldenstatic000000000001:0123456789abcdef0123456789abcdef01234567 2>/dev/null'
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'git clone --depth=1 --recurse-submodules --shallow-submodules -b '\\''main'\\'' -- '\\''https://github.com/coollabsio/coolify-examples'\\'' '\\''/artifacts/goldendeploy000000000001'\\'' && cd '\\''/artifacts/goldendeploy000000000001'\\'' && echo '\\''Fetching the commit.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR\" git fetch --depth=1 origin '\\''0123456789abcdef0123456789abcdef01234567'\\'' && git -c advice.detachedHead=false checkout '\\''0123456789abcdef0123456789abcdef01234567'\\'' >/dev/null 2>&1 && cd '\\''/artifacts/goldendeploy000000000001'\\'' && if [ -f .gitmodules ]; then sed -i \"s#[A-Za-z0-9._-]*@\\(.*\\):#https://\\1/#g\" '\\''/artifacts/goldendeploy000000000001'\\''/.gitmodules || true && echo '\\''Updating submodules.'\\'' && git submodule sync && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR\" git submodule update --init --recursive --depth=1; fi && cd '\\''/artifacts/goldendeploy000000000001'\\'' && if git lfs ls-files -n | grep -q .; then echo '\\''Downloading Git LFS objects.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR\" git lfs pull; fi'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001/static'"
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /data/coolify/applications/goldenstatic000000000001'
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cd /artifacts/goldendeploy000000000001 && git log -1 '\\''0123456789abcdef0123456789abcdef01234567'\\'' --pretty=%B'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001/static'"
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /data/coolify/applications/goldenstatic000000000001'
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/build-time.env>'\\'' | base64 -d | tee /artifacts/build-time.env > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'docker pull '\\''nginx:alpine'\\'''"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/goldendeploy000000000001/static/Dockerfile>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/Dockerfile > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/goldendeploy000000000001/static/nginx.conf>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/nginx.conf > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/build.sh>'\\'' | base64 -d | tee /artifacts/build.sh > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cat /artifacts/build.sh'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'bash /artifacts/build.sh'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/static/.env && echo '\\''<file /artifacts/goldendeploy000000000001/static/.env>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/.env > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: 'rm -f /data/coolify/applications/goldenstatic000000000001/.env'
+  - via: batch
+    host: golden-server
+    script: "echo '<file /data/coolify/applications/goldenstatic000000000001/.env>' | base64 -d | tee /data/coolify/applications/goldenstatic000000000001/.env > /dev/null"
+  - via: batch
+    host: golden-server
+    script: 'docker exec goldendeploy000000000001 rm -f /artifacts/goldendeploy000000000001/static/docker-compose.yaml'
+  - via: stdin
+    host: golden-server
+    command: 'docker exec -i goldendeploy000000000001 tee /artifacts/goldendeploy000000000001/static/docker-compose.yaml > /dev/null'
+    input: '<file /artifacts/goldendeploy000000000001/static/docker-compose.yaml>'
+  - via: batch
+    host: golden-server
+    script: |-
+      docker ps -a --filter 'label=coolify.applicationUuid=goldenstatic000000000001' --format '{{json .}}'
+      docker ps -a --filter 'label=coolify.applicationId' --filter 'label=com.docker.compose.project=goldenstatic000000000001' --format '{{json .}}'
+      docker ps -a --filter 'label=coolify.applicationId' --filter 'name=goldenstatic000000000001' --format '{{json .}}'
+  - via: batch
+    host: golden-server
+    script: 'touch /data/coolify/applications/goldenstatic000000000001/.env'
+  - via: batch
+    host: golden-server
+    script: "docker network connect --gw-priority -1 'coolify' coolify-proxy >/dev/null 2>&1 || docker network connect 'coolify' coolify-proxy >/dev/null 2>&1 || true"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'COOLIFY_URL='\\''https://static.example.com'\\'' COOLIFY_FQDN='\\''static.example.com'\\'' COOLIFY_BRANCH='\\''main'\\'' COOLIFY_RESOURCE_UUID='\\''goldenstatic000000000001'\\''  docker compose --project-name goldenstatic000000000001 --project-directory /artifacts/goldendeploy000000000001/static -f /artifacts/goldendeploy000000000001/static/docker-compose.yaml up --build -d'"
+  - via: batch
+    host: golden-server
+    script: |-
+      docker ps -a --filter 'label=coolify.applicationUuid=goldenstatic000000000001' --format '{{json .}}'
+      docker ps -a --filter 'label=coolify.applicationId' --filter 'label=com.docker.compose.project=goldenstatic000000000001' --format '{{json .}}'
+      docker ps -a --filter 'label=coolify.applicationId' --filter 'name=goldenstatic000000000001' --format '{{json .}}'
+  - via: batch
+    host: golden-server
+    script: |-
+      docker ps -a --filter 'label=coolify.applicationUuid=goldenstatic000000000001' --format '{{json .}}'
+      docker ps -a --filter 'label=coolify.applicationId' --filter 'label=com.docker.compose.project=goldenstatic000000000001' --format '{{json .}}'
+      docker ps -a --filter 'label=coolify.applicationId' --filter 'name=goldenstatic000000000001' --format '{{json .}}'
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /data/coolify/applications/goldenstatic000000000001'
+  - via: batch
+    host: golden-server
+    script: 'rm -f /data/coolify/applications/goldenstatic000000000001/docker-compose.yaml /data/coolify/applications/goldenstatic000000000001/README.md'
+  - via: stdin
+    host: golden-server
+    command: 'tee /data/coolify/applications/goldenstatic000000000001/docker-compose.yaml > /dev/null'
+    input: '<file /data/coolify/applications/goldenstatic000000000001/docker-compose.yaml>'
+  - via: batch
+    host: golden-server
+    script: "echo '<file /data/coolify/applications/goldenstatic000000000001/README.md>' | tee /data/coolify/applications/goldenstatic000000000001/README.md > /dev/null"
+  - via: batch
+    host: golden-server
+    script: "docker stop --time=30 'goldendeploy000000000001'"
+files:
+  'golden-server:/data/coolify/applications/goldenstatic000000000001/.env': |-
+    SOURCE_COMMIT="0123456789abcdef0123456789abcdef01234567"
+    COOLIFY_URL="https://static.example.com"
+    COOLIFY_FQDN="static.example.com"
+    COOLIFY_BRANCH="main"
+    COOLIFY_RESOURCE_UUID="goldenstatic000000000001"
+    COOLIFY_CONTAINER_NAME="goldenstatic000000000001-20260101T000000"
+    COOLIFY_APP_NAME="golden-static"
+    COOLIFY_PROJECT_NAME="Golden Project"
+    COOLIFY_ENVIRONMENT_NAME="production"
+    COOLIFY_SERVER_IP="10.0.0.1"
+    PORT=80
+    HOST=0.0.0.0
+  'golden-server:/data/coolify/applications/goldenstatic000000000001/README.md': |
+    Resource name: golden-static
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/applications/goldenstatic000000000001/docker-compose.yaml': |
+    services:
+        goldenstatic000000000001-20260101T000000:
+            image: 'goldenstatic000000000001:0123456789abcdef0123456789abcdef01234567'
+            container_name: goldenstatic000000000001-20260101T000000
+            restart: unless-stopped
+            expose:
+                - '80'
+            networks:
+                coolify:
+                    aliases:
+                        - goldenstatic000000000001-20260101T000000
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            env_file:
+                - .env
+            labels:
+                - traefik.enable=true
+                - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+                - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.routers.http-0-goldenstatic000000000001.entryPoints=http
+                - traefik.http.routers.http-0-goldenstatic000000000001.middlewares=redirect-to-https
+                - 'traefik.http.routers.http-0-goldenstatic000000000001.rule=Host(`static.example.com`) && PathPrefix(`/`)'
+                - traefik.http.routers.http-0-goldenstatic000000000001.service=http-0-goldenstatic000000000001
+                - traefik.http.routers.https-0-goldenstatic000000000001.entryPoints=https
+                - traefik.http.routers.https-0-goldenstatic000000000001.middlewares=gzip-no-media
+                - 'traefik.http.routers.https-0-goldenstatic000000000001.rule=Host(`static.example.com`) && PathPrefix(`/`)'
+                - traefik.http.routers.https-0-goldenstatic000000000001.service=https-0-goldenstatic000000000001
+                - traefik.http.routers.https-0-goldenstatic000000000001.tls.certresolver=letsencrypt
+                - traefik.http.routers.https-0-goldenstatic000000000001.tls=true
+                - traefik.http.services.http-0-goldenstatic000000000001.loadbalancer.server.port=80
+                - traefik.http.services.https-0-goldenstatic000000000001.loadbalancer.server.port=80
+                - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
+                - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
+                - 'caddy_0.handle_path=/*'
+                - caddy_0.header=-Server
+                - 'caddy_0.try_files={path} /index.html /index.php'
+                - 'caddy_0=https://static.example.com'
+                - caddy_ingress_network=coolify
+                - coolify.managed=true
+                - coolify.version=4.0.0-golden
+                - coolify.applicationUuid=goldenstatic000000000001
+                - coolify.type=application
+                - coolify.name=goldenstatic000000000001
+                - coolify.resourceName=golden-static
+                - coolify.projectName=golden-project
+                - coolify.serviceName=golden-static
+                - coolify.environmentName=production
+                - coolify.pullRequestId=0
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+  'helper:/artifacts/build-time.env': |-
+    COOLIFY_URL='https://static.example.com'
+    COOLIFY_FQDN='static.example.com'
+    COOLIFY_BRANCH='main'
+    COOLIFY_RESOURCE_UUID='goldenstatic000000000001'
+  'helper:/artifacts/build.sh': 'DOCKER_BUILDKIT=1 docker build  --network host -f /artifacts/goldendeploy000000000001/static/Dockerfile --progress plain -t goldenstatic000000000001:0123456789abcdef0123456789abcdef01234567 /artifacts/goldendeploy000000000001/static'
+  'helper:/artifacts/goldendeploy000000000001/static/.env': |-
+    SOURCE_COMMIT="0123456789abcdef0123456789abcdef01234567"
+    COOLIFY_URL="https://static.example.com"
+    COOLIFY_FQDN="static.example.com"
+    COOLIFY_BRANCH="main"
+    COOLIFY_RESOURCE_UUID="goldenstatic000000000001"
+    COOLIFY_CONTAINER_NAME="goldenstatic000000000001-20260101T000000"
+    COOLIFY_APP_NAME="golden-static"
+    COOLIFY_PROJECT_NAME="Golden Project"
+    COOLIFY_ENVIRONMENT_NAME="production"
+    COOLIFY_SERVER_IP="10.0.0.1"
+    PORT=80
+    HOST=0.0.0.0
+  'helper:/artifacts/goldendeploy000000000001/static/Dockerfile': |-
+    FROM nginx:alpine
+            WORKDIR /usr/share/nginx/html/
+            LABEL coolify.deploymentId=goldendeploy000000000001
+            COPY . .
+            RUN rm -f /usr/share/nginx/html/nginx.conf
+            RUN rm -f /usr/share/nginx/html/Dockerfile
+            RUN rm -f /usr/share/nginx/html/docker-compose.yaml
+            RUN rm -f /usr/share/nginx/html/.env
+            COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+    RUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf
+  'helper:/artifacts/goldendeploy000000000001/static/docker-compose.yaml': |
+    services:
+        goldenstatic000000000001-20260101T000000:
+            image: 'goldenstatic000000000001:0123456789abcdef0123456789abcdef01234567'
+            container_name: goldenstatic000000000001-20260101T000000
+            restart: unless-stopped
+            expose:
+                - '80'
+            networks:
+                coolify:
+                    aliases:
+                        - goldenstatic000000000001-20260101T000000
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            env_file:
+                - .env
+            labels:
+                - traefik.enable=true
+                - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+                - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.routers.http-0-goldenstatic000000000001.entryPoints=http
+                - traefik.http.routers.http-0-goldenstatic000000000001.middlewares=redirect-to-https
+                - 'traefik.http.routers.http-0-goldenstatic000000000001.rule=Host(`static.example.com`) && PathPrefix(`/`)'
+                - traefik.http.routers.http-0-goldenstatic000000000001.service=http-0-goldenstatic000000000001
+                - traefik.http.routers.https-0-goldenstatic000000000001.entryPoints=https
+                - traefik.http.routers.https-0-goldenstatic000000000001.middlewares=gzip-no-media
+                - 'traefik.http.routers.https-0-goldenstatic000000000001.rule=Host(`static.example.com`) && PathPrefix(`/`)'
+                - traefik.http.routers.https-0-goldenstatic000000000001.service=https-0-goldenstatic000000000001
+                - traefik.http.routers.https-0-goldenstatic000000000001.tls.certresolver=letsencrypt
+                - traefik.http.routers.https-0-goldenstatic000000000001.tls=true
+                - traefik.http.services.http-0-goldenstatic000000000001.loadbalancer.server.port=80
+                - traefik.http.services.https-0-goldenstatic000000000001.loadbalancer.server.port=80
+                - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
+                - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
+                - 'caddy_0.handle_path=/*'
+                - caddy_0.header=-Server
+                - 'caddy_0.try_files={path} /index.html /index.php'
+                - 'caddy_0=https://static.example.com'
+                - caddy_ingress_network=coolify
+                - coolify.managed=true
+                - coolify.version=4.0.0-golden
+                - coolify.applicationUuid=goldenstatic000000000001
+                - coolify.type=application
+                - coolify.name=goldenstatic000000000001
+                - coolify.resourceName=golden-static
+                - coolify.projectName=golden-project
+                - coolify.serviceName=golden-static
+                - coolify.environmentName=production
+                - coolify.pullRequestId=0
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+  'helper:/artifacts/goldendeploy000000000001/static/nginx.conf': |-
+    server {
+        absolute_redirect off;
+
+        location / {
+            root /usr/share/nginx/html;
+            index index.html index.htm;
+            try_files $uri $uri.html $uri/ =404;
+        }
+
+        # Handle 404 errors
+        error_page 404 /404.html;
+        location = /404.html {
+            root /usr/share/nginx/html;
+            internal;
+        }
+
+        # Handle server errors (50x)
+        error_page 500 502 503 504 /50x.html;
+        location = /50x.html {
+            root /usr/share/nginx/html;
+            internal;
+        }
+    }
+  'helper:/root/.ssh/coolify_git_goldendeploy000000000001.config': |
+    Host github.com ssh.github.com gitlab.com altssh.gitlab.com bitbucket.org altssh.bitbucket.org
+        StrictHostKeyChecking yes
+    Host *
+        StrictHostKeyChecking accept-new
+        UserKnownHostsFile /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts
+        HashKnownHosts no
+        Include ~/.ssh/config /etc/ssh/ssh_config
+  'helper:/root/.ssh/coolify_git_goldendeploy000000000001.known_hosts': |
+    github.com,ssh.github.com,[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    github.com,ssh.github.com,[ssh.github.com]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+    github.com,ssh.github.com,[ssh.github.com]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+    gitlab.com,[altssh.gitlab.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+    gitlab.com,[altssh.gitlab.com]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
+    gitlab.com,[altssh.gitlab.com]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9
+    bitbucket.org,[altssh.bitbucket.org]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+    bitbucket.org,[altssh.bitbucket.org]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+    bitbucket.org,[altssh.bitbucket.org]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+http: []
+error: null

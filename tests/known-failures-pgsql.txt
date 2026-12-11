@@ -1,0 +1,4 @@
+# Known failing tests of the PostgreSQL lane (.github/workflows/tests-pgsql.yaml, phpunit.pgsql.xml).
+# The test ratchet fails when a test fails that is not in this list, and when a listed test passes.
+# Remove a line when you fix its test. When this list has no plain lines, the lane can be a required check.
+# Regenerate with: scripts/test-ratchet --update --list tests/known-failures-pgsql.txt --junit <shard 1 junit.xml> --junit <shard 2 junit.xml> --junit <shard 3 junit.xml> (the artifacts of a CI run)

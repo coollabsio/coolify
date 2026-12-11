@@ -32,18 +32,6 @@ it('falls back to the container role from the local env file', function () {
     expect($result->successful())->toBeTrue();
 });
 
-it('keeps container roles out of the production image', function () {
-    expect(base_path('docker/production/etc/s6-overlay/scripts/container-role'))->not->toBeFile();
-
-    foreach (['horizon', 'scheduler-worker'] as $service) {
-        $runScript = file_get_contents(base_path("docker/production/etc/s6-overlay/s6-rc.d/{$service}/run"));
-
-        expect($runScript)
-            ->not->toContain('container-role')
-            ->not->toContain('COOLIFY_CONTAINER_ROLE');
-    }
-});
-
 function runContainerRoleHelper(string $roles, string $serviceRole, ?string $workingDirectory = null): ProcessResult
 {
     $script = base_path('docker/development/etc/s6-overlay/scripts/container-role');

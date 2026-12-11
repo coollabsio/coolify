@@ -29,7 +29,6 @@
         "laravel/ui": "^4.6.3",
         "lcobucci/jwt": "^5.7.0",
         "league/flysystem-aws-s3-v3": "^3.35.3",
-        "league/flysystem-sftp-v3": "^3.36.0",
         "livewire/livewire": "^3.8.12",
         "log1x/laravel-webfonts": "^2.0.1",
         "lorisleiva/laravel-actions": "^2.13.0",

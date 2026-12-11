@@ -39,7 +39,7 @@ beforeEach(function () {
         'team_id' => $this->team->id,
         'private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id,
     ]);
-    $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false]);
+    $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false, 'is_ssh_host_key_check_disabled' => true]);
     $this->destination = StandaloneDocker::query()->where('server_id', $this->server->id)->firstOrFail();
     $project = Project::factory()->create(['team_id' => $this->team->id]);
     $this->environment = Environment::factory()->create(['project_id' => $project->id]);

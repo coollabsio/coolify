@@ -10,7 +10,6 @@ import './traffic-table.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
-import { dismissSecurityCallout, securityCallout } from './security-callout.js';
 import { initializeStarredMenu, starredMenuCommands } from './starred-menu.js';
 import { vulnerabilitySearchItem } from './vulnerability-search.js';
 
@@ -44,8 +43,6 @@ window.parseModalSubmitAction = parseSubmitAction;
 window.vulnerabilitySearchItem = vulnerabilitySearchItem;
 
 // Used by the dashboard security callout (dashboard.blade.php).
-window.securityCallout = securityCallout;
-window.dismissSecurityCallout = dismissSecurityCallout;
 
 // Used by the log viewers to copy logs that a Livewire call still loads.
 window.copyTextToClipboard = copyTextToClipboard;

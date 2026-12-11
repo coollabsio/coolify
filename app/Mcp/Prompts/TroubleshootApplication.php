@@ -11,7 +11,7 @@ class TroubleshootApplication extends Prompt
 {
     protected string $name = 'troubleshoot_application';
 
-    protected string $description = 'DB-first guided workflow to diagnose an application. Live logs are optional and only when the container is running.';
+    protected string $description = 'DB-first guided workflow to diagnose an application. Live logs are optional and need a container on a reachable server.';
 
     public function handle(Request $request): Response
     {
@@ -32,10 +32,10 @@ Use Coolify MCP tools over HTTP only (no shell/DB). Do not invent UUIDs. Team sc
 6. `list_application_previews` uuid=`{$uuid}` if the issue may be PR-related.
 7. `list_storages` / `list_scheduled_tasks` if storage or cron is relevant.
 
-## Phase B — optional live host tools (only if status starts with running)
+## Phase B — optional live host tools (also for restarting or exited containers: their logs show why they crashed)
 8. `get_logs` resource=application uuid=`{$uuid}` lines=100–200.
    - If response has `ok: false`, use `reason` and `next_tools` — do **not** retry logs blindly.
-   - Common reasons: not_running, server_unreachable, no_server.
+   - Common reasons: no_container, server_unreachable, no_server.
 
 ## Phase C — lifecycle (only if user asked to fix and token has deploy ability)
 9. `control` or `deploy` as appropriate; then poll `get_deployment`.

@@ -244,6 +244,20 @@ class ApplicationAdapter implements ResourceAdapter
         ];
     }
 
+    /**
+     * The Compose file owns the volumes and file mounts of a Docker Compose application, like for a service.
+     *
+     * @return list<ChildRecords>
+     */
+    private function childrenFor(?string $buildPack): array
+    {
+        if ($buildPack !== 'dockercompose') {
+            return $this->children();
+        }
+
+        return array_values(array_filter($this->children(), fn (ChildRecords $child) => ! $child instanceof PersistentStorages && ! $child instanceof FileStorages));
+    }
+
     public function childTables(): array
     {
         $maps = [];
@@ -360,7 +374,7 @@ class ApplicationAdapter implements ResourceAdapter
             $result['domains'] = $domains;
         }
 
-        foreach ($this->children() as $child) {
+        foreach ($this->childrenFor($resource->build_pack) as $child) {
             $value = $child->read($resource);
             if ($value !== null) {
                 $result[$child->key()] = $value;
@@ -471,6 +485,12 @@ class ApplicationAdapter implements ResourceAdapter
         $errors = [...$errors, ...SecretManager::referenceErrors($base, $desired['secret_manager'] ?? null, $desired['env'] ?? null)];
         if (($desired['build']['pack'] ?? null) !== 'dockercompose') {
             $errors = [...$errors, ...EnvironmentVariables::containerErrors($base, $desired['env'] ?? null, null)];
+        } else {
+            foreach (['storages', 'files'] as $key) {
+                if (filled($desired[$key] ?? null)) {
+                    $errors[] = new ConfigError("{$base}.{$key}", 'Declare the volumes and file mounts of a Docker Compose application in its Compose file.');
+                }
+            }
         }
         $volumes = ($desired['build']['pack'] ?? null) === 'dockercompose' ? null : array_map('strval', array_keys((array) ($desired['storages'] ?? [])));
         $errors = [...$errors, ...StorageBackups::errors($base, $desired['storage_backups'] ?? null, $ctx->teamId, $volumes)];
@@ -546,7 +566,7 @@ class ApplicationAdapter implements ResourceAdapter
         if ($managesBackups) {
             (new StorageBackups)->prune($application, $desired['storage_backups']);
         }
-        foreach ($this->children() as $child) {
+        foreach ($this->childrenFor($desired['build']['pack'] ?? null) as $child) {
             if ($child instanceof StorageBackups && ! $managesBackups) {
                 continue;
             }

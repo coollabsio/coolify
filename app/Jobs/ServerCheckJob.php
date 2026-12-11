@@ -67,7 +67,12 @@ class ServerCheckJob implements ShouldBeEncrypted, ShouldQueue
                 if (is_null($this->containers)) {
                     return 'No containers found.';
                 }
-                GetContainersStatus::run($this->server, $this->containers, $containerReplicates);
+                try {
+                    GetContainersStatus::run($this->server, $this->containers, $containerReplicates);
+                } catch (\Throwable $e) {
+                    // Keep checking Sentinel, the log drain, and the proxy when a resource status fails.
+                    report($e);
+                }
 
                 if ($this->server->isSentinelEnabled()) {
                     CheckAndStartSentinelJob::dispatch($this->server);

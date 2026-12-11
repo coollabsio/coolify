@@ -24,6 +24,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -500,6 +501,86 @@ describe('automatic security updates', function () {
 
         $component->call('toggleAutomaticSecurityUpdates')->assertDispatched('error');
         expect($this->server->settings->fresh()->is_auto_security_updates_enabled)->toBeFalse();
+    });
+});
+
+describe('automatic updates log', function () {
+    beforeEach(function () {
+        $this->actingAs($this->admin);
+        session(['currentTeam' => $this->team]);
+        $this->server->settings->forceFill(['patch_check_result' => patchesTestResult(0), 'patch_checked_at' => now()])->saveQuietly();
+    });
+
+    it('loads the log of the server package manager for an admin', function () {
+        Process::fake(['*' => Process::result(output: "== Timers ==\napt-daily-upgrade.timer\n")]);
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertSet('automaticUpdatesLog', "== Timers ==\napt-daily-upgrade.timer");
+
+        Process::assertRan(fn ($process) => str_contains((string) $process->input, ConfigureAutomaticSecurityUpdates::logCommand('apt')));
+    });
+
+    it('shows a message when the server returns no log output', function () {
+        Process::fake(['*' => Process::result(output: '')]);
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertNotDispatched('error')
+            ->assertSet('automaticUpdatesLog', 'The server returned no log output.');
+    });
+
+    it('shows the SSH error and no log when the connection fails', function () {
+        Process::fake(['*' => Process::result(errorOutput: 'Permission denied (publickey).', exitCode: 255)]);
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error', 'Permission denied (publickey).')
+            ->assertSet('automaticUpdatesLog', null);
+    });
+
+    it('does not connect when the package manager is not supported', function () {
+        $this->server->settings->forceFill(['patch_check_result' => [...patchesTestResult(0), 'package_manager' => 'pacman']])->saveQuietly();
+        Process::fake();
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error')
+            ->assertSet('automaticUpdatesLog', null);
+
+        Process::assertNothingRan();
+    });
+
+    it('does not connect to a server that another instance manages', function () {
+        $component = Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid]);
+        $this->server->forceFill(['server_metadata' => ['transfer' => ['status' => 'transferred']]])->saveQuietly();
+        Process::fake();
+
+        $component->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error')
+            ->assertSet('automaticUpdatesLog', null);
+
+        Process::assertNothingRan();
+    });
+
+    it('does not load the log for a member of the server team after the session switches to a team the user owns', function () {
+        $user = User::factory()->create();
+        $this->team->members()->attach($user, ['role' => 'admin']);
+        $otherTeam = Team::factory()->create();
+        $user->teams()->attach($otherTeam, ['role' => 'owner']);
+        $this->actingAs($user);
+        $component = Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid]);
+
+        $user->teams()->updateExistingPivot($this->team->id, ['role' => 'member']);
+        $user->unsetRelation('teams');
+        session(['currentTeam' => $otherTeam]);
+        Process::fake();
+
+        $component->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error')
+            ->assertSet('automaticUpdatesLog', null);
+
+        Process::assertNothingRan();
     });
 });
 
