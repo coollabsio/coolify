@@ -159,12 +159,14 @@ services:
       - type: volume
         source: target-long-volume
         target: /cache/${MAP_EMPTY_FROM_DATABASE}
+      - target-empty-default:/empty/${TARGET_EMPTY_SUBDIR:-}
 
 volumes:
   web-data:
   target-stored:
   target-environment:
   target-long-volume:
+  target-empty-default:
   db-data:
     driver_opts:
       type: none

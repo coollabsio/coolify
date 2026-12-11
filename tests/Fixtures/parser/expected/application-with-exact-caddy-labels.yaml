@@ -13,6 +13,7 @@
   previews: {}
   volumes:
     - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
+    - 'referenceapplication0001_target-empty-default:/empty/'
     - 'referenceapplication0001_target-environment:/srv/default'
     - 'referenceapplication0001_target-long-volume:/cache/production-value'
     - 'referenceapplication0001_target-stored:/data/production-value'
@@ -879,6 +880,7 @@
             type: volume
             source: referenceapplication0001_target-long-volume
             target: /cache/production-value
+          - 'referenceapplication0001_target-empty-default:/empty/'
         container_name: target-variables-referenceapplication0001-20260102T030405
         restart: unless-stopped
         labels:
@@ -901,6 +903,7 @@
       target-stored: {}
       target-environment: {}
       target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -927,6 +930,8 @@
         name: referenceapplication0001_target-environment
       referenceapplication0001_target-long-volume:
         name: referenceapplication0001_target-long-volume
+      referenceapplication0001_target-empty-default:
+        name: referenceapplication0001_target-empty-default
     networks:
       internal: null
       default: null
@@ -954,6 +959,7 @@
   previews: {}
   volumes:
     - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
+    - 'referenceapplication0001_target-empty-default:/empty/'
     - 'referenceapplication0001_target-environment:/srv/default'
     - 'referenceapplication0001_target-long-volume:/cache/production-value'
     - 'referenceapplication0001_target-stored:/data/production-value'
@@ -1859,6 +1865,7 @@
             type: volume
             source: referenceapplication0001_target-long-volume
             target: /cache/production-value
+          - 'referenceapplication0001_target-empty-default:/empty/'
         container_name: target-variables-referenceapplication0001-20260102T030405
         restart: unless-stopped
         labels:
@@ -1881,6 +1888,7 @@
       target-stored: {}
       target-environment: {}
       target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -1907,6 +1915,8 @@
         name: referenceapplication0001_target-environment
       referenceapplication0001_target-long-volume:
         name: referenceapplication0001_target-long-volume
+      referenceapplication0001_target-empty-default:
+        name: referenceapplication0001_target-empty-default
     networks:
       internal: null
       default: null
@@ -1962,6 +1972,8 @@
     - 'referenceapplication0001_db-data-pr-7:/var/lib/postgresql/data'
     - 'referenceapplication0001_nfs-data-pr-7:/mnt/nfs'
     - 'referenceapplication0001_shared-external-pr-7:/shared'
+    - 'referenceapplication0001_target-empty-default:/empty/'
+    - 'referenceapplication0001_target-empty-default-pr-7:/empty/'
     - 'referenceapplication0001_target-environment:/srv/default'
     - 'referenceapplication0001_target-environment-pr-7:/srv/default'
     - 'referenceapplication0001_target-long-volume:/cache/production-value'
@@ -2899,6 +2911,7 @@
             type: volume
             source: referenceapplication0001_target-long-volume-pr-7
             target: /cache/preview-value
+          - 'referenceapplication0001_target-empty-default-pr-7:/empty/'
         container_name: target-variables-referenceapplication0001-pr-7
         restart: unless-stopped
         labels:
@@ -2923,6 +2936,7 @@
       target-stored: {}
       target-environment: {}
       target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -2942,6 +2956,8 @@
         name: referenceapplication0001_target-environment-pr-7
       referenceapplication0001_target-long-volume-pr-7:
         name: referenceapplication0001_target-long-volume-pr-7
+      referenceapplication0001_target-empty-default-pr-7:
+        name: referenceapplication0001_target-empty-default-pr-7
     networks:
       internal: null
       default: null
@@ -3001,6 +3017,9 @@
     - 'referenceapplication0001_nfs-data-pr-8:/mnt/nfs'
     - 'referenceapplication0001_shared-external-pr-7:/shared'
     - 'referenceapplication0001_shared-external-pr-8:/shared'
+    - 'referenceapplication0001_target-empty-default:/empty/'
+    - 'referenceapplication0001_target-empty-default-pr-7:/empty/'
+    - 'referenceapplication0001_target-empty-default-pr-8:/empty/'
     - 'referenceapplication0001_target-environment:/srv/default'
     - 'referenceapplication0001_target-environment-pr-7:/srv/default'
     - 'referenceapplication0001_target-environment-pr-8:/srv/default'
@@ -3720,6 +3739,7 @@
             type: volume
             source: referenceapplication0001_target-long-volume-pr-8
             target: /cache/preview-value
+          - 'referenceapplication0001_target-empty-default-pr-8:/empty/'
         container_name: target-variables-referenceapplication0001-pr-8
         restart: unless-stopped
         labels:
@@ -3744,6 +3764,7 @@
       target-stored: {}
       target-environment: {}
       target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -3763,6 +3784,8 @@
         name: referenceapplication0001_target-environment-pr-8
       referenceapplication0001_target-long-volume-pr-8:
         name: referenceapplication0001_target-long-volume-pr-8
+      referenceapplication0001_target-empty-default-pr-8:
+        name: referenceapplication0001_target-empty-default-pr-8
     networks:
       internal: null
       default: null
