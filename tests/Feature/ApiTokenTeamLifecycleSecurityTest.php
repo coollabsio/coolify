@@ -193,7 +193,7 @@ test('member cannot create write token through livewire token form', function ()
 
     Livewire::test(ApiTokens::class)
         ->set('form.description', 'member-write-token')
-        ->set('form.expiresInDays', 30)
+        ->set('form.expiresInDays', '30')
         ->set('form.permissions', ['write'])
         ->call('addNewToken');
 

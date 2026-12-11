@@ -20,6 +20,7 @@ use App\Http\Controllers\ImageScanSbomController;
 use App\Http\Controllers\OauthController;
 use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
+use App\Http\Controllers\StarredMenuItemsController;
 use App\Http\Controllers\TeamAvatarController;
 use App\Http\Controllers\UploadController;
 use App\Http\Middleware\CheckForcePasswordReset;
@@ -34,11 +35,15 @@ use App\Livewire\Boarding\Index as BoardingIndex;
 use App\Livewire\Dashboard;
 use App\Livewire\Dashboard\Canvas as DashboardCanvas;
 use App\Livewire\DeployCanvas;
+use App\Livewire\Deployments\Index as DeploymentsIndex;
 use App\Livewire\Destination\Index as DestinationIndex;
 use App\Livewire\Destination\Resources as DestinationResources;
 use App\Livewire\Destination\Show as DestinationShow;
 use App\Livewire\Dev\LivewireRequestFailurePreview;
+use App\Livewire\Fleet\Backups as FleetBackups;
 use App\Livewire\Fleet\Metrics as FleetMetrics;
+use App\Livewire\Fleet\Security as FleetSecurity;
+use App\Livewire\Fleet\Usage as FleetUsage;
 use App\Livewire\ForcePasswordReset;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Livewire\ImageScan\InstanceImageScanning;
@@ -46,6 +51,7 @@ use App\Livewire\ImageScan\ServerImageScanning;
 use App\Livewire\ImageScan\TeamImageScanning;
 use App\Livewire\Notifications\Discord as NotificationDiscord;
 use App\Livewire\Notifications\Email as NotificationEmail;
+use App\Livewire\Notifications\Ntfy as NotificationNtfy;
 use App\Livewire\Notifications\Pushover as NotificationPushover;
 use App\Livewire\Notifications\Slack as NotificationSlack;
 use App\Livewire\Notifications\Telegram as NotificationTelegram;
@@ -62,6 +68,7 @@ use App\Livewire\Project\Database\Backup\Index as DatabaseBackupIndex;
 use App\Livewire\Project\Database\Configuration as DatabaseConfiguration;
 use App\Livewire\Project\Edit as ProjectEdit;
 use App\Livewire\Project\EnvironmentCanvas;
+use App\Livewire\Project\EnvironmentConfiguration;
 use App\Livewire\Project\EnvironmentEdit;
 use App\Livewire\Project\Index as ProjectIndex;
 use App\Livewire\Project\ProjectCanvas;
@@ -218,12 +225,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('two-factor.required.switch-team');
 
     Route::get('/', Dashboard::class)->name('dashboard');
-    // Members limited to some projects see the resources they have access to.
-    Route::get('/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    // The tabs of the dashboard (App\Services\Dashboard\CheckProviders). Members limited to some projects see the
+    // resources they have access to.
+    Route::get('/dashboard/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    Route::get('/dashboard/backups', FleetBackups::class)->name('backups');
+    // The tabs were top-level pages before. Route::redirect() drops the query string, which holds the filters.
+    foreach (['security', 'vulnerabilities', 'backups'] as $dashboardTab) {
+        Route::get("/{$dashboardTab}", fn (Request $request) => redirect()->to(
+            '/dashboard/'.$dashboardTab.($request->getQueryString() ? '?'.$request->getQueryString() : ''),
+            301,
+        ));
+    }
     Route::middleware('access.team-wide')->group(function () {
         Route::get('/dashboard/canvas', DashboardCanvas::class)->name('dashboard.canvas');
         Route::get('/analytics', Analytics::class)->name('analytics');
+        Route::get('/deployments', DeploymentsIndex::class)->name('deployments.index');
         Route::get('/metrics', FleetMetrics::class)->name('metrics');
+        Route::get('/dashboard/usage', FleetUsage::class)->name('usage');
+        // Admins and owners only; the page checks the role.
+        Route::get('/dashboard/security', FleetSecurity::class)->name('security');
         Route::get('/canvas', DeployCanvas::class)->name('deploy-canvas');
         Route::get('/canvas/tags', TagsCanvas::class)->name('tags.canvas');
     });
@@ -279,6 +299,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/databases/mongodb', [DatabasesController::class, 'create_database_mongodb'])->middleware(['api.ability:write']);
         Route::post('/databases/redis', [DatabasesController::class, 'create_database_redis'])->middleware(['api.ability:write']);
         Route::post('/databases/clickhouse', [DatabasesController::class, 'create_database_clickhouse'])->middleware(['api.ability:write']);
+        Route::post('/databases/influxdb', [DatabasesController::class, 'create_database_influxdb'])->middleware(['api.ability:write']);
         Route::post('/databases/dragonfly', [DatabasesController::class, 'create_database_dragonfly'])->middleware(['api.ability:write']);
         Route::post('/databases/keydb', [DatabasesController::class, 'create_database_keydb'])->middleware(['api.ability:write']);
         Route::post('/deploy', [DeployController::class, 'deploy'])->middleware(['api.ability:deploy']);
@@ -306,6 +327,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/profile', ProfileIndex::class)->name('profile');
     Route::get('/profile/avatar', ProfileAvatarController::class)->name('profile.avatar');
     Route::get('/profile/appearance', ProfileAppearance::class)->name('profile.appearance');
+    Route::put('/profile/starred-menu-items', StarredMenuItemsController::class)->name('profile.starred-menu-items');
     Route::get('/profile/passkeys/confirm', fn () => redirect()->route('profile')->with('status', 'passkey-add'))
         ->middleware('password.confirm')
         ->name('profile.passkeys.confirm');
@@ -321,6 +343,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/slack', NotificationSlack::class)->name('notifications.slack');
         Route::get('/pushover', NotificationPushover::class)->name('notifications.pushover');
         Route::get('/webhook', NotificationWebhook::class)->name('notifications.webhook');
+        Route::get('/ntfy', NotificationNtfy::class)->name('notifications.ntfy');
     });
 
     Route::prefix('storages')->middleware('access.team-wide')->group(function () {
@@ -422,6 +445,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/clone', ProjectCloneMe::class)->name('project.clone-me')->middleware('can.create.resources');
         Route::get('/new', ResourceCreate::class)->name('project.resource.create')->middleware('can.create.resources');
         Route::get('/edit', EnvironmentEdit::class)->name('project.environment.edit')->middleware('can.update.resource');
+        Route::get('/configuration', EnvironmentConfiguration::class)->name('project.environment.configuration');
         Route::get('/canvas', EnvironmentCanvas::class)->name('project.environment.canvas');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}')->group(function () {
@@ -440,7 +464,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/backups/{backup_uuid}/executions', ApplicationBackupShow::class)->name('project.application.backup.executions');
         Route::get('/backups/{backup_uuid}/danger', ApplicationBackupShow::class)->name('project.application.backup.danger');
         Route::get('/source', ApplicationConfiguration::class)->name('project.application.source');
-        Route::get('/servers', ApplicationConfiguration::class)->name('project.application.servers');
+        Route::get('/scaling', ApplicationConfiguration::class)->name('project.application.scaling');
+        Route::redirect('/servers', '/project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}/scaling');
         Route::get('/scheduled-tasks', ApplicationConfiguration::class)->name('project.application.scheduled-tasks.show');
         Route::get('/webhooks', ApplicationConfiguration::class)->name('project.application.webhooks');
         Route::get('/preview-deployments', ApplicationConfiguration::class)->name('project.application.preview-deployments');
@@ -515,6 +540,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/resource-operations', ServiceConfiguration::class)->name('project.service.resource-operations');
         Route::get('/tags', ServiceConfiguration::class)->name('project.service.tags');
         Route::get('/danger', ServiceConfiguration::class)->name('project.service.danger');
+        Route::get('/template', ServiceConfiguration::class)->name('project.service.template');
         Route::get('/terminal', ExecuteContainerCommand::class)->name('project.service.command')->middleware('can.access.terminal');
         Route::get('/files', FileBrowser::class)->name('project.service.files')->middleware('can.access.terminal');
         Route::get('/{stack_service_uuid}/backups', ServiceDatabaseBackups::class)->name('project.service.database.backups');
@@ -581,7 +607,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/destination/{destination_uuid}/danger', DestinationShow::class)->name('destination.danger');
         Route::get('/destination/{destination_uuid}/resources', DestinationResources::class)->name('destination.resources');
 
-        // Route::get('/security', fn () => view('security.index'))->name('security.index');
         Route::get('/security/private-key', SecurityPrivateKeyIndex::class)->name('security.private-key.index');
         // The key page was merged into the list; keep old bookmarks working.
         Route::get('/security/private-key/{private_key_uuid}', fn () => redirect()->route('security.private-key.index'))
@@ -630,6 +655,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
+    Route::post('/upload/static-archive', [UploadController::class, 'uploadStaticArchive'])->name('upload.static-archive');
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');

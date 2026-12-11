@@ -39,6 +39,8 @@ class ConfigureAutomaticSecurityUpdates
 
     public const APT_TIMER_DROP_IN_DIRECTORY = '/etc/systemd/system/apt-daily-upgrade.timer.d';
 
+    public const APT_LOG_FILE = '/var/log/unattended-upgrades/unattended-upgrades.log';
+
     public const APT_SERVICE_DROP_IN_DIRECTORY = '/etc/systemd/system/apt-daily-upgrade.service.d';
 
     public const DNF_CONFIG_FILE = '/etc/dnf/automatic.conf';
@@ -55,6 +57,22 @@ class ConfigureAutomaticSecurityUpdates
         }
 
         instant_remote_process(self::commands($packageManager, $enabled, $time), $server);
+    }
+
+    /**
+     * Prints the timers (last and next run), the journal of the update service, and for apt the unattended-upgrades log.
+     */
+    public static function logCommand(string $packageManager): string
+    {
+        return match ($packageManager) {
+            'apt' => "sh -c 'echo \"== Timers ==\"; systemctl list-timers --all --no-pager apt-daily.timer apt-daily-upgrade.timer 2>&1; "
+                .'echo; echo "== apt-daily-upgrade.service (last 50 lines) =="; journalctl -u apt-daily-upgrade.service -n 50 --no-pager -o short-iso 2>&1; '
+                .'echo; echo "== '.self::APT_LOG_FILE.' (last 150 lines) =="; tail -n 150 '.self::APT_LOG_FILE." 2>&1; exit 0'",
+            'dnf' => "sh -c '".self::dnfTimerSelection()
+                .'s=${t%.timer}.service; echo "== Timer =="; systemctl list-timers --all --no-pager $t 2>&1; '
+                .'echo; echo "== $s (last 200 lines) =="; journalctl -u $s -n 200 --no-pager -o short-iso 2>&1; exit 0\'',
+            default => throw new RuntimeException("Automatic security updates are not supported for the package manager {$packageManager}."),
+        };
     }
 
     /**

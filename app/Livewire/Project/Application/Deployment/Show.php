@@ -9,6 +9,7 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\EnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Services\ImageScan\SecurityCard;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Traits\AuditsApplicationSettings;
 use Illuminate\Support\Collection;
@@ -328,7 +329,9 @@ class Show extends Component
      */
     public function downloadAllLogs(): string
     {
-        $this->authorize('update', $this->application);
+        if (! $this->canDownloadAllLogs()) {
+            abort(403);
+        }
 
         $logs = decode_remote_command_output($this->application_deployment_queue, includeAll: true)
             ->map(fn (array $line): string => $line['timestamp'].' '.($line['hidden'] ? '[DEBUG] ' : '').$this->exportLineText($line))
@@ -355,6 +358,15 @@ class Show extends Component
             includePreview: (int) $this->application_deployment_queue->pull_request_id !== 0,
             resolveRemoteSecrets: $resolveRemoteSecrets,
         );
+    }
+
+    /**
+     * Debug lines can contain secrets, so only users who can edit the application may download them.
+     * The coolify.json read-only lock does not hide them.
+     */
+    public function canDownloadAllLogs(): bool
+    {
+        return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->application);
     }
 
     public function render()

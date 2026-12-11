@@ -20,6 +20,9 @@ class SentinelMetricsClient
     /** @var array<string, ?string> url => response from prefetchConcurrently(); null when it failed */
     private array $prefetched = [];
 
+    /** @var array<string, string> range => history start, fixed at first use so a prefetch and its later reads build the same URLs */
+    private array $historyFrom = [];
+
     public function __construct(protected Server $server) {}
 
     /**
@@ -31,13 +34,46 @@ class SentinelMetricsClient
      */
     public static function prefetchConcurrently(iterable $clients, string $range): void
     {
+        self::prefetch($clients, fn (self $client): array => $client->pageUrls($range));
+    }
+
+    /**
+     * Like prefetchConcurrently(), for the Usage tab of the dashboard: the summary, and the CPU and memory history of
+     * the last hour that hostUsage() reads.
+     *
+     * @param  iterable<int|string, self>  $clients
+     */
+    public static function prefetchUsage(iterable $clients): void
+    {
+        self::prefetch($clients, fn (self $client): array => [
+            $client->url('/summary'),
+            $client->historyUrl('cpu', '1h'),
+            $client->historyUrl('memory', '1h'),
+        ]);
+    }
+
+    /**
+     * @param  iterable<int|string, self>  $clients
+     * @param  \Closure(self): array<int, string>  $urlsOf
+     */
+    private static function prefetch(iterable $clients, \Closure $urlsOf): void
+    {
         $started = [];
         foreach ($clients as $client) {
             // A subclass is a test fake with canned data; it must not reach real SSH.
             if ($client::class !== self::class) {
                 continue;
             }
-            $urls = array_values(array_filter($client->pageUrls($range), fn (string $url) => ! Cache::has($client->cacheKey($url))));
+            $urls = [];
+            foreach ($urlsOf($client) as $url) {
+                // Keep a cached response on the client: the cache entry can expire while the batch waits for other servers.
+                $cached = Cache::get($client->cacheKey($url));
+                if (is_string($cached)) {
+                    $client->prefetched[$url] = $cached;
+                } else {
+                    $urls[] = $url;
+                }
+            }
             if ($urls === []) {
                 continue;
             }
@@ -149,6 +185,7 @@ class SentinelMetricsClient
         $now = now()->startOfMinute();
 
         $from = match ($range) {
+            '1h' => $now->subHour(),
             '7d' => $now->subDays(7),
             '30d' => $now->subDays(30),
             default => $now->subDay(),
@@ -161,21 +198,11 @@ class SentinelMetricsClient
     public static function bucketMs(string $range): int
     {
         return match ($range) {
+            '1h' => 60_000,
             '7d' => 30 * 60_000,
             '30d' => 2 * 60 * 60_000,
             default => 5 * 60_000,
         };
-    }
-
-    /**
-     * Sentinel averages rows into `bucket_ms` windows. Older Sentinels ignore the param
-     * and return raw rows, which seriesRows() buckets the same way.
-     *
-     * @return array{from: string, bucket_ms: int}
-     */
-    private static function historyQuery(string $range): array
-    {
-        return ['from' => self::rangeFrom($range), 'bucket_ms' => self::bucketMs($range)];
     }
 
     /**
@@ -193,7 +220,18 @@ class SentinelMetricsClient
             return null;
         }
 
-        $disk = $this->rootMount($json['disk'] ?? []);
+        return self::parseSummary($json);
+    }
+
+    /**
+     * Maps the body of Sentinel `GET /api/summary`, read over SSH or sent in the `summary` key of a push.
+     *
+     * @param  array<string, mixed>  $json
+     * @return array{online: true, cpu: ?float, memUsed: ?int, memTotal: ?int, diskUsed: ?int, diskTotal: ?int, diskPercent: ?float, load1: ?float, load15: ?float, netRx: ?float, netTx: ?float}
+     */
+    public static function parseSummary(array $json): array
+    {
+        $disk = self::rootMount($json['disk'] ?? []);
 
         return [
             'online' => true,
@@ -204,8 +242,62 @@ class SentinelMetricsClient
             'diskTotal' => $disk['total'],
             'diskPercent' => $disk['percent'],
             'load1' => isset($json['load']['load1']) ? (float) $json['load']['load1'] : null,
+            'load15' => isset($json['load']['load15']) ? (float) $json['load']['load15'] : null,
             'netRx' => isset($json['network']['rxBytesPerSec']) ? (float) $json['network']['rxBytesPerSec'] : null,
             'netTx' => isset($json['network']['txBytesPerSec']) ? (float) $json['network']['txBytesPerSec'] : null,
+        ];
+    }
+
+    /**
+     * Maps the `host_usage` key of a push or pull report: the CPU and memory usage of the host over the last hour.
+     * A malformed or missing value becomes null, so a report never fails on it.
+     *
+     * @return array{windowSeconds: ?int, cpuCount: ?int, cpuAvg: ?float, cpuMax: ?float, memAvg: ?float, memMax: ?float}
+     */
+    public static function parseHostUsage(mixed $json): array
+    {
+        $number = fn (mixed $value): ?float => is_numeric($value) ? (float) $value : null;
+        // Sentinel sends null for a series without samples; a series with zero samples has no meaning either.
+        $series = fn (mixed $value, string $avg, string $max): array => is_array($value) && ($number($value['samples'] ?? null) ?? 0) > 0
+            ? [$number($value[$avg] ?? null), $number($value[$max] ?? null)]
+            : [null, null];
+        $json = is_array($json) ? $json : [];
+        [$cpuAvg, $cpuMax] = $series($json['cpu'] ?? null, 'avg_percent', 'max_percent');
+        [$memAvg, $memMax] = $series($json['memory'] ?? null, 'avg_used_percent', 'max_used_percent');
+        $cpuCount = $number($json['cpu_count'] ?? null);
+        $window = $number($json['window_seconds'] ?? null);
+
+        return [
+            'windowSeconds' => $window > 0 ? (int) $window : null,
+            'cpuCount' => $cpuCount >= 1 ? (int) $cpuCount : null,
+            'cpuAvg' => $cpuAvg,
+            'cpuMax' => $cpuMax,
+            'memAvg' => $memAvg,
+            'memMax' => $memMax,
+        ];
+    }
+
+    /**
+     * The same values as parseHostUsage(), computed from the CPU and memory history of the last hour, for Sentinels
+     * that do not send `host_usage`. The peak is the highest one-minute average. Null when both series are empty.
+     *
+     * @return ?array{windowSeconds: ?int, cpuCount: ?int, cpuAvg: ?float, cpuMax: ?float, memAvg: ?float, memMax: ?float}
+     */
+    public function hostUsage(): ?array
+    {
+        $cpu = array_column($this->seriesRows($this->historyUrl('cpu', '1h'), 'percent', '1h'), 1);
+        $memory = array_column($this->seriesRows($this->historyUrl('memory', '1h'), 'usedPercent', '1h'), 1);
+        if ($cpu === [] && $memory === []) {
+            return null;
+        }
+
+        return [
+            'windowSeconds' => 3600,
+            'cpuCount' => null,
+            'cpuAvg' => $cpu === [] ? null : array_sum($cpu) / count($cpu),
+            'cpuMax' => $cpu === [] ? null : max($cpu),
+            'memAvg' => $memory === [] ? null : array_sum($memory) / count($memory),
+            'memMax' => $memory === [] ? null : max($memory),
         ];
     }
 
@@ -332,7 +424,7 @@ class SentinelMetricsClient
      * @param  array<int, array<string, mixed>>  $mounts
      * @return array{used: ?int, total: ?int, percent: ?float}
      */
-    private function rootMount(array $mounts): array
+    private static function rootMount(array $mounts): array
     {
         if (array_any($mounts, fn ($mount) => array_key_exists('mount', $mount))) {
             $root = collect($mounts)->firstWhere('mount', self::rootMountName($mounts));
@@ -360,7 +452,12 @@ class SentinelMetricsClient
 
         // No `mount` filter for disk history: rootMountName() can pick a disk that is not in
         // ROOT_MOUNTS, and Sentinel reports only the few disks of its own mounts.
-        return $this->url($path, self::historyQuery($range));
+        // Sentinel averages rows into `bucket_ms` windows. Older Sentinels ignore the param
+        // and return raw rows, which seriesRows() buckets the same way.
+        return $this->url($path, [
+            'from' => $this->historyFrom[$range] ??= self::rangeFrom($range),
+            'bucket_ms' => self::bucketMs($range),
+        ]);
     }
 
     /**

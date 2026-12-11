@@ -376,3 +376,104 @@ it('queues a new service mount once without loading its service relation', funct
         return ! $job->localFileVolume->relationLoaded('service') && $job->afterCommit === true;
     });
 });
+
+it('marks an application file mount that the Compose file does not mount anymore as detached', function () {
+    $application = makeComposeApplication(TWO_FILE_COMPOSE);
+    $manual = LocalFileVolume::create([
+        'fs_path' => application_configuration_dir()."/{$application->uuid}/manual.conf",
+        'mount_path' => '/app/manual.conf',
+        'is_directory' => false,
+        'resource_id' => $application->id,
+        'resource_type' => $application->getMorphClass(),
+    ]);
+
+    applicationParser($application);
+    $application->update(['docker_compose_raw' => "services:\n  app:\n    image: nginx:latest\n    volumes:\n      - ./wg_config.conf:/app/ps/wg0.conf\n"]);
+    applicationParser($application->fresh());
+
+    $statuses = $application->fileStorages()->pluck('compose_status', 'mount_path');
+    expect($statuses->all())->toBe([
+        '/app/manual.conf' => null,
+        '/app/ps/wg0.conf' => LocalFileVolume::COMPOSE_STATUS_ACTIVE,
+        '/app/ps/override_tray.json' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
+    ])->and($manual->fresh()->compose_status)->toBeNull();
+
+    $application->update(['docker_compose_raw' => TWO_FILE_COMPOSE]);
+    applicationParser($application->fresh());
+
+    expect($application->fileStorages()->where('mount_path', '/app/ps/override_tray.json')->value('compose_status'))
+        ->toBe(LocalFileVolume::COMPOSE_STATUS_ACTIVE);
+});
+
+it('keeps the file mount statuses when the application Compose file is not valid', function () {
+    $application = makeComposeApplication(TWO_FILE_COMPOSE);
+    applicationParser($application);
+
+    $application->update(['docker_compose_raw' => "services: [\n"]);
+    applicationParser($application->fresh());
+
+    expect($application->fileStorages()->pluck('compose_status')->unique()->all())
+        ->toBe([LocalFileVolume::COMPOSE_STATUS_ACTIVE]);
+});
+
+it('marks a service file mount that the Compose file does not mount anymore as detached', function () {
+    [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
+
+    serviceParser($service);
+    $service->update(['docker_compose_raw' => "services:\n  app:\n    image: nginx:latest\n"]);
+    serviceParser($service->fresh());
+
+    expect($serviceApplication->fileStorages()->pluck('compose_status')->unique()->all())
+        ->toBe([LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+});
+
+it('marks the file mounts of a service part that the Compose file does not have anymore as detached', function () {
+    [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
+
+    serviceParser($service);
+    $service->update(['docker_compose_raw' => "services:\n  other:\n    image: nginx:latest\n"]);
+    serviceParser($service->fresh());
+
+    expect($serviceApplication->fresh()->is_removed_from_compose)->toBeTrue()
+        ->and($serviceApplication->fileStorages()->pluck('compose_status')->unique()->all())
+        ->toBe([LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+});
+
+it('changes nothing but the status when an application from before the upgrade redeploys', function () {
+    $application = makeComposeApplication(TWO_FILE_COMPOSE);
+    $before = applicationParser($application)->toArray();
+    // Rows saved before the upgrade have no status, and a removed mount can still have a row.
+    $application->fileStorages()->update(['compose_status' => null]);
+    seedFileVolume($application, application_configuration_dir()."/{$application->uuid}", 'old.conf', '/app/old.conf', 'old');
+    $orphan = $application->fileStorages()->where('mount_path', '/app/old.conf')->first();
+    $rows = fn () => $application->fileStorages()->orderBy('id')->get(['id', 'fs_path', 'mount_path', 'content', 'is_directory'])->toArray();
+    $rowsBefore = $rows();
+
+    expect(applicationParser($application->fresh())->toArray())->toBe($before)
+        ->and(applicationParser($application->fresh())->toArray())->toBe($before)
+        ->and($rows())->toBe($rowsBefore)
+        ->and($application->fileStorages()->pluck('compose_status', 'mount_path')->all())->toBe([
+            '/app/ps/wg0.conf' => LocalFileVolume::COMPOSE_STATUS_ACTIVE,
+            '/app/ps/override_tray.json' => LocalFileVolume::COMPOSE_STATUS_ACTIVE,
+            '/app/old.conf' => null,
+        ])
+        ->and($orphan->fresh()->is_detached_from_compose)->toBeFalse();
+});
+
+it('changes nothing but the status when a service from before the upgrade redeploys', function () {
+    [$service, $serviceApplication] = makeComposeService(TWO_FILE_COMPOSE);
+    serviceParser($service);
+    $before = $service->fresh()->docker_compose;
+    $serviceApplication->fileStorages()->update(['compose_status' => null]);
+    seedFileVolume($serviceApplication, base_configuration_dir()."/services/{$service->uuid}", 'old.conf', '/app/old.conf', 'old');
+    $orphan = $serviceApplication->fileStorages()->where('mount_path', '/app/old.conf')->first();
+    $rows = fn () => $serviceApplication->fileStorages()->orderBy('id')->get(['id', 'fs_path', 'mount_path', 'content', 'is_directory'])->toArray();
+    $rowsBefore = $rows();
+
+    serviceParser($service->fresh());
+
+    expect($service->fresh()->docker_compose)->toBe($before)
+        ->and($rows())->toBe($rowsBefore)
+        ->and($serviceApplication->fileStorages()->where('compose_status', LocalFileVolume::COMPOSE_STATUS_ACTIVE)->count())->toBe(2)
+        ->and($orphan->fresh()->compose_status)->toBeNull();
+});

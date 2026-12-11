@@ -20,6 +20,12 @@ class LocalFileVolume extends BaseModel
 
     public const TOO_LARGE_PLACEHOLDER = '[file too large to display]';
 
+    /** The last successful Compose parse mounted this file. */
+    public const COMPOSE_STATUS_ACTIVE = 'active';
+
+    /** A Compose parse mounted this file before, but the current Compose file does not. */
+    public const COMPOSE_STATUS_DETACHED = 'detached';
+
     /**
      * Resolves $1 and $2 like `realpath -m`, but only with POSIX sh and `readlink -f`, which
      * BusyBox also has. It walks up to the deepest existing path, resolves it, and appends the
@@ -104,9 +110,10 @@ class LocalFileVolume extends BaseModel
         'is_based_on_git',
         'is_preview_suffix_enabled',
         'variable_fs_path',
+        'compose_status',
     ];
 
-    public $appends = ['is_binary', 'is_too_large'];
+    public $appends = ['is_binary', 'is_too_large', 'is_detached_from_compose'];
 
     /**
      * The unique index covers the hash of the host path, because the path can be longer than an index entry.
@@ -152,6 +159,13 @@ class LocalFileVolume extends BaseModel
     {
         return Attribute::make(
             get: fn () => $this->content === self::TOO_LARGE_PLACEHOLDER
+        );
+    }
+
+    protected function isDetachedFromCompose(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => $this->compose_status === self::COMPOSE_STATUS_DETACHED
         );
     }
 
@@ -266,7 +280,8 @@ class LocalFileVolume extends BaseModel
      */
     public function deleteStorageOnServer(?Server $server = null)
     {
-        if ($this->is_host_file) {
+        // The Compose file does not mount a detached storage anymore: its files on the server stay as they are.
+        if ($this->is_host_file || $this->is_detached_from_compose) {
             return;
         }
         if (is_null($server)) {
@@ -313,7 +328,8 @@ class LocalFileVolume extends BaseModel
      */
     public function saveStorageOnServer(?Server $server = null)
     {
-        if ($this->is_host_file) {
+        // The Compose file does not mount a detached storage anymore: its files on the server stay as they are.
+        if ($this->is_host_file || $this->is_detached_from_compose) {
             return;
         }
         if (is_null($server)) {
@@ -626,6 +642,7 @@ class LocalFileVolume extends BaseModel
     {
         return ! $this->is_directory
             && ! $this->is_host_file
+            && ! $this->is_detached_from_compose
             && ! $this->is_based_on_git
             && ! $this->is_binary
             && ! $this->is_too_large;
@@ -752,21 +769,7 @@ class LocalFileVolume extends BaseModel
                         $target = data_get($volume, 'target');
                     }
 
-                    if ((string) $target !== $this->mount_path || ! sourceIsLocal(str((string) $source))) {
-                        continue;
-                    }
-
-                    $sourceDirectory = str($this->composeSourceDirectory());
-                    $fsPath = normalizeUnixPath($this->fs_path);
-                    if (normalizeUnixPath(legacyReplaceLocalSource(str((string) $source), $sourceDirectory)->value()) === $fsPath) {
-                        return true;
-                    }
-                    try {
-                        $resolvedSource = replaceLocalSource(str((string) $source), $sourceDirectory)->value();
-                    } catch (\Throwable) {
-                        continue;
-                    }
-                    if (normalizeUnixPath($resolvedSource) === $fsPath) {
+                    if ((string) $target === $this->mount_path && $this->isComposeSourceOfThisFile((string) $source)) {
                         return true;
                     }
                 }
@@ -776,6 +779,27 @@ class LocalFileVolume extends BaseModel
         }
 
         return false;
+    }
+
+    /**
+     * True when the Compose bind source resolves to the host path of this storage.
+     */
+    protected function isComposeSourceOfThisFile(string $source): bool
+    {
+        if (! sourceIsLocal(str($source))) {
+            return false;
+        }
+
+        $sourceDirectory = str($this->composeSourceDirectory());
+        $fsPath = normalizeUnixPath($this->fs_path);
+        if (normalizeUnixPath(legacyReplaceLocalSource(str($source), $sourceDirectory)->value()) === $fsPath) {
+            return true;
+        }
+        try {
+            return normalizeUnixPath(replaceLocalSource(str($source), $sourceDirectory)->value()) === $fsPath;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     // Accessor for convenient access

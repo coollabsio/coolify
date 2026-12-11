@@ -61,7 +61,7 @@
                     @endif
                 </x-slot:badges>
                 <x-slot:actions>
-                    <x-beta-badge />
+                    <x-experimental-badge />
                     @can('update', $server)
                         <x-split-action id="server-patching-actions">
                             <x-slot:main @click="open = ! open" aria-haspopup="menu">
@@ -202,12 +202,41 @@
                                     </div>
                                 @endcan
                             </div>
+                            @php
+                                $lastAutoRun = $autoSecurityUpdates ? $server->settings->auto_security_updates_last_run : null;
+                            @endphp
+                            @if (filled(data_get($lastAutoRun, 'started_at')))
+                                <p class="mt-1.5 text-[12px] text-neutral-500 dark:text-fg-dim">
+                                    Last run {{ $lastAutoRun['started_at'] }} (server time):
+                                    @if ($lastAutoRun['failed'])
+                                        <span class="text-red-600 dark:text-red-400">failed</span>
+                                    @elseif ($lastAutoRun['packages'] !== [])
+                                        {{ count($lastAutoRun['packages']) }} {{ Str::plural('package', count($lastAutoRun['packages'])) }} updated
+                                    @else
+                                        no updates needed
+                                    @endif
+                                </p>
+                            @endif
                         </div>
                         <x-forms.input canGate="update" :canResource="$server" id="autoSecurityUpdatesTime"
                                 label="Maintenance window" placeholder="03:00"
                                 helper="Daily start time (24-hour HH:MM) in the time zone of the server. Updates that need a reboot are installed, but the server is not rebooted." />
                         @endif
                     </div>
+
+                    @if ($autoUpdatesSupported)
+                        <div class="flex flex-col gap-2">
+                            <div class="flex items-center gap-2">
+                                <x-forms.button type="button" wire:click="loadAutomaticUpdatesLog">
+                                    {{ $automaticUpdatesLog === null ? 'Show update log' : 'Reload update log' }}
+                                </x-forms.button>
+                                <x-helper helper="Shows the last and the next run of the automatic updates, and the log of the last runs on the server. Use it to check that security updates are installed." />
+                            </div>
+                            @if ($automaticUpdatesLog !== null)
+                                <pre class="max-h-96 overflow-auto rounded-lg bg-white p-4 font-mono text-xs leading-5 text-neutral-700 ring-1 ring-neutral-200 dark:bg-neutral-950 dark:text-neutral-300 dark:ring-white/[0.08]">{{ $automaticUpdatesLog }}</pre>
+                            @endif
+                        </div>
+                    @endif
 
                     <x-callout type="info" title="Supported package managers">
                         Automated package discovery currently supports apk, apt, dnf, pacman, and zypper. Automatic

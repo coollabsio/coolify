@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\HasS3Destinations;
+use Closure;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -104,11 +105,13 @@ class ScheduledDatabaseBackup extends BaseModel
 
     /**
      * The `database_name` values that the next run of this schedule writes to its executions. When the schedule backs
-     * up the default database, the name of the newest execution stands for it.
+     * up the default database, the name of the newest execution stands for it. `$newestDatabaseName` gives that name
+     * from executions that the caller loaded already.
      *
+     * @param  (Closure(): ?string)|null  $newestDatabaseName
      * @return array<int, string>
      */
-    public function activeDatabaseNames(): array
+    public function activeDatabaseNames(?Closure $newestDatabaseName = null): array
     {
         $database = $this->database;
         if ($database instanceof StandalonePostgresql && $database->isInstanceDatabase()) {
@@ -130,7 +133,9 @@ class ScheduledDatabaseBackup extends BaseModel
             $databases = $database->sqlite_databases;
         }
         if (blank($databases)) {
-            return array_filter([$this->executions()->whereNotNull('database_name')->value('database_name')]);
+            $newestDatabaseName ??= fn (): ?string => $this->executions()->whereNotNull('database_name')->value('database_name');
+
+            return array_filter([$newestDatabaseName()]);
         }
 
         return collect(explode(',', $databases))->map(fn (string $name) => trim($name))->filter()->values()->all();

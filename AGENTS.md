@@ -64,8 +64,8 @@ scripts/test-ratchet                                # CI check: Feature + Unit +
 vendor/bin/pint --dirty --format agent              # format changed files
 
 # Frontend
-npm run dev                     # vite dev server
-npm run build                   # production build
+aube run dev                    # vite dev server
+aube run build                  # production build
 ```
 
 ## Writing tests
@@ -191,7 +191,7 @@ function loginAsRoot(): mixed
 
 `visit()` does NOT hit the dev app on `localhost:8000`. Instead the Pest Browser Plugin:
 
-1. Starts a local Playwright server (`node node_modules/.bin/playwright run-server`) and launches a **headless Chromium** from `~/.cache/ms-playwright` (install once with `npm install && npx playwright install chromium`).
+1. Starts a local Playwright server (`node node_modules/.bin/playwright run-server`) and launches a **headless Chromium** from `~/.cache/ms-playwright` (install once with `aube install && aube exec playwright install chromium`).
 2. Boots an **in-process amphp HTTP server** on a random port that serves the Laravel app from the test process itself.
 
 Because the "server" and the test share one PHP process, they share the phpunit env (sqlite `:memory:`, array cache) — so `config()->set(...)`, model writes, and `Cache` calls in the test are visible to browser-issued requests, and `RefreshDatabase` never touches the dev Postgres.
@@ -246,7 +246,7 @@ Because the "server" and the test share one PHP process, they share the phpunit 
 - Apply authorization consistently across Livewire actions, API and web controllers, actions, downloads, exports, search, event listeners, and any other path that exposes or changes protected data.
 - Default to denying access when a policy or ownership relationship is missing or ambiguous. Members must not gain access to administrative, credential, security, billing, or instance-wide data merely because they belong to the team.
 - Add authorization regression tests for protected changes. Cover permitted access, member restrictions where applicable, and cross-team access; verify unauthorized reads and writes return `403` or otherwise reveal no protected data.
-- Do not add a `TRUSTED_PROXIES` setting or change `TrustProxies` (it stays `'*'`). This caused problems in supported Coolify deployments. Get the client IP for rate limits, allow-lists, and audit logs only from `client_ip()`. It uses forwarded headers only from loopback and the Docker networks of the Coolify container.
+- Do not add a `TRUSTED_PROXIES` env setting or change `TrustProxies` (it stays `'*'`). This caused problems in supported Coolify deployments. Get the client IP for rate limits, allow-lists, and audit logs only from `client_ip()`. It uses forwarded headers only from the proxies in the `Trusted proxies` instance setting (`Settings` > `Advanced`), or, when that is empty, from loopback and the Docker networks of the Coolify container.
 
 ### Security threat model (read before you report or rate a vulnerability)
 
@@ -383,6 +383,7 @@ scripts/change.sh --notes   # the entries of the next release
 
 - Write one file for each change. When a commit changes something that an unreleased change file describes, edit that file instead of adding a second one.
 - Pass `--commit <commit>` only to describe a commit that exists already.
+- Pass `--order <number>` only when the user asks to put a change at the top of its section. The lowest number comes first.
 - Tests, documentation, refactors, and CI, scripts, or release tooling that users do not see need no file. Use `maintenance` only for a change that matters to people who build or release Coolify.
 
 | Type | For | Next release |
@@ -435,6 +436,16 @@ The summary reads as one sentence with the heading of its section, never in the 
 - `upstream.json` pins the helper, Sentinel, and Traefik versions. A change of `upstream.json` releases nothing. `RELEASE.md` tells how to ship it.
 - The helper image is in [coollabsio/coolify-helper](https://github.com/coollabsio/coolify-helper). Change it there, not in this repository. The releases of the helper and Sentinel set their versions on the CDN.
 
+### Image scanning pins
+
+`image_scan.images` in `config/constants.php` pins the Syft, Grype, and regctl images that image scanning runs on managed servers. Each pin has the vendor `repo`, the `version` shown in the UI, the vendor `tag`, and the `digest`. With `'ghcr' => true`, the image also comes from `ghcr.io/<repo>` when `Settings` > `Updates` > `Docker registry` is `ghcr.io`, so the digest must be the same on both registries. regctl uses the `-alpine` tag, because its shell also sets up the scanner storage.
+
+To change a pin:
+
+1. Set the new `version` and `tag`, and copy the digest that the tag gives (`regctl image digest <repo>:<tag>`, or `docker buildx imagetools inspect <repo>:<tag>`).
+2. Run `scripts/verify-scanner-images.sh`. It checks that the tag gives the pinned digest on Docker Hub and, for `ghcr` images, on GHCR. For images with a signer in its `SIGNERS` list (today regctl, signed by `github.com/regclient/regclient`), it also checks the cosign keyless signature at the digest. It exits 1 when a check fails. It needs `curl`, `python3`, and `cosign` or Docker.
+3. Do not ship a pin that fails. A pin whose image is not on GHCR must not have `'ghcr' => true`.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
@@ -469,7 +480,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Frontend Bundling
 
-- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `npm run build` or ask the user to run `npm run dev`.
+- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `aube run build` or ask the user to run `aube run dev`.
 
 ## Documentation Files
 

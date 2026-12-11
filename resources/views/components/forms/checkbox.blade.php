@@ -42,7 +42,7 @@
             @else
                 @if ($domValue)
                     <input type="checkbox" @disabled($disabled) {{ $attributes->class([$defaultClass]) }}
-                        value={{ $domValue }} id="{{ $htmlId }}" @if ($label && $htmlId) aria-labelledby="{{ $htmlId }}-label" @endif @if ($checked) checked @endif />
+                        value="{{ $domValue }}" id="{{ $htmlId }}" @if ($label && $htmlId) aria-labelledby="{{ $htmlId }}-label" @endif @if ($checked) checked @endif />
                 @else
                     <input type="checkbox" @disabled($disabled) {{ $attributes->class([$defaultClass]) }}
                         @if ($live) wire:model.live={{ $value ?? $modelBinding }} @else wire:model={{ $value ?? $modelBinding }} @endif

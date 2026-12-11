@@ -122,3 +122,68 @@ test('handle rejects a time that is not HH:MM', function (string $time) {
 test('handle rejects an unsupported package manager', function () {
     ConfigureAutomaticSecurityUpdates::run(new Server, 'zypper', true, '03:00');
 })->throws(RuntimeException::class);
+
+/**
+ * Runs the log command with stub `systemctl`, `journalctl`, and `tail` that print their arguments.
+ */
+function autoSecurityUpdatesRunLogCommand(string $command): string
+{
+    $bin = sys_get_temp_dir().'/coolify-log-stubs-'.uniqid();
+    mkdir($bin);
+    foreach (['systemctl', 'journalctl', 'tail'] as $name) {
+        file_put_contents("{$bin}/{$name}", "#!/bin/sh\necho \"{$name} \$*\"\n");
+        chmod("{$bin}/{$name}", 0755);
+    }
+
+    exec('PATH='.escapeshellarg($bin).':"$PATH" '.$command.' 2>&1', $output, $exitCode);
+    array_map('unlink', glob("{$bin}/*"));
+    rmdir($bin);
+
+    expect($exitCode)->toBe(0);
+
+    return implode("\n", $output);
+}
+
+test('the apt log command prints the timers, the service journal, and the unattended-upgrades log', function () {
+    $output = autoSecurityUpdatesRunLogCommand(ConfigureAutomaticSecurityUpdates::logCommand('apt'));
+
+    expect($output)
+        ->toContain('systemctl list-timers --all --no-pager apt-daily.timer apt-daily-upgrade.timer')
+        ->toContain('journalctl -u apt-daily-upgrade.service -n 50 --no-pager -o short-iso')
+        ->toContain('tail -n 150 /var/log/unattended-upgrades/unattended-upgrades.log');
+});
+
+test('the dnf log command reads the timer and the journal of the installed dnf-automatic', function (bool $dnf5, string $unit) {
+    $dnf5Timer = '/usr/lib/systemd/system/dnf5-automatic.timer';
+    $fakeTimer = sys_get_temp_dir().'/coolify-dnf5-automatic-'.uniqid().'.timer';
+    if ($dnf5) {
+        touch($fakeTimer);
+    }
+    $command = ConfigureAutomaticSecurityUpdates::logCommand('dnf');
+    expect($command)->toContain("[ -e {$dnf5Timer} ]");
+
+    $output = autoSecurityUpdatesRunLogCommand(str_replace($dnf5Timer, $fakeTimer, $command));
+    if ($dnf5) {
+        unlink($fakeTimer);
+    }
+
+    expect($output)
+        ->toContain("systemctl list-timers --all --no-pager {$unit}.timer")
+        ->toContain("== {$unit}.service (last 200 lines) ==")
+        ->toContain("journalctl -u {$unit}.service -n 200 --no-pager -o short-iso");
+})->with([
+    'dnf4' => [false, 'dnf-automatic'],
+    'dnf5' => [true, 'dnf5-automatic'],
+]);
+
+test('the log command runs as one root shell script for a non-root SSH user', function (string $packageManager) {
+    $parsed = parseCommandsByLineForSudo(collect([ConfigureAutomaticSecurityUpdates::logCommand($packageManager)]), autoSecurityUpdatesNonRootServer());
+
+    expect($parsed)->toHaveCount(1)
+        ->and(isSingleSudoShellScript($parsed[0]))->toBeTrue()
+        ->and(substr_count($parsed[0], 'sudo'))->toBe(1);
+})->with(['apt', 'dnf']);
+
+test('the log command rejects an unsupported package manager', function () {
+    ConfigureAutomaticSecurityUpdates::logCommand('zypper');
+})->throws(RuntimeException::class);

@@ -7,6 +7,7 @@ use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneMariadb;
 use App\Rules\DockerImageFormat;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ValidationPatterns;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -130,7 +131,7 @@ class General extends Component
             return handleError($e, $this);
         }
 
-        $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
+        $this->isPasswordHiddenForMember = ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
     }
 
     private function syncData(bool $toModel = false): void
@@ -154,7 +155,7 @@ class General extends Component
             $this->database->save();
             $this->dispatch('name-changed', uuid: $this->database->uuid, name: $this->database->name);
         } else {
-            $canSeeCredentials = auth()->user()?->can('update', $this->database) ?? false;
+            $canSeeCredentials = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
             $this->name = $this->database->name;
             $this->description = $this->database->description;
             $this->mariadbRootPassword = $canSeeCredentials ? $this->database->mariadb_root_password : '';

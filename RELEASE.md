@@ -76,7 +76,8 @@ Ignored concurrent build limit of build servers
 ```
 
 - `scripts/change.sh` writes a file, it asks for what its flags leave out, and `--notes` prints the entries of the next release
-- A section lists its entries in the order of their file names, the version bumps, whose summary ends in `from <version> to <version>`, after the other changes
+- A section lists the entries that have an `order` first, the lowest at the top, then the other entries in the order of their file names, and the version bumps, whose summary ends in `from <version> to <version>`, last
+- `scripts/change.sh --order <number>` sets the order, use it for the most important changes of a release
 - `scripts/release.sh` preselects the version the files need and writes them into `CHANGELOG.md`, the release workflow reads its notes from there
 - A prerelease writes the files under `## [Unreleased]`, keeps them and adds its version to the files that have none
 - A stable release writes the files under `## [v4.6.1] - <date>` and removes them

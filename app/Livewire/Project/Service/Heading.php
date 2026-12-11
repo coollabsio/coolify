@@ -11,6 +11,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Support\ResourceStartActivity;
+use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -209,7 +210,9 @@ class Heading extends Component
     {
         try {
             $this->authorizeService('stop');
+            StopProgress::start($this->service, StopService::stopTimeoutSeconds($this->service->applications()->count() + $this->service->databases()->count()));
             StopService::dispatch($this->service, false, $this->docker_cleanup);
+            $this->dispatch('resourceStopStarted');
             $this->auditServiceAction('ui.service.stopped');
         } catch (\Throwable $e) {
             return handleError($e, $this);

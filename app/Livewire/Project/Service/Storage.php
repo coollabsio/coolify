@@ -15,6 +15,7 @@ use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -31,6 +32,13 @@ class Storage extends Component
     public $isSwarm = false;
 
     public string $name = '';
+
+    public ?string $existing_volume = null;
+
+    /** @var array<int, string> */
+    public array $existingVolumes = [];
+
+    public bool $existingVolumesLoaded = false;
 
     public string $mount_path = '';
 
@@ -53,6 +61,13 @@ class Storage extends Component
 
     public string $activeTab = 'volumes';
 
+    /**
+     * The tabs whose panes are rendered. The view shows the active pane, so a loaded tab opens without a request.
+     *
+     * @var list<string>
+     */
+    public array $loadedTabs = [];
+
     public int $cachedVolumeCount = 0;
 
     public int $cachedFileCount = 0;
@@ -60,7 +75,7 @@ class Storage extends Component
     public int $cachedDirectoryCount = 0;
 
     /**
-     * External Compose volumes that this resource mounts as written. They have no storage entry,
+     * External Compose volumes that this resource mounts as written and that have no storage entry yet,
      * so the page shows them read-only (see loadExternalVolumes()).
      *
      * @var list<array{key: string, dockerName: string, service: string, mountPaths: list<string>}>
@@ -99,8 +114,9 @@ class Storage extends Component
         $this->loadFileStorageMetaCounts();
         $this->loadExternalVolumes();
         $this->activeTab = $this->resolveDefaultTab();
+        $this->loadedTabs = [$this->activeTab];
         $this->fileStorage = collect();
-        $this->loadFileStorageForActiveTab();
+        $this->loadFileStorageForLoadedTabs();
         $this->name = $this->generateDefaultVolumeName();
     }
 
@@ -119,21 +135,54 @@ class Storage extends Component
         $this->loadVolumeCount();
         $this->loadFileStorageMetaCounts();
         $this->loadExternalVolumes();
-        $this->loadFileStorageForActiveTab();
+        $this->loadFileStorageForLoadedTabs();
 
-        if ($this->activeTab === 'volumes' && $hadVolumes && $this->cachedVolumeCount > 0) {
+        if (in_array('volumes', $this->loadedTabs, true) && $hadVolumes && $this->cachedVolumeCount > 0) {
             $this->dispatch('refreshVolumeList')->to(StorageList::class);
         }
     }
 
     public function setActiveTab(string $tab): void
     {
-        if (! in_array($tab, ['volumes', 'files', 'directories'], true)) {
+        if (! $this->openTab($tab)) {
             return;
         }
 
+        $this->loadFileStorageForLoadedTabs();
+    }
+
+    /**
+     * Renders the pane of a tab without showing it, so the tab opens at once later. The tabs call it on hover.
+     */
+    public function preloadTab(string $tab): void
+    {
+        if (! $this->isTab($tab) || in_array($tab, $this->loadedTabs, true)) {
+            $this->skipRender();
+
+            return;
+        }
+
+        $this->loadedTabs[] = $tab;
+        $this->loadFileStorageForLoadedTabs();
+    }
+
+    private function openTab(string $tab): bool
+    {
+        if (! $this->isTab($tab)) {
+            return false;
+        }
+
         $this->activeTab = $tab;
-        $this->loadFileStorageForActiveTab();
+        if (! in_array($tab, $this->loadedTabs, true)) {
+            $this->loadedTabs[] = $tab;
+        }
+
+        return true;
+    }
+
+    private function isTab(string $tab): bool
+    {
+        return in_array($tab, ['volumes', 'files', 'directories'], true);
     }
 
     private function resolveDefaultTab(): string
@@ -160,7 +209,8 @@ class Storage extends Component
 
     /**
      * Loads the external volumes that the current Compose file of the resource declares and that the
-     * resource mounts as written. Coolify does not manage these volumes, so they have no storage entry.
+     * resource mounts as written and that have no storage entry yet. A deployment gives them an external
+     * storage entry (see saveComposeExternalVolumeStorage()), and the volume list shows it.
      *
      * Not included:
      * - an external volume for which the resource still has the old storage entry with the generated
@@ -190,10 +240,14 @@ class Storage extends Component
             return;
         }
 
-        $storageNames = $this->resource->persistentStorages()->pluck('name')->all();
+        $storages = $this->resource->persistentStorages()->get(['name', 'mount_path', 'is_external']);
+        $storageNames = $storages->pluck('name')->all();
+        $externalMountPaths = $storages->where('is_external', true)->pluck('mount_path')->all();
         $this->externalVolumes = collect(composeExternalVolumeMounts($compose))
             ->when($serviceName !== null, fn ($mounts) => $mounts->where('service', $serviceName))
             ->reject(fn (array $mount): bool => in_array("{$uuid}_".Str::slug($mount['key'], '-'), $storageNames, true))
+            // A deployment gives the volume an external storage entry, which the volume list shows with its backup.
+            ->reject(fn (array $mount): bool => array_diff(array_map(fn (string $path): string => str($path)->start('/')->value(), $mount['mountPaths']), $externalMountPaths) === [])
             ->values()
             ->all();
     }
@@ -208,27 +262,26 @@ class Storage extends Component
     }
 
     /**
-     * Load full file/directory mounts only for the active tab (content only on files).
+     * Loads the file and directory mounts of the loaded tabs. Only the files tab loads file content.
      */
-    private function loadFileStorageForActiveTab(): void
+    private function loadFileStorageForLoadedTabs(): void
     {
-        if ($this->activeTab === 'volumes') {
-            // Keep snapshot small while the volumes tab is shown.
+        $loadsFiles = in_array('files', $this->loadedTabs, true);
+        $loadsDirectories = in_array('directories', $this->loadedTabs, true);
+        if (! $loadsFiles && ! $loadsDirectories) {
+            // Keep the snapshot small while only the volumes tab is loaded.
             $this->fileStorage = collect();
 
             return;
         }
 
         $query = $this->resource->fileStorages();
-
-        if ($this->activeTab === 'files') {
-            $query->where('is_directory', false);
-        } else {
-            $query->where('is_directory', true);
+        if (! $loadsFiles || ! $loadsDirectories) {
+            $query->where('is_directory', $loadsDirectories);
         }
 
         $this->fileStorage = $query->get()->each(function (LocalFileVolume $fs): void {
-            if ($this->activeTab !== 'files') {
+            if ($fs->is_directory) {
                 $fs->content = null;
 
                 return;
@@ -278,10 +331,22 @@ class Storage extends Component
         try {
             $this->authorize('update', $this->resource);
 
+            if (filled($this->existing_volume)) {
+                $this->existingVolumes = $this->existingVolumesOnServer();
+                $this->existingVolumesLoaded = true;
+            }
+
             $this->validate([
-                'name' => ValidationPatterns::volumeNameRules(),
+                'name' => ValidationPatterns::volumeNameRules(required: blank($this->existing_volume)),
+                'existing_volume' => [
+                    ...ValidationPatterns::volumeNameRules(required: false),
+                    Rule::in($this->existingVolumes),
+                ],
                 'mount_path' => ['required', ...ValidationPatterns::volumeMountPathRules()],
-            ], [...ValidationPatterns::volumeNameMessages(), ...ValidationPatterns::volumeMountPathMessages()]);
+            ], array_merge(ValidationPatterns::volumeNameMessages(), ValidationPatterns::volumeMountPathMessages(), [
+                'existing_volume.in' => 'The selected volume is not available on this server.',
+                'existing_volume.regex' => 'The selected volume has an invalid Docker volume name.',
+            ]));
 
             if ($reason = $this->volumeUnavailableReason) {
                 $this->dispatch('error', 'Failed to add volume.', $reason);
@@ -289,28 +354,48 @@ class Storage extends Component
                 return;
             }
 
+            $name = filled($this->existing_volume)
+                ? $this->existing_volume
+                : $this->resource->uuid.'-'.$this->name;
+
             $volume = new LocalPersistentVolume([
-                'name' => $this->resource->uuid.'-'.$this->name,
+                'name' => $name,
                 'mount_path' => $this->mount_path,
                 'host_path' => null,
                 'resource_id' => $this->resource->id,
                 'resource_type' => $this->resource->getMorphClass(),
+                'is_external' => filled($this->existing_volume),
+                'is_preview_suffix_enabled' => blank($this->existing_volume),
             ]);
             if ($volume->hasDuplicateName()) {
-                $this->addError('name', 'The name is in use by another volume of this resource.');
+                $this->addError(filled($this->existing_volume) ? 'existing_volume' : 'name', 'The name is in use by another volume of this resource.');
 
                 return;
             }
             $volume->save();
             $this->auditStorageChange($this->resource, 'created', $volume);
+            $this->existingVolumes = array_values(array_diff($this->existingVolumes, [$name]));
             $this->clearForm();
-            $this->activeTab = 'volumes';
+            $this->openTab('volumes');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'Volume added successfully');
             $this->dispatch('closeStorageModal', 'volume');
         } catch (\Throwable $e) {
             return handleError($e, $this);
+        }
+    }
+
+    public function loadExistingVolumes(): void
+    {
+        try {
+            $this->authorize('update', $this->resource);
+
+            $this->existingVolumes = $this->existingVolumesOnServer();
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        } finally {
+            $this->existingVolumesLoaded = true;
         }
     }
 
@@ -345,7 +430,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $fileVolume);
 
             $this->clearForm();
-            $this->activeTab = 'files';
+            $this->openTab('files');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'File mount added successfully');
@@ -380,7 +465,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $hostFileVolume);
 
             $this->clearForm();
-            $this->activeTab = 'files';
+            $this->openTab('files');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'Host file mount added successfully');
@@ -421,7 +506,7 @@ class Storage extends Component
             $this->auditStorageChange($this->resource, 'created', $directoryVolume);
 
             $this->clearForm();
-            $this->activeTab = 'directories';
+            $this->openTab('directories');
             $this->refreshStorages();
             $this->dispatch('configurationChanged');
             $this->dispatch('success', 'Directory mount added successfully');
@@ -434,6 +519,7 @@ class Storage extends Component
     public function clearForm()
     {
         $this->name = $this->generateDefaultVolumeName();
+        $this->existing_volume = null;
         $this->mount_path = '';
         $this->file_storage_path = '';
         $this->file_storage_source = '';
@@ -447,6 +533,36 @@ class Storage extends Component
         } else {
             $this->file_storage_directory_source = application_configuration_dir()."/{$this->resource->uuid}";
         }
+    }
+
+    /**
+     * The Docker volumes of the resource server that a resource can mount. The volumes of Coolify
+     * itself (for example coolify-db and coolify-redis) and the volumes that this resource already
+     * mounts are not in the list.
+     *
+     * @return array<int, string>
+     */
+    private function existingVolumesOnServer(): array
+    {
+        $output = instant_remote_process(
+            ["docker volume ls --format '{{.Name}}'"],
+            $this->storageServer(),
+            throwError: false,
+        );
+
+        if ($output === null) {
+            throw new \Exception('Could not load Docker volumes from the server.');
+        }
+
+        return collect(preg_split('/\r\n|\r|\n/', $output))
+            ->map(fn (string $volume): string => trim($volume))
+            ->filter(fn (string $volume): bool => preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $volume) === 1)
+            ->reject(fn (string $volume): bool => preg_match('/^coolify(?:[-_.]|$)/i', $volume) === 1)
+            ->diff($this->resource->persistentStorages()->pluck('name'))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
     }
 
     public function fileStorageHostPath(): string

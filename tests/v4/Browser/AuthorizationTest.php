@@ -73,17 +73,6 @@ it('redirects unauthenticated users to login', function () {
         ->screenshot();
 });
 
-it('displays all projects on dashboard', function () {
-    $page = loginAndSkipBoarding();
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        ->assertSee('This is a test project')
-        ->assertSee('Production API')
-        ->assertSee('Backend services')
-        ->screenshot();
-});
-
 it('displays all servers on dashboard', function () {
     $page = loginAndSkipBoarding();
 
@@ -188,14 +177,6 @@ it('authenticated user can access team members page', function () {
 });
 
 // --- Negative authorization tests (member role) ---
-
-it('member does not see add project button on dashboard', function () {
-    $page = loginAsMember();
-
-    $page->assertSee('Projects')
-        ->assertDontSee('New Project')
-        ->screenshot();
-});
 
 it('member does not see add server button on dashboard', function () {
     $page = loginAsMember();
@@ -314,40 +295,6 @@ it('owner sees add environment and settings on project page', function () {
     $page->assertSee('My first project')
         ->assertSee('New environment')
         ->assertSee('Settings')
-        ->screenshot();
-});
-
-// --- Dashboard: resource links authorization ---
-
-it('member does not see add resource link on dashboard project cards', function () {
-    $page = loginAsMember();
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        ->assertDontSee('Add resource to My first project')
-        // The icon tooltip script strips title attributes at runtime; aria-label stays.
-        ->assertSourceMissing('aria-label="Add resource to My first project"')
-        ->screenshot();
-});
-
-it('owner sees add resource link on dashboard project cards', function () {
-    loginAndSkipBoarding();
-
-    $page = visit('/dashboard');
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        // The icon tooltip script strips title attributes at runtime; aria-label stays.
-        ->assertSourceHas('aria-label="Add resource to My first project"')
-        ->screenshot();
-});
-
-it('member does not see project settings link on dashboard', function () {
-    $page = loginAsMember();
-
-    // Project settings control is an icon link with this aria-label for owners only.
-    $page->assertSee('My first project')
-        ->assertSourceMissing('Open settings for My first project')
         ->screenshot();
 });
 

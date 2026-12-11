@@ -9,7 +9,7 @@
                  listboxes (API, MCP, telemetry, …) update the snapshot on the server
                  immediately; without wire:target they briefly flash this bar. --}}
             <x-unsaved-bar action="submit"
-                targets="custom_dns_servers,allowed_ips,webhook_allowed_internal_hosts,webhook_allow_localhost,domain_connect_private_key,image_cdn_url" />
+                targets="custom_dns_servers,allowed_ips,trusted_proxies,webhook_allowed_internal_hosts,webhook_allow_localhost,domain_connect_private_key,image_cdn_url" />
 
             <x-application.settings-section id="access-section" title="Access and API">
                 <div class="grid gap-4 lg:grid-cols-2">
@@ -53,10 +53,21 @@
                                 ['value' => true, 'label' => 'Enabled'],
                                 ['value' => false, 'label' => 'Disabled'],
                             ]" />
+                        <x-forms.listbox id="is_terminal_api_enabled" label="Terminal API"
+                            helper="Allows API tokens with the terminal permission to run commands on servers and in application containers. Each team must also enable it."
+                            onChange="instantSave" :options="[
+                                ['value' => true, 'label' => 'Enabled'],
+                                ['value' => false, 'label' => 'Disabled'],
+                            ]" />
                         <div class="lg:col-span-2">
                             <x-forms.input id="allowed_ips" label="Allowed IPs"
                                 helper="Applies to the REST API and the MCP endpoint. Comma-separated IPs or CIDR ranges. Empty or 0.0.0.0 allows all sources."
                                 placeholder="192.168.1.100, 10.0.0.0/8" />
+                        </div>
+                        <div class="lg:col-span-2">
+                            <x-forms.input id="trusted_proxies" label="Trusted proxies"
+                                helper="Reverse proxies whose X-Forwarded-For header gives the client IP for Allowed IPs, login rate limits, and audit logs. Comma-separated IPs, CIDR ranges, or container names. Empty trusts every proxy on the Docker networks of Coolify and on this host. Set it to coolify-proxy (and your other proxies) so that other containers cannot set their client IP."
+                                placeholder="coolify-proxy, 172.18.0.1" />
                         </div>
                     </div>
                     @if ($is_api_enabled && (empty($allowed_ips) || in_array('0.0.0.0', array_map('trim', explode(',', $allowed_ips ?? '')))))
@@ -205,8 +216,28 @@
                         storage must be reachable from your servers, and the S3 provider must support lifecycle rules.
                     </x-callout>
                 </x-application.settings-subsection>
+                <x-application.settings-subsection id="upload-storage-section" title="Uploads"
+                    helper="Choose where files go that users upload in the browser (database imports and static site archives). With S3, the browser uploads each file straight to the bucket, so it does not use disk space on this instance, and the servers download it from S3. Coolify deletes each file when it no longer needs it. Database imports through the API still go to this instance. Static site archives through the API use POST /api/v1/applications/archive/uploads/s3.">
+                    <div class="flex max-w-md flex-col gap-4">
+                        <x-forms.listbox id="upload_storage" label="Upload storage" onChange="instantSave"
+                            :options="[
+                                ['value' => 'local', 'label' => 'Upload to Coolify'],
+                                ...array_values(array_filter($avatar_storage_options, fn ($option) => $option['value'] !== 'local')),
+                            ]" />
+                    </div>
+                    <x-callout type="info" title="Bucket rules" class="mt-4">
+                        When you select an S3 storage, Coolify adds a CORS rule that allows <span class="font-mono">PUT</span>
+                        from <span class="font-mono">{{ rtrim(base_url(), '/') }}</span>, and a lifecycle rule that deletes objects under
+                        <span class="font-mono">coolify-uploads/</span> after 1 day, as a safety net. If your S3 provider does not
+                        accept these API calls, add the CORS rule yourself. The bucket must be reachable from the browsers of your users
+                        and from your servers.
+                    </x-callout>
+                </x-application.settings-subsection>
             </x-application.settings-section>
 
         </form>
+        <div class="mt-6">
+            <livewire:settings.custom-theme />
+        </div>
     </x-settings.layout>
 </div>

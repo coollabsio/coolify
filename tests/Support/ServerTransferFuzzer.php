@@ -32,9 +32,12 @@ final class ServerTransferFuzzer
                 continue;
             }
             $current = $model->getAttributes()[$name] ?? null;
-            $value = isset($allowed[$name])
-                ? collect($allowed[$name])->first(fn (string $value) => $value !== ($current ?? trim((string) $column['default'], "'")), $allowed[$name][0])
-                : self::value($name, strtolower($column['type_name']), (string) ($casts[$name] ?? ''), $column['default'], $current);
+            // config_key is unique per environment, so each record gets its own.
+            $value = match (true) {
+                $name === 'config_key' => 'fuzz-key-'.$model->getKey(),
+                isset($allowed[$name]) => collect($allowed[$name])->first(fn (string $value) => $value !== ($current ?? trim((string) $column['default'], "'")), $allowed[$name][0]),
+                default => self::value($name, strtolower($column['type_name']), (string) ($casts[$name] ?? ''), $column['default'], $current),
+            };
             // Text must fit the column, such as character varying(10).
             $fuzzed[$name] = is_string($value) && preg_match('/char[a-z ]*\((\d+)\)/', (string) $column['type'], $length) ? substr($value, 0, (int) $length[1]) : $value;
         }
