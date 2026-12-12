@@ -238,6 +238,66 @@
                     @endif
                 </div>
             </x-application.settings-section>
+
+            <x-application.settings-section title="Trusted publishers" flush
+                description="A CI workflow (GitHub Actions, GitLab CI, or another OIDC provider) exchanges its OIDC ID token for an API token that expires after a few minutes. Then the CI stores no Coolify token.">
+                @can('create', App\Models\PersonalAccessToken::class)
+                    <x-slot:actions>
+                        <button type="button" class="button" @click="$dispatch('open-trusted-publisher-create')">
+                            <x-reicon name="plus" class="size-3.5" />
+                            New trusted publisher
+                        </button>
+                    </x-slot:actions>
+                @endcan
+                @if ($trustedPublishers->isEmpty())
+                    <div class="p-4">
+                        <x-empty title="No trusted publishers"
+                            description="Add one to deploy from CI without a stored API token." icon-name="keys"
+                            size="sm" />
+                    </div>
+                @else
+                    <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
+                        @foreach ($trustedPublishers as $publisher)
+                            <div wire:key="trusted-publisher-{{ $publisher->id }}" class="flex items-start gap-3 p-3">
+                                <div class="min-w-0 flex-1">
+                                    <div class="truncate text-[12px] font-medium text-black dark:text-fg">{{ $publisher->name }}</div>
+                                    <div class="truncate font-mono text-[11px] text-neutral-500 dark:text-fg-dim">
+                                        {{ $publisher->issuer }} &middot; {{ $publisher->subject }}
+                                        @foreach ($publisher->claims ?? [] as $claimName => $claimValue)
+                                            &middot; {{ $claimName }}={{ $claimValue }}
+                                        @endforeach
+                                    </div>
+                                    <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-fg-dim">
+                                        @foreach ($publisher->abilities as $ability)
+                                            <span class="inline-flex min-h-5 items-center rounded-md border border-neutral-200 bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.06] dark:text-fg-dim">{{ $ability }}</span>
+                                        @endforeach
+                                        <span>{{ $publisher->scopes === null ? 'All resources in the team' : count($publisher->scopes).' selected' }}</span>
+                                        <span>&middot; Tokens live {{ $publisher->token_ttl_minutes }} min</span>
+                                        <span>&middot; Audience {{ $publisher->audience }}</span>
+                                        <span>&middot; Last used {{ $publisher->last_used_at?->diffForHumans() ?? 'never' }}</span>
+                                        @if ($publisher->active_tokens_count > 0)
+                                            <span>&middot; {{ $publisher->active_tokens_count }} active {{ Str::plural('token', $publisher->active_tokens_count) }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+                                <x-modal-confirmation title="Delete trusted publisher?" class="shrink-0"
+                                    submitAction="deleteTrustedPublisher({{ $publisher->id }})" :actions="[
+                                        'CI workflows cannot get new tokens from this publisher.',
+                                        'Tokens that it issued stop working at once.',
+                                    ]"
+                                    confirmationText="{{ $publisher->name }}"
+                                    confirmationLabel="Enter the publisher description to confirm"
+                                    shortConfirmationLabel="Publisher description"
+                                    :confirmWithPassword="false" step2ButtonText="Delete publisher">
+                                    <x-slot:trigger>
+                                        <button type="button" class="button">Delete</button>
+                                    </x-slot:trigger>
+                                </x-modal-confirmation>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </x-application.settings-section>
         </div>
 
         @can('create', App\Models\PersonalAccessToken::class)
@@ -256,6 +316,52 @@
                 <x-slot:footer>
                     <x-forms.button @click="modalOpen = false">Cancel</x-forms.button>
                     <x-forms.button isHighlighted type="submit" form="api-token-create-form">Create token</x-forms.button>
+                </x-slot:footer>
+            </x-modal-input>
+
+            <x-modal-input title="New trusted publisher" :wireIgnore="false" :closeOutside="false"
+                @open-trusted-publisher-create.window="modalOpen = true" @trusted-publisher-created.window="modalOpen = false">
+                <x-slot:content><span></span></x-slot:content>
+
+                <form wire:submit="addTrustedPublisher" id="trusted-publisher-create-form" class="lg:w-3xl"
+                    x-data="{ get isCustomIssuer() { return $wire.publisherForm.issuerPreset === 'custom'; } }">
+                    <div class="grid gap-4 lg:grid-cols-2">
+                        <x-forms.listbox id="publisherForm.issuerPreset" label="Provider" :options="[
+                            ['value' => 'github', 'label' => 'GitHub Actions', 'description' => App\Models\TrustedPublisher::GITHUB_ISSUER],
+                            ['value' => 'gitlab', 'label' => 'GitLab.com', 'description' => App\Models\TrustedPublisher::GITLAB_ISSUER],
+                            ['value' => 'custom', 'label' => 'Other OIDC issuer'],
+                        ]" />
+                        <div x-cloak x-show="isCustomIssuer">
+                            <x-forms.input id="publisherForm.customIssuer" label="Issuer URL"
+                                placeholder="https://gitlab.example.com"
+                                helper="The iss claim of the ID token. Coolify reads the signing keys from its OIDC discovery document." />
+                        </div>
+                        <x-forms.input required id="publisherForm.audience" label="Audience"
+                            helper="The aud claim. Request the ID token for this audience in the CI job." />
+                        <x-forms.input required id="publisherForm.subject" label="Subject"
+                            placeholder="repo:my-org@123/my-app@456:ref:refs/heads/main"
+                            helper="The sub claim. * matches any text. On GitHub, repositories created after 2026-07-15 use repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/BRANCH (or :environment:NAME); older repositories use repo:OWNER/REPO:ref:refs/heads/BRANCH. On GitLab: project_path:GROUP/PROJECT:ref_type:branch:ref:BRANCH. When a token is refused, the audit log shows its verified subject." />
+                        <x-forms.textarea id="publisherForm.claims" label="Extra claims" rows="3"
+                            placeholder="repository_id=123456789"
+                            helper="Optional. One name=value per line. Each claim must match exactly. Add the numeric repository_id (GitHub) or project_id (GitLab): a deleted repository name can be taken by someone else." />
+                        <x-forms.input required type="number" min="1" max="{{ App\Models\TrustedPublisher::MAX_TOKEN_TTL_MINUTES }}"
+                            id="publisherForm.tokenTtlMinutes" label="Token lifetime (minutes)" />
+                    </div>
+
+                    <div class="mt-4">
+                        @include('livewire.security.partials.api-token-fields', [
+                            'form' => 'publisherForm',
+                            'expiryOptions' => null,
+                            'inModal' => true,
+                            'canUseRootPermissions' => false,
+                            'canUseTerminalPermissions' => false,
+                        ])
+                    </div>
+                </form>
+
+                <x-slot:footer>
+                    <x-forms.button @click="modalOpen = false">Cancel</x-forms.button>
+                    <x-forms.button isHighlighted type="submit" form="trusted-publisher-create-form">Create publisher</x-forms.button>
                 </x-slot:footer>
             </x-modal-input>
 

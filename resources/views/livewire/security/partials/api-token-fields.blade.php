@@ -1,12 +1,15 @@
 {{--
     Fields of an ApiTokenForm. $form is the form property ('form' or 'editForm'). Everything that depends on
     the values reads them from $wire, because the browser fills the edit form without a request.
+    $expiryOptions null hides the expiry field.
 --}}
 <div class="grid gap-4 lg:grid-cols-2">
     <x-forms.input required id="{{ $form }}.description" label="Description"
         placeholder="CI deployment token" />
-    <x-forms.listbox id="{{ $form }}.expiresInDays" label="Expires in" :options="$expiryOptions"
-        :x-effect="$form === 'editForm' ? 'options[0].label = editingToken?.keepLabel ?? options[0].label' : null" />
+    @if ($expiryOptions !== null)
+        <x-forms.listbox id="{{ $form }}.expiresInDays" label="Expires in" :options="$expiryOptions"
+            :x-effect="$form === 'editForm' ? 'options[0].label = editingToken?.keepLabel ?? options[0].label' : null" />
+    @endif
 </div>
 
 <div class="mt-4 border-t border-neutral-200 pt-3 dark:border-white/[0.08]">

@@ -46,6 +46,7 @@ use App\Http\Controllers\Api\SharedEnvironmentVariablesController;
 use App\Http\Controllers\Api\StaticSiteArchivesController;
 use App\Http\Controllers\Api\TagsController;
 use App\Http\Controllers\Api\TeamController;
+use App\Http\Controllers\Api\TrustedPublisherTokenController;
 use App\Http\Controllers\Api\VolumeBackupsController;
 use App\Http\Controllers\Api\VulnerabilitiesController;
 use App\Http\Controllers\Api\VultrController;
@@ -61,6 +62,10 @@ Route::group([
 
 Route::post('/feedback', [OtherController::class, 'feedback'])
     ->middleware('throttle:feedback');
+
+// A CI job exchanges its OIDC ID token for a short-lived API token, so it needs no stored token.
+Route::post('/v1/auth/oidc/token', [TrustedPublisherTokenController::class, 'exchange'])
+    ->middleware([ApiAllowed::class, 'throttle:trusted-publisher']);
 
 Route::group([
     'middleware' => ['api.ip.allowed', 'auth:sanctum', 'api.token.team', 'api.ability:write'],
