@@ -4,12 +4,14 @@ use App\Livewire\Security\ApiTokens;
 use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\PersonalAccessToken;
+use App\Models\Project;
 use App\Models\Team;
 use App\Models\TrustedPublisher;
 use App\Models\User;
 use App\Rules\SafeWebhookUrl;
 use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 
@@ -32,7 +34,7 @@ beforeEach(function () {
             'issuer' => TP_TEST_GITHUB_ISSUER,
             'jwks_uri' => TP_TEST_GITHUB_ISSUER.'/.well-known/jwks',
         ]),
-        TP_TEST_GITHUB_ISSUER.'/.well-known/jwks' => Http::response(['keys' => [[
+        TP_TEST_GITHUB_ISSUER.'/.well-known/jwks' => fn () => ($this->issuerDown ?? false) ? Http::response(null, 503) : Http::response(['keys' => [[
             'kty' => 'RSA', 'kid' => 'key-1', 'alg' => 'RS256', 'use' => 'sig',
             'n' => $base64Url($details['rsa']['n']), 'e' => $base64Url($details['rsa']['e']),
         ]]]),
@@ -86,6 +88,18 @@ test('a matching CI ID token gets a short-lived token that authenticates API req
         ->and($token->expires_at->getTimestamp())->toBe(now()->addMinutes(15)->getTimestamp());
 
     $this->withToken($response->json('access_token'))->getJson('/api/v1/version')->assertOk();
+});
+
+test('a publisher restricted to one project issues a token that reaches only that project', function () {
+    $shop = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'shop']);
+    $blog = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'blog']);
+    $this->publisher->update(['scopes' => [['scope' => 'project', 'uuid' => $shop->uuid]]]);
+
+    $accessToken = $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->assertOk()->json('access_token');
+
+    expect(PersonalAccessToken::sole()->scopes)->toBe([['scope' => 'project', 'uuid' => $shop->uuid]]);
+    $this->withToken($accessToken)->getJson("/api/v1/projects/{$shop->uuid}")->assertOk()->assertJsonPath('uuid', $shop->uuid);
+    $this->withToken($accessToken)->getJson("/api/v1/projects/{$blog->uuid}")->assertNotFound();
 });
 
 test('the issued token stops working after its lifetime', function () {
@@ -146,6 +160,17 @@ test('refusals with different verified subjects each get an audit row within the
     ]);
 });
 
+test('refusals from different issuers each get an audit row within the deduplication window', function () {
+    foreach (['https://ci-one.example.com', 'https://ci-one.example.com', 'https://ci-two.example.com'] as $issuer) {
+        $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => $issuer])])->assertUnauthorized();
+    }
+
+    expect(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->pluck('metadata')->pluck('issuer')->all())->toBe([
+        'https://ci-one.example.com',
+        'https://ci-two.example.com',
+    ]);
+});
+
 test('an unknown issuer is never fetched', function () {
     $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken(['iss' => 'https://attacker.example.com'])])
         ->assertUnauthorized();
@@ -160,6 +185,53 @@ test('an ID token can be exchanged only once', function () {
     $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertUnauthorized();
 
     expect(PersonalAccessToken::count())->toBe(1);
+});
+
+test('a failed key refresh keeps the cached keys for tokens with a known key', function () {
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->assertOk();
+    $this->issuerDown = true;
+
+    $unknownKeyToken = JWT::encode(['iss' => TP_TEST_GITHUB_ISSUER, 'aud' => TP_TEST_AUDIENCE, 'exp' => now()->addMinutes(5)->timestamp], $this->signingKey, 'RS256', 'key-2');
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $unknownKeyToken])->assertUnauthorized();
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => githubIdToken()])->assertOk();
+
+    expect(PersonalAccessToken::count())->toBe(2);
+});
+
+test('a token that publishers of two teams match is refused and can be exchanged when one publisher is gone', function () {
+    $otherTeam = Team::factory()->create();
+    $otherTeam->members()->attach($this->owner->id, ['role' => 'owner']);
+    $otherPublisher = $this->publisher->replicate(['uuid'])->fill(['team_id' => $otherTeam->id]);
+    $otherPublisher->save();
+    $idToken = githubIdToken();
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertUnauthorized();
+
+    expect(PersonalAccessToken::count())->toBe(0)
+        ->and(AuditEvent::query()->where('event', 'api.trusted_publisher.token_rejected')->sole()->metadata['reason'])->toBe('ambiguous_publisher');
+
+    $otherPublisher->delete();
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertOk();
+    expect((int) PersonalAccessToken::sole()->team_id)->toBe($this->team->id);
+});
+
+test('an ID token cannot be exchanged again after the cache is cleared', function () {
+    $idToken = githubIdToken();
+
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertOk();
+    Cache::flush();
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertUnauthorized();
+
+    expect(PersonalAccessToken::count())->toBe(1);
+});
+
+test('a refused exchange does not use up the ID token', function () {
+    $idToken = githubIdToken();
+    $this->team->members()->detach($this->owner->id);
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertUnauthorized();
+
+    $this->team->members()->attach($this->owner->id, ['role' => 'owner']);
+    $this->postJson('/api/v1/auth/oidc/token', ['token' => $idToken])->assertOk();
 });
 
 test('a publisher whose owner left the team issues no token', function () {

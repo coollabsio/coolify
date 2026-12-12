@@ -30,10 +30,19 @@ return new class extends Migration
         Schema::table('personal_access_tokens', function (Blueprint $table) {
             $table->foreignId('trusted_publisher_id')->nullable()->constrained()->cascadeOnDelete();
         });
+
+        // One row for each exchanged ID token, so a token cannot be exchanged twice, also after a cache clear.
+        Schema::create('trusted_publisher_redemptions', function (Blueprint $table) {
+            $table->id();
+            $table->string('token_hash', 64)->unique();
+            $table->timestamp('expires_at')->index();
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('trusted_publisher_redemptions');
+
         Schema::table('personal_access_tokens', function (Blueprint $table) {
             $table->dropConstrainedForeignId('trusted_publisher_id');
         });

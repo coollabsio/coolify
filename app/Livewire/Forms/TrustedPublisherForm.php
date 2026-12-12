@@ -55,7 +55,7 @@ class TrustedPublisherForm extends ApiTokenForm
         ]);
 
         return [
-            'issuer' => $validated['issuerPreset'] === 'custom' ? rtrim($validated['customIssuer'], '/') : self::ISSUERS[$validated['issuerPreset']],
+            'issuer' => $validated['issuerPreset'] === 'custom' ? $validated['customIssuer'] : self::ISSUERS[$validated['issuerPreset']],
             'audience' => $validated['audience'],
             'subject' => $validated['subject'],
             'claims' => $this->parseClaims($validated['claims'] ?? null),

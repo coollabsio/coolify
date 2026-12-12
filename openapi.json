@@ -29477,7 +29477,8 @@
                                 "properties": {
                                     "token": {
                                         "description": "The OIDC ID token (JWT) of the CI job.",
-                                        "type": "string"
+                                        "type": "string",
+                                        "maxLength": 16384
                                     }
                                 },
                                 "type": "object"

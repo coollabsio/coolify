@@ -26,7 +26,7 @@ class TrustedPublisherTokenController extends Controller
                 type: 'object',
                 required: ['token'],
                 properties: [
-                    new OA\Property(property: 'token', type: 'string', description: 'The OIDC ID token (JWT) of the CI job.'),
+                    new OA\Property(property: 'token', type: 'string', maxLength: 16384, description: 'The OIDC ID token (JWT) of the CI job.'),
                 ],
             ),
         ),
@@ -60,7 +60,7 @@ class TrustedPublisherTokenController extends Controller
     )]
     public function exchange(Request $request, TrustedPublisherTokenExchange $exchange): JsonResponse
     {
-        $validator = Validator::make($request->all(), [
+        $validator = Validator::make($request->post(), [
             'token' => 'required|string|max:16384',
         ]);
         if ($validator->fails()) {
@@ -68,7 +68,7 @@ class TrustedPublisherTokenController extends Controller
         }
 
         try {
-            $token = $exchange->exchange($request->input('token'));
+            $token = $exchange->exchange($validator->validated()['token']);
         } catch (TrustedPublisherException $e) {
             auditLog('api.trusted_publisher.token_rejected', [
                 'reason' => $e->reason,

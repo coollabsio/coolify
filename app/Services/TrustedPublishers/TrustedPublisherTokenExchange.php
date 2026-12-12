@@ -22,6 +22,11 @@ use Throwable;
  */
 class TrustedPublisherTokenExchange
 {
+    /**
+     * More than the clock skew that the validator accepts after `exp`.
+     */
+    private const REDEMPTION_CLOCK_SKEW_SECONDS = 120;
+
     public function __construct(private OidcTokenValidator $validator) {}
 
     /**
@@ -39,9 +44,15 @@ class TrustedPublisherTokenExchange
 
         $verifiedSubject = null;
         $error = null;
+        $matches = [];
         foreach ($publishers->groupBy('audience') as $audience => $group) {
             try {
                 $claims = $this->verify($idToken, $issuer, (string) $audience);
+            } catch (OidcJwksException $e) {
+                // The keys are the same for each audience, and a failed fetch is not cached: do not fetch again.
+                $error = $e;
+
+                break;
             } catch (OidcException $e) {
                 $error = $e;
 
@@ -49,12 +60,22 @@ class TrustedPublisherTokenExchange
             }
             $verifiedSubject = $claims['sub'];
 
-            $publisher = $group->first(fn (TrustedPublisher $publisher) => $publisher->matches($claims));
-            if ($publisher !== null) {
-                $this->rejectReplay($issuer, $claims);
-
-                return $this->issue($publisher, $claims);
+            foreach ($group as $publisher) {
+                if ($publisher->matches($claims)) {
+                    $matches[] = [$publisher, $claims];
+                }
             }
+        }
+
+        // The publisher sets the team and the access, so the result must not depend on the row order.
+        if (count($matches) > 1) {
+            $uuids = implode(', ', array_map(fn (array $match) => $match[0]->uuid, $matches));
+            throw new TrustedPublisherException('More than one trusted publisher matches this token.', 'ambiguous_publisher', $issuer, "Matching publishers: {$uuids}");
+        }
+        if ($matches !== []) {
+            [$publisher, $claims] = $matches[0];
+
+            return $this->issue($publisher, $claims);
         }
 
         // The subject is verified, so the audit log can show it: users copy it into the publisher.
@@ -105,22 +126,32 @@ class TrustedPublisherTokenExchange
         $cacheKey = 'trusted-publisher:jwks:'.hash('sha256', $issuer);
         // A short cooldown stops a flood of upstream requests when many tokens name an unknown key.
         if ($forceRefresh && Cache::add($cacheKey.':refresh', true, 60)) {
-            Cache::forget($cacheKey);
-        }
-
-        return Cache::remember($cacheKey, 3600, function () use ($issuer): array {
-            $configuration = $this->fetchJson(rtrim($issuer, '/').'/.well-known/openid-configuration');
-            if (($configuration['issuer'] ?? null) !== $issuer || ! is_string($configuration['jwks_uri'] ?? null)) {
-                throw new OidcJwksException('The discovery document does not match the issuer.');
-            }
-
-            $jwks = $this->fetchJson($configuration['jwks_uri']);
-            if (! is_array($jwks['keys'] ?? null)) {
-                throw new OidcJwksException('The JWKS document has no keys.');
-            }
+            // Fetch before the cache changes, so a failed refresh keeps the cached keys for tokens with a known key.
+            $jwks = $this->fetchJwks($issuer);
+            Cache::put($cacheKey, $jwks, 3600);
 
             return $jwks;
-        });
+        }
+
+        return Cache::remember($cacheKey, 3600, fn (): array => $this->fetchJwks($issuer));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fetchJwks(string $issuer): array
+    {
+        $configuration = $this->fetchJson(rtrim($issuer, '/').'/.well-known/openid-configuration');
+        if (($configuration['issuer'] ?? null) !== $issuer || ! is_string($configuration['jwks_uri'] ?? null)) {
+            throw new OidcJwksException('The discovery document does not match the issuer.');
+        }
+
+        $jwks = $this->fetchJson($configuration['jwks_uri']);
+        if (! is_array($jwks['keys'] ?? null)) {
+            throw new OidcJwksException('The JWKS document has no keys.');
+        }
+
+        return $jwks;
     }
 
     /**
@@ -150,19 +181,24 @@ class TrustedPublisherTokenExchange
     }
 
     /**
-     * An ID token can be exchanged only once.
+     * Records the ID token as exchanged. An ID token can be exchanged only once.
+     * The row is kept until the validator rejects the token as expired, also with clock skew.
      *
      * @param  array<string, mixed>  $claims
      */
-    private function rejectReplay(string $issuer, array $claims): void
+    private function redeem(string $issuer, array $claims): void
     {
         $jti = $claims['jti'] ?? null;
         if (! is_string($jti) || $jti === '') {
             throw new TrustedPublisherException('The ID token has no jti claim.', 'missing_jti', $issuer);
         }
 
-        $ttl = max(60, (int) $claims['exp'] - time() + 120);
-        if (! Cache::add('trusted-publisher:jti:'.hash('sha256', $issuer.'|'.$jti), true, $ttl)) {
+        DB::table('trusted_publisher_redemptions')->where('expires_at', '<', now())->delete();
+        $redeemed = DB::table('trusted_publisher_redemptions')->insertOrIgnore([
+            'token_hash' => hash('sha256', $issuer.'|'.$jti),
+            'expires_at' => now()->setTimestamp((int) $claims['exp'] + self::REDEMPTION_CLOCK_SKEW_SECONDS),
+        ]);
+        if ($redeemed === 0) {
             throw new TrustedPublisherException('The ID token was already exchanged.', 'replayed_token', $issuer);
         }
     }
@@ -189,7 +225,8 @@ class TrustedPublisherTokenExchange
             throw new TrustedPublisherException('The owner of the trusted publisher no longer has this access.', 'owner_lacks_access', $publisher->issuer);
         }
 
-        $token = DB::transaction(function () use ($publisher, $user, $abilities, $teamId): NewAccessToken {
+        $token = DB::transaction(function () use ($publisher, $user, $abilities, $teamId, $claims): NewAccessToken {
+            $this->redeem($publisher->issuer, $claims);
             $publisher->tokens()->where('expires_at', '<', now())->delete();
 
             $token = $user->createToken("{$publisher->name} (OIDC)", $abilities, now()->addMinutes($publisher->token_ttl_minutes), $teamId);

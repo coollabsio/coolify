@@ -18557,6 +18557,7 @@ paths:
                 token:
                   description: 'The OIDC ID token (JWT) of the CI job.'
                   type: string
+                  maxLength: 16384
               type: object
       responses:
         '200':

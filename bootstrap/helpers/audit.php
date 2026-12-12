@@ -132,8 +132,8 @@ if (! function_exists('auditFailureDeduplicationWindow')) {
 
 if (! function_exists('shouldRecordAuditEvent')) {
     /**
-     * Keep only the first failure per event, source IP, reason, server, attempted email, token and
-     * required abilities in each deduplication window. All other events are always recorded.
+     * Keep only the first failure per event, source IP, reason, server, attempted email, token,
+     * required abilities, issuer and detail in each deduplication window. All other events are always recorded.
      *
      * @param  array<string, mixed>  $context
      */
@@ -156,7 +156,8 @@ if (! function_exists('shouldRecordAuditEvent')) {
                 Str::lower(trim((string) data_get($context, 'attempted_email'))),
                 $tokenId,
                 data_get($context, 'required_abilities'),
-                // A refused trusted publisher token: each different verified subject gets its own row.
+                // A refused trusted publisher token: each issuer and verified subject gets its own row.
+                data_get($context, 'issuer'),
                 data_get($context, 'detail'),
             ]));
 
