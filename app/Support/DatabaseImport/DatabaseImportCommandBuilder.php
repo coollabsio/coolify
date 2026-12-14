@@ -56,6 +56,68 @@ tolower($0) ~ /^[ \t]*create[ \t]+(database|schema)[ \t]/ { if (is_system(databa
 AWK;
 
     /**
+     * Prints each statement of a MySQL dump on its own line, so the account change check
+     * sees statements that span lines and ignores SQL data. It removes the contents of
+     * string literals and comments, keeps the contents of executable comments (MySQL runs
+     * them), quoted identifiers and double-quoted text (an identifier with ANSI_QUOTES), and
+     * ends a statement at ";", at a custom delimiter (DELIMITER or \d) and at a client command.
+     * The quotes of a line are split once, so long extended INSERT lines take linear time.
+     */
+    private const MYSQL_STATEMENT_FILTER = <<<'AWK'
+function emit(t,   r, k) {
+  if (dl != ";") { r = ""; while ((k = index(t, dl)) > 0) { r = r substr(t, 1, k - 1) ";"; t = substr(t, k + length(dl)) } t = r t }
+  gsub(/;/, "\n", t)
+  printf "%s", t
+}
+function lex(t,   c) {
+  while (t != "") {
+    if (st == "l") { return }
+    if (st == "c") { if (!match(t, /\*\//)) { return } t = substr(t, RSTART + 2); st = ""; emit(" "); continue }
+    if (st == "b") { if (!match(t, /`/)) { emit(t); return } emit(substr(t, 1, RSTART)); t = substr(t, RSTART + 1); st = ""; continue }
+    if (st == "d") {
+      if (!match(t, /["\\]/)) { emit(t); return }
+      if (substr(t, RSTART, 1) == "\\") { emit(substr(t, 1, RSTART + 1)); t = substr(t, RSTART + 2); continue }
+      emit(substr(t, 1, RSTART)); t = substr(t, RSTART + 1); st = ""; continue
+    }
+    if (!match(t, /["`#\\]|--|\/\*|\*\//)) { emit(t); return }
+    emit(substr(t, 1, RSTART - 1)); c = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+    if (c == "\"") { st = "d"; emit(c) }
+    else if (c == "`") { st = "b"; emit(c) }
+    else if (c == "#") { st = "l" }
+    else if (c == "--") { if ((t == "" && eol) || t ~ /^[ \t\r\f\v]/) { st = "l" } else { emit(c) } }
+    else if (c == "/*") { if (t ~ /^M?!/) { sub(/^M?![0-9]*/, "", t) } else { st = "c" } emit(" ") }
+    else if (c == "*/") { emit(" ") }
+    else {
+      if (substr(t, 1, 1) == "d") { sub(/^d[ \t]*/, "", t); dl = t; sub(/[ \t].*$/, "", dl); t = substr(t, length(dl) + 1); if (dl == "") { dl = ";" } }
+      else { t = substr(t, 2) }
+      emit(";")
+    }
+  }
+}
+BEGIN { dl = ";" }
+{
+  if (st == "l") { st = "" }
+  if (st == "" && tolower($0) ~ /^[ \t]*delimiter[ \t]/) {
+    dl = $0; sub(/^[ \t]*[^ \t]+[ \t]+/, "", dl); sub(/[ \t].*$/, "", dl); if (dl == "") { dl = ";" }
+    printf "\n"; next
+  }
+  n = split($0, p, "'")
+  for (i = 1; i <= n; i++) {
+    eol = i == n
+    if (i > 1) {
+      if (st == "s") { if (!esc) { st = ""; emit("''") } }
+      else if (st == "") { st = "s" }
+      else { p[i] = "'" p[i] }
+    }
+    if (st == "s") { esc = match(p[i], /\\+$/) && RLENGTH % 2 } else { lex(p[i]) }
+  }
+  esc = 0
+  printf " "
+}
+END { printf "\n" }
+AWK;
+
+    /**
      * mysql and mariadb client commands that run a shell command, write or read a file:
      * system, tee, pager, edit and source, as a long command at the start of a line or as
      * a short command (\!, \T, \P, \e, \.) anywhere. An odd backslash run starts a short
@@ -451,10 +513,11 @@ SH;
             // Without pipefail a failing filter would feed an empty restore, so it ends the
             // input with an invalid statement and the client fails instead.
             $source = '{ stream | awk '.escapeshellarg(self::MYSQL_SYSTEM_DATABASE_FILTER)." || echo 'Coolify could not filter the system databases of the backup;'; }";
+            $statements = escapeshellarg(self::MYSQL_STATEMENT_FILTER);
             $accountChangePattern = escapeshellarg($this->mysqlAccountChangePattern());
             $preflight .= <<<SH
 command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'
-if {$source} | LC_ALL=C grep -Eiq {$accountChangePattern}; then
+if {$source} | LC_ALL=C awk {$statements} | LC_ALL=C grep -Eiq {$accountChangePattern}; then
   fail 'Blocked restore: the backup changes users, passwords, or privileges outside the system databases. Turn on "Restore users and privileges" to restore them. Nothing was changed.'
 fi
 
@@ -470,20 +533,18 @@ SH;
     }
 
     /**
-     * Matches SQL that the system database filter keeps but that still changes users,
-     * passwords or privileges: an account statement (GRANT, REVOKE, CREATE/ALTER/DROP/RENAME
-     * USER, SET PASSWORD) or a USE of a system database after other SQL on the same line,
-     * and a user or privilege table of the mysql database named with its schema. Keywords
-     * may be split by whitespace and comment markers, because MySQL runs the contents of
-     * versioned comments.
+     * Matches a statement (one line of MYSQL_STATEMENT_FILTER) that the system database filter
+     * keeps but that still changes users, passwords or privileges: an account statement
+     * (GRANT, REVOKE, CREATE/ALTER/DROP/RENAME USER or ROLE, SET PASSWORD, SET DEFAULT ROLE),
+     * a USE of a system database, or a user or privilege table of the mysql database named
+     * with its schema.
      */
     private function mysqlAccountChangePattern(): string
     {
-        $sep = '([[:space:]]|/\\*[!m]?[0-9]*|\\*/|/\\*([^*]|\\*+[^*/])*\\*+/)';
-        $start = "(^|;){$sep}*";
-        $account = "{$start}(grant|revoke|(create({$sep}+or{$sep}+replace)?|alter|drop|rename){$sep}+user|set{$sep}+password)({$sep}|\$)";
-        $use = "{$start}use{$sep}+[`\"]?(mysql|sys|performance_schema|information_schema)([`\"]|{$sep}|;|\$)";
-        $table = "(^|[^a-z0-9_\$.])[`\"]?mysql[`\"]?{$sep}*\\.{$sep}*[`\"]?(user|global_priv|db|tables_priv|columns_priv|procs_priv|proxies_priv|roles_mapping|role_edges|default_roles|password_history|global_grants)([^a-z0-9_\$]|\$)";
+        $end = '([^a-z0-9_$]|$)';
+        $account = "^[[:space:]]*(grant|revoke|(create([[:space:]]+or[[:space:]]+replace)?|alter|drop|rename)[[:space:]]+(user|role)|set[[:space:]]+(password|default[[:space:]]+role)){$end}";
+        $use = "^[[:space:]]*use[[:space:]]+[`\"]?(mysql|sys|performance_schema|information_schema)([`\"]|{$end})";
+        $table = "(^|[^a-z0-9_$.])[`\"]?mysql[`\"]?[[:space:]]*[.][[:space:]]*[`\"]?(user|global_priv|db|tables_priv|columns_priv|procs_priv|proxies_priv|roles_mapping|role_edges|default_roles|password_history|global_grants){$end}";
 
         return "{$account}|{$use}|{$table}";
     }

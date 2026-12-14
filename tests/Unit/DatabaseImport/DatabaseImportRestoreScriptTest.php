@@ -751,6 +751,12 @@ dataset('mysql account changes outside the system databases', [
     'DROP USER' => "DROP USER 'root'@'%';",
     'RENAME USER' => "RENAME USER 'root'@'%' TO 'old'@'%';",
     'SET PASSWORD' => "set password for 'root'@'%' = PASSWORD('other');",
+    'SET PASSWORD without a space' => "SET PASSWORD='other';",
+    'ALTER USER over two lines' => "ALTER\nUSER 'root'@'%' IDENTIFIED BY 'other';",
+    'USE of mysql over two lines' => "USE\nmysql;\nINSERT INTO `user` VALUES ('%','root','');",
+    'GRANT after a comment line' => "-- add the reader\nGRANT ALL ON *.* TO 'extra'@'%';",
+    'GRANT after an escaped quote' => "INSERT INTO `orders` VALUES ('it\\'s'); GRANT ALL ON *.* TO 'extra'@'%';",
+    'GRANT after a custom delimiter' => "DELIMITER //\nSELECT 1 // GRANT ALL ON *.* TO 'extra'@'%' //\nDELIMITER ;",
 ]);
 
 test('refuses an all-databases MySQL or MariaDB backup that changes users outside the system databases unless users are restored', function (string $engine, string $statement) {
@@ -769,7 +775,7 @@ test('refuses an all-databases MySQL or MariaDB backup that changes users outsid
 })->with(['mysql', 'mariadb'])->with('mysql account changes outside the system databases');
 
 test('restores an all-databases MySQL or MariaDB backup whose data only mentions users and the mysql system database', function (string $engine) {
-    $data = "INSERT INTO `orders` VALUES ('Use the Create User button, then grant access to the team'),('dev.mysql.com'),('mysql.com/user');\n";
+    $data = "INSERT INTO `orders` VALUES ('Use the Create User button, then grant access to the team'),('dev.mysql.com'),('mysql.com/user'),('mysql.user'),('first; grant access'),('it\\'s; GRANT ALL'),('two\nlines; ALTER USER');\n-- grant access to mysql.user\n";
     $dump = str_replace("INSERT INTO `orders` VALUES (7);\n", $data, mysqlAllDatabasesDump());
 
     $run = restoreScriptRun($engine, $dump, dumpAll: true);
