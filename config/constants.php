@@ -141,9 +141,9 @@ return [
         // needs no Coolify release, and AutoUpgradeSentinelJob rolls it out to every cluster. This image is the fallback
         // when versions.json cannot be read. Set SENTINEL_HOST_IMAGE with a digest (and SENTINEL_HOST_VERSION to the
         // version that its binary reports) to pin one image and ignore versions.json.
-        // Pinned to release 1.2.5 until the CDN versions.json lists it. Remove the digest to follow versions.json again.
-        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.2.5@sha256:059566377cfa4d4520c5fd7e3579fe7aebe76ebb900ae87bc39635a4b4e05cf6'),
-        'host_version' => env('SENTINEL_HOST_VERSION', '1.2.5'),
+        // Pinned to release 1.2.6 until the CDN versions.json lists it. Remove the digest to follow versions.json again.
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.2.6@sha256:1d08fd52f8428d7fbffb11fc95f7bb6b98c6dc5f17a52c72c0a4ce171080cf7a'),
+        'host_version' => env('SENTINEL_HOST_VERSION', '1.2.6'),
         // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
         'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),
         // How long an upgraded Node has to reconnect to Flux with its capabilities before the previous Sentinel is restored (10 to 300).
@@ -185,7 +185,7 @@ return [
         // Must be longer than the longest Node operation worker timeout (15 minutes).
         'operation_stale_after_minutes' => (int) env('NODE_OPERATION_STALE_AFTER_MINUTES', 20),
         // The one-shot build container that Sentinel starts for a Git build (decision 0006).
-        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:1.2.5@sha256:c0d2f9bb8b698de605303ffa527adccc10717c106ca35d9e38091771fff2ead3'),
+        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:1.2.6@sha256:edc0013e322e9ef57ec8c8fd8663cea53ad77ffdf2f1d8e24e895b144f962495'),
         'build_timeout_minutes' => (int) env('NODE_BUILD_TIMEOUT_MINUTES', 30),
     ],
 
