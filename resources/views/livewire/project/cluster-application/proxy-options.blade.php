@@ -1,5 +1,5 @@
 <div>
-    <x-application.settings-section id="cluster-application-proxy-options" title="Proxy options"
+    <x-application.settings-section id="cluster-application-proxy-options" title="Ingress options"
         helper="Applies to all domains of this application. Ingress servers apply a change without a redeploy.">
         <form wire:submit="save" class="application-settings-form flex flex-col gap-4">
             @unless ($supported)
@@ -10,7 +10,7 @@
                 </x-callout>
             @endunless
             @error('proxyOptions')
-                <x-callout type="danger" title="The proxy options were not saved">{{ $message }}</x-callout>
+                <x-callout type="danger" title="The ingress options were not saved">{{ $message }}</x-callout>
             @enderror
 
             <div class="flex flex-col gap-3">
@@ -35,7 +35,7 @@
             </div>
 
             <x-forms.textarea id="allowedIps" label="IP allow list" rows="3" monospace canGate="update"
-                :canResource="$workload" placeholder="203.0.113.0/24&#10;2001:db8::/32"
+                :canResource="$workload" :placeholder="'203.0.113.0/24'.PHP_EOL.'2001:db8::/32'"
                 helper="One IPv4 or IPv6 address or CIDR range on each line, at most 32. Other addresses get 403. Ingress checks the address that connects to it, so behind a CDN or a load balancer it sees the address of that proxy." />
 
             <div class="grid gap-4 lg:grid-cols-2">

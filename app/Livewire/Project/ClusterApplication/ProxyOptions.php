@@ -85,7 +85,7 @@ class ProxyOptions extends Component
             return;
         }
         $this->loadOptions();
-        $this->dispatch('success', 'Proxy options saved. Ingress servers apply them without a redeploy.');
+        $this->dispatch('success', 'Ingress options saved. Ingress servers apply them without a redeploy.');
     }
 
     public function generatePassword(): void
