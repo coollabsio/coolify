@@ -48,6 +48,8 @@
     </x-application.settings-section>
 </form>
 
+@include('livewire.project.cluster-application.partials.internal-dns-name')
+
 <x-application.settings-section id="access-section" title="Access"
     description="How applications in the cluster connect to this database.">
     <x-application.settings-subsection id="connection-section" title="Connection"

@@ -6,6 +6,7 @@ use App\Actions\Node\Build\CreateClusterGitApplication;
 use App\Actions\Node\Build\CreateClusterInlineDockerfileWorkload;
 use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Node\FailOverNode;
+use App\Actions\Node\RenameNodeWorkloadDnsName;
 use App\Actions\Node\RollbackNodeWorkload;
 use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\UpdateNodeWorkloadRuntimeOptions;
@@ -328,6 +329,7 @@ class ClusterApplicationsController extends Controller
             properties: [
                 'name' => new OA\Property(property: 'name', type: 'string'),
                 'description' => new OA\Property(property: 'description', type: 'string'),
+                'internal_dns_name' => new OA\Property(property: 'internal_dns_name', type: 'string', maxLength: 63, description: 'The internal DNS name in the cluster: the application is reachable at `<internal_dns_name>.default.coolify.internal`. Lowercase letters, numbers, and hyphens, unique in the cluster. Applies without a redeploy. Only for a placed application.'),
                 'docker_registry_image_name' => new OA\Property(property: 'docker_registry_image_name', type: 'string'),
                 'docker_registry_image_tag' => new OA\Property(property: 'docker_registry_image_tag', type: 'string'),
                 'registry_credential_uuid' => new OA\Property(property: 'registry_credential_uuid', type: 'string', description: 'A registry credential of the team, or empty for none.'),
@@ -378,7 +380,7 @@ class ClusterApplicationsController extends Controller
         }
         $this->authorize('update', $workload);
         $invalid = $this->validateRequest($request, [
-            'name' => 'string', 'description' => 'string|nullable',
+            'name' => 'string', 'description' => 'string|nullable', 'internal_dns_name' => 'string',
             'docker_registry_image_name' => 'string|nullable', 'docker_registry_image_tag' => 'string|nullable',
             'registry_credential_uuid' => 'string|nullable', 'start_command' => 'string|nullable',
             'git_branch' => 'string', 'build_pack' => 'string', 'base_directory' => 'string|nullable',
@@ -408,6 +410,9 @@ class ClusterApplicationsController extends Controller
             // First, so a refused option saves nothing of the request (decision 0032).
             if ($request->hasAny(UpdateNodeWorkloadRuntimeOptions::KEYS)) {
                 $workload = UpdateNodeWorkloadRuntimeOptions::run($workload, $request->only(UpdateNodeWorkloadRuntimeOptions::KEYS), $request->user());
+            }
+            if ($request->has('internal_dns_name')) {
+                RenameNodeWorkloadDnsName::run($workload, (string) $request->input('internal_dns_name'), $request->user());
             }
             $settings = UpdateNodeWorkloadSettings::make();
             if ($request->hasAny(self::GIT_SOURCE_KEYS)) {

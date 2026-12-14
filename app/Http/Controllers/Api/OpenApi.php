@@ -411,6 +411,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'private_key_uuid', type: 'string', nullable: true),
                 new OA\Property(property: 'docker_compose_raw', type: 'string', nullable: true, description: 'Only for a token that may read sensitive data.'),
                 new OA\Property(property: 'compose_changes', type: 'object', nullable: true),
+                new OA\Property(property: 'dns_label', type: 'string', description: 'Each service is reachable at <service>.<dns_label>.coolify.internal.'),
                 new OA\Property(property: 'search_domain', type: 'string'),
                 new OA\Property(property: 'project_uuid', type: 'string'),
                 new OA\Property(property: 'environment_uuid', type: 'string'),

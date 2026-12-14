@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\Node\CreateClusterDatabaseWorkload;
 use App\Actions\Node\ManageNodeDatabaseBackups;
+use App\Actions\Node\RenameNodeWorkloadDnsName;
 use App\Actions\Node\UpdateNodeDatabaseSsl;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
 use App\Enums\NodeDatabaseType;
@@ -251,6 +252,7 @@ class ClusterDatabasesController extends Controller
             properties: [
                 'name' => new OA\Property(property: 'name', type: 'string'),
                 'description' => new OA\Property(property: 'description', type: 'string'),
+                'internal_dns_name' => new OA\Property(property: 'internal_dns_name', type: 'string', maxLength: 63, description: 'The internal DNS name in the cluster: the database is reachable at `<internal_dns_name>.default.coolify.internal`. Lowercase letters, numbers, and hyphens, unique in the cluster. Applies without a redeploy. Only for a placed database.'),
                 'image' => new OA\Property(property: 'image', type: 'string'),
                 'credentials' => new OA\Property(property: 'credentials', type: 'object', additionalProperties: new OA\AdditionalProperties(type: 'string')),
                 'enable_ssl' => new OA\Property(property: 'enable_ssl', type: 'boolean', description: 'SSL with a certificate of the CA of the cluster. Applies at the next deploy.'),
@@ -273,7 +275,7 @@ class ClusterDatabasesController extends Controller
         }
         $this->authorize('update', $workload);
         $invalid = $this->validateRequest($request, [
-            'name' => 'string', 'description' => 'string|nullable', 'image' => 'string', 'credentials' => 'array',
+            'name' => 'string', 'description' => 'string|nullable', 'internal_dns_name' => 'string', 'image' => 'string', 'credentials' => 'array',
             'enable_ssl' => 'boolean', 'ssl_mode' => 'string|nullable', 'ssl_host_names' => 'string|nullable',
         ]);
         if ($invalid !== null) {
@@ -281,6 +283,9 @@ class ClusterDatabasesController extends Controller
         }
 
         return $this->runClusterAction(function () use ($request, $workload): JsonResponse {
+            if ($request->has('internal_dns_name')) {
+                RenameNodeWorkloadDnsName::run($workload, (string) $request->input('internal_dns_name'), $request->user());
+            }
             UpdateNodeWorkloadSettings::make()->database(
                 $workload,
                 (string) $request->input('name', $workload->name),

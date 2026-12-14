@@ -7,6 +7,7 @@ use App\Actions\Node\CreateClusterStack;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\FailOverNode;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
+use App\Actions\Node\RenameNodeStackDnsLabel;
 use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
@@ -319,6 +320,7 @@ class ClusterStacksController extends Controller
             type: 'object',
             properties: [
                 'name' => new OA\Property(property: 'name', type: 'string'),
+                'dns_label' => new OA\Property(property: 'dns_label', type: 'string', maxLength: 50, description: 'The DNS label of the stack: each service is reachable at `<service>.<dns_label>.coolify.internal`. Lowercase letters, numbers, and hyphens, unique in the cluster, not default, nodes, or cluster. Every service address changes: update the applications that use the old addresses, and deploy the stack so its services reach each other by their names again.'),
                 'docker_compose_raw' => new OA\Property(property: 'docker_compose_raw', type: 'string', description: 'The Compose file, as plain text or base64.'),
                 'is_git_submodules_enabled' => new OA\Property(property: 'is_git_submodules_enabled', type: 'boolean', description: 'Fetch the Git submodules for the builds of the services. Only for a Git stack. Default: true.'),
                 'is_git_lfs_enabled' => new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean', description: 'Pull the Git LFS objects. A failed pull fails the build. Only for a Git stack. Default: true.'),
@@ -353,6 +355,7 @@ class ClusterStacksController extends Controller
         }
         $invalid = $this->validateRequest($request, [
             'name' => 'sometimes|string|min:1|max:255',
+            'dns_label' => 'sometimes|string',
             'docker_compose_raw' => 'sometimes|string|min:1|max:262144',
             ...array_fill_keys(UpdateNodeWorkloadSettings::GIT_OPTION_KEYS, 'sometimes|boolean'),
             ...(FailOverNode::ENABLED ? ['is_failover_enabled' => 'sometimes|boolean'] : []),
@@ -373,6 +376,9 @@ class ClusterStacksController extends Controller
             }
             if ($request->has('name')) {
                 $stack->update(['name' => trim((string) $request->input('name'))]);
+            }
+            if ($request->has('dns_label')) {
+                RenameNodeStackDnsLabel::run($stack, (string) $request->input('dns_label'), $request->user());
             }
             auditLog('api.cluster.stack_updated', ['team_id' => $stack->team_id, 'stack_uuid' => $stack->uuid, 'stack_name' => $stack->name]);
 
@@ -620,6 +626,7 @@ class ClusterStacksController extends Controller
             'private_key_uuid' => $stack->privateKey?->uuid,
             'docker_compose_raw' => $sensitive ? $stack->compose_raw : null,
             'compose_changes' => $stack->compose_changes,
+            'dns_label' => $stack->dns_label,
             'search_domain' => $stack->searchDomain(),
             'project_uuid' => $stack->project?->uuid,
             'environment_uuid' => $stack->environment?->uuid,

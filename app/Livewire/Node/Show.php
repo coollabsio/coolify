@@ -11,8 +11,8 @@ use App\Actions\Node\FetchContainers;
 use App\Actions\Node\FetchLatestSentinelRelease;
 use App\Actions\Node\InstallSentinel;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
-use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\ReadImageArchitectures;
+use App\Actions\Node\RenameNodeWorkloadDnsName;
 use App\Actions\Node\RepairFluxTrust;
 use App\Actions\Node\RollOutNodeWorkload;
 use App\Actions\Node\RotateSentinelToken;
@@ -30,7 +30,6 @@ use App\Jobs\MoveNodeWorkloadJob;
 use App\Jobs\UpgradeNodeSentinelJob;
 use App\Models\FluxCertificate;
 use App\Models\Node;
-use App\Models\NodeCluster;
 use App\Models\NodeOperation;
 use App\Models\NodeVolume;
 use App\Models\NodeVolumeCopy;
@@ -42,7 +41,6 @@ use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -360,56 +358,14 @@ class Show extends Component
 
     public function saveWorkloadDnsName(string $workloadUuid): void
     {
-        $field = 'dnsNames.'.$workloadUuid;
-
         try {
             $this->authorize('update', $this->node);
-            $this->dnsNames[$workloadUuid] = strtolower(trim($this->dnsNames[$workloadUuid] ?? ''));
-            $this->validate([
-                $field => ['required', 'string', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/'],
-            ], [
-                $field.'.regex' => 'Use lowercase letters, numbers, and hyphens. Do not start or end with a hyphen.',
-            ]);
-
-            $workload = DB::transaction(function () use ($field, $workloadUuid): ?NodeWorkload {
-                // Serializes DNS name allocation per cluster so concurrent renames cannot both pass the collision check.
-                if ($this->node->node_cluster_id !== null) {
-                    NodeCluster::query()->whereKey($this->node->node_cluster_id)->lockForUpdate()->first();
-                }
-                $workload = NodeWorkload::query()
-                    ->where('uuid', $workloadUuid)
-                    ->where('team_id', $this->node->team_id)
-                    ->whereHas('nodes', fn ($query) => $query->whereKey($this->node->id))
-                    ->lockForUpdate()
-                    ->firstOrFail();
-                $dnsName = $this->dnsNames[$workloadUuid];
-                $hasCollision = $this->node->node_cluster_id !== null
-                    && NodeWorkload::query()
-                        ->whereKeyNot($workload->id)
-                        ->where('internal_dns_name', $dnsName)
-                        ->whereHas('nodes', fn ($query) => $query->where('node_cluster_id', $this->node->node_cluster_id))
-                        ->exists();
-                if ($hasCollision) {
-                    throw ValidationException::withMessages([
-                        $field => 'This internal DNS name is already in use in this mesh.',
-                    ]);
-                }
-
-                if ($workload->internal_dns_name === $dnsName) {
-                    return null;
-                }
-                $workload->update(['internal_dns_name' => $dnsName]);
-
-                return $workload;
-            });
-
-            // Sentinel reads the name table from the cluster network revision, so no redeploy is needed.
-            if ($workload !== null) {
-                NodeCluster::query()
-                    ->whereKey($workload->clusterIds())
-                    ->get()
-                    ->each(fn (NodeCluster $cluster) => QueueNodeClusterNetworkRevision::run($cluster, auth()->user()));
-            }
+            $workload = NodeWorkload::query()
+                ->where('uuid', $workloadUuid)
+                ->where('team_id', $this->node->team_id)
+                ->whereHas('nodes', fn ($query) => $query->whereKey($this->node->id))
+                ->firstOrFail();
+            RenameNodeWorkloadDnsName::run($workload, (string) ($this->dnsNames[$workloadUuid] ?? ''), auth()->user(), 'dnsNames.'.$workloadUuid);
 
             $this->loadNodeData();
             $this->dispatch('close-modal');

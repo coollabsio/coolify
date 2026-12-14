@@ -5957,6 +5957,10 @@ paths:
                   type: string
                 description:
                   type: string
+                internal_dns_name:
+                  description: 'The internal DNS name in the cluster: the application is reachable at `<internal_dns_name>.default.coolify.internal`. Lowercase letters, numbers, and hyphens, unique in the cluster. Applies without a redeploy. Only for a placed application.'
+                  type: string
+                  maxLength: 63
                 docker_registry_image_name:
                   type: string
                 docker_registry_image_tag:
@@ -6817,6 +6821,10 @@ paths:
                   type: string
                 description:
                   type: string
+                internal_dns_name:
+                  description: 'The internal DNS name in the cluster: the database is reachable at `<internal_dns_name>.default.coolify.internal`. Lowercase letters, numbers, and hyphens, unique in the cluster. Applies without a redeploy. Only for a placed database.'
+                  type: string
+                  maxLength: 63
                 image:
                   type: string
                 credentials:
@@ -8530,6 +8538,10 @@ paths:
               properties:
                 name:
                   type: string
+                dns_label:
+                  description: 'The DNS label of the stack: each service is reachable at `<service>.<dns_label>.coolify.internal`. Lowercase letters, numbers, and hyphens, unique in the cluster, not default, nodes, or cluster. Every service address changes: update the applications that use the old addresses, and deploy the stack so its services reach each other by their names again.'
+                  type: string
+                  maxLength: 50
                 docker_compose_raw:
                   description: 'The Compose file, as plain text or base64.'
                   type: string
@@ -27162,6 +27174,9 @@ components:
           type:
             - object
             - 'null'
+        dns_label:
+          description: 'Each service is reachable at <service>.<dns_label>.coolify.internal.'
+          type: string
         search_domain:
           type: string
         project_uuid:

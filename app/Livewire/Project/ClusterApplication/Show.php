@@ -19,6 +19,7 @@ use App\Actions\Node\QueueNodeWorkloadLifecycle;
 use App\Actions\Node\ReadImageArchitectures;
 use App\Actions\Node\RemoveNodePublishedPort;
 use App\Actions\Node\RemoveNodeVolume;
+use App\Actions\Node\RenameNodeWorkloadDnsName;
 use App\Actions\Node\RollbackNodeWorkload;
 use App\Actions\Node\RunNodeDeploymentCommand;
 use App\Actions\Node\ScaleNodeWorkload;
@@ -108,6 +109,9 @@ class Show extends Component
     public string $name = '';
 
     public ?string $description = null;
+
+    /** The first label of `<name>.default.coolify.internal`, on the Domains page (General for a database). */
+    public string $internalDnsName = '';
 
     public string $cpuLimit = '';
 
@@ -806,6 +810,23 @@ class Show extends Component
     public function refreshFileMounts(): void
     {
         $this->workload->refresh();
+    }
+
+    /** Changes the internal DNS name in the mesh. A new network revision applies it without a redeploy. */
+    public function saveInternalDnsName(): void
+    {
+        try {
+            $this->authorize('update', $this->workload);
+            $this->resetErrorBag('internalDnsName');
+            $changed = RenameNodeWorkloadDnsName::run($this->workload, $this->internalDnsName, auth()->user(), 'internalDnsName');
+            $this->workload->refresh();
+            $this->loadDetails();
+            $this->dispatch('success', $changed ? 'Internal DNS name updated. Update the applications that use the old name.' : 'The internal DNS name did not change.');
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
     }
 
     public function saveDetails(): void
@@ -1993,6 +2014,7 @@ class Show extends Component
     {
         $this->name = $this->workload->name;
         $this->description = $this->workload->description;
+        $this->internalDnsName = (string) $this->workload->internal_dns_name;
     }
 
     /**

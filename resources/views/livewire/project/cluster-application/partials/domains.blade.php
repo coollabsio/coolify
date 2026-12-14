@@ -18,6 +18,7 @@
         return query === '' || value.toLowerCase().includes(query);
     },
 }">
+    @include('livewire.project.cluster-application.partials.internal-dns-name')
     @unless ($ingressRoutesV2)
         <x-callout type="warning" title="Some domain settings are not applied yet">
             Paths, the http protocol, www redirects, search indexing, and redirect settings need the latest

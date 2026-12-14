@@ -6,6 +6,7 @@ use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\ManageNodeDatabaseBackups;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
+use App\Actions\Node\RenameNodeStackDnsLabel;
 use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadDomains;
@@ -24,6 +25,7 @@ use App\Models\ScheduledTask;
 use App\Models\ScheduledVolumeBackup;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -62,6 +64,9 @@ class Show extends Component
 
     public string $composeRaw = '';
 
+    /** The namespace of the services: `<service>.<dnsLabel>.coolify.internal`. */
+    public string $dnsLabel = '';
+
     /** The v4 Git options of a Git stack (decision 0033). Its services build with them. */
     public bool $isGitSubmodulesEnabled = true;
 
@@ -93,6 +98,7 @@ class Show extends Component
             ->whereIn('node_workload_id', $this->stack->workloads()->select('id'))
             ->exists(), 404);
         $this->name = $this->stack->name;
+        $this->dnsLabel = (string) $this->stack->dns_label;
         $this->loadGitOptions();
         // The Compose file can hold secrets, like a v4 service: only users who may change the stack see it.
         $this->composeRaw = auth()->user()->can('update', $this->stack) ? (string) $this->stack->compose_raw : '';
@@ -144,6 +150,28 @@ class Show extends Component
         $this->validate(['name' => ['required', 'string', 'min:1', 'max:255']]);
         $this->stack->update(['name' => trim($this->name)]);
         $this->dispatch('success', 'Stack saved.');
+    }
+
+    /**
+     * Changes the DNS label of the stack. The new service addresses work right away; the services
+     * reach each other by their bare names again after a redeploy, which sets the new search domain.
+     */
+    public function saveDnsLabel(): void
+    {
+        try {
+            $this->authorize('update', $this->stack);
+            $this->resetErrorBag('dnsLabel');
+            $changed = RenameNodeStackDnsLabel::run($this->stack, $this->dnsLabel, auth()->user(), 'dnsLabel');
+            $this->stack->refresh();
+            $this->dnsLabel = (string) $this->stack->dns_label;
+            $changed
+                ? $this->dispatch('success', 'Stack DNS label updated. Redeploy the stack so its services reach each other by their names again.')
+                : $this->dispatch('success', 'The stack DNS label did not change.');
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
     }
 
     /** Saves the Git options of a Git stack, like the v4 Advanced > Git settings. */
