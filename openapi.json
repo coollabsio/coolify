@@ -8507,7 +8507,7 @@
                     "Cluster Applications"
                 ],
                 "summary": "Update Domains",
-                "description": "Replace the domains of a cluster application, or change its redirects and proxy options. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster.",
+                "description": "Replace the domains of a cluster application, or change its redirects, proxy options, and sticky sessions. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster. Sticky sessions apply with more than one replica, and need Sentinel with `ingress.sticky_sessions.v1` on every server of the cluster; until then ingress balances round robin.",
                 "operationId": "update-cluster-application-domains",
                 "parameters": [
                     {
@@ -8584,6 +8584,26 @@
                                     },
                                     "is_stripprefix_enabled": {
                                         "type": "boolean"
+                                    },
+                                    "is_sticky_session_enabled": {
+                                        "description": "Keep a visitor on one replica with a cookie.",
+                                        "type": "boolean"
+                                    },
+                                    "sticky_session_cookie_name": {
+                                        "description": "Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter. Null uses `lb`.",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "sticky_session_max_age": {
+                                        "description": "Seconds that the sticky session cookie lasts. Null lasts until the browser closes.",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "maximum": 31536000,
+                                        "minimum": 60
                                     }
                                 },
                                 "type": "object"
@@ -42147,6 +42167,20 @@
                     },
                     "is_stripprefix_enabled": {
                         "type": "boolean"
+                    },
+                    "is_sticky_session_enabled": {
+                        "description": "Keep a visitor on one replica with a cookie (decision 0051).",
+                        "type": "boolean"
+                    },
+                    "sticky_session_cookie_name": {
+                        "type": "string"
+                    },
+                    "sticky_session_max_age": {
+                        "description": "Seconds that the sticky session cookie lasts. Null lasts until the browser closes.",
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
                     },
                     "custom_docker_run_options": {
                         "type": [

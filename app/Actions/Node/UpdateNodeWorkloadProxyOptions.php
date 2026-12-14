@@ -2,6 +2,7 @@
 
 namespace App\Actions\Node;
 
+use App\Models\Application;
 use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
 use App\Models\User;
@@ -14,8 +15,9 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * Saves the proxy options of the domains of a cluster workload (decision 0031): basic auth, an IP
- * allow list, request and response headers, compression, and the path strip. The ingress Nodes
- * apply them without a redeploy. Sentinel checks the same rules again.
+ * allow list, request and response headers, compression, and the path strip, and the sticky
+ * sessions of the load balancer (decision 0051). The ingress Nodes apply them without a redeploy.
+ * Sentinel checks the same rules again.
  */
 class UpdateNodeWorkloadProxyOptions
 {
@@ -38,8 +40,15 @@ class UpdateNodeWorkloadProxyOptions
 
     public const FORBIDDEN_HEADER_PREFIXES = ['proxy-', 'x-forwarded-'];
 
+    /** The input keys that handle() and validated() read. */
+    public const KEYS = [
+        'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'ingress_allowed_ips',
+        'ingress_request_headers', 'ingress_response_headers', 'is_gzip_enabled', 'is_stripprefix_enabled',
+        'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age',
+    ];
+
     /**
-     * @param  array{is_http_basic_auth_enabled?: mixed, http_basic_auth_username?: mixed, http_basic_auth_password?: mixed, ingress_allowed_ips?: mixed, ingress_request_headers?: mixed, ingress_response_headers?: mixed, is_gzip_enabled?: mixed, is_stripprefix_enabled?: mixed}  $input  Changed options only. A password is set only when it is not empty.
+     * @param  array{is_http_basic_auth_enabled?: mixed, http_basic_auth_username?: mixed, http_basic_auth_password?: mixed, ingress_allowed_ips?: mixed, ingress_request_headers?: mixed, ingress_response_headers?: mixed, is_gzip_enabled?: mixed, is_stripprefix_enabled?: mixed, is_sticky_session_enabled?: mixed, sticky_session_cookie_name?: mixed, sticky_session_max_age?: mixed}  $input  Changed options only. A password is set only when it is not empty.
      *
      * @throws ValidationException with the key of each field.
      */
@@ -73,7 +82,14 @@ class UpdateNodeWorkloadProxyOptions
         if ($workload->isDatabase()) {
             throw ValidationException::withMessages(['ingress' => 'A database has no domain, so it has no proxy options.']);
         }
-        $input = collect($input)->only(['is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'ingress_allowed_ips', 'ingress_request_headers', 'ingress_response_headers', 'is_gzip_enabled', 'is_stripprefix_enabled'])->all();
+        $input = collect($input)->only(self::KEYS)->all();
+        if (array_key_exists('sticky_session_cookie_name', $input) && is_string($input['sticky_session_cookie_name'])) {
+            $input['sticky_session_cookie_name'] = trim($input['sticky_session_cookie_name']);
+        }
+        // 0 and an empty value keep the cookie until the browser closes.
+        if (array_key_exists('sticky_session_max_age', $input) && in_array($input['sticky_session_max_age'], ['', 0, '0'], true)) {
+            $input['sticky_session_max_age'] = null;
+        }
         if (array_key_exists('ingress_allowed_ips', $input) && is_string($input['ingress_allowed_ips'])) {
             $input['ingress_allowed_ips'] = self::splitList($input['ingress_allowed_ips']);
         }
@@ -99,6 +115,9 @@ class UpdateNodeWorkloadProxyOptions
             'ingress_response_headers' => ['sometimes', 'nullable', 'array', 'max:'.self::MAX_HEADERS],
             'is_gzip_enabled' => ['sometimes', 'boolean'],
             'is_stripprefix_enabled' => ['sometimes', 'boolean'],
+            'is_sticky_session_enabled' => ['sometimes', 'boolean'],
+            'sticky_session_cookie_name' => ['sometimes', 'nullable', 'string', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN],
+            'sticky_session_max_age' => ['sometimes', 'nullable', 'integer', 'min:'.Application::MIN_STICKY_SESSION_MAX_AGE, 'max:'.Application::MAX_STICKY_SESSION_MAX_AGE],
         ], [
             'http_basic_auth_username.regex' => 'The username can have printable ASCII characters, but not ":".',
             'http_basic_auth_password.min' => 'The password must have at least 8 characters.',
@@ -107,6 +126,10 @@ class UpdateNodeWorkloadProxyOptions
             'ingress_allowed_ips.max' => 'Use at most '.self::MAX_ALLOWED_IPS.' IP addresses or ranges.',
             'ingress_request_headers.max' => 'Set at most '.self::MAX_HEADERS.' request headers.',
             'ingress_response_headers.max' => 'Set at most '.self::MAX_HEADERS.' response headers.',
+            'sticky_session_cookie_name.max' => 'Use at most 64 characters.',
+            'sticky_session_cookie_name.regex' => 'Use lowercase letters, digits, - and _, and start with a letter.',
+            'sticky_session_max_age.min' => 'Keep the cookie for at least '.Application::MIN_STICKY_SESSION_MAX_AGE.' seconds, or leave it empty to keep it until the browser closes.',
+            'sticky_session_max_age.max' => 'Keep the cookie for at most '.Application::MAX_STICKY_SESSION_MAX_AGE.' seconds (365 days).',
         ]);
         $allowedIps = null;
         $validator->after(function ($validator) use ($input, $workload, &$allowedIps): void {
@@ -145,10 +168,16 @@ class UpdateNodeWorkloadProxyOptions
         $validator->validate();
 
         $values = [];
-        foreach (['is_http_basic_auth_enabled', 'is_gzip_enabled', 'is_stripprefix_enabled'] as $key) {
+        foreach (['is_http_basic_auth_enabled', 'is_gzip_enabled', 'is_stripprefix_enabled', 'is_sticky_session_enabled'] as $key) {
             if (array_key_exists($key, $input)) {
                 $values[$key] = (bool) $input[$key];
             }
+        }
+        if (array_key_exists('sticky_session_cookie_name', $input)) {
+            $values['sticky_session_cookie_name'] = blank($input['sticky_session_cookie_name']) ? null : $input['sticky_session_cookie_name'];
+        }
+        if (array_key_exists('sticky_session_max_age', $input)) {
+            $values['sticky_session_max_age'] = $input['sticky_session_max_age'] === null ? null : (int) $input['sticky_session_max_age'];
         }
         if (array_key_exists('http_basic_auth_username', $input)) {
             $values['http_basic_auth_username'] = $input['http_basic_auth_username'] === '' ? null : $input['http_basic_auth_username'];

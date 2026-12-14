@@ -74,6 +74,7 @@ class NodeWorkload extends BaseModel
         'is_git_shallow_clone_enabled' => true,
         'is_failover_enabled' => true,
         'replicas' => 1,
+        'is_sticky_session_enabled' => false,
     ];
 
     /** The container runtime options and the deploy commands (decision 0032). A preview copies them from its parent. */
@@ -87,6 +88,12 @@ class NodeWorkload extends BaseModel
         'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'http_basic_auth_password_hash',
         'ingress_allowed_ips', 'ingress_request_headers', 'ingress_response_headers', 'is_gzip_enabled', 'is_stripprefix_enabled',
     ];
+
+    /** The sticky session columns (decision 0051). A preview has one replica, so it does not copy them. */
+    public const STICKY_SESSION_COLUMNS = ['is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'];
+
+    /** The cookie name when none is set, as the v4 default. */
+    public const DEFAULT_STICKY_SESSION_COOKIE_NAME = 'lb';
 
     /** The v4 default: the pull request number in front of each domain of the parent. */
     public const DEFAULT_PREVIEW_URL_TEMPLATE = '{{pr_id}}.{{domain}}';
@@ -153,6 +160,8 @@ class NodeWorkload extends BaseModel
             'is_failover_enabled' => 'boolean',
             'is_outbound_enabled' => 'boolean',
             'replicas' => 'integer',
+            'is_sticky_session_enabled' => 'boolean',
+            'sticky_session_max_age' => 'integer',
         ];
     }
 
@@ -210,6 +219,26 @@ class NodeWorkload extends BaseModel
             'response_headers' => $headers($this->ingress_response_headers),
             'compress' => (bool) $this->is_gzip_enabled,
         ], fn ($value): bool => $value !== null && $value !== [] && $value !== false && $value !== '');
+    }
+
+    /**
+     * The sticky session fields of each route (decision 0051). Empty without sticky sessions or
+     * with one replica. The secret is the same on every ingress Node, so each Node accepts the
+     * cookie of another.
+     *
+     * @return array{sticky_session_cookie_name?: string, sticky_session_max_age_seconds?: int, sticky_session_secret?: string}
+     */
+    public function ingressStickySessionOptions(): array
+    {
+        if (! $this->is_sticky_session_enabled || (int) $this->replicas < 2 || $this->isDatabase() || $this->isPreview()) {
+            return [];
+        }
+
+        return [
+            'sticky_session_cookie_name' => filled($this->sticky_session_cookie_name) ? (string) $this->sticky_session_cookie_name : self::DEFAULT_STICKY_SESSION_COOKIE_NAME,
+            'sticky_session_max_age_seconds' => (int) $this->sticky_session_max_age,
+            'sticky_session_secret' => hash_hmac('sha256', 'sticky-session:'.$this->uuid, (string) config('app.key')),
+        ];
     }
 
     protected static function booted(): void

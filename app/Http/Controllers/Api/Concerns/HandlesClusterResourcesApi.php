@@ -355,6 +355,10 @@ trait HandlesClusterResourcesApi
             'ingress_response_headers' => array_values($workload->ingress_response_headers ?? []),
             'is_gzip_enabled' => $workload->is_gzip_enabled !== false,
             'is_stripprefix_enabled' => $workload->is_stripprefix_enabled !== false,
+            // Sticky sessions of the load balancer (decision 0051).
+            'is_sticky_session_enabled' => (bool) $workload->is_sticky_session_enabled,
+            'sticky_session_cookie_name' => $workload->sticky_session_cookie_name ?? NodeWorkload::DEFAULT_STICKY_SESSION_COOKIE_NAME,
+            'sticky_session_max_age' => $workload->sticky_session_max_age,
             'custom_docker_run_options' => $sensitive ? $workload->custom_docker_run_options : null,
             'custom_labels' => $sensitive ? $workload->custom_labels : null,
             'is_gpu_enabled' => (bool) $workload->is_gpu_enabled,

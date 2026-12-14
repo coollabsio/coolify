@@ -410,6 +410,7 @@ final class ClusterMoveMapper
             'www_redirect' => in_array($application->redirect, ['www', 'non-www', 'both'], true) ? $application->redirect : 'both',
             'is_gzip_enabled' => (bool) ($settings?->is_gzip_enabled ?? true),
             'is_stripprefix_enabled' => (bool) ($settings?->is_stripprefix_enabled ?? true),
+            ...self::stickySessions($application),
             'watch_paths' => $application->watch_paths,
             'preview_url_template' => filled($application->preview_url_template) ? $application->preview_url_template : NodeWorkload::DEFAULT_PREVIEW_URL_TEMPLATE,
             'preview_deployments_enabled' => (bool) ($settings?->is_preview_deployments_enabled ?? false),
@@ -681,6 +682,23 @@ final class ClusterMoveMapper
                     $token->forceFill(['scopes' => $grants])->save();
                 }
             });
+    }
+
+    /**
+     * The v4 sticky sessions (decision 0051). A value that the cluster refuses falls back to its default.
+     *
+     * @return array{is_sticky_session_enabled: bool, sticky_session_cookie_name: ?string, sticky_session_max_age: ?int}
+     */
+    private static function stickySessions(Application $application): array
+    {
+        $cookieName = (string) $application->sticky_session_cookie_name;
+        $maxAge = $application->sticky_session_max_age;
+
+        return [
+            'is_sticky_session_enabled' => (bool) $application->is_sticky_session_enabled,
+            'sticky_session_cookie_name' => preg_match(Application::STICKY_SESSION_COOKIE_NAME_PATTERN, $cookieName) === 1 ? $cookieName : null,
+            'sticky_session_max_age' => $maxAge !== null && (int) $maxAge >= Application::MIN_STICKY_SESSION_MAX_AGE && (int) $maxAge <= Application::MAX_STICKY_SESSION_MAX_AGE ? (int) $maxAge : null,
+        ];
     }
 
     /** The settings that the cluster actions check: container options, GPU, deploy commands, files, and proxy options. */

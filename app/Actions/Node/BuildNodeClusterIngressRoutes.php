@@ -31,9 +31,10 @@ class BuildNodeClusterIngressRoutes
      * Without `ingress.routes.v2` on every Node, each host gets one route with the old fields only.
      *
      * The proxy options of a workload (decision 0031) are sent only when every Node reports
-     * `ingress.route_options.v1`.
+     * `ingress.route_options.v1`. The sticky session fields (decision 0051) are sent only when every
+     * Node reports `ingress.sticky_sessions.v1`, and never on a redirect route.
      *
-     * @return list<array<string, mixed>> host, workload_id, namespace, port, the `ingress.routes.v2` fields, and the options of NodeWorkload::ingressRouteOptions().
+     * @return list<array<string, mixed>> host, workload_id, namespace, port, the `ingress.routes.v2` fields, the options of NodeWorkload::ingressRouteOptions(), and NodeWorkload::ingressStickySessionOptions().
      */
     public function handle(NodeCluster $cluster): array
     {
@@ -41,6 +42,7 @@ class BuildNodeClusterIngressRoutes
         $hostOwners = [];
         $redirects = [];
         $routeOptions = $cluster->supportsIngressRouteOptions();
+        $stickySessions = $cluster->supportsIngressStickySessions();
         foreach (self::routedWorkloads($cluster) as $workload) {
             // A Node without `ingress.route_options.v1` would serve the route without its protection,
             // so the route is left out. AssignNodeToCluster refuses such a Node while this can happen.
@@ -48,6 +50,7 @@ class BuildNodeClusterIngressRoutes
                 continue;
             }
             $options = $routeOptions ? $workload->ingressRouteOptions() : [];
+            $sticky = $stickySessions ? $workload->ingressStickySessionOptions() : [];
             $flags = ['allow_http' => ! $workload->force_https, 'temporary_redirect' => ! $workload->permanent_redirect];
             $schemes = [];
             foreach ($workload->domain_routes as $route) {
@@ -74,6 +77,7 @@ class BuildNodeClusterIngressRoutes
                     'noindex' => (bool) ($route['noindex'] ?? false),
                     'strip_path' => $path !== '' && $workload->is_stripprefix_enabled !== false,
                     ...$options,
+                    ...$sticky,
                 ];
             }
             foreach (self::wwwRedirects(array_keys($schemes), $workload->www_redirect) as $from => $to) {

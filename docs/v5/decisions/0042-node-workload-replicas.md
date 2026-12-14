@@ -40,7 +40,7 @@ Most parts for replicas exist:
   current revision on its Node after the network revision is applied. A
   removed replica drains first, then Coolify removes it.
 - **Traffic.** Ingress and internal DNS send traffic to all healthy replicas.
-  There are no sticky sessions.
+  Sticky sessions are an option (decision 0051).
 - **Failover.** When a Node with a replica goes offline, the other replicas
   keep serving. With `automatic` failover (decision 0039), Coolify starts the
   replica on an allowed Node that does not run one. When no such Node exists,

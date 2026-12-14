@@ -25,6 +25,7 @@ use App\Actions\Node\RunNodeDeploymentCommand;
 use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadDomains;
+use App\Actions\Node\UpdateNodeWorkloadProxyOptions;
 use App\Actions\Node\UpdateNodeWorkloadResources;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
 use App\Enums\NodeBuildStatus;
@@ -144,6 +145,14 @@ class Show extends Component
 
     /** @var list<string> The servers that the user selected for the replicas. Empty: any allowed server. */
     public array $selectedServerUuids = [];
+
+    /** Sticky sessions of the load balancer (decision 0051). */
+    public bool $isStickySessionEnabled = false;
+
+    public string $stickySessionCookieName = NodeWorkload::DEFAULT_STICKY_SESSION_COOKIE_NAME;
+
+    /** Seconds. Empty keeps the cookie until the browser closes. */
+    public string $stickySessionMaxAge = '';
 
     public bool $isOutboundEnabled = true;
 
@@ -441,6 +450,38 @@ class Show extends Component
             $this->workload->refresh();
             $this->loadConfiguration();
         }
+    }
+
+    /**
+     * Saves the sticky sessions of the load balancer (decision 0051). The ingress servers apply
+     * them without a redeploy, like the ingress options of the Domains page.
+     */
+    public function saveLoadBalancer(): void
+    {
+        try {
+            $this->authorize('update', $this->workload);
+            $this->resetErrorBag(['isStickySessionEnabled', 'stickySessionCookieName', 'stickySessionMaxAge']);
+            $this->workload = UpdateNodeWorkloadProxyOptions::run($this->workload, [
+                'is_sticky_session_enabled' => $this->isStickySessionEnabled,
+                'sticky_session_cookie_name' => $this->stickySessionCookieName,
+                'sticky_session_max_age' => trim($this->stickySessionMaxAge),
+            ], auth()->user());
+            $this->dispatch('success', 'Load balancer saved. Ingress servers apply it without a redeploy.');
+        } catch (ValidationException $exception) {
+            $fields = [
+                'is_sticky_session_enabled' => 'isStickySessionEnabled',
+                'sticky_session_cookie_name' => 'stickySessionCookieName',
+                'sticky_session_max_age' => 'stickySessionMaxAge',
+            ];
+            foreach ($exception->errors() as $key => $messages) {
+                $this->addError($fields[$key] ?? 'stickySessionCookieName', $messages[0]);
+            }
+
+            return;
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
+        $this->loadConfiguration();
     }
 
     /** Saves the automatic failover setting (decision 0039). */
@@ -1304,6 +1345,7 @@ class Show extends Component
             ...$this->moveOptions(),
             ...$this->placementData(),
             'replicaServerOptions' => $this->section === 'servers' ? $this->replicaServerOptions() : [],
+            'stickySessionUnsupportedServers' => $this->section === 'servers' && ! $this->workload->isDatabase() && ! $this->workload->isPreview() ? $this->stickySessionUnsupportedServers() : [],
             'imageArchitectureWarning' => ReadImageArchitectures::warning($this->workload),
             'containerSocketServers' => $this->workload->node_stack_id !== null && $this->workload->mountsContainerSocket() ? $this->workload->nodes->pluck('name')->unique()->sort()->values()->all() : null,
             'registryCredentialOptions' => $this->section === 'general' ? $this->registryCredentialOptions() : [],
@@ -1316,6 +1358,20 @@ class Show extends Component
                 'workload_uuid' => $this->workload->uuid,
             ],
         ]);
+    }
+
+    /**
+     * The servers of the clusters of this application without `ingress.sticky_sessions.v1`.
+     *
+     * @return list<string>
+     */
+    private function stickySessionUnsupportedServers(): array
+    {
+        return NodeCluster::query()->whereKey($this->workload->clusterIds())->get()
+            ->flatMap(fn (NodeCluster $cluster): array => $cluster->nodesWithoutIngressStickySessions())
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /** @return array{ingressAddresses: list<string>, ingressCluster: ?NodeCluster, ingressTls: bool, ingressRoutesV2: bool, domainCertificates: array<string, array<string, mixed>>, suggestedDomain: ?string} */
@@ -2104,6 +2160,9 @@ class Show extends Component
         $this->replicas = max(1, (int) $this->workload->replicas);
         $this->selectedServerUuids = $this->workload->selectedNodes()->pluck('nodes.uuid')->all();
         $this->isOutboundEnabled = $this->workload->is_outbound_enabled !== false;
+        $this->isStickySessionEnabled = (bool) $this->workload->is_sticky_session_enabled;
+        $this->stickySessionCookieName = (string) ($this->workload->sticky_session_cookie_name ?? NodeWorkload::DEFAULT_STICKY_SESSION_COOKIE_NAME);
+        $this->stickySessionMaxAge = (string) $this->workload->sticky_session_max_age;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;
         $this->watchPaths = (string) $this->workload->watch_paths;

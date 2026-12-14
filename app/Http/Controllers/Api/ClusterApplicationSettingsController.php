@@ -31,7 +31,7 @@ class ClusterApplicationSettingsController extends Controller
 
     #[OA\Patch(
         summary: 'Update Domains',
-        description: 'Replace the domains of a cluster application, or change its redirects and proxy options. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster.',
+        description: 'Replace the domains of a cluster application, or change its redirects, proxy options, and sticky sessions. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster. Sticky sessions apply with more than one replica, and need Sentinel with `ingress.sticky_sessions.v1` on every server of the cluster; until then ingress balances round robin.',
         path: '/cluster-applications/{uuid}/domains',
         operationId: 'update-cluster-application-domains',
         security: [['bearerAuth' => []]],
@@ -52,6 +52,9 @@ class ClusterApplicationSettingsController extends Controller
                 'ingress_response_headers' => new OA\Property(property: 'ingress_response_headers', type: 'array', items: new OA\Items(ref: '#/components/schemas/ClusterIngressHeader'), description: 'At most 16, with the rules of the request headers.'),
                 'is_gzip_enabled' => new OA\Property(property: 'is_gzip_enabled', type: 'boolean'),
                 'is_stripprefix_enabled' => new OA\Property(property: 'is_stripprefix_enabled', type: 'boolean'),
+                'is_sticky_session_enabled' => new OA\Property(property: 'is_sticky_session_enabled', type: 'boolean', description: 'Keep a visitor on one replica with a cookie.'),
+                'sticky_session_cookie_name' => new OA\Property(property: 'sticky_session_cookie_name', type: 'string', nullable: true, description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter. Null uses `lb`.'),
+                'sticky_session_max_age' => new OA\Property(property: 'sticky_session_max_age', type: 'integer', nullable: true, minimum: 60, maximum: 31536000, description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'),
             ],
         )),
         responses: [
@@ -87,6 +90,9 @@ class ClusterApplicationSettingsController extends Controller
             'ingress_response_headers.*.value' => 'present|nullable|string',
             'is_gzip_enabled' => 'boolean',
             'is_stripprefix_enabled' => 'boolean',
+            'is_sticky_session_enabled' => 'boolean',
+            'sticky_session_cookie_name' => 'nullable|string',
+            'sticky_session_max_age' => 'nullable|integer',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -94,7 +100,7 @@ class ClusterApplicationSettingsController extends Controller
 
         return $this->runClusterAction(function () use ($request, $workload): JsonResponse {
             $user = $request->user();
-            $proxyKeys = ['is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'ingress_allowed_ips', 'ingress_request_headers', 'ingress_response_headers', 'is_gzip_enabled', 'is_stripprefix_enabled'];
+            $proxyKeys = UpdateNodeWorkloadProxyOptions::KEYS;
             $routes = $request->has('domains')
                 ? UpdateNodeWorkloadDomains::routesFromUrls($workload, $request->input('domains', []))
                 : ($workload->domain_routes ?? []);

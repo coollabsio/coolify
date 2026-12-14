@@ -41,7 +41,7 @@
 @if (! $workload->isDatabase() && ! $workload->isPreview())
     @php($replicasBlockedReason = $workload->replicas > 1 ? null : $workload->replicasBlockedReason())
     <x-application.settings-section id="cluster-application-replicas" title="Replicas"
-        helper="Coolify spreads the replicas over the servers first: a server runs a second replica only when each allowed server runs one. Traffic goes to every healthy replica, without sticky sessions. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
+        helper="Coolify spreads the replicas over the servers first: a server runs a second replica only when each allowed server runs one. Traffic goes to every healthy replica. To keep a visitor on one replica, turn on sticky sessions under Load balancer. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
         <form wire:submit="saveReplicas" class="flex flex-col gap-4">
             @can('update', $workload)
                 <x-unsaved-bar action="saveReplicas" targets="replicas,selectedServerUuids" />
@@ -129,6 +129,44 @@
                 @endif
             </p>
         @endif
+    </x-application.settings-section>
+
+    <x-application.settings-section id="cluster-application-load-balancer" title="Load balancer"
+        helper="How the ingress servers share the requests between the replicas. Ingress servers apply a change without a redeploy.">
+        <form wire:submit="saveLoadBalancer" x-data class="flex flex-col gap-4">
+            @can('update', $workload)
+                <x-unsaved-bar action="saveLoadBalancer" targets="isStickySessionEnabled,stickySessionCookieName,stickySessionMaxAge" />
+            @endcan
+            @if ($stickySessionUnsupportedServers !== [])
+                <x-callout type="warning" title="Upgrade Sentinel to use sticky sessions">
+                    Sticky sessions need Sentinel with ingress.sticky_sessions.v1 on every server of the cluster. Upgrade
+                    Sentinel on {{ implode(', ', $stickySessionUnsupportedServers) }}. Until then, ingress sends the requests
+                    to the replicas in turn.
+                </x-callout>
+            @else
+                <x-callout type="info" title="Load balancer needs replicas" x-show="Number($wire.replicas) < 2">
+                    Set more than one replica to keep each visitor on one replica.
+                </x-callout>
+            @endif
+            <fieldset @if ($stickySessionUnsupportedServers === []) x-bind:disabled="Number($wire.replicas) < 2" @else disabled @endif
+                class="flex min-w-0 flex-col gap-4">
+                <div class="-mx-2.5 w-full sm:w-1/2">
+                    <x-forms.checkbox id="isStickySessionEnabled" label="Sticky sessions"
+                        helper="Ingress sets a cookie, so that the requests of one visitor go to the same replica. Use it when a replica keeps sessions, uploads, or WebSocket state in its memory. When the replica of a visitor stops, the visitor goes to another one."
+                        :disabled="$stickySessionUnsupportedServers !== []" fullWidth canGate="update" :canResource="$workload" />
+                </div>
+                <div x-show="$wire.isStickySessionEnabled" class="grid gap-4 lg:grid-cols-2">
+                    <x-forms.input id="stickySessionCookieName" label="Cookie name" placeholder="lb"
+                        helper="Lowercase letters, digits, - and _, starting with a letter."
+                        canGate="update" :canResource="$workload" />
+                    <x-forms.input id="stickySessionMaxAge" type="number" min="{{ \App\Models\Application::MIN_STICKY_SESSION_MAX_AGE }}"
+                        max="{{ \App\Models\Application::MAX_STICKY_SESSION_MAX_AGE }}" label="Max age (seconds)"
+                        placeholder="Until the browser closes"
+                        helper="How long the browser keeps the cookie. Empty keeps it until the browser closes."
+                        canGate="update" :canResource="$workload" />
+                </div>
+            </fieldset>
+        </form>
     </x-application.settings-section>
 @endif
 

@@ -50,6 +50,9 @@ class NodeCluster extends BaseModel
     /** Basic auth, the IP allow list, headers, and compression of a route (decision 0031). */
     public const INGRESS_ROUTE_OPTIONS_CAPABILITY = 'ingress.route_options.v1';
 
+    /** A cookie keeps a visitor on one replica of a route (decision 0051). */
+    public const INGRESS_STICKY_SESSIONS_CAPABILITY = 'ingress.sticky_sessions.v1';
+
     /** About how long after a Node stops reporting automatic failover starts: offline time plus the failover delay. */
     public function failoverAfterSeconds(): int
     {
@@ -505,6 +508,30 @@ class NodeCluster extends BaseModel
     public function supportsIngressRouteOptions(): bool
     {
         return $this->nodes()->get()->every(fn (Node $node): bool => $node->supportsCapability(self::INGRESS_ROUTE_OPTIONS_CAPABILITY) === true);
+    }
+
+    /**
+     * Sticky sessions (decision 0051) need `ingress.sticky_sessions.v1` on every Node of the
+     * cluster: each ingress Node must set and read the same cookie. Without it, ingress balances
+     * round robin.
+     */
+    public function supportsIngressStickySessions(): bool
+    {
+        return $this->nodes()->get()->every(fn (Node $node): bool => $node->supportsCapability(self::INGRESS_STICKY_SESSIONS_CAPABILITY) === true);
+    }
+
+    /**
+     * The names of the Nodes of the cluster that do not report `ingress.sticky_sessions.v1`.
+     *
+     * @return list<string>
+     */
+    public function nodesWithoutIngressStickySessions(): array
+    {
+        return $this->nodes()->orderBy('name')->get()
+            ->reject(fn (Node $node): bool => $node->supportsCapability(self::INGRESS_STICKY_SESSIONS_CAPABILITY) === true)
+            ->pluck('name')
+            ->values()
+            ->all();
     }
 
     /** Whether a workload with domains on this cluster has basic auth or an IP allow list. */
