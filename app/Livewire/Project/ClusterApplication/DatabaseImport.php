@@ -133,17 +133,18 @@ class DatabaseImport extends Component
             'import_id' => $importId,
         ]);
         $this->dispatch('success', 'Import queued.');
+        // The Backups page shows the import status and polls it while the import runs.
+        $this->dispatch('databaseImportQueued')->to(DatabaseBackups::class);
+        $this->dispatch('close-modal');
 
         return true;
     }
 
     public function render(): View
     {
-        $import = ImportNodeDatabase::state($this->workload);
         $type = $this->workload->database_type;
 
         return view('livewire.project.cluster-application.database-import', [
-            'import' => $import,
             'importActive' => ImportNodeDatabase::isActive($this->workload),
             'upload' => ImportNodeDatabase::stagedUpload($this->workload),
             'nodeSupportsImport' => ImportNodeDatabase::nodeSupportsImport($this->workload),

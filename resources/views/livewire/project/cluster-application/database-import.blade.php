@@ -1,92 +1,35 @@
-<div class="flex min-w-0 flex-col gap-6" @if ($importActive) wire:poll.3000ms @endif x-data="{
+<div class="flex min-w-0 flex-col gap-6" x-data="{
     error: false,
-    isUploading: false,
+    uploading: false,
     progress: 0,
+    cancelUpload: null,
     restoreType: null,
-    mountDropzone(element) {
-        const wire = this.$wire;
-        const component = this;
-        const attach = () => {
-            window.Dropzone.autoDiscover = false;
-            if (element.dropzone) {
-                return;
-            }
-            new window.Dropzone(element, {
-                chunking: true,
-                forceChunking: true,
-                method: 'POST',
-                maxFilesize: 10240,
-                chunkSize: 10000000,
-                createImageThumbnails: false,
-                disablePreviews: true,
-                parallelChunkUploads: false,
-                retryChunks: false,
-                dictDefaultMessage: 'Select or drop a backup file here.',
-                init() {
-                    this.on('sending', (file, xhr, formData) => {
-                        formData.append('_token', document.querySelector('meta[name=csrf-token]').getAttribute('content'));
-                    });
-                    this.on('addedfile', () => {
-                        component.error = false;
-                        component.isUploading = true;
-                        component.progress = 0;
-                    });
-                    this.on('uploadprogress', (file, progress) => {
-                        component.progress = progress;
-                    });
-                    this.on('success', () => {
-                        wire.uploadFinished();
-                    });
-                    this.on('complete', (file) => {
-                        component.isUploading = false;
-                        this.removeFile(file);
-                    });
-                    this.on('error', (file, message) => {
-                        component.error = true;
-                        wire.$dispatch('error', typeof message === 'string' ? message : (message.error ?? 'The upload failed.'));
-                    });
-                },
-            });
-        };
-        if (window.Dropzone) {
-            attach();
+    async upload(file) {
+        if (! file || this.uploading) {
             return;
         }
-        let script = document.querySelector('script[data-dropzone]');
-        if (! script) {
-            script = document.createElement('script');
-            script.src = @js(URL::asset('js/dropzone.js'));
-            script.dataset.dropzone = '';
-            document.head.appendChild(script);
+        const controller = new AbortController();
+        this.cancelUpload = () => controller.abort();
+        this.uploading = true;
+        this.progress = 0;
+        this.error = false;
+        try {
+            await window.uploadInChunks(@js($uploadUrl), file, {
+                onProgress: (progress) => this.progress = progress,
+                signal: controller.signal,
+            });
+            await this.$wire.uploadFinished();
+        } catch (error) {
+            this.error = true;
+            this.$wire.$dispatch('error', error.message);
+        } finally {
+            this.uploading = false;
+            this.cancelUpload = null;
         }
-        script.addEventListener('load', attach, { once: true });
     },
 }">
-    @if (($import['state'] ?? null) !== null)
-        @php
-            [$importTitle, $importType] = match ($import['state']) {
-                'queued' => ['Import queued', 'info'],
-                'running' => ['Import in progress', 'warning'],
-                'succeeded' => ['Import finished', 'success'],
-                default => ['Import failed', 'danger'],
-            };
-        @endphp
-        <x-callout :type="$importType" :title="$importTitle">
-            {{ $import['file'] ?? 'The file' }}
-            @if (in_array($import['state'], ['queued', 'running'], true) && ($import['bytes_total'] ?? 0) > 0)
-                · {{ formatBytes((int) ($import['bytes_done'] ?? 0)) }} of {{ formatBytes((int) $import['bytes_total']) }} sent to the server
-            @endif
-            @if (filled($import['updated_at'] ?? null))
-                · {{ \Illuminate\Support\Carbon::parse($import['updated_at'])->diffForHumans() }}
-            @endif
-            @if (filled($import['error'] ?? null))
-                <pre class="mt-2 max-h-32 overflow-y-auto text-[11px] break-words whitespace-pre-wrap">{{ $import['error'] }}</pre>
-            @endif
-        </x-callout>
-    @endif
-
-    <x-application.settings-section title="Import backup"
-        description="Restore a backup file into this database. The database must be running.">
+    <div class="flex flex-col gap-4">
+        <p class="text-sm text-neutral-500 dark:text-fg-dim">Restore a backup file into this database. The database must be running.</p>
         @if (! $nodeSupportsImport)
             <x-callout type="warning" title="Imports are not available">
                 The server of this database does not support imports. Upgrade Sentinel on the server, then try again.
@@ -157,13 +100,14 @@
 
                     @can('update', $workload)
                         <div x-cloak x-show="restoreType === 'file'" class="mt-4">
-                            <form action="{{ $uploadUrl }}"
-                                class="dropzone rounded-lg! border! border-dashed! border-neutral-300! bg-white! dark:border-white/[0.12]! dark:bg-white/[0.05]!"
-                                x-init="mountDropzone($el)" wire:ignore>
-                                @csrf
-                            </form>
-                            <div x-show="isUploading" class="mt-3 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/[0.08]">
-                                <div class="h-full rounded-full bg-coollabs dark:bg-brand" :style="`width: ${progress}%`"></div>
+                            <x-upload-drop-zone onFile="upload" busy="uploading" message="Select or drop a backup file here."
+                                hint="Maximum 10 GiB." />
+                            <div x-cloak x-show="uploading" class="mt-3 flex items-center gap-3">
+                                <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/[0.08]">
+                                    <div class="h-full rounded-full bg-coollabs dark:bg-brand" :style="`width: ${progress}%`"></div>
+                                </div>
+                                <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint" x-text="`${progress}%`"></span>
+                                <x-forms.button @click="cancelUpload && cancelUpload()">Cancel</x-forms.button>
                             </div>
 
                             @if ($upload !== null)
@@ -238,5 +182,5 @@
                 </section>
             </div>
         @endif
-    </x-application.settings-section>
+    </div>
 </div>

@@ -10,7 +10,6 @@ use App\Actions\Node\DeleteNodeVolumeCopy;
 use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
-use App\Actions\Node\ImportNodeDatabase;
 use App\Actions\Node\ManageNodeVolumeBackups;
 use App\Actions\Node\MoveNodeWorkload;
 use App\Actions\Node\NotifyNodeReachability;
@@ -68,7 +67,7 @@ class Show extends Component
     use AuthorizesRequests;
 
     /** @var list<string> */
-    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'metrics', 'git-source', 'servers', 'previews', 'webhooks', 'backups', 'import', 'scheduled-tasks', 'terminal', 'files', 'tags', 'resource-operations', 'maintenance', 'danger'];
+    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'metrics', 'git-source', 'servers', 'previews', 'webhooks', 'backups', 'scheduled-tasks', 'terminal', 'files', 'tags', 'resource-operations', 'maintenance', 'danger'];
 
     /** @var list<string> */
     public const DEPLOYMENT_COMMAND_TYPES = NodeOperation::DEPLOYMENT_COMMAND_TYPES;
@@ -274,8 +273,6 @@ class Show extends Component
         abort_if($this->section === 'git-source' && ! $this->workload->buildsFromGit(), 404);
         // Like the v4 Advanced page: the webhook deployment and Git settings of a Git application.
         abort_if($this->section === 'advanced' && ! $this->workload->canHavePreviews(), 404);
-        // Import from a file (decision 0034): databases with a dump engine only, not ClickHouse.
-        abort_if($this->section === 'import' && ! ImportNodeDatabase::supports($this->workload), 404);
         // Maintenance mode is for an application, not a database, preview, or service of a stack (decision 0052).
         abort_if($this->section === 'maintenance' && ! $this->workload->supportsMaintenanceMode(), 404);
         $this->loadDatabase();

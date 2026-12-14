@@ -1,4 +1,26 @@
-<div class="flex min-w-0 flex-col gap-6" @if ($restoreActive) wire:poll.5000ms @endif>
+<div class="flex min-w-0 flex-col gap-6" @if ($restoreActive || $importActive) wire:poll.5000ms @endif>
+    @if (($import['state'] ?? null) !== null)
+        @php
+            [$importTitle, $importType] = match ($import['state']) {
+                'queued' => ['Import queued', 'info'],
+                'running' => ['Import in progress', 'warning'],
+                'succeeded' => ['Import finished', 'success'],
+                default => ['Import failed', 'danger'],
+            };
+        @endphp
+        <x-callout :type="$importType" :title="$importTitle">
+            {{ $import['file'] ?? 'The file' }}
+            @if (in_array($import['state'], ['queued', 'running'], true) && ($import['bytes_total'] ?? 0) > 0)
+                · {{ formatBytes((int) ($import['bytes_done'] ?? 0)) }} of {{ formatBytes((int) $import['bytes_total']) }} sent to the server
+            @endif
+            @if (filled($import['updated_at'] ?? null))
+                · {{ \Illuminate\Support\Carbon::parse($import['updated_at'])->diffForHumans() }}
+            @endif
+            @if (filled($import['error'] ?? null))
+                <pre class="mt-2 max-h-32 overflow-y-auto text-[11px] break-words whitespace-pre-wrap">{{ $import['error'] }}</pre>
+            @endif
+        </x-callout>
+    @endif
     @if (($restore['state'] ?? null) !== null)
         @php
             [$restoreTitle, $restoreType] = match ($restore['state']) {
@@ -26,8 +48,14 @@
         <x-application.settings-section title="Database backups"
             description="Automate database backups and track the latest execution for each schedule.">
             @can('update', $workload)
+                <x-slot:actions>
+                    @if ($supportsImport)
+                        <x-modal-input title="Import backup" buttonTitle="Import backup">
+                            <livewire:project.cluster-application.database-import :workload="$workload"
+                                wire:key="cluster-application-database-import-{{ $workload->uuid }}" />
+                        </x-modal-input>
+                    @endif
                 @if ($supportsDumps)
-                    <x-slot:actions>
                         <x-modal-input title="New scheduled backup" :wireIgnore="false">
                             <x-slot:content>
                                 <button type="button" class="button button-highlighted">
@@ -52,8 +80,8 @@
                                 </div>
                             </form>
                         </x-modal-input>
-                    </x-slot:actions>
                 @endif
+                </x-slot:actions>
             @endcan
 
             @unless ($supportsDumps)

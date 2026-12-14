@@ -502,7 +502,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/webhooks', ClusterApplicationShow::class)->name('project.cluster-application.webhooks');
             Route::get('/backups', ClusterApplicationShow::class)->name('project.cluster-application.backups');
             Route::get('/backups/{backup_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.backup.show');
-            Route::get('/import', ClusterApplicationShow::class)->name('project.cluster-application.import');
             Route::get('/scheduled-tasks', ClusterApplicationShow::class)->name('project.cluster-application.scheduled-tasks');
             Route::get('/terminal', ClusterApplicationShow::class)->name('project.cluster-application.terminal')->middleware('can.access.terminal');
             Route::get('/files', ClusterApplicationShow::class)->name('project.cluster-application.files')->middleware('can.access.terminal');

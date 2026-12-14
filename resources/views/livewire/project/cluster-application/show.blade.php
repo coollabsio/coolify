@@ -19,7 +19,6 @@
             'previews' => 'Previews',
             'webhooks' => 'Webhooks',
             'backups' => 'Backups',
-            'import' => 'Import Backup',
             'scheduled-tasks' => 'Scheduled Tasks',
             'terminal' => 'Terminal',
             'files' => 'Files',

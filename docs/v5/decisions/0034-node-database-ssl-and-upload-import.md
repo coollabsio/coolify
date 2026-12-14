@@ -149,7 +149,7 @@ the user uploads. v4 standalone databases have both.
 - An import needs `update` on the database (write access) and the password,
   like `DatabaseBackups::restore`. The upload route resolves the database by
   UUID and authorizes with `NodeWorkloadPolicy`.
-- The import page of a cluster database also accepts a path in team S3, like
+- The import modal of a cluster database also accepts a path in team S3, like
   v4. That path uses the existing presigned GET URL.
 - ZIP, TAR, BZ2, and XZ files are refused on Nodes with a message.
 
@@ -279,7 +279,7 @@ Flux, the builder, and `sentinel-host` are pinned to `main-cd82818`.
   port 6379 and adds TLS on 6380.
 - Import: `StageNodeDatabaseUpload`, `NodeDatabaseUploadController`
   (`POST /upload/cluster-database/{uuid}`), `ImportNodeDatabase`,
-  `ImportNodeDatabaseJob`, the `Import Backup` page, and the API
+  `ImportNodeDatabaseJob`, the `Import backup` modal on the `Backups` page, and the API
   `/api/v1/cluster-databases/{uuid}/imports`.
 - Changes from the text above:
   - The SHA-256 of an upload is computed in the job, not at the last chunk,

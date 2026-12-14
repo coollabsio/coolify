@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\ClusterApplication;
 
 use App\Actions\Node\DumpNodeDatabase;
+use App\Actions\Node\ImportNodeDatabase;
 use App\Actions\Node\ManageNodeDatabaseBackups;
 use App\Actions\Node\RestoreNodeDatabase;
 use App\Models\NodeWorkload;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\WithPagination;
 use RuntimeException;
@@ -255,6 +257,10 @@ class DatabaseBackups extends Component
         return true;
     }
 
+    /** Re-renders after an import from the modal, so its status shows and is polled. */
+    #[On('databaseImportQueued')]
+    public function refreshImportStatus(): void {}
+
     public function render(): View
     {
         $backup = $this->backupUuid === null ? null : $this->backup();
@@ -273,6 +279,9 @@ class DatabaseBackups extends Component
             'nodeSupportsDumps' => $node !== null && collect(DumpNodeDatabase::CAPABILITIES)->every(fn (string $capability): bool => $node->supportsCapability($capability) === true),
             'restore' => $restore,
             'restoreActive' => in_array($restore['state'] ?? null, ['queued', 'running'], true),
+            'supportsImport' => ImportNodeDatabase::supports($this->workload),
+            'import' => ImportNodeDatabase::state($this->workload),
+            'importActive' => ImportNodeDatabase::isActive($this->workload),
             'routeParameters' => $this->routeParameters(),
         ]);
     }
