@@ -43,7 +43,7 @@ use OpenApi\Attributes as OA;
             properties: [
                 new OA\Property(property: 'upload_id', type: 'string', format: 'uuid'),
                 new OA\Property(property: 'file', description: 'The chunk. The file name must have a supported backup extension.', type: 'string', format: 'binary'),
-                new OA\Property(property: 'dzuuid', description: 'Chunk upload ID. Defaults to upload_id.', type: 'string', format: 'uuid'),
+                new OA\Property(property: 'dzuuid', description: 'Ignored. The API uses upload_id as the chunk upload ID.', type: 'string', format: 'uuid'),
                 new OA\Property(property: 'dzchunkindex', description: 'Zero-based index of the chunk.', type: 'integer'),
                 new OA\Property(property: 'dztotalchunkcount', description: 'Number of chunks.', type: 'integer'),
                 new OA\Property(property: 'dzchunksize', description: 'Chunk size in bytes.', type: 'integer'),

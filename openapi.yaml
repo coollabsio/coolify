@@ -17313,7 +17313,7 @@ components:
           type: string
           format: binary
         dzuuid:
-          description: 'Chunk upload ID. Defaults to upload_id.'
+          description: 'Ignored. The API uses upload_id as the chunk upload ID.'
           type: string
           format: uuid
         dzchunkindex:
