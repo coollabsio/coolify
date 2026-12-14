@@ -114,10 +114,21 @@
                                     <div class="data-table-row volumes-table-grid text-[13px] text-neutral-700 dark:text-fg-dim">
                                         <div class="volumes-cell-name min-w-0">
                                             <span class="volumes-mobile-label volumes-field-label">Storage Name</span>
-                                            {{-- The status and the server sit on the row of the name. --}}
+                                            <x-forms.input aria-label="Storage Name" :value="$volume['name']" readonly />
+                                            @if ($volume['sharedWith'] !== null)
+                                                <span class="block truncate text-xs text-neutral-500 dark:text-fg-dim"
+                                                    title="A volume of the stack. Every service that mounts it runs on its server and moves with it.">
+                                                    Shared with: {{ $volume['sharedWith'] === [] ? 'no other service' : implode(', ', $volume['sharedWith']) }}
+                                                </span>
+                                            @endif
+                                        </div>
+
+                                        <div class="volumes-cell-dest min-w-0">
+                                            <span class="volumes-mobile-label volumes-field-label">Destination Path</span>
+                                            {{-- The status and the server follow the inputs. --}}
                                             <div class="flex min-w-0 items-center gap-2">
                                                 <div class="min-w-0 flex-1">
-                                                    <x-forms.input aria-label="Storage Name" :value="$volume['name']" readonly />
+                                                    <x-forms.input aria-label="Destination Path" :value="$volume['mountPath']" readonly />
                                                 </div>
                                                 <div class="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500 dark:text-fg-dim">
                                                     @if ($volume['detached'])
@@ -132,17 +143,6 @@
                                                     @endif
                                                 </div>
                                             </div>
-                                            @if ($volume['sharedWith'] !== null)
-                                                <span class="block truncate text-xs text-neutral-500 dark:text-fg-dim"
-                                                    title="A volume of the stack. Every service that mounts it runs on its server and moves with it.">
-                                                    Shared with: {{ $volume['sharedWith'] === [] ? 'no other service' : implode(', ', $volume['sharedWith']) }}
-                                                </span>
-                                            @endif
-                                        </div>
-
-                                        <div class="volumes-cell-dest min-w-0">
-                                            <span class="volumes-mobile-label volumes-field-label">Destination Path</span>
-                                            <x-forms.input aria-label="Destination Path" :value="$volume['mountPath']" readonly />
                                             @if ($volume['readOnly'])
                                                 <span class="mt-1 block text-xs text-neutral-500 dark:text-fg-dim">Read-only</span>
                                             @endif
