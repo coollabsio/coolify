@@ -4801,6 +4801,18 @@ html[data-theme="custom"] .logs-viewer-timestamp {
     flex: 0 0 2rem;
 }
 
+/* The Build and Deploy step headers of a deployment log stay at the top while their lines scroll. */
+.logs-viewer-step-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--coollabs-base);
+}
+
+.dark .logs-viewer-step-header {
+    background: var(--color-log);
+}
+
 .logs-viewer-line {
     display: flex;
     min-width: 0;

@@ -183,7 +183,7 @@
                     @if ($build = $selectedDeployment['build'])
                         <div wire:key="deployment-build-{{ $selectedDeployment['uuid'] }}-{{ $build['open'] ? 'open' : 'closed' }}" x-data="{ open: @js($build['open']) }" class="mb-2 border-b border-neutral-200 pb-2 dark:border-white/[0.08]">
                             <button type="button" x-on:click="open = !open" :aria-expanded="open"
-                                class="flex w-full items-center gap-2 py-1 text-left font-sans text-xs text-neutral-600 hover:text-black dark:text-fg-dim dark:hover:text-white">
+                                class="logs-viewer-step-header flex w-full items-center gap-2 py-1 text-left font-sans text-xs text-neutral-600 hover:text-black dark:text-fg-dim dark:hover:text-white">
                                 <span class="flex shrink-0 transition-transform" :class="open ? '' : '-rotate-90'"><x-reicon name="chevron-down" class="size-3.5" /></span>
                                 <span class="font-medium text-neutral-950 dark:text-fg">Build</span>
                                 <span @class([
@@ -216,7 +216,7 @@
                     <div wire:key="deployment-deploy-{{ $selectedDeployment['uuid'] }}-{{ $selectedDeployment['deployOpen'] ? 'open' : 'closed' }}" x-data="{ open: @js($selectedDeployment['deployOpen']) }">
                     @if ($selectedDeployment['build'])
                         <button type="button" x-on:click="open = !open" :aria-expanded="open"
-                            class="flex w-full items-center gap-2 py-1 text-left font-sans text-xs text-neutral-600 hover:text-black dark:text-fg-dim dark:hover:text-white">
+                            class="logs-viewer-step-header flex w-full items-center gap-2 py-1 text-left font-sans text-xs text-neutral-600 hover:text-black dark:text-fg-dim dark:hover:text-white">
                             <span class="flex shrink-0 transition-transform" :class="open ? '' : '-rotate-90'"><x-reicon name="chevron-down" class="size-3.5" /></span>
                             <span class="font-medium text-neutral-950 dark:text-fg">Deploy</span>
                             @if ($selectedDeployment['deployStarted'] ?? true)
