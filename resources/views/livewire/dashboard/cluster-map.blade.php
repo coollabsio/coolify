@@ -132,6 +132,7 @@
                                 <template x-for="server in cluster.servers" x-bind:key="server.uuid">
                                     <article data-map-server
                                         class="absolute rounded-xl border bg-white shadow-sm transition-[border-color,box-shadow] dark:bg-raised"
+                                        x-bind:data-map-highlighted="isServerHighlighted(cluster.uuid, server.uuid) || null"
                                         x-bind:class="isServerHighlighted(cluster.uuid, server.uuid)
                                             ? 'border-coollabs ring-2 ring-coollabs/20 dark:border-warning dark:ring-warning/20'
                                             : 'border-neutral-200 dark:border-white/[0.1]'"
@@ -163,6 +164,7 @@
                                         <template x-for="(app, index) in server.apps" x-bind:key="app.uuid">
                                             <a x-bind:href="app.href" {{ wireNavigate() }} data-map-app
                                                 class="absolute flex min-w-0 items-center gap-2 rounded-md px-2 text-[12px] text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-black hover:no-underline dark:text-fg-dim dark:hover:bg-white/[0.06] dark:hover:text-fg"
+                                                x-bind:data-map-highlighted="isAppHighlighted(cluster.uuid, app.uuid) || null"
                                                 x-bind:class="isAppHighlighted(cluster.uuid, app.uuid)
                                                     ? 'bg-coollabs/10 text-black ring-1 ring-coollabs/40 dark:bg-warning/10 dark:text-fg dark:ring-warning/40'
                                                     : 'bg-neutral-50 dark:bg-white/[0.04]'"
@@ -248,7 +250,7 @@
                         </template>
                         {{-- Domain labels: the middle layer of each public line, same width so lines start level. --}}
                         <template x-for="edge in edges.filter((candidate) => candidate.label)" x-bind:key="`label-${edge.id}`">
-                            <span data-map-edge
+                            <span data-map-edge x-bind:data-map-highlighted="isEdgeActive(edge) || null"
                                 class="absolute flex cursor-pointer items-center gap-1.5 rounded-md border bg-white px-2 text-[11px] font-medium shadow-sm transition-[opacity,border-color] dark:bg-neutral-900"
                                 x-bind:class="isEdgeActive(edge)
                                     ? 'border-neutral-400 text-black dark:border-white/[0.3] dark:text-fg'
@@ -274,7 +276,13 @@
                         x-bind:class="pinnedEdgeId ? '' : 'pointer-events-none'">
                         <template x-if="activeEdge">
                             <div class="flex flex-col gap-2">
-                                <div class="flex items-start justify-between gap-2">
+                                {{-- The title row moves the pinned popover. --}}
+                                <div class="flex items-start justify-between gap-2"
+                                    x-bind:class="pinnedEdgeId && 'cursor-move touch-none select-none'"
+                                    x-on:pointerdown="startPopoverDrag($event)"
+                                    x-on:pointermove="movePopoverDrag($event)"
+                                    x-on:pointerup="endPopoverDrag()"
+                                    x-on:pointercancel="endPopoverDrag()">
                                     <p class="text-[13px] font-semibold"
                                         x-text="activeEdge.kind === 'ingress' ? 'Public traffic' : 'Allowed traffic'"></p>
                                     <button x-show="pinnedEdgeId" type="button" class="icon-button -mt-1 -mr-1"
@@ -304,7 +312,7 @@
                                         </template>
                                     </ul>
                                 </template>
-                                <p x-show="!pinnedEdgeId" class="text-[11px] text-neutral-500 dark:text-fg-faint">Click the line to keep these details open.</p>
+                                <p x-show="!pinnedEdgeId" class="text-[11px] text-neutral-500 dark:text-fg-faint">Click the line to keep these details open and move them.</p>
                                 <a x-show="pinnedEdgeId && activeEdge.kind === 'firewall'" x-bind:href="activeEdge.firewallHref"
                                     {{ wireNavigate() }} class="button w-fit">
                                     Edit rules

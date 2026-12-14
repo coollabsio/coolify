@@ -69,6 +69,60 @@ export function anchoredPopoverPosition(anchor, viewport, size) {
     };
 }
 
+function overlapArea(a, b) {
+    const width = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+    const height = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+
+    return width > 0 && height > 0 ? width * height : 0;
+}
+
+/**
+ * Places a popover near its anchor, inside the viewport, where it covers the least of the
+ * `avoid` rectangles (`{ left, top, width, height }`, the highlighted cards). It tries the four
+ * corners of the anchor first, then the four sides of the avoided area, and keeps the first
+ * position that covers nothing. Without such a position, it keeps the one that covers least.
+ */
+export function popoverPositionAvoiding(anchor, viewport, size, avoid = []) {
+    const gap = 12;
+    const clamp = (position) => ({
+        left: Math.max(viewport.scrollLeft + gap, Math.min(position.left, viewport.scrollLeft + viewport.width - size.width - gap)),
+        top: Math.max(viewport.scrollTop + gap, Math.min(position.top, viewport.scrollTop + viewport.height - size.height - gap)),
+    });
+    const candidates = [
+        { left: anchor.x + gap, top: anchor.y + gap },
+        { left: anchor.x - size.width - gap, top: anchor.y + gap },
+        { left: anchor.x + gap, top: anchor.y - size.height - gap },
+        { left: anchor.x - size.width - gap, top: anchor.y - size.height - gap },
+    ];
+    if (avoid.length > 0) {
+        const area = {
+            left: Math.min(...avoid.map((rect) => rect.left)),
+            top: Math.min(...avoid.map((rect) => rect.top)),
+            right: Math.max(...avoid.map((rect) => rect.left + rect.width)),
+            bottom: Math.max(...avoid.map((rect) => rect.top + rect.height)),
+        };
+        candidates.push(
+            { left: anchor.x - size.width / 2, top: area.bottom + gap },
+            { left: anchor.x - size.width / 2, top: area.top - size.height - gap },
+            { left: area.right + gap, top: anchor.y - size.height / 2 },
+            { left: area.left - size.width - gap, top: anchor.y - size.height / 2 },
+        );
+    }
+    let best = null;
+    for (const candidate of candidates) {
+        const position = clamp(candidate);
+        const covered = avoid.reduce((total, rect) => total + overlapArea({ ...position, ...size }, rect), 0);
+        if (covered === 0) {
+            return position;
+        }
+        if (best === null || covered < best.covered) {
+            best = { position, covered };
+        }
+    }
+
+    return best.position;
+}
+
 /**
  * Returns the zoom level that shows content of the given size inside the viewport,
  * rounded down to whole percents and kept between the minimum and maximum.

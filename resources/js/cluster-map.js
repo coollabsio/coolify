@@ -1,6 +1,6 @@
 import {
-    anchoredPopoverPosition,
     fitZoomToViewport,
+    popoverPositionAvoiding,
     horizontalConnectorCommands,
     pathCommandsToString,
     roundedPolylineCommands,
@@ -957,6 +957,7 @@ function writeStoredFlag(key, value) {
 
 export function clusterMap() {
     return {
+        ...popoverDragging(),
         map: MAP,
         data: normalizeMapData(null),
         layout: layoutClusterMap(normalizeMapData(null)),
@@ -971,6 +972,9 @@ export function clusterMap() {
         lastWidth: 0,
         resizeObserver: null,
         popoverTick: 0,
+        /** Where the user dragged the pinned popover (window pixels), or null for the automatic place. */
+        popoverMoved: null,
+        popoverDrag: null,
 
         init() {
             this.showTraffic = readStoredFlag(TRAFFIC_STORAGE_KEY);
@@ -978,6 +982,9 @@ export function clusterMap() {
             this.relayout(true);
             // The details popover is measured after it renders, then placed again.
             this.$watch('activeEdge', () => this.$nextTick(() => this.popoverTick++));
+            this.$watch('pinnedEdgeId', () => {
+                this.popoverMoved = null;
+            });
             this.$watch('$wire.map', (value) => {
                 this.data = normalizeMapData(value);
                 this.relayout(false);
@@ -1172,9 +1179,18 @@ export function clusterMap() {
             if (!edge || !viewport) {
                 return {};
             }
+            if (this.pinnedEdgeId && this.popoverMoved) {
+                return { left: `${this.popoverMoved.left}px`, top: `${this.popoverMoved.top}px` };
+            }
             const rect = viewport.getBoundingClientRect();
             const popover = document.querySelector('[data-map-popover]');
-            const position = anchoredPopoverPosition({
+            // The highlighted server cards, app rows, and domain label stay visible.
+            const avoid = [...viewport.querySelectorAll('[data-map-highlighted]')].map((element) => {
+                const box = element.getBoundingClientRect();
+
+                return { left: box.left, top: box.top, width: box.width, height: box.height };
+            });
+            const position = popoverPositionAvoiding({
                 x: rect.left + edge.mid.x * this.zoom - this.viewportScroll.x,
                 y: rect.top + edge.mid.y * this.zoom - this.viewportScroll.y,
             }, {
@@ -1185,9 +1201,39 @@ export function clusterMap() {
             }, {
                 width: popover?.offsetWidth || 288,
                 height: popover?.offsetHeight || 140,
-            });
+            }, avoid);
 
             return { left: `${position.left}px`, top: `${position.top}px` };
+        },
+    };
+}
+
+/** Lets the user drag the pinned details popover by its title row. */
+function popoverDragging() {
+    return {
+        startPopoverDrag(event) {
+            if (!this.pinnedEdgeId || event.button !== 0 || event.target.closest('button, a')) {
+                return;
+            }
+            const box = event.currentTarget.closest('[data-map-popover]').getBoundingClientRect();
+            this.popoverDrag = { pointerId: event.pointerId, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top, width: box.width, height: box.height };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            event.preventDefault();
+        },
+
+        movePopoverDrag(event) {
+            const drag = this.popoverDrag;
+            if (!drag || drag.pointerId !== event.pointerId) {
+                return;
+            }
+            this.popoverMoved = {
+                left: Math.max(0, Math.min(event.clientX - drag.offsetX, window.innerWidth - drag.width)),
+                top: Math.max(0, Math.min(event.clientY - drag.offsetY, window.innerHeight - drag.height)),
+            };
+        },
+
+        endPopoverDrag() {
+            this.popoverDrag = null;
         },
     };
 }
