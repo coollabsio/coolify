@@ -131,6 +131,8 @@
             <p class="mt-3 text-sm text-warning">{{ count($placements) }} {{ count($placements) === 1 ? 'replica runs' : 'replicas run' }}, {{ $workload->replicas }} {{ $workload->replicas === 1 ? 'is' : 'are' }} set.
                 @if (count($placements) < $workload->replicas)
                     No server can run another one now.
+                @else
+                    The extra replicas stop after the new ones run, usually within a minute.
                 @endif
             </p>
         @endif

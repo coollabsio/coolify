@@ -38,6 +38,8 @@
             in_array($section, ['deployment', 'build'], true) && $selectedDeployment['isActive'] => '2000ms',
             in_array($section, ['general', 'deployments', 'deployment', 'build'], true) => '10000ms',
             $certificatePending => '10000ms',
+            // Extra replicas drain after the new ones run: poll until the count matches.
+            $section === 'servers' && count($placements) > $workload->replicas => '5000ms',
             default => null,
         };
     @endphp
