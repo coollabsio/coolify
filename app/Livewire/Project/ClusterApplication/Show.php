@@ -1440,7 +1440,7 @@ class Show extends Component
         if ($this->section === 'build') {
             $build = $this->workload->builds()->where('uuid', $this->buildUuid)->firstOrFail();
             $operation = $build->node_workload_revision_id === null ? null : NodeOperation::query()
-                ->with(['node', 'revision', 'requestedBy'])
+                ->with(['node', 'revision'])
                 ->where('node_workload_id', $this->workload->id)
                 ->whereIn('command_type', self::DEPLOYMENT_COMMAND_TYPES)
                 ->where('node_workload_revision_id', $build->node_workload_revision_id)
@@ -1454,7 +1454,7 @@ class Show extends Component
                 ->where('result->deployment_operation_uuid', $this->deploymentUuid)
                 ->value('uuid');
             $operation = $this->deploymentQuery()
-                ->with(['node', 'revision.build', 'requestedBy'])
+                ->with(['node', 'revision.build'])
                 ->where('uuid', $moveUuid ?? $this->deploymentUuid)
                 ->firstOrFail();
             $build = $operation->revision?->build;
@@ -1472,7 +1472,9 @@ class Show extends Component
                 'duration' => $build->started_at && $build->finished_at ? calculateDuration($build->started_at, $build->finished_at) : null,
                 'lines' => $this->buildLogLines($build),
             ] : null,
-            'status' => $operation?->status->label() ?? $build->status->deploymentLabel(),
+            'status' => $operation ? $operation->deploymentStatusLabel() : $build->status->deploymentLabel(),
+            // The Deploy step shows the status of the operation itself, also while it waits in the queue.
+            'deployStatus' => $operation?->status->label(),
             'statusType' => $operation?->status->badgeType() ?? $build->status->badgeType(),
             'isActive' => $operation ? $operation->status->isActive() : ! $build->status->isFinal(),
             'duration' => match (true) {
@@ -1579,7 +1581,8 @@ class Show extends Component
             $lines[] = ['timestamp' => Carbon::parse($at)->format('Y-M-d H:i:s'), 'line' => $line, 'stderr' => $stderr];
         };
         $nodeName = $operation->node?->name ?? 'the server';
-        $requestedBy = $operation->isAutomaticFailover() ? 'automatic failover' : ($operation->requestedBy?->name ?: $operation->requestedBy?->email);
+        // The log names only an automatic trigger, not the user who queued the operation.
+        $queuedBy = $operation->isAutomaticFailover() ? ' by automatic failover.' : '.';
 
         $isMove = $operation->command_type === 'workload.move.v1';
         $targetName = null;
@@ -1588,7 +1591,7 @@ class Show extends Component
             $targetName = Node::query()->where('team_id', $this->workload->team_id)
                 ->where('uuid', data_get($operation->request, 'target_node_uuid'))->value('name');
             $add($operation->created_at, 'Move to '
-                .($targetName ?? 'another server').' queued'.($requestedBy ? " by {$requestedBy}." : '.'));
+                .($targetName ?? 'another server').' queued'.$queuedBy);
             // The deploy on the target that the move runs; its steps are part of this log.
             $innerUuid = data_get($operation->result, 'deployment_operation_uuid');
             $inner = is_string($innerUuid) ? NodeOperation::query()->with(['node', 'revision'])
@@ -1596,7 +1599,7 @@ class Show extends Component
                 ->where('uuid', $innerUuid)
                 ->first() : null;
         } elseif (! $nested) {
-            $add($operation->created_at, 'Deployment queued'.($requestedBy ? " by {$requestedBy}." : '.'));
+            $add($operation->created_at, 'Deployment queued'.$queuedBy);
         }
         if ($operation->revision && ! $nested) {
             $add($operation->created_at, "Revision {$operation->revision->uuid} uses image {$operation->revision->image}.");
@@ -1763,7 +1766,7 @@ class Show extends Component
                 'workload_uuid' => $this->workload->uuid,
                 'deployment_uuid' => $operation->uuid,
             ]),
-            'status' => $operation->status->label(),
+            'status' => $operation->deploymentStatusLabel(),
             'statusType' => $operation->status->badgeType(),
             'source' => match (true) {
                 $operation->command_type === 'workload.move.v1' => 'Move',

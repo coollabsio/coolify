@@ -227,7 +227,7 @@
                                 'bg-red-500' => $selectedDeployment['statusType'] === 'error',
                                 'bg-neutral-400 dark:bg-neutral-500' => ! in_array($selectedDeployment['statusType'], ['success', 'warning', 'error'], true),
                             ])></span>
-                            <span>{{ $selectedDeployment['status'] }}</span>
+                            <span>{{ $selectedDeployment['deployStatus'] ?? $selectedDeployment['status'] }}</span>
                             @endif
                             @if ($selectedDeployment['duration'])
                                 <span class="ml-auto tabular-nums text-neutral-500 dark:text-fg-faint">{{ $selectedDeployment['duration'] }}</span>

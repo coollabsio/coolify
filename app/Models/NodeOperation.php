@@ -151,6 +151,17 @@ class NodeOperation extends BaseModel
         return $this->belongsTo(NodeWorkloadRevision::class, 'node_workload_revision_id');
     }
 
+    /**
+     * The status label of a deployment. A deployment whose build has run is In progress while its
+     * deploy waits in the queue, so the status does not go back from In progress to Queued.
+     */
+    public function deploymentStatusLabel(): string
+    {
+        $waiting = in_array($this->status, [NodeOperationStatus::QUEUED, NodeOperationStatus::DISPATCHED], true);
+
+        return $waiting && $this->revision?->build !== null ? NodeOperationStatus::RUNNING->label() : $this->status->label();
+    }
+
     /** A move without a user: the automatic failover of an offline server started it (decision 0039). */
     public function isAutomaticFailover(): bool
     {

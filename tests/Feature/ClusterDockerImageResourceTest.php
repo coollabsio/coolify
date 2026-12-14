@@ -1061,7 +1061,7 @@ it('shows deployment logs built from the recorded operation', function () {
         ->assertSee('Open a deploy to see its build and deploy logs.')
         ->assertSee('data-table-row-active', false)
         ->assertSee('Find in logs')
-        ->assertSee('Deployment queued by '.$this->user->email.'.')
+        ->assertSee('Deployment queued.')
         ->assertSee('uses image docker.io/library/nginx:latest.')
         ->assertSee('Command sent to Sentinel on')
         ->assertSee('Sentinel started the deployment.')

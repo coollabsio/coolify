@@ -285,9 +285,9 @@ class Index extends Component
             'detail' => $this->clusterDetail($operation->workload, $commit),
             'environment' => $this->environmentPath($operation->workload?->environment),
             'server' => $operation->node?->name,
-            'status' => $operation->status->label(),
+            'status' => $operation->deploymentStatusLabel(),
             'statusType' => $operation->status->badgeType(),
-            'spinning' => in_array($operation->status, [NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING], true),
+            'spinning' => $operation->deploymentStatusLabel() === NodeOperationStatus::RUNNING->label(),
             'createdAt' => $operation->created_at,
         ];
     }
