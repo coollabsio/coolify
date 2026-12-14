@@ -45,6 +45,7 @@ class IssueFluxCredential
             'ingress.tls_rotation.v1',
             'ingress.routes.v2',
             'ingress.route_options.v1',
+            'ingress.sticky_sessions.v1',
             'logs.read.v1',
             'container.logs.v1',
             'trust.bundle.update.v1',
