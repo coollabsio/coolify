@@ -63,7 +63,7 @@ jobs:
         run: composer install --no-interaction --no-progress --prefer-dist
 
       - name: Install aube
-        uses: jdx/aube-action@18ef59f1c9b3ecf0d81ab69981f8a01916cb5c4c # v1.1.4, https://github.com/jdx/aube-action
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
         with:
           version: 2.11.3 # the version of the aube image in docker/production/Dockerfile
 
@@ -150,7 +150,7 @@ jobs:
           persist-credentials: false
 
       - name: Install aube
-        uses: jdx/aube-action@18ef59f1c9b3ecf0d81ab69981f8a01916cb5c4c # v1.1.4, https://github.com/jdx/aube-action
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
         with:
           version: 2.11.3 # the version of the aube image in docker/production/Dockerfile
 
