@@ -2731,8 +2731,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     $envs->push("PORT={$ports[0]}");
                 }
             }
-            // Add HOST if not exists
-            if ($this->application->environment_variables->where('key', 'HOST')->isEmpty()) {
+            // Add HOST if not exists. Not for Docker Compose: like PORT, the .env file goes to every service.
+            if ($this->build_pack !== 'dockercompose' && $this->application->environment_variables->where('key', 'HOST')->isEmpty()) {
                 $envs->push('HOST=0.0.0.0');
             }
         } else {
@@ -2783,8 +2783,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     $envs->push("PORT={$ports[0]}");
                 }
             }
-            // Add HOST if not exists
-            if ($this->deployedPreviewVariables()->where('key', 'HOST')->isEmpty() && ! $envs->contains(fn (string $env) => str_starts_with($env, 'HOST='))) {
+            // Add HOST if not exists. Not for Docker Compose: like PORT, the .env file goes to every service.
+            if ($this->build_pack !== 'dockercompose' && $this->deployedPreviewVariables()->where('key', 'HOST')->isEmpty() && ! $envs->contains(fn (string $env) => str_starts_with($env, 'HOST='))) {
                 $envs->push('HOST=0.0.0.0');
             }
         }
