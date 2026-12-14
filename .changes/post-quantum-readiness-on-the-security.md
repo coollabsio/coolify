@@ -1,5 +1,6 @@
 ---
 type: added
+order: 3
 ---
 `Post quantum readiness` on the `Security` page of applications and servers
 
