@@ -39,6 +39,9 @@ class Metrics extends Component
         try {
             $container = null;
             if ($this->isDockerCompose()) {
+                if (! $this->isRunning()) {
+                    return;
+                }
                 $this->loadContainers();
                 if (! array_key_exists($this->container ?? '', $this->containers)) {
                     return;
@@ -115,13 +118,15 @@ class Metrics extends Component
 
     /**
      * Docker Compose containers are recreated on every deployment, so a refresh can briefly find
-     * none of them running. Compose applications count as running unless their status is exited,
-     * which keeps the charts and the live refresh in place until the containers are back.
+     * none of them running, and a status check in that gap can mark the application exited.
+     * Compose applications count as running unless their status is exited and no deployment is
+     * queued or in progress, which keeps the charts and the live refresh in place until the
+     * containers are back.
      */
     public function isRunning(): bool
     {
         if ($this->isDockerCompose()) {
-            return ! str($this->resource->status)->startsWith('exited');
+            return ! str($this->resource->status)->startsWith('exited') || $this->resource->isDeploymentInprogress();
         }
 
         return str($this->resource->status)->contains('running');

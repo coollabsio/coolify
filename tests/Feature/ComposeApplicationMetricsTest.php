@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\ApplicationDeploymentStatus;
 use App\Livewire\Project\Shared\Metrics;
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
@@ -107,15 +109,18 @@ it('shows metrics for each running service of a docker compose application', fun
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/migrate-{$uuid}/"));
 });
 
-it('hides the service selector when a docker compose application has a single running service', function () {
+it('reads the only running service of a docker compose application without a selection', function () {
     $this->runningServices = ['web' => 'running'];
     ($this->fakeComposeServer)();
+    $uuid = $this->application->uuid;
 
     Livewire::test(Metrics::class, ['resource' => $this->application])
         ->call('loadData')
-        ->assertSet('container', "web-{$this->application->uuid}")
-        ->assertDontSee('Service')
-        ->assertSee('Time range');
+        ->assertDispatched('refreshChartData-metrics-cpu', ['seriesData' => [[1700000000000, 12.5]]])
+        ->assertDispatched('refreshChartData-metrics-memory', ['seriesData' => [[1700000000000, 10.25]]]);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/web-{$uuid}/cpu/history")
+        && str_contains(remoteProcessScript($process), "/api/container/web-{$uuid}/memory/history"));
 });
 
 it('keeps live refresh and the selected service while a redeploy has no running containers', function () {
@@ -161,15 +166,36 @@ it('only reads metrics of containers that belong to the docker compose applicati
         ->toThrow(CannotUpdateLockedPropertyException::class);
 });
 
-it('shows the not running state for a stopped docker compose application', function () {
+it('does not query the server for a stopped docker compose application', function () {
     $this->runningServices = ['web' => 'running'];
     ($this->fakeComposeServer)();
     $this->application->update(['status' => 'exited']);
 
     Livewire::test(Metrics::class, ['resource' => $this->application->fresh()])
-        ->assertSee('Container is not running')
-        ->assertDontSeeHtml('$wire.loadData()')
-        ->assertDontSeeHtml('wire:poll');
+        ->call('loadData')
+        ->call('pollData')
+        ->assertNotDispatched('refreshChartData-metrics-cpu')
+        ->assertNotDispatched('refreshChartData-metrics-memory');
+
+    Process::assertNothingRan();
+});
+
+it('keeps live refresh when a redeploy marks the docker compose application exited', function () {
+    $this->runningServices = [];
+    ($this->fakeComposeServer)();
+    $this->application->update(['status' => 'exited']);
+    ApplicationDeploymentQueue::create([
+        'application_id' => $this->application->id,
+        'deployment_uuid' => 'compose-metrics-redeploy',
+        'server_id' => $this->application->destination->server_id,
+        'destination_id' => $this->application->destination_id,
+        'status' => ApplicationDeploymentStatus::IN_PROGRESS->value,
+    ]);
+
+    Livewire::test(Metrics::class, ['resource' => $this->application->fresh()])
+        ->assertDontSee('Container is not running')
+        ->assertSeeHtml('$wire.loadData()')
+        ->assertSeeHtml('wire:poll.5s="pollData"');
 });
 
 it('reads metrics of single container resources by their uuid only', function () {
