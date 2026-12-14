@@ -1456,6 +1456,23 @@ $siteAddress {
         return filled($savedSettings) && filled($appliedSettings) && $savedSettings !== $appliedSettings;
     }
 
+    public function proxyRequestsP384Certificates(): ?bool
+    {
+        $configuration = (string) $this->proxy->get('last_saved_proxy_configuration');
+        $option = match ($this->proxyType()) {
+            ProxyTypes::TRAEFIK->value => str_contains($configuration, '--certificatesresolvers.letsencrypt.') ? '--certificatesresolvers.letsencrypt.acme.keytype=' : null,
+            ProxyTypes::CADDY->value => $configuration === '' ? null : 'caddy.key_type=',
+            default => null,
+        };
+
+        return match (true) {
+            $option === null => null,
+            str_contains($configuration, $option.'EC384') || str_contains($configuration, $option.'p384') => true,
+            str_contains($configuration, $option) => null,
+            default => false,
+        };
+    }
+
     /**
      * Record the configuration the proxy runs with after a start or restart.
      */
@@ -1827,6 +1844,48 @@ $siteAddress {
         $version = self::caddyDockerProxyImageVersion($image);
 
         return $version !== null && $version < self::MINIMUM_CURRENT_CADDY_PROXY_VERSION ? $image : null;
+    }
+
+    public function traefikVersion(): ?string
+    {
+        if ($this->detected_traefik_version) {
+            return $this->detected_traefik_version;
+        }
+
+        if ($this->proxy->get('status') !== 'running' || $this->hasPendingProxyConfiguration()) {
+            return null;
+        }
+
+        $configuration = $this->proxy->get('last_saved_proxy_configuration');
+        if (! is_string($configuration) || ! preg_match('/^\s*image:\s*[\'\"]?traefik:(v?\d+\.\d+(?:\.\d+)?|latest)[\'\"]?\s*$/mi', $configuration, $matches)) {
+            return null;
+        }
+
+        return $matches[1];
+    }
+
+    public function proxySupportsPostQuantumTls(): ?bool
+    {
+        $caddyVersion = self::caddyDockerProxyImageVersion($this->configuredCaddyProxyImage());
+
+        return match ($this->proxyType()) {
+            ProxyTypes::TRAEFIK->value => self::traefikSupportsPostQuantumTls($this->traefikVersion()),
+            ProxyTypes::CADDY->value => $caddyVersion === null ? null : $caddyVersion >= [2, 10],
+            default => null,
+        };
+    }
+
+    public static function traefikSupportsPostQuantumTls(?string $version): ?bool
+    {
+        if (preg_match('/^v?(\d+\.\d+)(?:\.(\d+))?$/', (string) $version, $matches) !== 1) {
+            return null;
+        }
+        $minimum = ['2.11' => '2.11.26', '3.4' => '3.4.2'][$matches[1]] ?? null;
+        if ($minimum === null) {
+            return version_compare($matches[1], '3.4', '>');
+        }
+
+        return ! isset($matches[2]) || version_compare("{$matches[1]}.{$matches[2]}", $minimum, '>=');
     }
 
     /**
@@ -2534,6 +2593,13 @@ $siteAddress {
         return false;
     }
 
+    public function acceptsPostQuantumSshKeys(): ?bool
+    {
+        return preg_match('/^OpenSSH_(\d+\.\d+)/', (string) data_get($this->server_metadata, 'ssh_server_software'), $matches) === 1
+            ? version_compare($matches[1], '10.6', '>=')
+            : null;
+    }
+
     public function gatherServerMetadata(): ?array
     {
         if (! $this->isFunctional()) {
@@ -2575,6 +2641,10 @@ $siteAddress {
                 'nvidia_container_toolkit' => ($sectionLines['NVIDIA_TOOLKIT'] ?? []) !== [],
                 'collected_at' => now()->toIso8601String(),
             ];
+            try {
+                $metadata += SshMultiplexingHelper::probeConnection($this);
+            } catch (\Throwable) {
+            }
 
             // Merge into the saved row: server_metadata also holds the transfer and migration state.
             DB::transaction(function () use ($metadata) {
