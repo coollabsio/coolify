@@ -2849,17 +2849,7 @@ class Application extends BaseModel
                     }
                 }
             }
-            $labels = collect(data_get($service, 'labels', []));
-            if (! $labels->contains('coolify.managed')) {
-                $labels->push('coolify.managed=true');
-            }
-            if (! $labels->contains('coolify.applicationUuid='.$this->uuid)) {
-                $labels->push('coolify.applicationUuid='.$this->uuid);
-            }
-            if (! $labels->contains('coolify.type')) {
-                $labels->push('coolify.type=application');
-            }
-            data_set($service, 'labels', $labels->toArray());
+            data_set($service, 'labels', $this->withRawComposeManagementLabels((array) (data_get($service, 'labels') ?? [])));
 
             return $service;
         });
@@ -2867,6 +2857,32 @@ class Application extends BaseModel
         $this->docker_compose_raw = Yaml::dump($yaml, 10, 2);
 
         instant_remote_process($commands, $this->destination->server, false);
+    }
+
+    /**
+     * Adds the Coolify management labels to the labels of a raw Compose service. Compose accepts a
+     * `key: value` map or a `key=value` list, and the result keeps the form of the input.
+     *
+     * @param  array<int|string, mixed>  $labels
+     * @return array<int|string, mixed>
+     */
+    private function withRawComposeManagementLabels(array $labels): array
+    {
+        $managementLabels = [
+            'coolify.managed' => 'true',
+            'coolify.applicationUuid' => $this->uuid,
+            'coolify.type' => 'application',
+        ];
+
+        if (! array_is_list($labels)) {
+            return array_merge($labels, $managementLabels);
+        }
+
+        $userLabels = array_filter($labels, fn ($label) => ! is_string($label)
+            || ! array_key_exists(str($label)->before('=')->trim()->value(), $managementLabels));
+        $addedLabels = collect($managementLabels)->map(fn ($value, $key) => "{$key}={$value}")->values()->all();
+
+        return [...array_values($userLabels), ...$addedLabels];
     }
 
     /**
