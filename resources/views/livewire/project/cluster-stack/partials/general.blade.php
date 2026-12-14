@@ -133,6 +133,7 @@
     </x-application.settings-section>
 </form>
 
+@if (\App\Actions\Node\FailOverNode::ENABLED)
 <x-application.settings-section id="cluster-stack-failover" title="Failover"
     helper="What Coolify does when a server of this stack goes offline.">
     <div class="w-full sm:w-1/2">
@@ -145,3 +146,4 @@
             ]" />
     </div>
 </x-application.settings-section>
+@endif

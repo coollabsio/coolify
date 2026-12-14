@@ -9322,15 +9322,11 @@
                                         "minimum": 1
                                     },
                                     "selected_server_uuids": {
-                                        "description": "The servers for the replicas (decision 0042). One server is enough: a server can run more than one replica. Scaling, moves, and automatic failover use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.",
+                                        "description": "The servers for the replicas (decision 0042). One server is enough: a server can run more than one replica. Scaling and moves use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.",
                                         "type": "array",
                                         "items": {
                                             "type": "string"
                                         }
-                                    },
-                                    "is_failover_enabled": {
-                                        "description": "Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.",
-                                        "type": "boolean"
                                     },
                                     "custom_docker_run_options": {
                                         "description": "The v4 Docker run options. Coolify refuses a flag that Nodes do not support, with the name of the flag. --cap-add and --sysctl values of the admin tier need a team admin.",
@@ -13318,10 +13314,6 @@
                                     "is_git_shallow_clone_enabled": {
                                         "description": "Fetch only the commit (--depth=1). Only for a Git stack. Default: true.",
                                         "type": "boolean"
-                                    },
-                                    "is_failover_enabled": {
-                                        "description": "Move the services without volume data to another server when their server stays offline (decision 0039). Default: true.",
-                                        "type": "boolean"
                                     }
                                 },
                                 "type": "object"
@@ -16372,14 +16364,6 @@
                                     "resource_stale_after_minutes": {
                                         "description": "1 to 60.",
                                         "type": "integer"
-                                    },
-                                    "failover_delay_seconds": {
-                                        "description": "Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 0 to 86400.",
-                                        "type": "integer"
-                                    },
-                                    "is_failover_paused": {
-                                        "description": "Pause automatic failover, for example for planned work.",
-                                        "type": "boolean"
                                     },
                                     "image_storage": {
                                         "description": "`local`: builds stay on the servers, and each server copies an image from a server that has it. `external`: a registry of the team.",
@@ -42246,10 +42230,6 @@
                     "is_git_shallow_clone_enabled": {
                         "type": "boolean"
                     },
-                    "is_failover_enabled": {
-                        "description": "Automatic failover (decision 0039). A service of a stack uses the value of its stack.",
-                        "type": "boolean"
-                    },
                     "replicas": {
                         "description": "The number of replicas, one on each server (decision 0042).",
                         "type": "integer"
@@ -42554,10 +42534,6 @@
                     "is_git_shallow_clone_enabled": {
                         "type": "boolean"
                     },
-                    "is_failover_enabled": {
-                        "description": "Automatic failover (decision 0039). A service of a stack uses the value of its stack.",
-                        "type": "boolean"
-                    },
                     "preview_deployments_enabled": {
                         "type": "boolean"
                     },
@@ -42726,9 +42702,6 @@
                     "is_git_shallow_clone_enabled": {
                         "type": "boolean"
                     },
-                    "is_failover_enabled": {
-                        "type": "boolean"
-                    },
                     "github_app_uuid": {
                         "type": [
                             "string",
@@ -42873,12 +42846,6 @@
                     },
                     "resource_stale_after_minutes": {
                         "type": "integer"
-                    },
-                    "failover_delay_seconds": {
-                        "type": "integer"
-                    },
-                    "is_failover_paused": {
-                        "type": "boolean"
                     },
                     "image_storage": {
                         "type": [

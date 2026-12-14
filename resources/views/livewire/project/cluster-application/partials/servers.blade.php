@@ -72,7 +72,7 @@
                             @if ($selectedServerUuids === [])
                                 No server selected: Coolify uses any server of the cluster.
                             @else
-                                {{ count($selectedServerUuids) }} of {{ count($replicaServerOptions) }} selected: scaling, moves, and automatic failover use only these servers.
+                                {{ count($selectedServerUuids) }} of {{ count($replicaServerOptions) }} selected: scaling and moves use only these servers.
                             @endif
                             One server can run more than one replica.
                         </p>
@@ -139,6 +139,7 @@
     </x-application.settings-section>
 @endif
 
+@if (\App\Actions\Node\FailOverNode::ENABLED)
 @if ($workload->isDatabase())
     <x-application.settings-section id="cluster-application-failover" title="Failover"
         helper="What Coolify does when the server of this database goes offline.">
@@ -170,4 +171,5 @@
             @endif
         </div>
     </x-application.settings-section>
+@endif
 @endif

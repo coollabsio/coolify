@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Actions\Node\Build\CreateClusterGitApplication;
 use App\Actions\Node\Build\CreateClusterInlineDockerfileWorkload;
 use App\Actions\Node\CreateClusterDockerImageWorkload;
+use App\Actions\Node\FailOverNode;
 use App\Actions\Node\RollbackNodeWorkload;
 use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\UpdateNodeWorkloadRuntimeOptions;
@@ -349,8 +350,7 @@ class ClusterApplicationsController extends Controller
                 'is_git_lfs_enabled' => new OA\Property(property: 'is_git_lfs_enabled', type: 'boolean', description: 'Pull the Git LFS objects. A failed pull fails the build. Only for a Git application. Default: true.'),
                 'is_git_shallow_clone_enabled' => new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean', description: 'Fetch only the commit (--depth=1), not the history. Only for a Git application. Default: true.'),
                 'replicas' => new OA\Property(property: 'replicas', type: 'integer', minimum: 1, maximum: 50, description: 'The number of replicas (decision 0042). A new replica goes to the allowed server with the fewest replicas of the application, the least loaded one on a tie, so a server runs a second replica only when each allowed server runs one. It deploys the current version. A removed replica drains first. Only for an application without volumes and published ports. Needs the deploy ability.'),
-                'selected_server_uuids' => new OA\Property(property: 'selected_server_uuids', type: 'array', items: new OA\Items(type: 'string'), description: 'The servers for the replicas (decision 0042). One server is enough: a server can run more than one replica. Scaling, moves, and automatic failover use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.'),
-                'is_failover_enabled' => new OA\Property(property: 'is_failover_enabled', type: 'boolean', description: 'Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.'),
+                'selected_server_uuids' => new OA\Property(property: 'selected_server_uuids', type: 'array', items: new OA\Items(type: 'string'), description: 'The servers for the replicas (decision 0042). One server is enough: a server can run more than one replica. Scaling and moves use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.'),
                 'custom_docker_run_options' => new OA\Property(property: 'custom_docker_run_options', type: 'string', nullable: true, description: 'The v4 Docker run options. Coolify refuses a flag that Nodes do not support, with the name of the flag. --cap-add and --sysctl values of the admin tier need a team admin.'),
                 'custom_labels' => new OA\Property(property: 'custom_labels', type: 'string', nullable: true, description: 'One key=value on each line. Keys that start with coolify., io.containers., or io.podman. are refused.'),
                 'is_gpu_enabled' => new OA\Property(property: 'is_gpu_enabled', type: 'boolean', description: 'Every server of the application must allow GPU workloads.'),
@@ -388,7 +388,7 @@ class ClusterApplicationsController extends Controller
             'gpu_count' => 'string|nullable', 'gpu_device_ids' => 'string|nullable', 'pre_deployment_command' => 'string|nullable',
             'post_deployment_command' => 'string|nullable', 'deployment_command_timeout' => 'integer',
             'watch_paths' => 'string|nullable', 'is_git_submodules_enabled' => 'boolean', 'is_git_lfs_enabled' => 'boolean', 'is_git_shallow_clone_enabled' => 'boolean',
-            'is_failover_enabled' => 'boolean', 'replicas' => 'integer|min:1|max:'.ScaleNodeWorkload::MAX_REPLICAS,
+            ...(FailOverNode::ENABLED ? ['is_failover_enabled' => 'boolean'] : []), 'replicas' => 'integer|min:1|max:'.ScaleNodeWorkload::MAX_REPLICAS,
             'selected_server_uuids' => 'array', 'selected_server_uuids.*' => 'string',
             'git_repository' => 'string', 'git_commit_sha' => 'string|nullable',
             'git_source' => ['string', Rule::in(['public', ...array_keys(self::GIT_SOURCE_UUID_FIELDS)])], 'git_source_uuid' => 'string|nullable|required_if:git_source,github-app,gitlab-app,gitea-app,deploy-key',

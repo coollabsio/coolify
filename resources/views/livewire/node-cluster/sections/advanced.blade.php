@@ -41,6 +41,7 @@
     </form>
 </x-application.settings-section>
 
+@if (\App\Actions\Node\FailOverNode::ENABLED)
 <x-application.settings-section id="node-cluster-failover-section" title="Automatic failover"
     helper="When a server stays offline, Coolify moves its applications and stack services without volume data to other servers. A server counts as offline about {{ \Carbon\CarbonInterval::seconds(\App\Actions\Node\NotifyNodeReachability::OFFLINE_AFTER_SECONDS)->cascade()->forHumans() }} after it stops reporting, and Coolify sends the unreachable notification. Then it waits the delay below. It does not move anything while another server still reaches the offline server. Databases and applications with volume data stay until the server comes back.">
     <form wire:submit="saveFailover" class="flex flex-col gap-4">
@@ -60,6 +61,7 @@
         </div>
     </form>
 </x-application.settings-section>
+@endif
 
 @php
     $currentImageStorage = $cluster->imageStorage();

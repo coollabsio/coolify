@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Node;
 
+use App\Actions\Node\FailOverNode;
 use App\Actions\Node\NotifyNodeReachability;
 use App\Models\Node;
 use App\Notifications\CustomEmailNotification;
@@ -128,6 +129,9 @@ class Unreachable extends CustomEmailNotification
     /** What happens next with automatic failover (decision 0039). */
     private function failoverText(): string
     {
+        if (! FailOverNode::ENABLED) {
+            return 'Coolify does not move them automatically.';
+        }
         $cluster = $this->node->cluster;
         if ($cluster === null || $cluster->is_failover_paused || $cluster->nodes()->count() < 2) {
             return 'Automatic failover is off for this cluster, so Coolify does not move them.';

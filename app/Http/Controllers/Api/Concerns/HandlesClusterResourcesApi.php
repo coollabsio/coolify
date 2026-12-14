@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Concerns;
 use App\Actions\Node\Build\IssueNodeGitCredential;
 use App\Actions\Node\DeployNodeWorkload;
 use App\Actions\Node\DetermineWorkloadState;
+use App\Actions\Node\FailOverNode;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
 use App\Enums\NodeGitSourceKind;
 use App\Enums\NodeWorkloadAction;
@@ -374,7 +375,7 @@ trait HandlesClusterResourcesApi
             'is_git_submodules_enabled' => $workload->is_git_submodules_enabled !== false,
             'is_git_lfs_enabled' => $workload->is_git_lfs_enabled !== false,
             'is_git_shallow_clone_enabled' => $workload->is_git_shallow_clone_enabled !== false,
-            'is_failover_enabled' => $workload->is_failover_enabled !== false,
+            ...(FailOverNode::ENABLED ? ['is_failover_enabled' => $workload->is_failover_enabled !== false] : []),
             'replicas' => max(1, (int) $workload->replicas),
             'selected_server_uuids' => $workload->selectedNodes()->orderBy('nodes.id')->pluck('nodes.uuid')->all(),
             'preview_deployments_enabled' => (bool) $workload->preview_deployments_enabled,
