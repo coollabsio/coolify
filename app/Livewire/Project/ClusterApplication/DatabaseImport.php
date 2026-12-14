@@ -32,6 +32,11 @@ class DatabaseImport extends Component
 
     public ?int $s3FileSize = null;
 
+    /** A file on the server of the database, like the v4 "File path on the server". */
+    public string $serverPath = '';
+
+    public ?int $serverFileSize = null;
+
     public function mount(NodeWorkload $workload): void
     {
         $this->authorize('view', $workload);
@@ -105,6 +110,34 @@ class DatabaseImport extends Component
         }
     }
 
+    public function updatedServerPath(): void
+    {
+        $this->serverFileSize = null;
+        $this->serverPath = trim($this->serverPath);
+    }
+
+    public function checkServerFile(): void
+    {
+        $this->authorize('update', $this->workload);
+        $this->serverFileSize = null;
+        try {
+            [, $this->serverFileSize] = ImportNodeDatabase::inspectHostFile($this->workload, $this->serverPath, auth()->user());
+            $this->dispatch('success', 'File found on the server. Size: '.formatBytes($this->serverFileSize));
+        } catch (Throwable $exception) {
+            $this->dispatch('error', $exception->getMessage());
+        }
+    }
+
+    public function restoreFromServer(string $password = '', array $selectedActions = []): bool|string
+    {
+        $this->authorize('update', $this->workload);
+        if (! verifyPasswordConfirmation($password, $this)) {
+            return 'The provided password is incorrect.';
+        }
+
+        return $this->queue(['type' => 'server', 'path' => $this->serverPath, 'dump_all' => $this->dumpAll], 'server');
+    }
+
     public function restoreFromS3(string $password = '', array $selectedActions = []): bool|string
     {
         $this->authorize('update', $this->workload);
@@ -148,6 +181,8 @@ class DatabaseImport extends Component
             'importActive' => ImportNodeDatabase::isActive($this->workload),
             'upload' => ImportNodeDatabase::stagedUpload($this->workload),
             'nodeSupportsImport' => ImportNodeDatabase::nodeSupportsImport($this->workload),
+            'nodeSupportsHostFile' => ImportNodeDatabase::nodeSupportsHostFile($this->workload),
+            'canUseServerFile' => auth()->user()?->can('useTeamCredentials', $this->workload) === true,
             'hasDatabases' => $type->backupDatabaseKey() !== null,
             'isPostgres' => $type === NodeDatabaseType::POSTGRESQL,
             'typeLabel' => $type->label(),

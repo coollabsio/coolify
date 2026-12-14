@@ -37,6 +37,9 @@ class ImportNodeDatabase
 
     public const string CAPABILITY = 'database.import.v1';
 
+    /** Import from a file on the server of the database, and `database.import.inspect` to check it. */
+    public const string HOST_FILE_CAPABILITY = 'database.import.host_file.v1';
+
     public const int MAX_BYTES = 10 * 1024 * 1024 * 1024;
 
     /** The storage disk must keep this much free space after an upload. */
@@ -78,6 +81,54 @@ class ImportNodeDatabase
     public static function nodeSupportsImport(NodeWorkload $workload): bool
     {
         return DumpNodeDatabase::dataNode($workload)?->supportsCapability(self::CAPABILITY) === true;
+    }
+
+    public static function nodeSupportsHostFile(NodeWorkload $workload): bool
+    {
+        return DumpNodeDatabase::dataNode($workload)?->supportsCapability(self::HOST_FILE_CAPABILITY) === true;
+    }
+
+    /**
+     * Checks a file on the server of the database, like the v4 "File path on the server": its size,
+     * and the checks of `inspect()` on its first MiB, which Sentinel returns. The path can name any
+     * file on the server, so only users with write access on the whole team may use it, like v4.
+     *
+     * @return array{0: array{compression: string, format: string}, 1: int}
+     */
+    public static function inspectHostFile(NodeWorkload $workload, string $path, ?User $user): array
+    {
+        if ($user === null || ! $user->can('useTeamCredentials', $workload)) {
+            throw new RuntimeException('Only users with write access on the whole team can import a file from the server.');
+        }
+        if (! self::validHostPath($path)) {
+            throw new RuntimeException('Enter the absolute path of a file on the server, such as /root/backup.sql.gz.');
+        }
+        $node = self::node($workload);
+        $node->ensureReportedCapability(self::HOST_FILE_CAPABILITY);
+        $data = SendFluxCommand::run('database.import.inspect', [
+            'server_id' => $node->uuid,
+            'command_id' => (string) Str::uuid(),
+            'path' => $path,
+        ]);
+        $head = base64_decode((string) ($data['head_base64'] ?? ''), true);
+        $size = (int) ($data['size_bytes'] ?? 0);
+        if ($head === false || $head === '' || $size <= 0) {
+            throw new RuntimeException('Sentinel returned an invalid answer for the file. Try again.');
+        }
+        $directory = self::uploadDirectory($workload).'/host-'.Str::lower(Str::random(12));
+        Storage::put($directory.'/prefix', $head);
+        try {
+            return [self::inspect($workload, Storage::path($directory.'/prefix')), $size];
+        } finally {
+            Storage::deleteDirectory($directory);
+        }
+    }
+
+    /** An absolute, clean path, as Sentinel accepts it: no `.` or `..` part, no `//`, no trailing `/`. */
+    public static function validHostPath(string $path): bool
+    {
+        return strlen($path) > 1 && strlen($path) <= 4096 && str_starts_with($path, '/') && ! str_ends_with($path, '/')
+            && ! str_contains($path, "\0") && ! str_contains($path, '//') && ! preg_match('#/\.\.?(/|$)#', $path);
     }
 
     /** The staging directory of the uploads of a database, relative to the local disk. */
@@ -247,10 +298,14 @@ class ImportNodeDatabase
         if (RestoreNodeDatabase::isActive($workload)) {
             throw new RuntimeException('A restore of this database is running. Import after it finishes.');
         }
+        if ($source['type'] === 'server') {
+            self::inspectHostFile($workload, (string) ($source['path'] ?? ''), $requestedBy);
+        }
         $label = match ($source['type']) {
             'upload' => self::stagedUpload($workload, (string) ($source['upload_id'] ?? ''))['filename']
                 ?? throw new RuntimeException('The uploaded file does not exist anymore. Upload it again.'),
             's3' => (string) self::s3Key($workload, $source, $requestedBy)[1],
+            'server' => (string) $source['path'],
             default => throw new RuntimeException('The import source is invalid.'),
         };
         $importId = (string) Str::uuid();
@@ -307,6 +362,7 @@ class ImportNodeDatabase
         }
         $transferId = null;
         $stagedDirectory = null;
+        $hostPath = null;
         try {
             if ($source['type'] === 'upload') {
                 $stagedDirectory = self::stagedDirectory($workload, (string) $source['upload_id']);
@@ -318,6 +374,13 @@ class ImportNodeDatabase
                 $sha256 = (string) hash_file('sha256', $path);
                 $transferId = 'import-'.Str::lower(Str::random(32));
                 self::registerTransfer($transferId, $node, $path, $size, $sha256);
+                $url = fn (): string => '';
+            } elseif ($source['type'] === 'server') {
+                // Sentinel reads the file on the server; it checks the size again, and there is no checksum.
+                $requestedBy = User::query()->find(self::state($workload)['requested_by'] ?? null);
+                $hostPath = (string) $source['path'];
+                [$file, $size] = self::inspectHostFile($workload, $hostPath, $requestedBy);
+                $sha256 = '';
                 $url = fn (): string => '';
             } else {
                 $requestedBy = User::query()->find(self::state($workload)['requested_by'] ?? null);
@@ -337,6 +400,7 @@ class ImportNodeDatabase
                 'transfer_id' => $transferId ?? '',
                 'compression' => $file['compression'],
                 'format' => $file['format'],
+                ...($hostPath !== null ? ['host_path' => $hostPath] : []),
             ];
             self::record($workload, ['state' => 'running', 'bytes_total' => $size]);
             $this->poll($workload, $request, $url, $deadline);

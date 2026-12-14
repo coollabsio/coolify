@@ -282,6 +282,13 @@ Flux, the builder, and `sentinel-host` are pinned to `main-cd82818`.
   `ImportNodeDatabaseJob`, the `Import backup` modal on the `Backups` page, and the API
   `/api/v1/cluster-databases/{uuid}/imports`.
 - Changes from the text above:
+  - A user with write access on the whole team can also import a file that is
+    already on the server of the database, like the v4 "File path on the
+    server". Sentinel 1.2.6 reports `database.import.host_file.v1`:
+    `database.import.inspect` returns the size and the first MiB of the file
+    for the checks of Coolify, and `database.import` with `host_path` reads the
+    file in place, with no copy, no checksum, and a check that its size did not
+    change.
   - The SHA-256 of an upload is computed in the job, not at the last chunk,
     so a large upload request does not wait for it.
   - An S3 import reads the object one time on the Coolify host for the

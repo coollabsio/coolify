@@ -78,7 +78,7 @@
                             </span>
                             <span>
                                 <span class="block text-[13px] font-semibold">File</span>
-                                <span class="mt-0.5 block text-[11px] text-neutral-500 dark:text-fg-faint">Upload a backup from this computer.</span>
+                                <span class="mt-0.5 block text-[11px] text-neutral-500 dark:text-fg-faint">{{ $canUseServerFile && $nodeSupportsHostFile ? 'A file on the server, or an upload from this computer.' : 'Upload a backup from this computer.' }}</span>
                             </span>
                         </button>
                         @if (count($s3Storages) > 0)
@@ -100,6 +100,44 @@
 
                     @can('update', $workload)
                         <div x-cloak x-show="restoreType === 'file'" class="mt-4">
+                            @if ($canUseServerFile && $nodeSupportsHostFile)
+                                <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                    <div class="min-w-0 flex-1">
+                                        <x-forms.input id="serverPath" label="File path on the server"
+                                            helper="An absolute path on the server that runs the database. Sentinel reads the file there, so nothing is uploaded."
+                                            placeholder="/home/user/backup.sql.gz" wire:model.blur="serverPath"
+                                            wire:keydown.enter="checkServerFile" />
+                                    </div>
+                                    <x-forms.button wire:click="checkServerFile" x-bind:disabled="!$wire.serverPath">Check file</x-forms.button>
+                                </div>
+                                @if ($serverFileSize)
+                                    <div class="mt-4 flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-3 dark:border-white/[0.08] dark:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between">
+                                        <div class="min-w-0">
+                                            <p class="truncate text-[12px] font-medium">{{ $serverPath }}</p>
+                                            <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-faint">{{ formatBytes($serverFileSize) }} · on the server</p>
+                                        </div>
+                                        <div class="shrink-0">
+                                            <x-modal-confirmation title="Restore Database from Server File?" buttonTitle="Restore from server file"
+                                                submitAction="restoreFromServer" isErrorButton :disabled="$importActive">
+                                                <x-slot:button-title>
+                                                    Restore from server file
+                                                </x-slot:button-title>
+                                                This will:
+                                                <ul class="list-disc list-inside pt-2">
+                                                    <li>Read the file on the server of the database</li>
+                                                    <li>Execute the restore command of {{ $typeLabel }}</li>
+                                                </ul>
+                                                <p class="pt-2 font-semibold text-error">Existing objects can cause the import to fail.</p>
+                                            </x-modal-confirmation>
+                                        </div>
+                                    </div>
+                                @endif
+                                <div class="my-4 flex items-center gap-3 text-[10px] font-medium uppercase tracking-wide text-neutral-400 dark:text-fg-faint">
+                                    <span class="h-px flex-1 bg-neutral-200 dark:bg-white/[0.08]"></span>
+                                    or upload
+                                    <span class="h-px flex-1 bg-neutral-200 dark:bg-white/[0.08]"></span>
+                                </div>
+                            @endif
                             <x-upload-drop-zone onFile="upload" busy="uploading" message="Select or drop a backup file here."
                                 hint="Maximum 10 GiB." />
                             <div x-cloak x-show="uploading" class="mt-3 flex items-center gap-3">
