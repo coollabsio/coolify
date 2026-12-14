@@ -47,6 +47,7 @@
                                 $updatedAt = \Carbon\Carbon::createFromTimestamp(data_get($endpoint, 'updated_at'));
                             @endphp
                             <div wire:key="node-dns-{{ data_get($endpoint, 'hostname') }}-{{ data_get($endpoint, 'container_ip') }}"
+                                x-data="{ shown: false }"
                                 class="grid min-h-12 min-w-[850px] grid-cols-[minmax(15rem,1.8fr)_minmax(8rem,0.8fr)_minmax(10rem,1fr)_7rem_8rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] last:border-b-0 dark:border-white/[0.07]">
                                 <div class="flex min-w-0 items-center gap-2">
                                     <span class="truncate font-mono text-[11px] text-black dark:text-fg">
@@ -54,17 +55,25 @@
                                     </span>
                                     <x-copy-button :value="data_get($endpoint, 'hostname')" label="Copy internal hostname" />
                                 </div>
+                                {{-- Addresses stay hidden until the user shows them, as on the Node page; copy works without showing. --}}
                                 <div class="flex min-w-0 items-center gap-2">
-                                    <span class="font-mono text-[11px] text-neutral-600 dark:text-fg-dim">
+                                    <span x-show="shown" x-cloak class="font-mono text-[11px] text-neutral-600 dark:text-fg-dim">
                                         {{ data_get($endpoint, 'container_ip') }}
                                     </span>
+                                    <span x-show="!shown" class="font-mono text-[11px] tracking-widest text-neutral-400 dark:text-fg-faint" aria-hidden="true">••••••••</span>
+                                    <button type="button" class="icon-button size-6!" x-on:click="shown = !shown"
+                                        x-bind:aria-label="shown ? 'Hide addresses' : 'Show addresses'"
+                                        x-bind:title="shown ? 'Hide' : 'Show'">
+                                        <x-reicon name="eye" x-show="!shown" class="size-3.5" />
+                                        <x-reicon name="eye-off2" x-show="shown" x-cloak class="size-3.5" />
+                                    </button>
                                     <x-copy-button :value="data_get($endpoint, 'container_ip')" label="Copy internal address" />
                                 </div>
                                 <div class="min-w-0">
                                     <p class="truncate text-black dark:text-fg">
                                         {{ $nodeNamesByAddress[$ownerNodeIp] ?? 'Unknown server' }}
                                     </p>
-                                    <p class="font-mono text-[10px] text-neutral-500 dark:text-fg-faint">{{ $ownerNodeIp }}</p>
+                                    <p class="font-mono text-[10px] text-neutral-500 dark:text-fg-faint"><span x-show="shown" x-cloak>{{ $ownerNodeIp }}</span><span x-show="!shown" class="tracking-widest" aria-hidden="true">••••••••</span></p>
                                 </div>
                                 <div class="justify-self-start">
                                     <x-status-badge :status="str($status)->title()" :type="match ($status) {
