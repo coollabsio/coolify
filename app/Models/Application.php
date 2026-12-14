@@ -19,8 +19,8 @@ use App\Services\DeploymentConfiguration\ConfigurationDiffer;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\StaticSiteArchive;
-use App\Support\WatchPaths;
 use App\Support\ValidationPatterns;
+use App\Support\WatchPaths;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -385,6 +385,12 @@ class Application extends BaseModel
         ];
     }
 
+    /** A random sticky session cookie name, so the cookie does not show the load balancer or match another application. */
+    public static function generateStickySessionCookieName(): string
+    {
+        return 'lb_'.Str::lower(Str::random(10));
+    }
+
     protected static function booted()
     {
         static::creating(function ($application) {
@@ -393,6 +399,9 @@ class Application extends BaseModel
             $application->manual_webhook_secret_bitbucket ??= Str::random(40);
             $application->manual_webhook_secret_gitea ??= Str::random(40);
             $application->compose_parsing_version = self::$parserVersion;
+            $application->sticky_session_cookie_name = filled($application->sticky_session_cookie_name)
+                ? $application->sticky_session_cookie_name
+                : self::generateStickySessionCookieName();
         });
         static::addGlobalScope('withRelations', function ($builder) {
             $builder->withCount([
@@ -401,6 +410,12 @@ class Application extends BaseModel
             ]);
         });
         static::saving(function ($application) {
+            // An empty name, or the old `lb` default when sticky sessions turn on, gets a random name.
+            if (array_key_exists('sticky_session_cookie_name', $application->getAttributes()) && (blank($application->sticky_session_cookie_name)
+                || ($application->sticky_session_cookie_name === 'lb' && ! $application->isDirty('sticky_session_cookie_name')
+                    && $application->is_sticky_session_enabled && $application->isDirty('is_sticky_session_enabled')))) {
+                $application->sticky_session_cookie_name = self::generateStickySessionCookieName();
+            }
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }

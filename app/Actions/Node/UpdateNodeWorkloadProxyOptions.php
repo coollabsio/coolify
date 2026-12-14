@@ -212,7 +212,7 @@ class UpdateNodeWorkloadProxyOptions
         $locked = NodeWorkload::query()->lockForUpdate()->findOrFail($workload->id);
         $locked->fill($values);
         if ($locked->is_sticky_session_enabled && blank($locked->sticky_session_cookie_name)) {
-            $locked->sticky_session_cookie_name = NodeWorkload::generateStickySessionCookieName();
+            $locked->sticky_session_cookie_name = Application::generateStickySessionCookieName();
         }
         if ($locked->hasProtectedIngressOptions()) {
             $unsupported = NodeCluster::query()->whereKey($locked->clusterIds())->get()

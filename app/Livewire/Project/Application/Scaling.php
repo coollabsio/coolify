@@ -13,13 +13,6 @@ class Scaling extends Component
 {
     use AuthorizesRequests;
 
-    public const STICKY_SESSION_DURATIONS = [
-        '' => 'Browser session',
-        '3600' => '1 hour',
-        '86400' => '1 day',
-        '2592000' => '30 days',
-    ];
-
     public Application $application;
 
     #[Validate(['required', 'integer', 'min:1', 'max:'.Application::MAX_REPLICAS])]
@@ -29,7 +22,7 @@ class Scaling extends Component
 
     public bool $isStickySessionEnabled = false;
 
-    #[Validate(['required', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN], message: ['max' => 'Use at most 64 characters.', 'regex' => 'Use lowercase letters, digits, - and _, and start with a letter.'])]
+    #[Validate(['nullable', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN], message: ['max' => 'Use at most 64 characters.', 'regex' => 'Use lowercase letters, digits, - and _, and start with a letter.'])]
     public string $stickySessionCookieName = '';
 
     #[Validate(['nullable', 'integer', 'min:'.Application::MIN_STICKY_SESSION_MAX_AGE, 'max:'.Application::MAX_STICKY_SESSION_MAX_AGE])]
@@ -72,7 +65,7 @@ class Scaling extends Component
                 'replicas' => $this->replicas,
                 'load_balancer_strategy' => $this->loadBalancerStrategy,
                 'is_sticky_session_enabled' => $this->isStickySessionEnabled,
-                'sticky_session_cookie_name' => $this->stickySessionCookieName,
+                'sticky_session_cookie_name' => trim($this->stickySessionCookieName),
                 'sticky_session_max_age' => filled($this->stickySessionMaxAge) ? (int) $this->stickySessionMaxAge : null,
             ]);
             if ($this->application->settings->is_container_label_readonly_enabled) {
@@ -99,10 +92,6 @@ class Scaling extends Component
     public function render()
     {
         $loadBalancer = $this->application->loadBalancer();
-        $durations = self::STICKY_SESSION_DURATIONS;
-        if (! array_key_exists($this->stickySessionMaxAge, $durations)) {
-            $durations[$this->stickySessionMaxAge] = "{$this->stickySessionMaxAge} seconds";
-        }
 
         return view('livewire.project.application.scaling', [
             'unavailableReason' => $this->application->replicasUnavailableReason(),
@@ -117,7 +106,6 @@ class Scaling extends Component
                     'disabled' => $reason !== null && $strategy !== $this->application->load_balancer_strategy,
                 ];
             })->all(),
-            'stickySessionDurations' => collect($durations)->map(fn (string $label, string|int $value): array => ['value' => (string) $value, 'label' => $label])->values()->all(),
             'supportsStickySessionMaxAge' => $loadBalancer->supportsStickySessionMaxAge(),
         ]);
     }

@@ -89,6 +89,7 @@ it('saves the replicas when the unused cookie name is invalid, and keeps the sto
 
 it('does not save an invalid cookie name for sticky sessions in use', function (string $cookieName, string $message) {
     $this->application->update(['replicas' => 3, 'is_sticky_session_enabled' => true]);
+    $savedName = $this->application->fresh()->sticky_session_cookie_name;
 
     $component = Livewire::test(Scaling::class, ['application' => $this->application->fresh()])
         ->set('stickySessionCookieName', $cookieName)
@@ -97,7 +98,7 @@ it('does not save an invalid cookie name for sticky sessions in use', function (
 
     expect($component->errors()->first('stickySessionCookieName'))->toContain($message);
 
-    expect($this->application->fresh()->sticky_session_cookie_name)->toBe('lb');
+    expect($this->application->fresh()->sticky_session_cookie_name)->toBe($savedName);
 })->with([
     'bad format' => ['Bad Name', 'start with a letter'],
     'too long' => [str_repeat('a', 65), '64 characters'],

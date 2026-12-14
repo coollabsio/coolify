@@ -66,12 +66,13 @@
                         </div>
                         <div x-show="$wire.isStickySessionEnabled && $wire.loadBalancerStrategy !== clientIp"
                             class="grid gap-4 lg:grid-cols-2">
-                            <x-forms.input id="stickySessionCookieName" label="Cookie name" required
-                                helper="Lowercase letters, digits, - and _, starting with a letter."
+                            <x-forms.input id="stickySessionCookieName" label="Cookie name" placeholder="Generated when you save"
+                                helper="Lowercase letters, digits, - and _, starting with a letter. Empty generates a random name."
                                 canGate="update" :canResource="$application" />
-                            <x-forms.listbox id="stickySessionMaxAge" label="Keep the cookie for"
-                                :options="$stickySessionDurations" :disabled="! $supportsStickySessionMaxAge"
-                                :helper="$supportsStickySessionMaxAge ? null : 'The proxy of this server keeps the cookie until the browser closes. Traefik 3.0 or the current Caddy proxy can keep it longer.'"
+                            <x-forms.input id="stickySessionMaxAge" type="number" min="{{ \App\Models\Application::MIN_STICKY_SESSION_MAX_AGE }}"
+                                max="{{ \App\Models\Application::MAX_STICKY_SESSION_MAX_AGE }}" label="Max age (seconds)"
+                                placeholder="Until the browser closes" :disabled="! $supportsStickySessionMaxAge"
+                                :helper="$supportsStickySessionMaxAge ? 'How long the browser keeps the cookie. Empty keeps it until the browser closes.' : 'The proxy of this server keeps the cookie until the browser closes. Traefik 3.0 or the current Caddy proxy can keep it longer.'"
                                 canGate="update" :canResource="$application" />
                         </div>
                     </fieldset>
