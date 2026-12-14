@@ -1,6 +1,6 @@
 # Decision 0049: Manage cluster certificates with CertMagic
 
-**Status: Accepted, not built**
+**Status: Accepted, built in Sentinel `7153214` (not released)**
 
 **Date: 2026-12-07**
 
@@ -47,6 +47,31 @@ Three options were compared:
   (decision 0046). The Rust build keeps the current code until it is removed.
 - During the implementation, check how CertMagic writes HTTP-01 answers, so
   every ingress Node still serves them from `acme_challenges`.
+
+## Implementation
+
+- CertMagic v0.25.6. `certstorage.go` in Sentinel maps its storage keys:
+  `certificates/<issuer>/<host>/<host>.crt` and `.key` to the
+  `tls_certificates` row, `acme/<issuer>/users/default/` to the
+  `acme_accounts` row in the credentials form of the Rust build, and
+  `acme/<issuer>/challenge_tokens/<host>.json` to `acme_challenges`. Older
+  Sentinel versions read the rows that CertMagic writes, and CertMagic reads
+  theirs.
+- HTTP-01 answers: CertMagic stores each answer in its storage before it
+  asks the CA to validate. The adapter writes the `acme_challenges` row and
+  returns only when every ingress Node that the host resolves to serves it.
+  CertMagic's own challenge server listens on `127.0.0.1:80` and finds the
+  port of Caddy in use. TLS-ALPN-01 is off.
+- The certificate metadata (`.json`, with the renewal information) stays in
+  the memory of the issuer. A new issuer gets the renewal information from
+  the CA again.
+- Sentinel gives CertMagic a routed host only after the DNS check, and checks
+  again at the `cert_obtaining` event of each order and renewal. The
+  `cert_failed` event writes the `failed` status. `next_attempt_at` stays 0,
+  because CertMagic does not tell its next retry.
+- A key rotation sets the resealed rows to `pending`, and Sentinel forces a
+  renewal of each of them.
+- Let's Encrypt retries go to its staging CA first.
 
 ## Consequences
 

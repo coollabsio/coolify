@@ -2,10 +2,9 @@
 # Runs a local Sentinel and Flux build on the dev instance of this checkout.
 #
 # Usage:
-#   scripts/node-sentinel-build [--go]   build and install
+#   scripts/node-sentinel-build          build from the Dockerfile of the Sentinel checkout and install
 #   scripts/node-sentinel-build --revert install the pinned builds again
 #
-#   --go      build from Dockerfile.golang (the Go port, decision 0046) instead of the Rust Dockerfile
 #   --revert  put back the Sentinel binary that each Node had before the first install, and the Flux
 #             binary of the Coolify image
 #
@@ -83,10 +82,10 @@ revert() {
 }
 
 build_and_install() {
-  local dockerfile="$1" id ip
-  log "building Sentinel and Flux from $SENTINEL_DIR/$dockerfile ($(git -C "$SENTINEL_DIR" rev-parse --short HEAD))"
-  docker build -q -f "$SENTINEL_DIR/$dockerfile" --target host -t "sentinel-host:$INSTANCE-local" "$SENTINEL_DIR" >/dev/null
-  docker build -q -f "$SENTINEL_DIR/$dockerfile" --target flux -t "flux:$INSTANCE-local" "$SENTINEL_DIR" >/dev/null
+  local id ip
+  log "building Sentinel and Flux from $SENTINEL_DIR ($(git -C "$SENTINEL_DIR" rev-parse --short HEAD), with uncommitted changes)"
+  docker build -q --target host -t "sentinel-host:$INSTANCE-local" "$SENTINEL_DIR" >/dev/null
+  docker build -q --target flux -t "flux:$INSTANCE-local" "$SENTINEL_DIR" >/dev/null
 
   id="$(docker create "sentinel-host:$INSTANCE-local" /sentinel)"
   docker cp "$id:/sentinel" "$WORK/sentinel" >/dev/null
@@ -111,10 +110,9 @@ build_and_install() {
 }
 
 main() {
-  local dockerfile=Dockerfile mode=install
+  local mode=install
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --go) dockerfile=Dockerfile.golang ;;
       --revert) mode=revert ;;
       -h | --help)
         usage
@@ -133,7 +131,7 @@ main() {
   if [[ "$mode" == revert ]]; then
     revert
   else
-    build_and_install "$dockerfile"
+    build_and_install
   fi
 }
 
