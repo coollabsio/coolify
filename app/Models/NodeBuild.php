@@ -7,6 +7,8 @@ use App\Enums\NodeWorkloadSourceType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
+use Spatie\Url\Url;
 
 /**
  * One image build of a cluster application. It keeps a copy of the source
@@ -112,6 +114,26 @@ class NodeBuild extends BaseModel
     }
 
     /** The branch and the build pack, or only the build pack of a build without Git. */
+    /**
+     * The web page of the built commit, like the commit link of a v4 deployment. Null when the repository
+     * has no http(s) or SSH address that maps to a web page.
+     */
+    public function commitUrl(): ?string
+    {
+        if (preg_match('/^[0-9a-f]{4,64}$/i', (string) $this->commit_sha) !== 1) {
+            return null;
+        }
+        $repository = (string) $this->git_repository;
+        $repository = sshGitUrlToHttps($repository) ?? $repository;
+        if (! filter_var($repository, FILTER_VALIDATE_URL) || ! in_array(parse_url($repository, PHP_URL_SCHEME), ['http', 'https'], true)) {
+            return null;
+        }
+        $url = Url::fromString(Str::replaceEnd('.git', '', $repository))->withUserInfo('');
+        $commitPath = str_contains((string) $url->getHost(), 'bitbucket') ? 'commits' : 'commit';
+
+        return (string) $url->withPath(Str::finish($url->getPath(), '/').$commitPath.'/'.$this->commit_sha);
+    }
+
     public function sourceLabel(): string
     {
         return filled($this->git_branch) ? $this->git_branch.' · '.$this->source_type->label() : $this->source_type->label();

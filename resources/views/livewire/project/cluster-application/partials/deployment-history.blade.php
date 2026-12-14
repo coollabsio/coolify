@@ -85,7 +85,12 @@
                         <span class="min-w-0">
                             @if ($deployment['revision'])
                                 <span class="flex min-w-0 items-center gap-2">
-                                    <span class="shrink-0 font-mono text-xs text-neutral-950 dark:text-fg">{{ $deployment['revision'] }}</span>
+                                    @if ($deployment['commitUrl'] ?? null)
+                                        <a href="{{ $deployment['commitUrl'] }}" target="_blank" rel="noopener noreferrer" title="Open the commit"
+                                            class="relative z-10 shrink-0 font-mono text-xs text-neutral-950 underline decoration-neutral-400 underline-offset-2 dark:text-fg dark:decoration-neutral-600">{{ $deployment['revision'] }}</a>
+                                    @else
+                                        <span class="shrink-0 font-mono text-xs text-neutral-950 dark:text-fg">{{ $deployment['revision'] }}</span>
+                                    @endif
                                     <span class="truncate text-neutral-500 group-hover:text-neutral-950 dark:text-fg-faint dark:group-hover:text-white"
                                         title="{{ $deployment['imageTitle'] }}">{{ $deployment['image'] }}</span>
                                     @if ($deployment['rollbackDeploymentUuid'] ?? null)

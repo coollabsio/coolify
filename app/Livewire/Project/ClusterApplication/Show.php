@@ -1776,6 +1776,7 @@ class Show extends Component
             'revision' => $build?->commit_sha
                 ? substr($build->commit_sha, 0, 8)
                 : ($operation->revision ? substr($operation->revision->uuid, 0, 7) : null),
+            'commitUrl' => $build?->commitUrl(),
             'image' => $build ? $build->sourceLabel() : $operation->revision?->image,
             'imageTitle' => $operation->deployedImage(),
             'createdAt' => $operation->created_at,
@@ -1805,6 +1806,7 @@ class Show extends Component
             'statusType' => $build->status->badgeType(),
             'source' => $build->requested_by_user_id !== null ? 'Manual' : 'Automatic',
             'revision' => $build->commit_sha ? substr($build->commit_sha, 0, 8) : null,
+            'commitUrl' => $build->commitUrl(),
             'image' => $build->sourceLabel(),
             'imageTitle' => $build->git_repository,
             'createdAt' => $build->created_at,
