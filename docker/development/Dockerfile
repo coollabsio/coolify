@@ -15,7 +15,7 @@ ARG AUBE_IMAGE=docker.io/peakimages/aube:2.11.3-node26-v0.2.0@sha256:1ed46620b7e
 ARG PHP_UV_VERSION=0.3.1
 # Flux, the Node connection broker (decision 0021). Pin a published ghcr.io/coollabsio/flux tag with its multi-arch digest:
 # docker buildx imagetools inspect ghcr.io/coollabsio/flux:<tag> --format '{{json .Manifest.Digest}}'
-ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:1.2.2@sha256:7e987716713589cd20d313c49b916e507e2271d2e9fae02d539fcf0ce025436c
+ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:1.2.3@sha256:fadacddfd50f72a250b36c16a0de8aaf98286dbb1c8b025f5daedb9cc5f82dad
 
 # =================================================================
 # Terminal dependencies (match the development Node.js ABI and libc)
