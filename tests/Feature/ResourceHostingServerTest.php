@@ -100,19 +100,15 @@ test('legacy build servers with a null role stay build only', function () {
         ->and(Server::buildServers($this->team->id)->pluck('id'))->toContain($this->server->id);
 });
 
-test('deployments only requires a dedicated build server, not a combined server', function () {
-    $combinedServer = Server::factory()->create(['team_id' => $this->team->id]);
-    $combinedServer->settings()->update(['server_role' => 'both',
-        'is_build_server' => false, 'is_reachable' => true, 'is_usable' => true]);
-
+test('a server can be set to deployments only without a build server in the team', function () {
     Livewire::actingAs($this->user)
         ->test(Show::class, ['server_uuid' => $this->server->uuid])
         ->set('serverRole', 'deployment')
         ->call('requestServerRoleChange')
-        ->assertSet('serverRole', 'both')
-        ->assertDispatched('error');
+        ->assertSet('serverRole', 'deployment')
+        ->assertNotDispatched('error');
 
-    expect($this->server->settings->fresh()->server_role->value)->toBe('both');
+    expect($this->server->settings->fresh()->server_role->value)->toBe('deployment');
 });
 
 test('changing from build only to deployments and builds requires confirmation', function () {
