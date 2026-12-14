@@ -4807,10 +4807,13 @@ html[data-theme="custom"] .logs-viewer-timestamp {
     top: 0;
     z-index: 10;
     background: var(--coollabs-base);
+    /* Covers the top padding of the viewport, so no line shows above the stuck header. */
+    box-shadow: 0 -0.5rem 0 var(--coollabs-base);
 }
 
 .dark .logs-viewer-step-header {
     background: var(--color-log);
+    box-shadow: 0 -0.5rem 0 var(--color-log);
 }
 
 .logs-viewer-line {
