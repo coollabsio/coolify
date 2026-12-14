@@ -21229,11 +21229,12 @@ components:
             - ecdsa
             - rsa
             - dsa
+            - mldsa44-ed25519
           description: 'The type of the key. Null when the key cannot be loaded.'
         key_bits:
           type: integer
           nullable: true
-          description: 'The size of the key in bits. Null when the key cannot be loaded.'
+          description: 'The size of the key in bits. Null when the key cannot be loaded, and for mldsa44-ed25519 keys.'
         is_weak:
           type: boolean
           description: 'True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys.'

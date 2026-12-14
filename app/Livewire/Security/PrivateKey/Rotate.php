@@ -32,7 +32,7 @@ class Rotate extends Component
 
     public function rotate(): void
     {
-        $this->validate(['keyType' => 'required|in:ed25519,rsa']);
+        $this->validate(['keyType' => 'required|in:'.implode(',', PrivateKey::GENERATABLE_TYPES)]);
         try {
             $this->authorize('update', $this->privateKey);
             if (! $this->servers()->exists()) {
@@ -77,7 +77,7 @@ class Rotate extends Component
     {
         $keyPair = $this->keyType === 'rsa'
             ? PrivateKey::generateNewKeyPair('rsa', 4096)
-            : PrivateKey::generateNewKeyPair('ed25519');
+            : PrivateKey::generateNewKeyPair($this->keyType);
         $baseName = preg_replace('/( \(rotated \d{4}-\d{2}-\d{2}\))+$/', '', $this->privateKey->name);
 
         return PrivateKey::createAndStore([
