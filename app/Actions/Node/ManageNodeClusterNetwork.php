@@ -9,7 +9,6 @@ use App\Models\NodeCluster;
 use App\Models\User;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
 use RuntimeException;
@@ -81,12 +80,10 @@ class ManageNodeClusterNetwork
         if ($nodes->isEmpty()) {
             return $nodes;
         }
-        $key = UpgradeSentinel::clusterUpgradeCacheKey($cluster->id);
-        if (in_array(data_get(Cache::get($key), 'status'), ['queued', 'running'], true)) {
+        if (UpgradeSentinel::clusterUpgradeIsActive($cluster)) {
             throw new RuntimeException('A Sentinel upgrade is already running in this cluster.');
         }
 
-        Cache::put($key, UpgradeSentinel::newClusterRun('queued', $release['version'], $nodes), now()->addDay());
         UpgradeClusterSentinelJob::dispatch($cluster->id, $user->id);
 
         return $nodes;

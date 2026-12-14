@@ -8,7 +8,6 @@ use App\Models\NodeCluster;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Cache;
 
 /**
  * Rolls the host Sentinel release of versions.json out to every cluster, like the v4 Sentinel auto-update.
@@ -31,11 +30,7 @@ class AutoUpgradeSentinelJob implements ShouldBeUnique, ShouldQueue
         }
 
         NodeCluster::query()->each(function (NodeCluster $cluster) use ($release): void {
-            $key = UpgradeSentinel::clusterUpgradeCacheKey($cluster->id);
-            $run = Cache::get($key);
-            $status = data_get($run, 'status');
-            if (in_array($status, ['queued', 'running'], true)
-                || ($status === 'failed' && data_get($run, 'version') === $release['version'])) {
+            if (UpgradeSentinel::clusterUpgradeIsActive($cluster) || UpgradeSentinel::clusterVersionFailedRecently($cluster, $release['version'])) {
                 return;
             }
 
@@ -44,7 +39,6 @@ class AutoUpgradeSentinelJob implements ShouldBeUnique, ShouldQueue
                 return;
             }
 
-            Cache::put($key, UpgradeSentinel::newClusterRun('queued', $release['version'], $nodes), now()->addDay());
             UpgradeClusterSentinelJob::dispatch($cluster->id);
         });
     }

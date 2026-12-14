@@ -2,7 +2,8 @@
     $canUpdateCluster = auth()->user()->can('update', $cluster);
     $canCreateNode = auth()->user()->can('create', App\Models\Node::class);
     $nodeGridClasses = 'grid min-w-[720px] grid-cols-[minmax(0,1fr)_7rem_7rem_9rem_9rem_2.5rem] items-center gap-3 px-4';
-    $sentinelUpgradeRunning = in_array(data_get($sentinelUpgradeRun, 'status'), ['queued', 'running'], true);
+    // Poll the upgrade log while an upgrade runs, and for two minutes after it was queued, until its first operation exists.
+    $pollSentinelUpgrade = $sentinelUpgradeRunning || ($sentinelUpgradeQueuedAt !== null && now()->getTimestamp() - $sentinelUpgradeQueuedAt < 120);
     $canUpgradeSentinel = $canUpdateCluster && $sentinelUpgradeNodes->isNotEmpty() && ! $sentinelUpgradeRunning;
     $clusterRunsBuilds = $cluster->runsBuilds();
     $ingressNodesCount = $nodes->where('is_ingress', true)->count();
@@ -49,49 +50,6 @@
                 </x-modal-input>
             @endif
         </x-slot:actions>
-    @endif
-
-    @if ($sentinelUpgradeRun !== null)
-        <div data-testid="cluster-sentinel-upgrade" @if ($sentinelUpgradeRunning) wire:poll.5s @endif
-            class="flex flex-col gap-2 border-b border-neutral-200 px-4 py-3 text-[12px] dark:border-white/[0.08]">
-            <div class="flex flex-wrap items-center gap-2 text-neutral-600 dark:text-fg-dim">
-                <span class="font-medium text-black dark:text-fg">Sentinel upgrade to {{ data_get($sentinelUpgradeRun, 'version') ?? 'the latest version' }}</span>
-                <x-status-badge :status="str(data_get($sentinelUpgradeRun, 'status'))->title()->toString()"
-                    :type="match (data_get($sentinelUpgradeRun, 'status')) { 'succeeded' => 'success', 'failed' => 'error', default => 'warning' }" />
-                @if (filled(data_get($sentinelUpgradeRun, 'finished_at')))
-                    <span>&middot; Finished {{ \Illuminate\Support\Carbon::parse(data_get($sentinelUpgradeRun, 'finished_at'))->diffForHumans() }}</span>
-                @endif
-            </div>
-            @foreach (data_get($sentinelUpgradeRun, 'nodes', []) as $upgradeNode)
-                @php
-                    $upgradeOperation = $sentinelUpgradeOperations->get(data_get($upgradeNode, 'operation_id'));
-                    [$upgradeLabel, $upgradeType] = match (true) {
-                        $upgradeOperation === null && $sentinelUpgradeRunning => ['Waiting', 'neutral'],
-                        $upgradeOperation === null => ['Not started', 'neutral'],
-                        $upgradeOperation->status->value === 'running' => ['Installing', 'warning'],
-                        $upgradeOperation->status->value === 'verifying' => ['Waiting for reconnect', 'warning'],
-                        $upgradeOperation->status->value === 'succeeded' => ['Upgraded', 'success'],
-                        data_get($upgradeOperation->result, 'rolled_back') === true => ['Rolled back', 'error'],
-                        $upgradeOperation->status->isFinal() => ['Failed', 'error'],
-                        default => ['Starting', 'warning'],
-                    };
-                @endphp
-                <div wire:key="sentinel-upgrade-{{ data_get($upgradeNode, 'uuid') }}" class="flex flex-wrap items-center gap-2">
-                    <x-status-badge :status="$upgradeLabel" :type="$upgradeType" />
-                    <span class="font-medium text-black dark:text-fg">{{ data_get($upgradeNode, 'name') }}</span>
-                    <span class="font-mono text-[11px] text-neutral-500 dark:text-fg-faint">{{ data_get($upgradeNode, 'previous_version') ?? 'unknown' }} &rarr; {{ data_get($sentinelUpgradeRun, 'version') }}</span>
-                    @if (filled($upgradeOperation?->error))
-                        <p class="w-full text-red-600 dark:text-red-400">{{ $upgradeOperation->error }}</p>
-                    @endif
-                </div>
-            @endforeach
-            @if (filled(data_get($sentinelUpgradeRun, 'failed_node_name')))
-                <p class="text-neutral-600 dark:text-fg-dim">Stopped at {{ data_get($sentinelUpgradeRun, 'failed_node_name') }}. The servers after it were not touched.</p>
-            @endif
-            @if (filled(data_get($sentinelUpgradeRun, 'error')) && ! $sentinelUpgradeOperations->contains('error', data_get($sentinelUpgradeRun, 'error')))
-                <p class="text-red-600 dark:text-red-400">{{ data_get($sentinelUpgradeRun, 'error') }}</p>
-            @endif
-        </div>
     @endif
 
     @if ($cluster->hasNoOnlineIngressNode())
@@ -264,6 +222,46 @@
                                 </x-table.row-action>
                             </x-table.row-actions>
                         @endif
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
+    @if ($sentinelUpgradeLog->isNotEmpty() || $pollSentinelUpgrade)
+        <div data-testid="cluster-sentinel-upgrade-log" @if ($pollSentinelUpgrade) wire:poll.5s @endif class="overflow-x-auto border-t border-neutral-200 dark:border-white/[0.08]">
+            <div class="px-4 pt-3 pb-2 text-[12px] font-medium text-black dark:text-fg">Sentinel upgrades</div>
+            <div
+                class="grid min-w-[720px] grid-cols-[minmax(0,1fr)_10rem_11rem_9rem] items-center gap-3 border-y border-neutral-200 bg-neutral-50 px-4 py-2 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
+                <div>Server</div>
+                <div>Version</div>
+                <div>Status</div>
+                <div>Started</div>
+            </div>
+            @foreach ($sentinelUpgradeLog as $logOperation)
+                @php
+                    [$logLabel, $logType] = match (true) {
+                        $logOperation->status->value === 'running' => ['Installing', 'warning'],
+                        $logOperation->status->value === 'verifying' => ['Waiting for reconnect', 'warning'],
+                        $logOperation->status->value === 'succeeded' => ['Upgraded', 'success'],
+                        data_get($logOperation->result, 'rolled_back') === true => ['Rolled back', 'error'],
+                        $logOperation->status->isFinal() => ['Failed', 'error'],
+                        default => ['Starting', 'warning'],
+                    };
+                @endphp
+                <div wire:key="sentinel-upgrade-log-{{ $logOperation->id }}"
+                    class="grid min-w-[720px] grid-cols-[minmax(0,1fr)_10rem_11rem_9rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 text-[12px] last:border-b-0 dark:border-white/[0.06]">
+                    <div class="min-w-0">
+                        <div class="truncate font-medium text-black dark:text-fg">{{ $logOperation->node?->name ?? 'Deleted server' }}</div>
+                        @if (filled($logOperation->error))
+                            <p class="mt-0.5 text-red-600 dark:text-red-400">{{ $logOperation->error }}</p>
+                        @endif
+                    </div>
+                    <div class="font-mono text-[11px] text-neutral-500 dark:text-fg-faint">{{ data_get($logOperation->request, 'previous_version') ?? 'unknown' }} &rarr; {{ data_get($logOperation->request, 'version') }}</div>
+                    <div><x-status-badge :status="$logLabel" :type="$logType" /></div>
+                    <div class="text-neutral-500 dark:text-fg-faint" title="{{ $logOperation->created_at }}">
+                        {{ $logOperation->created_at->diffForHumans() }}
+                        <div class="text-[11px]">{{ $logOperation->requestedBy?->name ?? 'Automatic' }}</div>
                     </div>
                 </div>
             @endforeach

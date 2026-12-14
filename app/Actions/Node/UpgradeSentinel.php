@@ -9,6 +9,7 @@ use App\Models\NodeCluster;
 use App\Models\NodeOperation;
 use App\Models\User;
 use Carbon\CarbonInterval;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -43,11 +44,6 @@ class UpgradeSentinel
         NodeOperationStatus::UNCERTAIN,
     ];
 
-    public static function clusterUpgradeCacheKey(int $clusterId): string
-    {
-        return "sentinel-host:upgrade-cluster:{$clusterId}";
-    }
-
     public static function reconnectTimeoutSeconds(): int
     {
         return max(10, min(self::MAX_RECONNECT_TIMEOUT_SECONDS, (int) config('constants.sentinel.upgrade_reconnect_timeout_seconds')));
@@ -77,24 +73,28 @@ class UpgradeSentinel
             ->toBase();
     }
 
-    /**
-     * The run state shown on the cluster page. Each Node links to its upgrade operation once it starts.
-     *
-     * @param  Collection<int, Node>  $nodes
-     * @return array{status: string, version: ?string, nodes: list<array{uuid: string, name: string, previous_version: ?string, operation_id: ?int}>}
-     */
-    public static function newClusterRun(string $status, ?string $version, Collection $nodes): array
+    /** True while a Sentinel upgrade operation of a server in the cluster is not final. */
+    public static function clusterUpgradeIsActive(NodeCluster $cluster): bool
     {
-        return [
-            'status' => $status,
-            'version' => $version,
-            'nodes' => $nodes->map(fn (Node $node): array => [
-                'uuid' => $node->uuid,
-                'name' => $node->name,
-                'previous_version' => $node->runningSentinelVersion(),
-                'operation_id' => null,
-            ])->values()->all(),
-        ];
+        return self::clusterOperations($cluster)->whereIn('status', self::ACTIVE_STATUSES)->exists();
+    }
+
+    /** True when an upgrade to the version failed in the cluster during the last day. The automatic upgrade waits a day before it tries the version again. */
+    public static function clusterVersionFailedRecently(NodeCluster $cluster, string $version): bool
+    {
+        return self::clusterOperations($cluster)
+            ->whereIn('status', [NodeOperationStatus::FAILED, NodeOperationStatus::TIMED_OUT, NodeOperationStatus::UNCERTAIN])
+            ->where('created_at', '>', now()->subDay())
+            ->get(['request'])
+            ->contains(fn (NodeOperation $operation): bool => data_get($operation->request, 'version') === $version);
+    }
+
+    /** @return Builder<NodeOperation> */
+    public static function clusterOperations(NodeCluster $cluster): Builder
+    {
+        return NodeOperation::query()
+            ->where('command_type', self::COMMAND_TYPE)
+            ->whereHas('node', fn (Builder $query) => $query->where('node_cluster_id', $cluster->id));
     }
 
     /**
@@ -192,25 +192,17 @@ class UpgradeSentinel
     /**
      * Upgrades the cluster's Nodes one at a time and stops at the first failure. A Node starts only after
      * the previous one reconnected with its capabilities, so at most one Node runs without Sentinel.
+     * A Node that cannot start gets a failed operation with the reason, so the upgrade log of the cluster shows it.
      * Without a user, the automatic upgrade runs it (AutoUpgradeSentinelJob), so no permission check applies.
-     *
-     * @return array{status: string, version: ?string, nodes: list<array{uuid: string, name: string, previous_version: ?string, operation_id: ?int}>, failed_node_name?: string, error?: string, finished_at?: string}
      */
-    public function upgradeCluster(NodeCluster $cluster, ?User $user = null): array
+    public function upgradeCluster(NodeCluster $cluster, ?User $user = null): void
     {
-        $key = self::clusterUpgradeCacheKey($cluster->id);
         $release = FetchLatestSentinelRelease::run();
-        $nodes = self::clusterNodesToUpgrade($cluster, $release);
-        $run = self::newClusterRun('running', $release['version'] ?? null, $nodes);
-        Cache::put($key, $run, now()->addDay());
-
-        if ($release === null) {
-            $run = [...$run, 'status' => 'failed', 'error' => 'No valid Sentinel release is available. Try again later.'];
-        } elseif ($user !== null && ! $user->can('update', $cluster)) {
-            $run = [...$run, 'status' => 'failed', 'error' => 'You are not allowed to upgrade Sentinel in this cluster.'];
+        if ($release === null || ($user !== null && ! $user->can('update', $cluster)) || self::clusterUpgradeIsActive($cluster)) {
+            return;
         }
 
-        foreach ($run['status'] === 'running' ? $nodes : [] as $index => $node) {
+        foreach (self::clusterNodesToUpgrade($cluster, $release) as $node) {
             try {
                 if ($user !== null && ! $user->can('manageSentinel', $node)) {
                     throw new RuntimeException('You are not allowed to upgrade Sentinel on this server.');
@@ -219,31 +211,34 @@ class UpgradeSentinel
                     throw new RuntimeException('Sentinel on this server is not connected, so it was not upgraded. Fix the connection, then upgrade the cluster again.');
                 }
                 $operation = $this->start($node, $user);
-                $run['nodes'][$index]['operation_id'] = $operation->id;
-                Cache::put($key, $run, now()->addDay());
-
-                $operation = $this->handle($operation);
-                if ($operation->status !== NodeOperationStatus::SUCCEEDED) {
-                    throw new RuntimeException($operation->error ?? 'The Sentinel upgrade did not complete.');
-                }
             } catch (Throwable $exception) {
-                $run = [
-                    ...$run,
-                    'status' => 'failed',
-                    'failed_node_name' => $node->name,
-                    'error' => mb_substr(FetchNodeLogs::redact($exception->getMessage()), 0, 2000),
-                ];
-                break;
+                $this->recordFailure($node, $release, $exception->getMessage(), $user);
+
+                return;
+            }
+
+            if ($this->handle($operation)->status !== NodeOperationStatus::SUCCEEDED) {
+                return;
             }
         }
+    }
 
-        if ($run['status'] === 'running') {
-            $run['status'] = 'succeeded';
-        }
-        $run['finished_at'] = now()->toIso8601String();
-        Cache::put($key, $run, now()->addDay());
-
-        return $run;
+    /** @param array{version: string, digest: string, image: string} $release */
+    private function recordFailure(Node $node, array $release, string $error, ?User $requestedBy): void
+    {
+        $operation = CreateOperation::run(
+            $node,
+            self::COMMAND_TYPE,
+            'sentinel-upgrade:'.Str::uuid(),
+            request: [
+                'version' => $release['version'],
+                'digest' => $release['digest'],
+                'image' => $release['image'],
+                'previous_version' => $node->runningSentinelVersion(),
+            ],
+            requestedBy: $requestedBy,
+        );
+        $this->fail($operation, $error, ['version' => $release['version'], 'previous_version' => $node->runningSentinelVersion()]);
     }
 
     public static function isEnabled(): bool

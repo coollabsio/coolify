@@ -305,16 +305,12 @@ it('upgrades the cluster Nodes one at a time and stops at the first failure', fu
 
     (new UpgradeClusterSentinelJob($cluster->id, $this->user->id))->handle();
 
-    $run = Cache::get(UpgradeSentinel::clusterUpgradeCacheKey($cluster->id));
+    $bravoOperation = $bravo->operations()->sole();
     expect($installed)->toBe(['alpha', 'bravo'])
-        ->and(collect($run['nodes'])->pluck('name')->all())->toBe(['alpha', 'bravo', 'charlie'])
-        ->and($run['nodes'][2]['operation_id'])->toBeNull()
-        ->and(NodeOperation::query()->find($run['nodes'][1]['operation_id'])->result)->toMatchArray(['rolled_back' => true])
-        ->and($run)->toMatchArray([
-            'status' => 'failed',
-            'failed_node_name' => 'bravo',
-            'error' => 'Sentinel 1.1.0 did not reconnect with its capabilities within 5 minutes. The previous version was restored.',
-        ])
+        ->and($this->node->operations()->sole()->status)->toBe(NodeOperationStatus::SUCCEEDED)
+        ->and($bravoOperation->status)->toBe(NodeOperationStatus::FAILED)
+        ->and($bravoOperation->result)->toMatchArray(['rolled_back' => true])
+        ->and($bravoOperation->error)->toBe('Sentinel 1.1.0 did not reconnect with its capabilities within 5 minutes. The previous version was restored.')
         ->and($this->node->refresh()->sentinel_version)->toBe('1.1.0')
         ->and($charlie->operations()->exists())->toBeFalse()
         ->and($current->operations()->exists())->toBeFalse()
@@ -336,13 +332,12 @@ it('stops the cluster upgrade at a Node that has an active operation', function 
     ]);
     InstallSentinel::partialMock()->shouldNotReceive('handle');
 
-    $run = UpgradeSentinel::make()->upgradeCluster($cluster, $this->user);
+    UpgradeSentinel::make()->upgradeCluster($cluster, $this->user);
 
-    expect($run)->toMatchArray([
-        'status' => 'failed',
-        'failed_node_name' => 'alpha',
-        'error' => 'Another operation is active on this server. Wait for it to finish, then upgrade Sentinel.',
-    ])->and($bravo->operations()->exists())->toBeFalse();
+    $failure = $this->node->operations()->where('command_type', UpgradeSentinel::COMMAND_TYPE)->sole();
+    expect($failure->status)->toBe(NodeOperationStatus::FAILED)
+        ->and($failure->error)->toBe('Another operation is active on this server. Wait for it to finish, then upgrade Sentinel.')
+        ->and($bravo->operations()->exists())->toBeFalse();
 });
 
 describe('Livewire', function () {
@@ -437,13 +432,20 @@ describe('Livewire', function () {
 
         Livewire::test(NodeClusterShow::class, ['cluster_uuid' => $cluster->uuid])
             ->call('upgradeClusterSentinel')
-            ->assertDispatched('success', 'Sentinel upgrade queued. Servers are upgraded one at a time.')
+            ->assertDispatched('success', 'Sentinel upgrade queued. Servers are upgraded one at a time.');
+        NodeOperation::query()->create([
+            'node_id' => $this->node->id,
+            'command_type' => UpgradeSentinel::COMMAND_TYPE,
+            'idempotency_key' => 'running-upgrade',
+            'request' => ['version' => '1.1.0'],
+            'status' => NodeOperationStatus::RUNNING,
+        ]);
+        Livewire::test(NodeClusterShow::class, ['cluster_uuid' => $cluster->uuid])
             ->call('upgradeClusterSentinel')
             ->assertDispatched('error', 'A Sentinel upgrade is already running in this cluster.');
 
         Queue::assertPushed(UpgradeClusterSentinelJob::class, 1);
         Queue::assertPushed(UpgradeClusterSentinelJob::class, fn ($job) => $job->clusterId === $cluster->id && $job->userId === $this->user->id);
-        expect(Cache::get(UpgradeSentinel::clusterUpgradeCacheKey($cluster->id)))->toMatchArray(['status' => 'queued', 'version' => '1.1.0']);
     });
 
     it('queues nothing when every cluster Node is current', function () {

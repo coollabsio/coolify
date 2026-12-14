@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Actions\Node\UpgradeSentinel;
 use App\Jobs\UpgradeClusterSentinelJob;
 use App\Models\NodeCluster;
 use Illuminate\Bus\UniqueLock;
@@ -68,7 +67,7 @@ class CleanupRedis extends Command
         }
         if ($isRestart && ! $dryRun) {
             $this->releaseNodeClusterNetworkLocks();
-            $this->failNodeClusterSentinelUpgrades();
+            $this->releaseNodeClusterSentinelUpgradeLocks();
         }
 
         if ($dryRun) {
@@ -281,20 +280,12 @@ class CleanupRedis extends Command
     }
 
     /**
-     * A restart ends the Sentinel upgrade of a cluster too. Its run stays `running` for a day and
-     * its unique lock for six hours, so no new upgrade could start. The run is marked failed.
+     * A restart ends the Sentinel upgrade of a cluster too, but its unique lock lives six hours, so no
+     * new upgrade could start. RecoverStaleOperations fails the operation that was in progress.
      */
-    private function failNodeClusterSentinelUpgrades(): void
+    private function releaseNodeClusterSentinelUpgradeLocks(): void
     {
-        NodeCluster::query()->select('id')->each(function (NodeCluster $cluster): void {
-            $key = UpgradeSentinel::clusterUpgradeCacheKey($cluster->id);
-            $run = Cache::get($key);
-            if (! in_array(data_get($run, 'status'), ['queued', 'running'], true)) {
-                return;
-            }
-            (new UpgradeClusterSentinelJob($cluster->id))->failed(null);
-            Cache::lock(UniqueLock::getKey(new UpgradeClusterSentinelJob($cluster->id)))->forceRelease();
-        });
+        NodeCluster::query()->select('id')->each(fn (NodeCluster $cluster) => Cache::lock(UniqueLock::getKey(new UpgradeClusterSentinelJob($cluster->id)))->forceRelease());
     }
 
     private function cleanupCacheLocks(bool $dryRun): int

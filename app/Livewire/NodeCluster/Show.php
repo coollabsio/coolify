@@ -27,7 +27,6 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -53,6 +52,10 @@ class Show extends Component
 
     #[Locked]
     public string $section = 'general';
+
+    /** When this page queued a Sentinel upgrade. The upgrade log polls until the first operation of the job exists. */
+    #[Locked]
+    public ?int $sentinelUpgradeQueuedAt = null;
 
     #[Url(as: 'search', except: '')]
     public string $resourceSearch = '';
@@ -412,6 +415,7 @@ class Show extends Component
 
             return;
         }
+        $this->sentinelUpgradeQueuedAt = now()->getTimestamp();
         $this->dispatch('success', 'Sentinel upgrade queued. Servers are upgraded one at a time.');
     }
 
@@ -505,8 +509,6 @@ class Show extends Component
     private function nodesData(): array
     {
         $sentinelRelease = FetchLatestSentinelRelease::run();
-        $sentinelUpgradeRun = Cache::get(UpgradeSentinel::clusterUpgradeCacheKey($this->cluster->id));
-        $operationIds = collect(data_get($sentinelUpgradeRun, 'nodes', []))->pluck('operation_id')->filter()->all();
 
         return [
             'nodes' => $this->clusterNodes()->get(),
@@ -514,8 +516,12 @@ class Show extends Component
             'routedWorkloadsCount' => auth()->user()->can('update', $this->cluster) ? BuildNodeClusterIngressRoutes::routedWorkloads($this->cluster)->count() : 0,
             'sentinelRelease' => $sentinelRelease,
             'sentinelUpgradeNodes' => UpgradeSentinel::clusterNodesToUpgrade($this->cluster, $sentinelRelease),
-            'sentinelUpgradeRun' => $sentinelUpgradeRun,
-            'sentinelUpgradeOperations' => NodeOperation::query()->whereIn('id', $operationIds)->whereHas('node', fn (Builder $query) => $query->where('node_cluster_id', $this->cluster->id))->get()->keyBy('id'),
+            'sentinelUpgradeRunning' => UpgradeSentinel::clusterUpgradeIsActive($this->cluster),
+            'sentinelUpgradeLog' => UpgradeSentinel::clusterOperations($this->cluster)
+                ->with(['node', 'requestedBy'])
+                ->latest('id')
+                ->limit(10)
+                ->get(),
             'availableNodes' => auth()->user()->can('update', $this->cluster)
                 ? Node::query()->where('team_id', $this->cluster->team_id)->whereNull('node_cluster_id')->orderBy('name')->get()
                 : collect(),
