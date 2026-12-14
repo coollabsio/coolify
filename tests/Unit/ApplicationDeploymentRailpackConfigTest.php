@@ -33,6 +33,7 @@ function makeRailpackDeploymentJob(array $applicationAttributes = [], array $sav
 
     foreach ([
         'application' => $application,
+        'basedir' => '/artifacts/test-app',
         'workdir' => '/artifacts/test-app',
         'deployment_uuid' => 'deployment-uuid',
         'saved_outputs' => new Collection($savedOutputs),
@@ -458,7 +459,7 @@ it('creates an empty build-time env file for railpack when there are no generate
     foreach ([
         'application_deployment_queue' => new class extends ApplicationDeploymentQueue
         {
-            public function addLogEntry(string $message, string $type = 'stdout', bool $hidden = false, ?string $command = null, int $batch = 1): void {}
+            public function addLogEntry(string $message, string $type = 'stdout', bool $hidden = false, ?string $command = null, int $batch = 1, bool $sensitive = false): void {}
         },
         'build_pack' => 'railpack',
         'pull_request_id' => 0,

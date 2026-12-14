@@ -308,6 +308,9 @@ class ServerSetting extends Model
         'sentinel_custom_url',
         'logdrain_config',
         'geoip_maxmind_license_key',
+        // The patch report is for team admins (ServerPolicy::viewSecurity).
+        'patch_check_result',
+        'patch_check_error',
     ];
 
     /** @var list<string>|null */

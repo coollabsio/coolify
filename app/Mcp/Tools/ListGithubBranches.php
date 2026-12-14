@@ -72,6 +72,11 @@ class ListGithubBranches extends Tool
             return $this->mcpError($request, "GitHub app [{$appUuid}] not found.", ['resource_uuid' => $appUuid]);
         }
 
+        // Public sources are read anonymously. Any other source is read with the installation token of the app.
+        if (! $githubApp->is_public && ($error = $this->ensureTeamCredentials($request, $teamId, $this->name))) {
+            return $error;
+        }
+
         try {
             // Anonymous access only for public sources. Missing credentials on a private
             // app are a configuration error — do not fall back to anonymous GitHub API

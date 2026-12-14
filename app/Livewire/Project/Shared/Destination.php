@@ -210,6 +210,12 @@ class Destination extends Component
             if (! $server) {
                 return;
             }
+            // The primary destination becomes an additional network, and those are standalone Docker networks only.
+            if ($this->resource->destination_type !== StandaloneDocker::class) {
+                $this->dispatch('error', 'Failed to promote.', 'The primary server uses Docker Swarm, so it cannot become an additional server.');
+
+                return;
+            }
             $network = StandaloneDocker::query()->where('server_id', $server->id)->findOrFail($network_id);
             if (! $this->resource->additional_networks()->wherePivot('server_id', $server->id)->whereKey($network->id)->exists()) {
                 abort(404);

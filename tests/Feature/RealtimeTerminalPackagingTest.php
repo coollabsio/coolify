@@ -26,7 +26,7 @@ it('reports terminal authentication rejections with readable WebSocket close cod
         ->toContain('AUTH_REJECTED: 4401')
         ->toContain('TOKEN_REJECTED: 4403')
         ->and($terminalServer)
-        ->toContain("new WebSocketServer({ noServer: true, path: '/terminal/ws' })")
+        ->toContain('const wss = createTerminalWebSocketServer();')
         ->toContain("server.on('upgrade', createTerminalUpgradeHandler({ wss, authenticate: verifyClient }))")
         ->toContain("rejectTerminalToken(userSession, 'Unauthorized: Invalid terminal token')")
         ->toContain("rejectTerminalToken(userSession, 'Unauthorized: Terminal token was rejected')")

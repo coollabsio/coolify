@@ -12,6 +12,7 @@ use App\Models\ApplicationPreview;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
+use App\Models\LocalFileVolume;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
@@ -65,13 +66,17 @@ use Throwable;
  *                   public_port, limits_*), plus environment_variables: [{key, value}]
  *   application     uuid, name, and the fields of the application API (build_pack, git_repository, git_branch,
  *                   domains, ports_exposes, docker_registry_image_name, docker_registry_image_tag,
- *                   dockerfile_location, limits_*, health_check_*, ...)
- *   deployment      uuid, commit (default HEAD), pull_request_id (default 0): the queued deployment that
- *                   application.deploy runs
+ *                   dockerfile_location, limits_*, health_check_*, ...), plus settings: the application setting
+ *                   fields (is_preserve_repository_enabled, is_pr_deployments_public_enabled, ...)
+ *   deployment      uuid, commit (default HEAD), pull_request_id (default 0), is_webhook (default false): the
+ *                   queued deployment that application.deploy runs
  *   preview         uuid, pull_request_id, pull_request_html_url, and the other fields of a preview deployment
  *                   (fqdn empty: Coolify generates it from the preview URL template)
- *   server_replies  [{match, stdout, stderr, exit_code}]: the first reply whose match is a substring of the
- *                   command or its stdin answers; other calls succeed with no output
+ *   server_replies  [{match, stdout, stderr, exit_code, duration}]: the first reply whose match is a substring of the
+ *                   command or its stdin answers; other calls succeed with no output. A list as stdout answers
+ *                   the calls in turn, and its last item answers all later calls. duration: the seconds that
+ *                   the call takes (moves the fixed time forward)
+ *   sleeps_move_time  true: each sleep of the operation moves the fixed time forward (default false)
  *   http_replies    [{match, status, body}]: match is a substring of "<METHOD> <url>"
  *   compare         exact (default) or semantic
  *   variants        name => overrides; each variant is its own case <case>-<name>. Maps merge by key,
@@ -109,6 +114,9 @@ final class GoldenHarness
     private array $requests = [];
 
     private bool $recording = false;
+
+    /** @var array<int, int> the last answered call of each server reply with a list as stdout */
+    private array $replyCalls = [];
 
     /**
      * @param  array<string, mixed>  $fixture
@@ -319,6 +327,10 @@ final class GoldenHarness
             $attributes['fqdn'] = $attributes['domains'];
             unset($attributes['domains']);
         }
+        $settings = $attributes['settings'] ?? [];
+        $variables = $attributes['environment_variables'] ?? [];
+        $fileStorages = $attributes['file_storages'] ?? [];
+        unset($attributes['settings'], $attributes['environment_variables'], $attributes['file_storages']);
 
         $application = new Application;
         $application->forceFill([
@@ -329,6 +341,23 @@ final class GoldenHarness
             'destination_id' => $destination->id,
             'destination_type' => $destination->getMorphClass(),
         ])->save();
+        if ($settings !== []) {
+            $application->settings->forceFill($settings)->save();
+        }
+        foreach ($variables as $variable) {
+            EnvironmentVariable::create([
+                ...$variable,
+                'resourceable_type' => Application::class,
+                'resourceable_id' => $application->id,
+            ]);
+        }
+        foreach ($fileStorages as $fileStorage) {
+            LocalFileVolume::withoutEvents(fn () => LocalFileVolume::forceCreate([
+                ...$fileStorage,
+                'resource_type' => Application::class,
+                'resource_id' => $application->id,
+            ]));
+        }
 
         if (isset($this->fixture['preview'])) {
             $preview = new ApplicationPreview;
@@ -340,6 +369,7 @@ final class GoldenHarness
             'deployment_uuid' => $this->fixture['deployment']['uuid'],
             'commit' => $this->fixture['deployment']['commit'] ?? 'HEAD',
             'pull_request_id' => $this->fixture['deployment']['pull_request_id'] ?? 0,
+            'is_webhook' => $this->fixture['deployment']['is_webhook'] ?? false,
             'status' => ApplicationDeploymentStatus::QUEUED->value,
             'server_id' => $server->id,
             'destination_id' => $destination->id,
@@ -354,7 +384,7 @@ final class GoldenHarness
     {
         Queue::fake();
         Notification::fake();
-        Sleep::fake();
+        Sleep::fake(syncWithCarbon: (bool) ($this->fixture['sleeps_move_time'] ?? false));
 
         $job = new ApplicationDeploymentJob($deployment->id);
         try {
@@ -414,9 +444,18 @@ final class GoldenHarness
             }
             $this->processes[] = ['command' => $command, 'input' => $input, 'uploads' => $this->uploads($command)];
 
-            foreach ($replies as $reply) {
+            foreach ($replies as $index => $reply) {
                 if (str_contains($command."\n".$input, $reply['match'])) {
-                    return Process::result(output: $reply['stdout'] ?? '', errorOutput: $reply['stderr'] ?? '', exitCode: $reply['exit_code'] ?? 0);
+                    $stdout = $reply['stdout'] ?? '';
+                    if (is_array($stdout)) {
+                        $call = $this->replyCalls[$index] = ($this->replyCalls[$index] ?? -1) + 1;
+                        $stdout = $stdout[min($call, count($stdout) - 1)];
+                    }
+                    if (isset($reply['duration'])) {
+                        test()->travel((int) $reply['duration'])->seconds();
+                    }
+
+                    return Process::result(output: $stdout, errorOutput: $reply['stderr'] ?? '', exitCode: $reply['exit_code'] ?? 0);
                 }
             }
 

@@ -305,6 +305,22 @@ function containerIdsByOwnerScript(string $type, string $uuid, array $extraFilte
     return 'container_ids=$({ '.implode('; ', $commands).'; } | sort -u)';
 }
 
+/**
+ * The pull requests (other than 0) that the `coolify.pullRequestId` labels of a container name, read from the
+ * comma-joined labels of `docker ps`. Coolify sets this label on every container that it starts, but a container
+ * also gets the labels of its image: an image can add a key that ends with `coolify.pullRequestId`, and a label value
+ * can contain `,coolify.pullRequestId=0`, because `docker ps` does not escape commas. So a container counts as a
+ * preview when any of these labels names a pull request.
+ *
+ * @return list<int>
+ */
+function containerPreviewPullRequestIds(string $labels): array
+{
+    preg_match_all('/(?:^|,)coolify\.pullRequestId=(\d+)/', $labels, $matches);
+
+    return array_values(array_unique(array_filter(array_map('intval', $matches[1]), fn (int $id) => $id !== 0)));
+}
+
 function oneContainerPerComposeService(Collection $containers): Collection
 {
     return $containers->unique(function ($container): string {
@@ -335,18 +351,10 @@ function getCurrentApplicationContainerStatus(Server $server, Application $appli
         $containers = containersOwnedBy($server, 'application', $application);
 
         $containers = $containers->map(function ($container) use ($pullRequestId, $includePullrequests) {
-            $labels = data_get($container, 'Labels');
-            $containerName = data_get($container, 'Names');
-            $hasPrLabel = str($labels)->contains('coolify.pullRequestId=');
-            $prLabelValue = null;
-
-            if ($hasPrLabel) {
-                preg_match('/coolify\.pullRequestId=(\d+)/', $labels, $matches);
-                $prLabelValue = $matches[1] ?? null;
-            }
+            $previewPullRequestIds = containerPreviewPullRequestIds((string) data_get($container, 'Labels'));
 
             // Treat pullRequestId=0 or missing label as base deployment (convention: 0 = no PR)
-            $isBaseDeploy = ! $hasPrLabel || (int) $prLabelValue === 0;
+            $isBaseDeploy = $previewPullRequestIds === [];
 
             // If we're looking for a specific PR and this is a base deployment, exclude it
             if ($pullRequestId !== null && $pullRequestId !== 0 && $isBaseDeploy) {
@@ -361,7 +369,7 @@ function getCurrentApplicationContainerStatus(Server $server, Application $appli
             if ($includePullrequests) {
                 return $container;
             }
-            if ($pullRequestId !== null && $pullRequestId !== 0 && (int) $prLabelValue === $pullRequestId) {
+            if ($pullRequestId !== null && $pullRequestId !== 0 && in_array($pullRequestId, $previewPullRequestIds, true)) {
                 return $container;
             }
 
@@ -2274,10 +2282,20 @@ function escapeBashDoubleQuoted(?string $value): string
     //   - $0-$9 (positional parameters)
     // Invalid patterns to escape: $&, $#, $$, $*, $@, $!, $(, etc.
 
+    // Every other ${...} is escaped too. Bash evaluates the value of a variable, and runs the command
+    // substitutions in it, for ${VAR@P}, ${!VAR}, ${VAR:offset} and ${VAR[index]}, and runs a process
+    // substitution in a word. ${VAR:=word} assigns another variable. A brace that the value does not close
+    // would take the lines after it in the sourced file as its word.
+    // The word of ${VAR:-word}, ${VAR:+word} and ${VAR:?word} (with or without the colon, the forms that Docker
+    // Compose also interpolates) is plain text plus $VAR and ${VAR}: no backslash (by now every quote and
+    // backtick has one), single quote, brace, <( or >(.
+    $name = '[a-zA-Z_][a-zA-Z0-9_]*';
+    $word = '(?:[^\\\\\'${}<>]++|[<>](?!\()|\$[a-zA-Z_0-9]|\$\{'.$name.'\})*+';
+
     // Match $ followed by anything that's NOT a valid variable start
-    // Valid variable starts: letter, underscore, digit (for $0-$9), or open brace
+    // Valid variable starts: letter, underscore, digit (for $0-$9), or a complete brace expansion
     $escaped = preg_replace(
-        '/\$(?![a-zA-Z_0-9{])/',
+        '/\$(?![a-zA-Z_0-9]|\{'.$name.'(?::?[-+?]'.$word.')?\})/',
         '\\\$',
         $escaped
     );
@@ -2368,6 +2386,26 @@ function injectDockerComposeFlags(string $command, string $composeFilePath, stri
 
     // Replace only first occurrence to avoid modifying comments/strings/chained commands
     return preg_replace('/docker\s+compose/', $dockerComposeReplacement, $command, 1);
+}
+
+/**
+ * Whether a custom Docker Compose command reads only the Compose file and the .env file that
+ * injectDockerComposeFlags() adds: one `docker compose` command, not chained, without its own file, env file
+ * or project directory option. Quotes are ignored, as the shell removes them.
+ */
+function dockerComposeCommandReadsOnlyInjectedFiles(string $command): bool
+{
+    $words = preg_split('/\s+/', trim(str_replace(['"', "'"], ' ', $command)));
+    if (array_slice($words, 0, 2) !== ['docker', 'compose'] || str_contains($command, '&&') || str_contains($command, '||')) {
+        return false;
+    }
+    foreach ($words as $word) {
+        if (preg_match('/^(?:-[^-]*f|--(?:file|env-file|project-directory)(?:=|$))/', $word) === 1) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**

@@ -47,16 +47,25 @@ it('keeps an old staged upload while an import of its database holds the import 
 
 it('deletes staged UI import uploads older than a day unless an import holds the lock', function () {
     foreach (['db-ui-old' => 25, 'db-ui-fresh' => 23, 'db-ui-busy' => 48] as $uuid => $hours) {
-        Storage::put("upload/{$uuid}/restore", 'dump');
-        touch(Storage::path("upload/{$uuid}/restore"), now()->subHours($hours)->getTimestamp());
+        Storage::put("upload/7/{$uuid}/restore", 'dump');
+        touch(Storage::path("upload/7/{$uuid}/restore"), now()->subHours($hours)->getTimestamp());
     }
     $lock = Cache::lock(StartDatabaseImport::lockKey('db-ui-busy'), 60);
     $lock->get();
 
     $this->artisan('cleanup:database-import-uploads')->assertSuccessful();
 
-    expect(Storage::exists('upload/db-ui-old'))->toBeFalse()
-        ->and(Storage::exists('upload/db-ui-fresh/restore'))->toBeTrue()
-        ->and(Storage::exists('upload/db-ui-busy/restore'))->toBeTrue();
+    expect(Storage::exists('upload/7/db-ui-old'))->toBeFalse()
+        ->and(Storage::exists('upload/7/db-ui-fresh/restore'))->toBeTrue()
+        ->and(Storage::exists('upload/7/db-ui-busy/restore'))->toBeTrue();
     $lock->release();
+});
+
+it('deletes old UI import uploads that were staged before the team was in the path', function () {
+    Storage::put('upload/db-legacy/restore', 'dump');
+    touch(Storage::path('upload/db-legacy/restore'), now()->subHours(25)->getTimestamp());
+
+    $this->artisan('cleanup:database-import-uploads')->assertSuccessful();
+
+    expect(Storage::exists('upload/db-legacy'))->toBeFalse();
 });

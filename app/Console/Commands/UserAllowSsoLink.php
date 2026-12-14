@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Actions\User\RevokeUserTeamTokens;
+use App\Actions\User\HandOverAccountToEmailOwner;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
@@ -19,7 +19,7 @@ class UserAllowSsoLink extends Command
     /**
      * @var string
      */
-    protected $description = 'Let the next SSO sign-in link an account that an invitation created, and remove its password, passkeys, two-factor authentication, sessions, and API tokens';
+    protected $description = 'Let the next SSO sign-in link an account that an invitation created, and remove its password, passkeys, two-factor authentication, sessions, API tokens, and the members and invitations of its personal team';
 
     public function handle(): int
     {
@@ -36,24 +36,18 @@ class UserAllowSsoLink extends Command
             return self::FAILURE;
         }
 
-        $this->warn("This removes the password, passkeys, two-factor authentication, sessions, and API tokens of {$user->email}.");
+        $this->warn("This removes the password, passkeys, two-factor authentication, sessions, and API tokens of {$user->email}, and the other members and pending invitations of its personal team.");
         $this->warn('Do this only when you know that the owner of this email address asks for it.');
         if (! $this->option('force') && ! confirm('Continue?', default: false)) {
             return self::FAILURE;
         }
 
-        $user->passkeys()->delete();
         $user->forceFill([
             'password' => null,
-            'remember_token' => Str::random(60),
             'force_password_reset' => false,
-            'two_factor_secret' => null,
-            'two_factor_recovery_codes' => null,
-            'two_factor_confirmed_at' => null,
             'created_by_invitation' => false,
         ])->save();
-        $user->deleteAllSessions();
-        RevokeUserTeamTokens::forUser($user, 'sso_link_allowed');
+        HandOverAccountToEmailOwner::run($user, 'sso_link_allowed');
 
         auditLog('cli.user.sso_link_allowed', [
             'resource' => 'user',

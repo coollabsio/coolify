@@ -165,7 +165,7 @@ class Previews extends Component
         return is_int($headRepositoryId) && $headRepositoryId === $baseRepositoryId;
     }
 
-    public function save_preview($preview_id)
+    public function save_preview(int $preview_id)
     {
         try {
             $this->authorize('update', $this->application);

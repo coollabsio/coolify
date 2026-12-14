@@ -78,6 +78,14 @@ function isRemoteFileStateCheck(PendingProcess $process): bool
     return str_contains(remoteProcessScript($process), 'state=missing');
 }
 
+/**
+ * The check that a path inside the resource directory resolves inside it on the server (LocalFileVolume::assertRemotePathIsConfined()).
+ */
+function isRemotePathConfinementCheck(PendingProcess $process): bool
+{
+    return str_contains(remoteProcessScript($process), 'base=$(resolve');
+}
+
 test('Compose expression sources are host paths only when they contain a slash', function (string $source, bool $isLocal) {
     expect(sourceIsLocal(str($source)))->toBe($isLocal);
 })->with([
@@ -255,7 +263,11 @@ test('a storage without a variable source keeps its stored host path without doc
         'resource_id' => $application->id,
         'resource_type' => $application->getMorphClass(),
     ]);
-    Process::fake(fn ($process) => Process::result(output: isRemoteFileStateCheck($process) ? remoteFileStatesOutput('missing') : 'NOK'));
+    Process::fake(fn ($process) => Process::result(output: match (true) {
+        isRemoteFileStateCheck($process) => remoteFileStatesOutput('missing'),
+        isRemotePathConfinementCheck($process) => 'OK',
+        default => 'NOK',
+    }));
 
     expect($volume->fresh()->initializeOnServer())->toBeNull();
 
@@ -295,10 +307,9 @@ test('moving Compose resources marks their storages pending instead of queueing 
         return $storage;
     });
     $action = new MigrateResourceToDestination;
-    $resave = new ReflectionMethod($action, 'resaveFileStorages');
 
-    $resave->invoke($action, $application);
-    $resave->invoke($action, $service);
+    $action->applyDestination($application, $application->destination);
+    $action->applyDestination($service, $service->destination);
 
     Bus::assertNotDispatched(ServerStorageSaveJob::class);
     expect($storages->every(fn (LocalFileVolume $storage) => $storage->fresh()->pending_initialization))->toBeTrue();
@@ -395,6 +406,7 @@ test('placeholder content is never written over a server file', function (string
                 ['type' => 'bind', 'source' => '/srv/large.bin', 'target' => '/large.bin'],
             ]]]])),
             isRemoteFileStateCheck($process) => Process::result(output: remoteFileStatesOutput('file')),
+            isRemotePathConfinementCheck($process) => Process::result(output: 'OK'),
             str_contains(remoteProcessScript($process), 'test -f') => Process::result(output: 'OK'),
             default => Process::result(output: 'NOK'),
         };

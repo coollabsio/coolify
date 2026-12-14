@@ -5,9 +5,20 @@ use App\Http\Controllers\Webhook\Bitbucket\BitbucketDataCenterWebhookVariant;
 use App\Http\Controllers\Webhook\Bitbucket\BitbucketWebhookVariantRegistry;
 use Illuminate\Http\Request;
 
+/**
+ * Bitbucket sends the payload as a JSON body, and the variants read only the body.
+ *
+ * @param  array<string, mixed>  $payload
+ * @param  array<string, string>  $server
+ */
+function bitbucketWebhookRequest(array $payload, array $server = []): Request
+{
+    return Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [], [], [], [...$server, 'CONTENT_TYPE' => 'application/json'], json_encode($payload));
+}
+
 describe('BitbucketWebhookVariantRegistry', function () {
     test('resolves data center variant for repo refs changed payload', function () {
-        $request = Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [
+        $request = bitbucketWebhookRequest([
             'eventKey' => 'repo:refs_changed',
             'repository' => ['slug' => 'repo', 'project' => ['key' => 'PROJ']],
             'changes' => [[
@@ -23,10 +34,10 @@ describe('BitbucketWebhookVariantRegistry', function () {
     });
 
     test('resolves cloud variant for repo push payload', function () {
-        $request = Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [
+        $request = bitbucketWebhookRequest([
             'repository' => ['full_name' => 'org/repo'],
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc']]]]],
-        ], [], [], [
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc']]]]],
+        ], [
             'HTTP_X-Event-Key' => 'repo:push',
         ]);
 
@@ -38,7 +49,7 @@ describe('BitbucketWebhookVariantRegistry', function () {
 
 describe('BitbucketDataCenterWebhookVariant', function () {
     test('parses repo refs changed payload', function () {
-        $request = Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [
+        $request = bitbucketWebhookRequest([
             'eventKey' => 'repo:refs_changed',
             'repository' => [
                 'slug' => 'fx-data-agents-benchmark-output',
@@ -67,7 +78,7 @@ describe('BitbucketDataCenterWebhookVariant', function () {
 
 describe('BitbucketDataCenterWebhookVariant pull requests', function () {
     test('parses a fork pull request with its source and target repositories', function () {
-        $request = Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [
+        $request = bitbucketWebhookRequest([
             'eventKey' => 'pr:opened',
             'pullRequest' => [
                 'id' => 12,
@@ -100,7 +111,7 @@ describe('BitbucketDataCenterWebhookVariant pull requests', function () {
 describe('BitbucketDataCenterWebhookVariant pushes', function () {
     function dataCenterPushRequest(array $changes, array $commits = [], array $repository = ['slug' => 'repo', 'project' => ['key' => 'PROJ']]): Request
     {
-        return Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [
+        return bitbucketWebhookRequest([
             'eventKey' => 'repo:refs_changed',
             'repository' => $repository,
             'changes' => $changes,
@@ -158,15 +169,15 @@ describe('BitbucketDataCenterWebhookVariant pushes', function () {
 });
 
 test('uses only the full name of a bitbucket cloud repository', function () {
-    $request = Request::create('/webhooks/source/bitbucket/events/manual', 'POST', [
+    $request = bitbucketWebhookRequest([
         'repository' => [
             'full_name' => 'workspace/repo',
             'slug' => 'repo',
             'project' => ['key' => 'PROJ'],
             'links' => ['clone' => [['href' => 'https://bitbucket.org/other/repo.git']]],
         ],
-        'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => str_repeat('a', 40)]]]]],
-    ], [], [], ['HTTP_X-Event-Key' => 'repo:push']);
+        'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => str_repeat('a', 40)]]]]],
+    ], ['HTTP_X-Event-Key' => 'repo:push']);
 
     $context = (new BitbucketCloudWebhookVariant)->parse($request);
 

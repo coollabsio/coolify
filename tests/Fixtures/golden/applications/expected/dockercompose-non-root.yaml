@@ -120,6 +120,9 @@ calls:
     script: "sudo echo '<file /data/coolify/applications/goldencompose00000000001/.env>' | sudo base64 -d | sudo tee /data/coolify/applications/goldencompose00000000001/.env > /dev/null"
   - via: batch
     host: golden-server
+    script: 'sudo rm -f -- /data/coolify/applications/goldencompose00000000001/.env-main && sudo  cp -- /data/coolify/applications/goldencompose00000000001/.env /data/coolify/applications/goldencompose00000000001/.env-main'
+  - via: batch
+    host: golden-server
     script: "sudo docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/.coolify.app.env && echo '\\''<file /artifacts/goldendeploy000000000001/.coolify.app.env>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/.coolify.app.env > /dev/null'"
   - via: batch
     host: golden-server
@@ -147,9 +150,6 @@ calls:
     script: 'sudo docker ps -aq --filter ''label=com.docker.compose.project=goldencompose00000000001'' | sudo xargs -r docker inspect --format ''{"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"imageVolumes":{{json .Config.Volumes}},"mounts":{{json .Mounts}}}'' 2>/dev/null || sudo  true'
   - via: batch
     host: golden-server
-    script: "sudo docker exec goldendeploy000000000001 bash -c 'COOLIFY_BRANCH='\\''main'\\'' COOLIFY_RESOURCE_UUID='\\''goldencompose00000000001'\\''  docker compose --env-file /artifacts/goldendeploy000000000001/.env --project-name goldencompose00000000001 --project-directory /artifacts/goldendeploy000000000001 -f /artifacts/goldendeploy000000000001/docker-compose.yaml up -d'"
-  - via: batch
-    host: golden-server
     script: 'sudo mkdir -p /data/coolify/applications/goldencompose00000000001 && sudo  find /data/coolify/applications/goldencompose00000000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo  chmod o-rwx /data/coolify/applications/goldencompose00000000001'
   - via: batch
     host: golden-server
@@ -161,6 +161,9 @@ calls:
   - via: batch
     host: golden-server
     script: "sudo echo '<file /data/coolify/applications/goldencompose00000000001/README.md>' | sudo tee /data/coolify/applications/goldencompose00000000001/README.md > /dev/null"
+  - via: batch
+    host: golden-server
+    script: "sudo docker exec goldendeploy000000000001 bash -c 'COOLIFY_BRANCH='\\''main'\\'' COOLIFY_RESOURCE_UUID='\\''goldencompose00000000001'\\''  docker compose --env-file /artifacts/goldendeploy000000000001/.env --project-name goldencompose00000000001 --project-directory /artifacts/goldendeploy000000000001 -f /artifacts/goldendeploy000000000001/docker-compose.yaml up -d'"
   - via: batch
     host: golden-server
     script: 'sudo mkdir -p /data/coolify/applications/goldencompose00000000001 && sudo  find /data/coolify/applications/goldencompose00000000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo  chmod o-rwx /data/coolify/applications/goldencompose00000000001'

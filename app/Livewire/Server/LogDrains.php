@@ -90,7 +90,12 @@ class LogDrains extends Component
                 $this->dispatch('success', 'Log drain service stopped.');
             } else {
                 // Only one drain can be active, so enabling a type replaces the active one.
-                $this->validate($this->rules([$type], requireFields: true), [], $this->attributes([$type]));
+                // saveConfig() saves the fields of every log drain, so the fields of the other log drains must be valid too.
+                $this->validate(
+                    [...$this->rules(LogDrainType::cases(), requireFields: false), ...$this->rules([$type], requireFields: true)],
+                    [],
+                    $this->attributes(LogDrainType::cases()),
+                );
                 $this->server->settings->logdrain_type = $type;
                 $this->saveConfig();
                 $this->auditLogDrain('enabled', $type);

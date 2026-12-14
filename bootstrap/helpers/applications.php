@@ -12,6 +12,7 @@ use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\ApplicationSetting;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
@@ -612,6 +613,13 @@ function clone_application(Application $source, $destination, array $overrides =
         'updated_at',
         'additional_servers_count',
         'additional_networks_count',
+        // The generated compose holds values resolved in the scope of the source; the clone generates its own.
+        'docker_compose',
+        // A manual webhook secret authenticates pushes for one application, so the clone gets its own in Application::booted().
+        'manual_webhook_secret_github',
+        'manual_webhook_secret_gitlab',
+        'manual_webhook_secret_bitbucket',
+        'manual_webhook_secret_gitea',
         'config_key',
     ])->fill(array_merge([
         'uuid' => $uuid,
@@ -621,6 +629,9 @@ function clone_application(Application $source, $destination, array $overrides =
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
     ], $source->is_archive_source ? ['git_commit_sha' => 'HEAD'] : [], $overrides));
+    // replicate() copies the loaded relations of the source. The clone must check and resolve its shared variable
+    // references in its own environment and on its own server.
+    $newApplication->unsetRelation('environment')->unsetRelation('destination');
     $newApplication->save();
 
     // Update custom labels if needed
@@ -640,6 +651,13 @@ function clone_application(Application $source, $destination, array $overrides =
         ])->fill([
             'application_id' => $newApplication->id,
         ]);
+        // A deployment removes the container with the custom name, so a clone keeps the names only where they are free.
+        foreach (['custom_internal_name', 'custom_container_name_prefix'] as $field) {
+            $value = $newApplicationSettings->{$field};
+            if (filled($value) && ApplicationSetting::isContainerNamePrefixInUse($value, $server, $newApplication->id)) {
+                $newApplicationSettings->{$field} = null;
+            }
+        }
         $newApplicationSettings->save();
         $newApplication->setRelation('settings', $newApplicationSettings->fresh());
     }

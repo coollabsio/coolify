@@ -206,9 +206,9 @@ it('does not let an owner of another team change the setting', function () {
     $this->actingAs($outsider);
     session(['currentTeam' => $otherTeam]);
 
+    // Each update checks access to the records of the component, so the first update is refused.
     Livewire::test(Previews::class, ['application' => $this->application])
         ->set('useProductionValuesInPreviews', false)
-        ->call('savePreviewSettings')
         ->assertForbidden();
 
     expect($this->application->fresh()->settings->use_production_values_in_previews)->toBeTrue();

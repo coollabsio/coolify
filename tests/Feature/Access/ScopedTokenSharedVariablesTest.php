@@ -5,6 +5,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
@@ -146,4 +147,47 @@ test('the API refuses an environment variable value with a NUL character', funct
     ])->assertUnprocessable()->assertJsonValidationErrors(['value' => 'NUL']);
 
     expect($this->application->environment_variables()->where('key', 'WITH_NUL')->exists())->toBeFalse();
+});
+
+test('a scoped token cannot hide a team reference inside another reference of a Compose file', function (string $entry) {
+    $destination = $this->application->destination;
+    $service = Service::factory()->create([
+        'environment_id' => $this->staging->id,
+        'server_id' => $destination->server_id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+        'docker_compose_raw' => "services:\n  web:\n    image: nginx:alpine\n",
+    ]);
+    $token = scopedSharedVariablesToken($this->admin, $this->team, [['scope' => 'environment', 'uuid' => $this->staging->uuid]]);
+
+    scopedSharedVariablesApi($token, 'PATCH', "/api/v1/services/{$service->uuid}", [
+        'docker_compose_raw' => base64_encode("services:\n  web:\n    image: nginx:alpine\n    environment:\n      - \"{$entry}\"\n"),
+    ])->assertUnprocessable();
+
+    expect((string) $service->fresh()->docker_compose)->not->toContain('team-secret-value');
+})->with([
+    'value of a list entry' => ['{{environment.A={{team.TEAM_SECRET}}'],
+    'two nested references' => ['{{environment.B={{environment.A={{team.TEAM_SECRET}}'],
+]);
+
+test('the reference check refuses a Compose file whose YAML aliases expand to too many values', function () {
+    $destination = $this->application->destination;
+    $service = Service::factory()->create([
+        'environment_id' => $this->staging->id,
+        'server_id' => $destination->server_id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+        'docker_compose_raw' => "services:\n  web:\n    image: nginx:alpine\n",
+    ]);
+    $compose = 'x-a0: &a0 ['.implode(',', array_fill(0, 10, '"v"'))."]\n";
+    foreach (range(1, 6) as $level) {
+        $compose .= "x-a{$level}: &a{$level} [".implode(',', array_fill(0, 10, '*a'.($level - 1)))."]\n";
+    }
+    $compose .= "services:\n  web:\n    image: nginx:alpine\n";
+
+    scopedSharedVariablesApi(scopedSharedVariablesToken($this->admin, $this->team, null), 'PATCH', "/api/v1/services/{$service->uuid}", [
+        'docker_compose_raw' => base64_encode($compose),
+    ])->assertUnprocessable();
+
+    expect($service->fresh()->docker_compose_raw)->not->toContain('x-a6');
 });

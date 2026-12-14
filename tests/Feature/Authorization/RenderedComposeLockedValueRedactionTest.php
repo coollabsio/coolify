@@ -3,6 +3,7 @@
 use App\Livewire\Project\Application\General;
 use App\Livewire\Project\Service\EditCompose;
 use App\Livewire\Project\Service\StackForm;
+use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -199,3 +200,99 @@ it('hides locked values in the generated compose returned by the environment API
     'service' => ['services', 'service'],
     'application' => ['applications', 'application'],
 ]);
+
+describe('a reader who cannot read a referenced shared variable', function () {
+    beforeEach(function () {
+        SharedEnvironmentVariable::create([
+            'type' => 'team',
+            'key' => 'TEAM_PLAIN',
+            'value' => 'team-unlocked-secret',
+            'team_id' => $this->team->id,
+        ]);
+        SharedEnvironmentVariable::create([
+            'type' => 'team',
+            'key' => 'TEAM_VIA_VARIABLE',
+            'value' => 'team-secret-via-variable',
+            'team_id' => $this->team->id,
+        ]);
+        foreach ([$this->service, $this->application] as $resource) {
+            $resource->forceFill(['docker_compose_raw' => LOCKED_COMPOSE_RAW."\n      TEAM_PLAIN: '{{team.TEAM_PLAIN}}'\n"])->saveQuietly();
+            // A variable of the resource that references a shared variable fills an empty compose value.
+            $resource->environment_variables()->where('key', 'PLAIN_TOKEN')->first()->update(['value' => '{{team.TEAM_VIA_VARIABLE}}']);
+            $resource->parse();
+            $resource->refresh();
+        }
+
+        $this->reader = User::factory()->create();
+        $this->team->members()->attach($this->reader->id, ['role' => 'member', 'access' => json_encode([
+            ['scope' => 'resource', 'uuid' => $this->service->uuid, 'levels' => ['read', 'read:sensitive']],
+            ['scope' => 'resource', 'uuid' => $this->application->uuid, 'levels' => ['read', 'read:sensitive']],
+        ])]);
+    });
+
+    it('hides its value in the generated compose returned by the API', function (string $resource) {
+        expect($this->{$resource}->fresh()->docker_compose)->toContain('team-unlocked-secret')->toContain('team-secret-via-variable');
+
+        $token = $this->reader->createToken('reader', ['read', 'read:sensitive'], null, $this->team->id);
+        $token->accessToken->forceFill(['scopes' => [
+            ['scope' => 'resource', 'uuid' => $this->service->uuid],
+            ['scope' => 'resource', 'uuid' => $this->application->uuid],
+        ]])->save();
+        $token = $token->plainTextToken;
+        $path = $resource === 'service' ? '/api/v1/services/' : '/api/v1/applications/';
+
+        $compose = $this->withToken($token)->getJson($path.$this->{$resource}->uuid)->assertOk()->json('docker_compose');
+
+        expect($compose)->not->toContain('team-unlocked-secret')->not->toContain('team-secret-via-variable')->toContain('<locked>');
+    })->with(['service', 'application']);
+
+    it('shows its value to an owner', function (string $resource) {
+        $path = $resource === 'service' ? '/api/v1/services/' : '/api/v1/applications/';
+
+        expect($this->withToken(lockedComposeApiToken())->getJson($path.$this->{$resource}->uuid)->assertOk()->json('docker_compose'))
+            ->toContain('team-unlocked-secret')->toContain('team-secret-via-variable');
+    })->with(['service', 'application']);
+});
+
+it('clears the generated compose when the build pack changes away from Docker Compose', function () {
+    $this->application->update(['build_pack' => 'dockerfile']);
+
+    expect($this->application->fresh()->docker_compose)->toBeNull()
+        ->and($this->application->fresh()->docker_compose_raw)->toBeNull();
+});
+
+describe('an application with only a generated compose', function () {
+    beforeEach(function () {
+        $this->application->forceFill(['docker_compose_raw' => null])->saveQuietly();
+        $this->application->refresh();
+    });
+
+    it('hides locked values on the environment variables page', function () {
+        $this->actingAs($this->owner);
+        session(['currentTeam' => $this->team]);
+
+        $livewire = Livewire::test(All::class, ['resource' => $this->application])->call('loadEnvironmentVariables');
+
+        expect(json_encode($livewire->snapshot).$livewire->html())
+            ->toContain('PLAIN_TOKEN')
+            ->not->toContain('env-locked-secret-value')
+            ->not->toContain('team-shared-locked-secret')
+            ->not->toContain('server-shared-locked-secret');
+    });
+
+    it('hides locked shared values in the generated compose returned by the API', function () {
+        expectLockedValuesRedacted($this->withToken(lockedComposeApiToken())
+            ->getJson('/api/v1/applications/'.$this->application->uuid)->assertOk()->json('docker_compose'));
+    });
+});
+
+it('hides the whole locked value when another locked value overlaps its start', function (string $resource) {
+    // The text of this locked value ends with the first characters of the locked shared variable.
+    $this->{$resource}->environment_variables()->create(['key' => 'OVERLAP', 'value' => 'TEAM_SECRET: team', 'is_shown_once' => true]);
+    $path = $resource === 'service' ? '/api/v1/services/' : '/api/v1/applications/';
+
+    $compose = $this->withToken(lockedComposeApiToken())->getJson($path.$this->{$resource}->uuid)->assertOk()->json('docker_compose');
+
+    expect($compose)->not->toContain('shared-locked-secret')
+        ->toContain('<locked>');
+})->with(['service', 'application']);

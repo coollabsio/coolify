@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Services\LogDrain\LegacyLogDrainFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use OpenApi\Attributes as OA;
 
 class ServerLogDrainsController extends Controller
@@ -223,6 +224,16 @@ class ServerLogDrainsController extends Controller
             }
             if ($errors !== []) {
                 return response()->json(['message' => 'Validation failed.', 'errors' => $errors], 422);
+            }
+
+            // The request can enable a log drain without its other fields, so check the stored values that the drain uses.
+            $drainFields = array_keys(array_filter(LegacyLogDrainFields::FIELDS, fn (array $field): bool => $field[0] === $type));
+            $storedValidator = customApiValidator(
+                collect($drainFields)->mapWithKeys(fn (string $name): array => [$name => $config[$type->value][LegacyLogDrainFields::FIELDS[$name][1]] ?? null])->all(),
+                Arr::only($rules, $drainFields),
+            );
+            if ($storedValidator->fails()) {
+                return response()->json(['message' => 'Validation failed.', 'errors' => $storedValidator->errors()], 422);
             }
         }
 
