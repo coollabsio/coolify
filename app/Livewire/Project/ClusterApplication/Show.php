@@ -992,7 +992,20 @@ class Show extends Component
             'servers' => $this->workload->nodes->unique('id')->sortBy('name')->values(),
             'serverReplicas' => $this->workload->nodes->countBy('uuid')->all(),
             'placements' => ScaleNodeWorkload::labelledPlacements($this->workload->nodes),
+            'deployingReplicas' => $this->section === 'servers' ? $this->deployingReplicaCount() : 0,
         ];
+    }
+
+    /** The replicas with an unfinished deploy, for example a new replica after a scale up. */
+    private function deployingReplicaCount(): int
+    {
+        return NodeOperation::query()
+            ->where('node_workload_id', $this->workload->id)
+            ->whereIn('command_type', NodeOperation::DEPLOYMENT_COMMAND_TYPES)
+            ->whereIn('status', array_filter(NodeOperationStatus::cases(), fn (NodeOperationStatus $status): bool => $status->isActive()))
+            ->get(['node_id', 'request'])
+            ->unique(fn (NodeOperation $operation): string => $operation->node_id.'#'.$operation->instance())
+            ->count();
     }
 
     /**

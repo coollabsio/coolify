@@ -113,8 +113,19 @@
                 </fieldset>
             @endif
         </form>
+        @php($stoppingReplicas = max(0, count($placements) - $workload->replicas))
         @if ($replicasBlockedReason !== null)
             <p class="mt-3 text-sm text-neutral-500 dark:text-fg-dim">{{ $replicasBlockedReason }}</p>
+        @elseif ($deployingReplicas > 0 || $stoppingReplicas > 0)
+            <div class="mt-3 flex items-center gap-2 text-sm text-neutral-600 dark:text-fg-dim" role="status">
+                <x-loading compact />
+                <span>
+                    {{ collect([
+                        $deployingReplicas > 0 ? ($deployingReplicas === 1 ? '1 replica is deploying' : $deployingReplicas.' replicas are deploying') : null,
+                        $stoppingReplicas > 0 ? ($stoppingReplicas === 1 ? '1 replica is stopping' : $stoppingReplicas.' replicas are stopping') : null,
+                    ])->filter()->implode('. ') }}.
+                </span>
+            </div>
         @elseif (count($placements) !== $workload->replicas)
             <p class="mt-3 text-sm text-warning">{{ count($placements) }} {{ count($placements) === 1 ? 'replica runs' : 'replicas run' }}, {{ $workload->replicas }} {{ $workload->replicas === 1 ? 'is' : 'are' }} set.
                 @if (count($placements) < $workload->replicas)
