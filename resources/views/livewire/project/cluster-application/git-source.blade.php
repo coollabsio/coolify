@@ -7,6 +7,24 @@
 
             <x-application.settings-section id="cluster-application-git-repository" title="Repository"
                 description="The Git repository, branch, and commit that a deploy builds on a builder server of the cluster.">
+                @if ($workload->gitBranchUrl() || $workload->gitCommitsUrl())
+                    <x-slot:actions>
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if ($workload->gitBranchUrl())
+                                <a target="_blank" rel="noopener noreferrer" class="button" href="{{ $workload->gitBranchUrl() }}">
+                                    Repository
+                                    <x-external-link />
+                                </a>
+                            @endif
+                            @if ($workload->gitCommitsUrl())
+                                <a target="_blank" rel="noopener noreferrer" class="button" href="{{ $workload->gitCommitsUrl() }}">
+                                    Commits
+                                    <x-external-link />
+                                </a>
+                            @endif
+                        </div>
+                    </x-slot:actions>
+                @endif
                 <div class="grid gap-4 lg:grid-cols-2">
                     <x-forms.input id="gitRepository" label="Repository" required
                         placeholder="https://github.com/coollabsio/coolify-example"

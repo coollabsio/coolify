@@ -33,6 +33,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Spatie\Url\Url;
 
 class NodeWorkload extends BaseModel
 {
@@ -523,6 +524,50 @@ class NodeWorkload extends BaseModel
     public function buildsFromGit(): bool
     {
         return ($this->source_type ?? NodeWorkloadSourceType::IMAGE)->usesGit();
+    }
+
+    /**
+     * The web page of a Git repository address: an SSH address becomes https, and the user, the
+     * token, and `.git` are removed. Null when the address has no http(s) web page.
+     */
+    public static function repositoryWebUrl(?string $repository): ?string
+    {
+        $repository = trim((string) $repository);
+        $repository = sshGitUrlToHttps($repository) ?? $repository;
+        if (! filter_var($repository, FILTER_VALIDATE_URL) || ! in_array(parse_url($repository, PHP_URL_SCHEME), ['http', 'https'], true)) {
+            return null;
+        }
+
+        return rtrim((string) Url::fromString(Str::replaceEnd('.git', '', rtrim($repository, '/')))->withUserInfo(''), '/');
+    }
+
+    /** The branch and base directory in the web page of the repository, like the v4 Repository link. */
+    public function gitBranchUrl(): ?string
+    {
+        $repository = self::repositoryWebUrl($this->git_repository);
+        if ($repository === null || blank($this->git_branch)) {
+            return $repository;
+        }
+        $path = $this->git_branch.(filled($this->base_directory) ? '/'.trim((string) $this->base_directory, '/') : '');
+
+        return match (true) {
+            $this->gitea_app_id !== null => "{$repository}/src/branch/{$path}",
+            str_contains($repository, 'bitbucket') => "{$repository}/src/{$path}",
+            default => "{$repository}/tree/{$path}",
+        };
+    }
+
+    /** The commit list of the branch, like the v4 Commits link. */
+    public function gitCommitsUrl(): ?string
+    {
+        $repository = self::repositoryWebUrl($this->git_repository);
+        if ($repository === null || blank($this->git_branch)) {
+            return null;
+        }
+
+        return $this->gitea_app_id !== null
+            ? "{$repository}/commits/branch/{$this->git_branch}"
+            : "{$repository}/commits/{$this->git_branch}";
     }
 
     /** The GitHub App that reads a private repository (v4 `source_id`). */

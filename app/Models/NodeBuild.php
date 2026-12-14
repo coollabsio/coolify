@@ -7,8 +7,6 @@ use App\Enums\NodeWorkloadSourceType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Str;
-use Spatie\Url\Url;
 
 /**
  * One image build of a cluster application. It keeps a copy of the source
@@ -123,15 +121,12 @@ class NodeBuild extends BaseModel
         if (preg_match('/^[0-9a-f]{4,64}$/i', (string) $this->commit_sha) !== 1) {
             return null;
         }
-        $repository = (string) $this->git_repository;
-        $repository = sshGitUrlToHttps($repository) ?? $repository;
-        if (! filter_var($repository, FILTER_VALIDATE_URL) || ! in_array(parse_url($repository, PHP_URL_SCHEME), ['http', 'https'], true)) {
+        $repository = NodeWorkload::repositoryWebUrl($this->git_repository);
+        if ($repository === null) {
             return null;
         }
-        $url = Url::fromString(Str::replaceEnd('.git', '', $repository))->withUserInfo('');
-        $commitPath = str_contains((string) $url->getHost(), 'bitbucket') ? 'commits' : 'commit';
 
-        return (string) $url->withPath(Str::finish($url->getPath(), '/').$commitPath.'/'.$this->commit_sha);
+        return $repository.(str_contains($repository, 'bitbucket') ? '/commits/' : '/commit/').$this->commit_sha;
     }
 
     public function sourceLabel(): string
