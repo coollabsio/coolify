@@ -79,9 +79,10 @@
                     <x-empty title="No compose resources" description="No services are defined in this Docker Compose file." icon-name="grid" />
                 </div>
             @else
-                <div class="grid min-w-[48rem] grid-cols-[minmax(14rem,1fr)_minmax(12rem,1fr)_12rem_5rem] gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
+                <div class="grid min-w-[60rem] grid-cols-[minmax(14rem,1fr)_minmax(12rem,1fr)_10rem_12rem_5rem] gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
                     <div>Resource</div>
                     <div>Image</div>
+                    <div>Placement</div>
                     <div class="justify-self-start">Status</div>
                     <span class="text-right">Actions</span>
                 </div>
@@ -90,7 +91,7 @@
                 <div wire:key="cluster-stack-service-{{ $service['uuid'] }}"
                     x-on:click="if (! $event.target.closest('button, a')) { window.location.href = @js($service['href']) }"
                     role="link" tabindex="0" aria-label="Open {{ $service['service'] }} settings"
-                    class="grid min-h-14 min-w-[48rem] cursor-pointer grid-cols-[minmax(14rem,1fr)_minmax(12rem,1fr)_12rem_5rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
+                    class="grid min-h-14 min-w-[60rem] cursor-pointer grid-cols-[minmax(14rem,1fr)_minmax(12rem,1fr)_10rem_12rem_5rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
                     <div class="flex min-w-0 items-center gap-3">
                         <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
                             <x-reicon :name="$service['isDatabase'] ? 'database' : 'grid'" class="size-4" />
@@ -107,11 +108,12 @@
                     <div class="min-w-0 truncate font-mono text-xs text-neutral-500 dark:text-fg-faint" title="{{ $service['image'] }}">
                         {{ $service['build'] !== null ? 'Builds '.$service['build'] : $service['image'] }}
                     </div>
+                    @php($placementLabels = collect($service['placements'])->pluck('label')->implode(', '))
+                    <div class="min-w-0 truncate text-xs text-neutral-500 dark:text-fg-dim" title="{{ $placementLabels }}">
+                        {{ $placementLabels !== '' ? $placementLabels : '—' }}
+                    </div>
                     <div class="flex flex-wrap items-center gap-1">
                         <x-status-badge :status="ucfirst($service['status'])" :type="$service['statusType']" />
-                        @if ($service['server'])
-                            <span class="truncate text-xs text-neutral-500 dark:text-fg-dim">{{ $service['server'] }}</span>
-                        @endif
                     </div>
                     <div class="flex items-center justify-end">
                         <x-table.row-actions label="Resource actions">
