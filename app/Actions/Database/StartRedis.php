@@ -40,6 +40,7 @@ class StartRedis
         $this->commands = [
             "echo 'Starting database.'",
             "echo 'Creating directories.'",
+            ...closeDataDirectoryCommands($this->database->destination->server),
             "mkdir -p $this->configuration_dir",
             "echo 'Directories created successfully.'",
         ];
@@ -292,8 +293,7 @@ class StartRedis
         $redisConfPath = '/usr/local/etc/redis/redis.conf';
 
         if ($hasRedisConf) {
-            $confContent = $this->database->redis_conf;
-            $hasRequirePass = str_contains($confContent, 'requirepass');
+            $hasRequirePass = $this->configurationSetsRequirePass($this->database->redis_conf);
 
             if ($hasRequirePass) {
                 $command = "redis-server $redisConfPath";
@@ -345,7 +345,7 @@ class StartRedis
     {
         $port = $this->database->healthCheckPortArguments($this->database->redis_conf);
 
-        if (str_contains((string) $this->database->redis_conf, 'requirepass')) {
+        if ($this->configurationSetsRequirePass($this->database->redis_conf)) {
             return ['CMD', 'redis-cli', ...$port, 'ping'];
         }
 

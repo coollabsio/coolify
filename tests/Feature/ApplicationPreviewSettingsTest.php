@@ -149,11 +149,15 @@ it('denies preview setting changes without application update permission', funct
     $this->actingAs($user);
     session(['currentTeam' => $team]);
 
-    Livewire::test(Previews::class, ['application' => $this->application])
-        ->set('isPreviewDeploymentsEnabled', true)
-        ->set('isPrDeploymentsPublicEnabled', true)
-        ->call('savePreviewSettings')
-        ->assertForbidden();
+    $component = Livewire::test(Previews::class, ['application' => $this->application]);
+    if ($otherTeam) {
+        $component->set('isPreviewDeploymentsEnabled', true)->assertForbidden();
+    } else {
+        $component->set('isPreviewDeploymentsEnabled', true)
+            ->set('isPrDeploymentsPublicEnabled', true)
+            ->call('savePreviewSettings')
+            ->assertForbidden();
+    }
 
     expect($this->application->fresh()->settings)
         ->is_preview_deployments_enabled->toBeFalse()

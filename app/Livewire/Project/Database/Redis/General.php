@@ -7,6 +7,7 @@ use App\Actions\Database\StopDatabaseProxy;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Server;
 use App\Models\StandaloneRedis;
+use App\Rules\DockerImageFormat;
 use App\Support\ValidationPatterns;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -40,7 +41,7 @@ class General extends Component
 
     public ?string $customDockerRunOptions = null;
 
-    public string $redisUsername;
+    public ?string $redisUsername = null;
 
     public ?string $redisPassword = null;
 
@@ -49,6 +50,8 @@ class General extends Component
     public bool $isPasswordHiddenForMember = false;
 
     public bool $isPasswordLocked = false;
+
+    public bool $isUsernameLocked = false;
 
     protected $listeners = [
         'envsUpdated' => 'refresh',
@@ -60,17 +63,19 @@ class General extends Component
             'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
             'redisConf' => 'nullable',
-            'image' => 'required',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'isPublic' => 'nullable|boolean',
-            'publicPort' => 'nullable|integer|min:1|max:65535',
+            'publicPort' => 'nullable|required_if:isPublic,true|integer|min:1|max:65535',
             'publicPortTimeout' => 'nullable|integer|min:1',
             'isLogDrainEnabled' => 'nullable|boolean',
             'customDockerRunOptions' => 'nullable',
-            'redisUsername' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->redisUsername !== $this->database->redis_username,
-            ),
-            'redisPassword' => $this->database->isCredentialLocked()
+            'redisUsername' => $this->database->isUsernameLocked()
+                ? ['nullable']
+                : ValidationPatterns::databaseIdentifierRules(
+                    enforcePattern: $this->redisUsername !== $this->database->redis_username,
+                ),
+            'redisPassword' => $this->database->isPasswordLocked()
                 ? ['nullable']
                 : ValidationPatterns::databasePasswordRules(
                     enforcePattern: $this->redisPassword !== $this->database->redis_password,
@@ -86,6 +91,7 @@ class General extends Component
             [
                 'name.required' => 'The Name field is required.',
                 'image.required' => 'The Docker Image field is required.',
+                'publicPort.required_if' => 'The Public Port is required when the database is public.',
                 'publicPort.integer' => 'The Public Port must be an integer.',
                 'publicPort.min' => 'The Public Port must be at least 1.',
                 'publicPort.max' => 'The Public Port must not exceed 65535.',
@@ -157,9 +163,10 @@ class General extends Component
             $this->isLogDrainEnabled = $this->database->is_log_drain_enabled;
             $this->customDockerRunOptions = $canSeeCredentials ? $this->database->custom_docker_run_options : null;
             $this->redisVersion = $this->database->getRedisVersion();
-            $this->redisUsername = $this->database->redis_username;
+            $this->isUsernameLocked = $this->database->isUsernameLocked();
+            $this->redisUsername = $this->isUsernameLocked ? null : $this->database->redis_username;
             $this->redisConf = $canSeeCredentials ? $this->database->redis_conf : null;
-            $this->isPasswordLocked = $this->database->isCredentialLocked();
+            $this->isPasswordLocked = $this->database->isPasswordLocked();
             $this->redisPassword = $canSeeCredentials && ! $this->isPasswordLocked ? $this->database->redis_password : null;
         }
     }
@@ -193,14 +200,14 @@ class General extends Component
             }
             $this->syncData(true);
 
-            if (version_compare($this->redisVersion, '6.0', '>=')) {
+            // The form never loads a locked username or password, so saving its empty value would overwrite it.
+            if (version_compare($this->redisVersion, '6.0', '>=') && ! $this->database->isUsernameLocked()) {
                 $this->database->runtime_environment_variables()->updateOrCreate(
                     ['key' => 'REDIS_USERNAME'],
                     ['value' => $this->redisUsername, 'resourceable_id' => $this->database->id]
                 );
             }
-            // The form never loads a locked password, so saving its empty value would overwrite it.
-            if (! $this->database->isCredentialLocked()) {
+            if (! $this->database->isPasswordLocked()) {
                 $this->database->runtime_environment_variables()->updateOrCreate(
                     ['key' => 'REDIS_PASSWORD'],
                     ['value' => $this->redisPassword, 'resourceable_id' => $this->database->id]

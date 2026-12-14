@@ -43,6 +43,8 @@ class PushoverNotificationSettings extends Model
     ];
 
     protected $casts = [
+        'docker_cleanup_failure_pushover_notifications' => 'boolean',
+        'docker_cleanup_success_pushover_notifications' => 'boolean',
         'pushover_enabled' => 'boolean',
         'pushover_user_key' => 'encrypted',
         'pushover_api_token' => 'encrypted',

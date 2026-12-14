@@ -344,6 +344,30 @@ function scanImageTestDeployment(string $uuid, string $status, int $pullRequestI
     ]);
 }
 
+it('scans the image ID that a container runs, not the image that its tag points to now', function () {
+    scanImageTestFake();
+    $imageId = 'sha256:'.SCAN_TEST_IMAGE_HEX;
+
+    $scan = ScanImage::run($this->server, $this->application, 'custom-seaweedfs:4.56', imageId: $imageId);
+
+    expect($scan->status)->toBe(ImageScanStatus::Completed)
+        ->and($scan->image_id)->toBe($imageId)
+        ->and($scan->image_ref)->toBe('custom-seaweedfs:4.56');
+    Process::assertRan(fn (PendingProcess $process): bool => str_contains(remoteProcessScript($process), "docker image inspect --format '{{.Id}}' '{$imageId}'"));
+    Process::assertDidntRun(fn (PendingProcess $process): bool => str_contains(remoteProcessScript($process), 'docker image inspect')
+        && str_contains(remoteProcessScript($process), 'custom-seaweedfs'));
+});
+
+it('fails with image missing when the image ID of a container is no longer on the server', function () {
+    scanImageTestFake();
+
+    $scan = ScanImage::run($this->server, $this->application, 'custom-seaweedfs:4.56', imageId: 'sha256:'.str_repeat('b', 64));
+
+    expect($scan->status)->toBe(ImageScanStatus::Failed)
+        ->and($scan->error_code)->toBe(ImageScanErrorCode::ImageMissing)
+        ->and(ImageScan::query()->where('image_id', 'sha256:'.SCAN_TEST_IMAGE_HEX)->exists())->toBeFalse();
+});
+
 it('links a scan without a deployment to the latest finished deployment of the application', function () {
     scanImageTestFake();
     scanImageTestDeployment('dep-old', 'finished');

@@ -20,6 +20,9 @@ use Illuminate\Support\Collection;
  * Compares runner executions with the runner containers on each runner server. It cleans up
  * stopped and orphaned runners, applies the wait, idle, and job timeouts, and restarts
  * provisioning for queued executions whose dispatch was lost.
+ *
+ * The scheduled job (without a server) does not connect to a server. It queues one job for each
+ * runner server, so a server that does not answer delays only its own runners.
  */
 class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
 {
@@ -33,9 +36,30 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
 
     private const DEFAULT_CAPACITY_WAIT_TIMEOUT_MINUTES = 60;
 
-    public function __construct()
+    /** Local wait for the container list: its remote limit of 20 s, the 5 s kill-after, and the SSH setup. */
+    private const LIST_TIMEOUT_SECONDS = 30;
+
+    /** Time for the removal of all orphaned runners of one run. The next run removes the ones that are left. */
+    private const CLEANUP_DEADLINE_SECONDS = 60;
+
+    /**
+     * The server to reconcile, or null for the scheduled job of the instance. A normal property with a default,
+     * so a job that was queued before this property existed unserializes with null.
+     */
+    public ?int $serverId = null;
+
+    public function __construct(?int $serverId = null)
     {
+        $this->serverId = $serverId;
         $this->onQueue('high');
+    }
+
+    /**
+     * One lock for the scheduled job and one for each server, so a slow server does not collect a job every minute.
+     */
+    public function uniqueId(): string
+    {
+        return (string) $this->serverId;
     }
 
     public function uniqueFor(): int
@@ -45,11 +69,20 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(): void
     {
+        if ($this->serverId !== null) {
+            $server = Server::query()->with('settings')->find($this->serverId);
+            if ($server?->isFunctional()) {
+                $this->reconcileServer($server);
+            }
+
+            return;
+        }
+
         $this->serversToReconcile()
             ->with('settings')
             ->get()
             ->filter(fn (Server $server) => $server->isFunctional())
-            ->each(fn (Server $server) => $this->reconcileServer($server));
+            ->each(fn (Server $server) => self::dispatch($server->id));
 
         $this->removeRunnersOfDeletedServers();
         $this->reconcileQueued();
@@ -88,7 +121,8 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
 
     private function reconcileServer(Server $server): void
     {
-        $output = instant_remote_process([GithubRunnerContainer::listCommand()], $server, false);
+        // One attempt: the job runs again in a minute.
+        $output = instant_remote_process([remoteCommandWithTimeout(GithubRunnerContainer::listCommand())], $server, false, timeout: self::LIST_TIMEOUT_SECONDS, maxAttempts: 1);
         if ($output === null) {
             return;
         }
@@ -108,9 +142,36 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
             }
         }
 
-        $containers->keys()
-            ->diff($executions->pluck('uuid'))
-            ->each(fn (string $uuid) => instant_remote_process(GithubRunnerContainer::cleanupCommands($uuid), $server, false));
+        // The removals share one deadline, so the number of orphaned runners does not change how long the job can take.
+        $deadline = now()->getTimestamp() + self::CLEANUP_DEADLINE_SECONDS;
+        foreach ($this->orphanUuids($containers->keys()->diff($executions->pluck('uuid'))) as $uuid) {
+            $remaining = $deadline - now()->getTimestamp();
+            if ($remaining < 1) {
+                break;
+            }
+            instant_remote_process(GithubRunnerContainer::cleanupCommands($uuid), $server, false, timeout: $remaining, maxAttempts: 1);
+        }
+    }
+
+    /**
+     * Containers without an execution that occupies a runner. One host can be added as more than
+     * one server, so the list of a host also has the runners of the other servers on it.
+     *
+     * @param  Collection<int, string>  $uuids
+     * @return Collection<int, string>
+     */
+    private function orphanUuids(Collection $uuids): Collection
+    {
+        if ($uuids->isEmpty()) {
+            return $uuids;
+        }
+
+        $occupied = GithubRunnerExecution::query()
+            ->whereIn('uuid', $uuids)
+            ->whereIn('status', GithubRunnerStatus::occupying())
+            ->pluck('uuid');
+
+        return $uuids->diff($occupied);
     }
 
     /**

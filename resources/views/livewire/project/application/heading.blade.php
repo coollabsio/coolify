@@ -101,7 +101,7 @@
                                     </button>
                                     @if ($application->build_pack !== 'dockercompose')
                                         <button type="button" class="listbox-option justify-start! gap-2.5!"
-                                            @click="open = false; document.getElementById('application-mobile-restart-trigger')?.click()"
+                                            @click="open = false; $wire.loadRestartPlan().then(() => document.getElementById('application-mobile-restart-trigger')?.click())"
                                             role="menuitem">
                                             <x-reicon name="restart" class="size-3.5 opacity-70" />
                                             Restart
@@ -135,7 +135,7 @@
                         </x-slot:trigger>
                     </x-modal-confirmation>
                     @php
-                        $restartPlan = $this->restartPlan;
+                        $restartPlan ??= ['builds' => false, 'reasons' => []];
                         $restartReasons = collect($restartPlan['reasons']);
                         $restartReasonText = $restartReasons->take(3)->implode(', ')
                             . ($restartReasons->count() > 3 ? ' and ' . ($restartReasons->count() - 3) . ' more' : '');
@@ -247,7 +247,7 @@
                                         </button>
                                         @if ($application->build_pack !== 'dockercompose')
                                             <button type="button" class="listbox-option justify-start! gap-2.5!"
-                                                @click="open = false; document.getElementById('application-mobile-restart-trigger')?.click()"
+                                                @click="open = false; $wire.loadRestartPlan().then(() => document.getElementById('application-mobile-restart-trigger')?.click())"
                                                 role="menuitem">
                                                 <x-reicon name="restart" class="size-3.5 opacity-70" />
                                                 Restart

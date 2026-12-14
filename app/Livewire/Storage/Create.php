@@ -3,6 +3,7 @@
 namespace App\Livewire\Storage;
 
 use App\Enums\BackupStorageType;
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Livewire\Storage\Concerns\SelectsSftpLogin;
 use App\Models\S3Storage;
 use App\Support\DomainUrlParts;
@@ -16,6 +17,7 @@ use Livewire\Component;
 class Create extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
     use SelectsSftpLogin;
 
     public string $type = 's3';
@@ -112,6 +114,7 @@ class Create extends Component
     {
         try {
             $this->authorize('create', S3Storage::class);
+            $teamId = $this->mountedTeamId();
 
             $type = $this->storageType();
             if ($type === BackupStorageType::Sftp || $type === BackupStorageType::Ftps) {
@@ -144,7 +147,7 @@ class Create extends Component
             } else {
                 $this->storage->endpoint = $this->endpoint;
             }
-            $this->storage->team_id = currentTeam()->id;
+            $this->storage->team_id = $teamId;
             $this->storage->testConnection(acceptNewHostKey: true);
             $this->storage->save();
 
@@ -157,7 +160,7 @@ class Create extends Component
 
     public function render(): View
     {
-        $teamId = currentTeam()?->id;
+        $teamId = $this->mountedTeamId;
         $listsPrivateKeys = $teamId !== null && $this->type === BackupStorageType::Sftp->value;
 
         return view('livewire.storage.create', [

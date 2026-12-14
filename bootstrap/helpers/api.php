@@ -43,6 +43,13 @@ function invalidTokenResponse()
     return response()->json(['message' => 'Invalid token.', 'docs' => 'https://coolify.io/docs/api-reference/authorization'], 400);
 }
 
+function environmentVariableExistsResponse(): JsonResponse
+{
+    return response()->json([
+        'message' => 'Environment variable already exists. Use PATCH request to update it.',
+    ], 409);
+}
+
 function serializeApiResponse($data)
 {
     if ($data instanceof Collection) {
@@ -118,10 +125,10 @@ function apiEnvironmentVariableDisplayValue(mixed $data): mixed
 }
 
 /**
- * Remove the saved proxy configuration and validation logs from every
- * serialized server in an API payload, including nested ones such as
- * `destination.server`, unless the token can read sensitive server data.
- * The saved proxy configuration often contains DNS provider API tokens.
+ * Remove the saved proxy configuration, the validation logs, and the log and error of a server transfer from
+ * every serialized server in an API payload, including nested ones such as `destination.server`, unless the
+ * token can read sensitive server data. The saved proxy configuration often contains DNS provider API tokens,
+ * and the transfer log and error can name hosts and other projects.
  *
  * @template T
  *
@@ -181,6 +188,14 @@ function removeServerProxySecrets(mixed $value): mixed
         unset($value['validation_logs']);
     }
 
+    $migration = $value['server_metadata']['migration'] ?? null;
+    if (is_array($migration)) {
+        unset($migration['log'], $migration['error']);
+        $metadata = $value['server_metadata'];
+        $metadata['migration'] = $migration;
+        $value['server_metadata'] = $metadata;
+    }
+
     foreach ($value as $key => $item) {
         if (is_array($item) || $item instanceof SupportCollection) {
             $value[$key] = removeServerProxySecrets($item);
@@ -198,7 +213,8 @@ function removeServerProxySecrets(mixed $value): mixed
 function exposeSensitiveFields(Model $model): Model
 {
     if (request()->attributes->get('can_read_sensitive', false) === true && filled($model->getHidden())) {
-        $model->makeVisible($model->getHidden());
+        $writeOnly = $model instanceof Application ? Application::WRITE_ONLY_ATTRIBUTES : [];
+        $model->makeVisible(array_values(array_diff($model->getHidden(), $writeOnly)));
     }
 
     return $model;
@@ -207,7 +223,8 @@ function exposeSensitiveFields(Model $model): Model
 /**
  * Hide the locked (shown once) values that a serialized resource still contains, also for tokens
  * that can read sensitive data: the generated compose of an application or service, and the
- * connection URLs of a database with a locked password.
+ * connection URLs of a database with a locked password or a password from a shared variable
+ * that the reader cannot read.
  *
  * @template T of array|SupportCollection
  *
@@ -221,13 +238,31 @@ function redactLockedApiResourceValues(Model $resource, array|SupportCollection 
     }
 
     $urlKeys = array_filter(['internal_db_url', 'external_db_url'], fn (string $key): bool => filled($payload[$key] ?? null));
-    if ($urlKeys !== [] && method_exists($resource, 'isCredentialLocked') && $resource->isCredentialLocked()) {
+    if ($urlKeys !== [] && databaseConnectionUrlsHiddenFromUser($resource)) {
         foreach ($urlKeys as $key) {
             $payload[$key] = null;
         }
     }
 
     return $payload;
+}
+
+/**
+ * Whether the connection URLs of a database must be hidden from the current user, also from one who
+ * can update the database: its password or username is locked, or its password comes from a shared
+ * variable that the user cannot read. The URLs hold the resolved password.
+ */
+function databaseConnectionUrlsHiddenFromUser(Model $database): bool
+{
+    if (method_exists($database, 'isCredentialLocked') && $database->isCredentialLocked()) {
+        return true;
+    }
+
+    $passwordVariable = method_exists($database, 'serverPasswordEnvironmentVariable') ? $database->serverPasswordEnvironmentVariable() : null;
+
+    return $passwordVariable !== null
+        && str_contains((string) $passwordVariable->value, '{{')
+        && preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $passwordVariable->setRelation('resourceable', $database)->displayRealValue()) === 1;
 }
 
 /**
@@ -280,7 +315,7 @@ function sharedDataApplications(?Application $application = null): array
         'is_raw_compose_deployment_enabled' => 'boolean',
         'is_log_drain_enabled' => 'boolean',
         'is_gpu_enabled' => 'boolean',
-        'gpu_driver' => 'string|nullable',
+        'gpu_driver' => 'string',
         'gpu_count' => ['string', 'nullable', 'regex:'.ApplicationSetting::GPU_COUNT_PATTERN],
         'gpu_device_ids' => 'string|nullable',
         'gpu_options' => ['string', 'nullable', function (string $attribute, mixed $value, Closure $fail): void {
@@ -308,7 +343,7 @@ function sharedDataApplications(?Application $application = null): array
         'install_command' => ValidationPatterns::shellSafeCommandRules(),
         'build_command' => ValidationPatterns::shellSafeCommandRules(),
         'start_command' => ValidationPatterns::shellSafeCommandRules(),
-        'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/',
+        'ports_exposes' => ValidationPatterns::exposedPortsRules(),
         'ports_mappings' => ValidationPatterns::portMappingRules(),
         'custom_network_aliases' => 'string|nullable',
         'base_directory' => ValidationPatterns::directoryPathRules(),
@@ -335,8 +370,8 @@ function sharedDataApplications(?Application $application = null): array
         'limits_memory_swap' => 'string',
         'limits_memory_swappiness' => 'numeric',
         'limits_memory_reservation' => 'string',
-        'limits_cpus' => 'string',
-        'limits_cpuset' => 'string|nullable',
+        'limits_cpus' => ValidationPatterns::cpuLimitRules(),
+        'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
         'limits_cpu_shares' => 'numeric',
         'custom_labels' => 'string|nullable',
         'custom_docker_run_options' => ValidationPatterns::shellSafeCommandRules(2000),
@@ -401,6 +436,8 @@ function moveResourceToEnvironment(Request $request, $resource, string $resource
     if ($resource->environment_id === $newEnvironment->id) {
         return response()->json(['message' => "$resourceType is already in this environment."], 400);
     }
+
+    EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($resource, $newEnvironment);
 
     $oldEnvironment = $resource->environment()->with('project')->first();
 

@@ -120,6 +120,11 @@
                         domReadOnly: '{{ $readonly ?? false }}',
                         contextmenu: '!{{ $readonly ?? false }}',
                         renderLineHighlight: 'none',
+                        // Keep the full selection in Monaco's hidden textarea. If the
+                        // browser copies it natively (no copy event for the page),
+                        // the clipboard gets the full text, not 'visible text…}'.
+                        accessibilitySupport: 'on',
+                        accessibilityPageSize: 1073741824,
                         stickyScroll: { enabled: false },
                         padding: { top: 12, bottom: 12 },
                         overviewRulerLanes: 0,
@@ -150,6 +155,18 @@
                     editorElement._monacoEditor = editor;
                     editorElement._monacoThemeObserver = observer;
         
+                    // Some browsers, clipboard tools, and remote desktops insert pasted
+                    // text as typed input. Monaco then indents each new line on top of
+                    // the pasted indentation, so send multi-line input through paste.
+                    editor.getDomNode().addEventListener('beforeinput', (event) => {
+                        const text = event.data ?? event.dataTransfer?.getData('text/plain') ?? '';
+                        if (event.isComposing || !event.inputType.startsWith('insert') || !text.includes('\n')) {
+                            return;
+                        }
+                        event.preventDefault();
+                        editor.trigger('keyboard', 'paste', { text });
+                    }, true);
+
                     monacoEditor(editor);
 
                     document.getElementById(monacoId).editor = editor;

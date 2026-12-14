@@ -2,6 +2,7 @@
 
 use App\Actions\Shared\CloneVolumeDataWithSourceStopped;
 use App\Enums\ApplicationDeploymentStatus;
+use App\Enums\BuildPackTypes;
 use App\Enums\CancelPreviousDeployments;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\CancelSupersededDeploymentJob;
@@ -11,6 +12,7 @@ use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\ApplicationSetting;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
@@ -26,6 +28,9 @@ use Spatie\Url\Url;
 
 function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null)
 {
+    if ($restart_only && blank($commit) && (int) $pull_request_id === 0) {
+        $commit = $application->restartCommit();
+    }
     $commit = $commit ?: ($application->git_commit_sha ?: 'HEAD');
     $commit = validateGitRef($commit, 'deployment commit');
     $application_id = $application->id;
@@ -572,7 +577,8 @@ function clone_application(Application $source, $destination, array $overrides =
     $applicationSettings = $source->settings;
     $url = $overrides['fqdn'] ?? $source->fqdn;
 
-    if ($server->proxyType() !== 'NONE' && $applicationSettings->is_container_label_readonly_enabled === true) {
+    // A Docker Compose application routes through the domains of its services, not through fqdn.
+    if ($server->proxyType() !== 'NONE' && $applicationSettings->is_container_label_readonly_enabled === true && $source->build_pack !== BuildPackTypes::DOCKERCOMPOSE->value) {
         $url = generateUrl(server: $server, random: $uuid);
     }
 
@@ -583,6 +589,13 @@ function clone_application(Application $source, $destination, array $overrides =
         'updated_at',
         'additional_servers_count',
         'additional_networks_count',
+        // The generated compose holds values resolved in the scope of the source; the clone generates its own.
+        'docker_compose',
+        // A manual webhook secret authenticates pushes for one application, so the clone gets its own in Application::booted().
+        'manual_webhook_secret_github',
+        'manual_webhook_secret_gitlab',
+        'manual_webhook_secret_bitbucket',
+        'manual_webhook_secret_gitea',
     ])->fill(array_merge([
         'uuid' => $uuid,
         'name' => $name,
@@ -591,6 +604,9 @@ function clone_application(Application $source, $destination, array $overrides =
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
     ], $overrides));
+    // replicate() copies the loaded relations of the source. The clone must check and resolve its shared variable
+    // references in its own environment and on its own server.
+    $newApplication->unsetRelation('environment')->unsetRelation('destination');
     $newApplication->save();
 
     // Update custom labels if needed
@@ -610,6 +626,13 @@ function clone_application(Application $source, $destination, array $overrides =
         ])->fill([
             'application_id' => $newApplication->id,
         ]);
+        // A deployment removes the container with the custom name, so a clone keeps the names only where they are free.
+        foreach (['custom_internal_name', 'custom_container_name_prefix'] as $field) {
+            $value = $newApplicationSettings->{$field};
+            if (filled($value) && ApplicationSetting::isContainerNamePrefixInUse($value, $server, $newApplication->id)) {
+                $newApplicationSettings->{$field} = null;
+            }
+        }
         $newApplicationSettings->save();
         $newApplication->setRelation('settings', $newApplicationSettings->fresh());
     }

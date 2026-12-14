@@ -78,7 +78,7 @@ it('rate limits dotted plus-address variants of the same email identity across i
 
 it('keeps clients behind the same reverse proxy in separate ip rate limit buckets', function () {
     foreach (range(1, 3) as $attempt) {
-        $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.2'])
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
             ->withHeaders(['X-Forwarded-For' => '203.0.113.50'])
             ->post('/register', [
                 'name' => "Proxied User {$attempt}",
@@ -92,7 +92,7 @@ it('keeps clients behind the same reverse proxy in separate ip rate limit bucket
         $this->flushSession();
     }
 
-    $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.2'])
+    $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
         ->withHeaders(['X-Forwarded-For' => '203.0.113.50'])
         ->post('/register', [
             'name' => 'Blocked User',
@@ -102,7 +102,7 @@ it('keeps clients behind the same reverse proxy in separate ip rate limit bucket
         ])
         ->assertTooManyRequests();
 
-    $this->withServerVariables(['REMOTE_ADDR' => '172.18.0.2'])
+    $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
         ->withHeaders(['X-Forwarded-For' => '203.0.113.51'])
         ->post('/register', [
             'name' => 'Other Client',

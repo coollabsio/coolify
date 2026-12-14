@@ -53,7 +53,7 @@ beforeEach(function () {
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
     ]);
-    $this->stagedUpload = "upload/{$this->database->uuid}/restore";
+    $this->stagedUpload = "upload/{$this->team->id}/{$this->database->uuid}/restore";
 });
 
 class ImportFormSourceSelectionTestComponent extends ImportForm

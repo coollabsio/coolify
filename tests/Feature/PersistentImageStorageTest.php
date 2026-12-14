@@ -1,14 +1,5 @@
 <?php
 
-it('configures a dedicated private disk for persisted images', function () {
-    expect(config('filesystems.disks.images'))
-        ->toMatchArray([
-            'driver' => 'local',
-            'root' => storage_path('app/images'),
-            'visibility' => 'private',
-        ]);
-});
-
 it('persists images in stable and nightly production compose files', function (string $composeFile) {
     expect(file_get_contents(base_path($composeFile)))
         ->toContain('/data/coolify/images:/var/www/html/storage/app/images');

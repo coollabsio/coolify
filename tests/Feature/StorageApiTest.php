@@ -26,7 +26,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     config(['app.maintenance.store' => 'array', 'cache.default' => 'array']);
     Bus::fake();
-    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -817,3 +817,92 @@ test('rejects host paths when updating persistent storage through the API', func
 
     expect($storage->refresh()->host_path)->toBeNull();
 })->with(['application', 'database', 'service']);
+
+test('rejects a second persistent storage with the same name through the API', function (string $resourceType) {
+    if ($resourceType === 'application') {
+        $resource = createTestApplication($this);
+        $url = "/api/v1/applications/{$resource->uuid}/storages";
+        $payload = [];
+    } elseif ($resourceType === 'database') {
+        $resource = createTestDatabase($this);
+        $url = "/api/v1/databases/{$resource->uuid}/storages";
+        $payload = [];
+    } else {
+        [$service, $resource] = createTestServiceApplication($this);
+        $url = "/api/v1/services/{$service->uuid}/storages";
+        $payload = ['resource_uuid' => $resource->uuid];
+    }
+
+    $headers = [
+        'Authorization' => 'Bearer '.$this->bearerToken,
+        'Content-Type' => 'application/json',
+    ];
+
+    $this->withHeaders($headers)
+        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data1']))
+        ->assertCreated();
+
+    $this->withHeaders($headers)
+        ->postJson($url, array_merge($payload, ['type' => 'persistent', 'name' => 'data', 'mount_path' => '/data2']))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.name', ['The name is in use by another storage of this resource.']);
+
+    expect($resource->persistentStorages()->where('mount_path', '/data2')->exists())->toBeFalse();
+})->with(['application', 'database', 'service']);
+
+test('rejects renaming a persistent storage to the name of another storage through the API', function (string $resourceType) {
+    if ($resourceType === 'application') {
+        $resource = createTestApplication($this);
+        $url = "/api/v1/applications/{$resource->uuid}/storages";
+    } else {
+        $resource = createTestDatabase($this);
+        $url = "/api/v1/databases/{$resource->uuid}/storages";
+    }
+
+    foreach (['first', 'second'] as $name) {
+        LocalPersistentVolume::create([
+            'name' => $name,
+            'mount_path' => "/{$name}",
+            'resource_id' => $resource->id,
+            'resource_type' => $resource->getMorphClass(),
+        ]);
+    }
+    $second = LocalPersistentVolume::where('name', 'second')->firstOrFail();
+
+    $headers = [
+        'Authorization' => 'Bearer '.$this->bearerToken,
+        'Content-Type' => 'application/json',
+    ];
+
+    $this->withHeaders($headers)
+        ->patchJson($url, ['uuid' => $second->uuid, 'type' => 'persistent', 'name' => 'first'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.name', ['The name is in use by another storage of this resource.']);
+
+    expect($second->refresh()->name)->toBe('second');
+
+    $this->withHeaders($headers)
+        ->patchJson($url, ['uuid' => $second->uuid, 'type' => 'persistent', 'name' => 'second', 'mount_path' => '/moved'])
+        ->assertOk();
+
+    expect($second->refresh()->mount_path)->toBe('/moved');
+})->with(['application', 'database']);
+
+describe('storage responses for a read-only member', function () {
+    test('do not include the owning resource or the saved proxy configuration of its server', function (string $type) {
+        $this->server->forceFill(['proxy' => ['type' => 'TRAEFIK', 'last_saved_proxy_configuration' => 'CF_DNS_API_TOKEN=zzfix-dns-secret']])->save();
+        $resource = $type === 'applications' ? createTestApplication($this) : createTestDatabase($this);
+        foreach ([LocalPersistentVolume::class => ['name' => $resource->uuid.'-vol', 'mount_path' => '/data'], LocalFileVolume::class => ['fs_path' => '/tmp/app.conf', 'mount_path' => '/app.conf', 'content' => 'x', 'is_directory' => false]] as $model => $attributes) {
+            $model::create([...$attributes, 'resource_id' => $resource->id, 'resource_type' => $resource->getMorphClass()]);
+        }
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, ['role' => 'member']);
+        $token = $member->createToken('member-read', ['read'], null, $this->team->id)->plainTextToken;
+
+        $response = $this->withToken($token)->getJson("/api/v1/{$type}/{$resource->uuid}/storages")->assertOk();
+
+        expect($response->getContent())->not->toContain('zzfix-dns-secret')
+            ->and($response->json('file_storages.0'))->not->toHaveKey('resource')
+            ->and($response->json('persistent_storages.0'))->not->toHaveKey('resource');
+    })->with(['applications', 'databases']);
+});

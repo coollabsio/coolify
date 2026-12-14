@@ -34,9 +34,17 @@ class CloudProviderToken extends BaseModel
         return $this->hasMany(Server::class);
     }
 
+    /**
+     * Counts the servers that use the token, also the deleted servers whose cloud server delete still waits in the queue.
+     */
+    public function serverCount(): int
+    {
+        return $this->servers()->withTrashed()->count();
+    }
+
     public function hasServers(): bool
     {
-        return $this->servers()->exists();
+        return $this->serverCount() > 0;
     }
 
     public static function ownedByCurrentTeam(array $select = ['*'])

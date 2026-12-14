@@ -7,6 +7,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -173,4 +174,21 @@ it('compares with the deployment snapshot once an application without one is dep
     expect($diff->isLegacyFallback())->toBeFalse()
         ->and(collect($diff->changes())->pluck('label')->all())->toBe(['Build command'])
         ->and($diff->requiresBuild())->toBeTrue();
+});
+
+it('compares with the newer of two deployments that were queued in the same second', function () {
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        // Production can scan the table instead of the index, which returns the tied rows in any order.
+        DB::unprepared('SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = off');
+    }
+    $this->freezeTime();
+    $application = configurationChangedTestApplication();
+    $application->markDeploymentConfigurationApplied(configurationChangedDeployment($application));
+    $application->update(['build_command' => 'pnpm build']);
+    $application->markDeploymentConfigurationApplied(configurationChangedDeployment($application->refresh()));
+
+    $deployment = configurationChangedDeployment($application->refresh());
+    $application->markDeploymentConfigurationApplied($deployment);
+
+    expect($deployment->refresh()->configuration_diff['count'])->toBe(0);
 });

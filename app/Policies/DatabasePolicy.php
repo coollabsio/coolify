@@ -75,7 +75,15 @@ class DatabasePolicy
     }
 
     /**
-     * Determine whether the user can start, stop, restart, and flush the database.
+     * Determine whether the user can start, stop, and restart the database.
+     */
+    public function deploy(User $user, $database): bool
+    {
+        return $this->allows($user, AccessLevel::Deploy, $database);
+    }
+
+    /**
+     * Determine whether the user can flush the database.
      * Needs write access because flushing deletes the data.
      */
     public function manage(User $user, $database): bool

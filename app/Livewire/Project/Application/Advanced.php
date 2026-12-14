@@ -125,6 +125,7 @@ class Advanced extends Component
         if ($toModel) {
             $this->validate();
             $this->validateChangedContainerNamePrefix();
+            $this->validateChangedCustomInternalName();
             $this->application->settings->is_force_https_enabled = $this->isForceHttpsEnabled;
             $this->application->settings->is_git_submodules_enabled = $this->isGitSubmodulesEnabled;
             $this->application->settings->is_git_lfs_enabled = $this->isGitLfsEnabled;
@@ -140,6 +141,9 @@ class Advanced extends Component
             $this->application->settings->gpu_count = $this->gpuCount;
             $this->application->settings->gpu_device_ids = $this->gpuDeviceIds;
             $this->application->settings->gpu_options = $this->gpuOptions;
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
             $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
             $this->application->settings->is_consistent_container_name_enabled = $this->isConsistentContainerNameEnabled;
             $this->application->settings->custom_internal_name = $this->customInternalName;
@@ -223,6 +227,24 @@ class Advanced extends Component
         if (ApplicationSetting::isContainerNamePrefixInUse($prefix, $this->application->destination->server, $this->application->id)) {
             throw ValidationException::withMessages([
                 'customContainerNamePrefix' => 'This container name prefix is already in use by another application on this Coolify instance.',
+            ]);
+        }
+    }
+
+    /**
+     * A deployment removes the container with this name, so it must be free on the server, also among
+     * applications that the user cannot see. An unchanged stored name is skipped.
+     */
+    private function validateChangedCustomInternalName(): void
+    {
+        $name = $this->customInternalName;
+        if (blank($name) || $name === $this->application->settings->custom_internal_name) {
+            return;
+        }
+
+        if (ApplicationSetting::isContainerNamePrefixInUse($name, $this->application->destination->server, $this->application->id)) {
+            throw ValidationException::withMessages([
+                'customInternalName' => 'This custom container name is already in use by another application on this server.',
             ]);
         }
     }
@@ -323,13 +345,7 @@ class Advanced extends Component
 
                 return;
             }
-            $server = $this->application->destination->server;
-            $allApplications = $server->applications();
-
-            $foundSameInternalName = $allApplications->filter(function ($application) {
-                return $application->id !== $this->application->id && $application->settings->custom_internal_name === $this->customInternalName;
-            });
-            if ($foundSameInternalName->isNotEmpty()) {
+            if (ApplicationSetting::isContainerNamePrefixInUse($this->customInternalName, $this->application->destination->server, $this->application->id)) {
                 $this->customInternalName = $this->application->settings->custom_internal_name;
                 $this->dispatch('error', 'This custom container name is already in use by another application on this server.');
 

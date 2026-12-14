@@ -280,8 +280,8 @@ class Storage extends Component
 
             $this->validate([
                 'name' => ValidationPatterns::volumeNameRules(),
-                'mount_path' => 'required|string',
-            ], ValidationPatterns::volumeNameMessages());
+                'mount_path' => ['required', ...ValidationPatterns::volumeMountPathRules()],
+            ], [...ValidationPatterns::volumeNameMessages(), ...ValidationPatterns::volumeMountPathMessages()]);
 
             if ($reason = $this->volumeUnavailableReason) {
                 $this->dispatch('error', 'Failed to add volume.', $reason);
@@ -289,15 +289,19 @@ class Storage extends Component
                 return;
             }
 
-            $name = $this->resource->uuid.'-'.$this->name;
-
-            $volume = LocalPersistentVolume::create([
-                'name' => $name,
+            $volume = new LocalPersistentVolume([
+                'name' => $this->resource->uuid.'-'.$this->name,
                 'mount_path' => $this->mount_path,
                 'host_path' => null,
                 'resource_id' => $this->resource->id,
                 'resource_type' => $this->resource->getMorphClass(),
             ]);
+            if ($volume->hasDuplicateName()) {
+                $this->addError('name', 'The name is in use by another volume of this resource.');
+
+                return;
+            }
+            $volume->save();
             $this->auditStorageChange($this->resource, 'created', $volume);
             $this->clearForm();
             $this->activeTab = 'volumes';

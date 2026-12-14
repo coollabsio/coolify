@@ -43,7 +43,7 @@ beforeEach(function () {
         'http_basic_auth_password' => 'BASIC-MARKER-SECRET',
         'is_http_basic_auth_enabled' => true,
         'http_basic_auth_username' => 'admin',
-        'redirect' => 'no',
+        'redirect' => 'both',
         'static_image' => 'nginx:alpine',
         'base_directory' => '/',
         'build_pack' => 'nixpacks',

@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\GiteaApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Route;
@@ -168,17 +169,20 @@ class GiteaPrivateRepository extends Component
         try {
             $this->authorize('create', Application::class);
             $this->base_directory = ValidationPatterns::normalizeDirectoryPath($this->base_directory);
+            $this->publish_directory = filled($this->publish_directory) ? ValidationPatterns::normalizeDirectoryPath($this->publish_directory) : null;
 
             $validator = validator([
                 'selected_repository_path' => $this->selected_repository_path,
                 'selected_branch_name' => $this->selected_branch_name,
                 'docker_compose_location' => $this->docker_compose_location,
                 'base_directory' => $this->base_directory,
+                'publish_directory' => $this->publish_directory,
             ], [
                 'selected_repository_path' => 'required|string',
                 'selected_branch_name' => ['required', 'string', new ValidGitBranch],
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
                 'base_directory' => ValidationPatterns::directoryPathRules(),
+                'publish_directory' => ValidationPatterns::directoryPathRules(),
             ]);
 
             if ($validator->fails()) {
@@ -225,6 +229,7 @@ class GiteaPrivateRepository extends Component
             $application->fqdn = $fqdn;
             $application->name = generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             return redirect()->route('project.application.configuration', [
                 'application_uuid' => $application->uuid,

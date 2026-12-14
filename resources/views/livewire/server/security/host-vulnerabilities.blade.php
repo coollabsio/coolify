@@ -64,7 +64,7 @@
 
             @if (! $hostScanAvailable && ! $hostScan)
                 <div class="p-4">
-                    <x-empty size="sm" icon-name="shield-alert" title="Image scanning is off for {{ $server->name }}."
+                    <x-empty size="sm" icon-name="shield-alert" :title="'Image scanning is off for '.$server->name.'.'"
                         description="Enable image scanning below to also scan the operating system packages of this server.">
                         <x-slot:actions>
                             <a class="text-[13px] font-medium underline" href="#server-image-scanning-section">Image scanning settings</a>

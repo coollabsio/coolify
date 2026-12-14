@@ -137,7 +137,7 @@ class Heading extends Component
     public function stop()
     {
         try {
-            $this->authorize('manage', $this->database);
+            $this->authorize('deploy', $this->database);
 
             $this->dispatch('info', 'Gracefully stopping database.');
             StopDatabase::dispatch($this->database, false, $this->docker_cleanup);
@@ -150,7 +150,7 @@ class Heading extends Component
     public function restart()
     {
         try {
-            $this->authorize('manage', $this->database);
+            $this->authorize('deploy', $this->database);
 
             $activity = RestartDatabase::run($this->database);
             if (is_string($activity)) {
@@ -171,7 +171,7 @@ class Heading extends Component
     public function start()
     {
         try {
-            $this->authorize('manage', $this->database);
+            $this->authorize('deploy', $this->database);
 
             $activity = StartDatabase::run($this->database);
             if (is_string($activity)) {

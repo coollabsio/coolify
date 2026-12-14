@@ -46,6 +46,16 @@ class BackupFailed extends CustomEmailNotification implements ThrottledNotificat
         return NotificationThrottle::FAILURE_REMINDER_INTERVAL_MINUTES;
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->backup->targetResource();
+    }
+
+    public function mailAbility(): string
+    {
+        return 'viewSensitive';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('backup_failure');
@@ -58,12 +68,22 @@ class BackupFailed extends CustomEmailNotification implements ThrottledNotificat
 
     public function toMail(): MailMessage
     {
+        return $this->mail($this->output);
+    }
+
+    public function toMailWithoutOutput(object $notifiable): MailMessage
+    {
+        return $this->mail(null);
+    }
+
+    private function mail(?string $output): MailMessage
+    {
         $mail = new MailMessage;
         $mail->subject("Coolify: [ACTION REQUIRED] Storage backup FAILED for {$this->resourceName}");
         $mail->view('emails.volume-backup-result', [
             'summary' => $this->summary(),
             'frequency' => $this->frequency,
-            'output' => $this->output,
+            'output' => $output,
             'url' => $this->url,
             'reminder' => NotificationThrottle::FAILURE_REMINDER_TEXT,
         ]);

@@ -120,6 +120,9 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
     private ?array $cachedDestinationIds = null;
 
+    /** Databases whose TCP proxy was already checked in this snapshot, keyed by UUID. */
+    private array $proxyCheckedDatabaseUuids = [];
+
     public function middleware(): array
     {
         return [(new WithoutOverlapping('push-server-update-'.$this->server->uuid))->expireAfter(30)->dontRelease()];
@@ -256,6 +259,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
         // Owners of application containers outside this server's applications, in one query.
         $foreignApplicationIdsByUuid = containerApplicationIdsByUuid(
+            $this->server,
             $this->applications,
             $this->containers
                 ->map(fn ($container) => collect(data_get($container, 'labels')))
@@ -287,7 +291,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             }
             // Containers are matched by owner UUID; numeric ids differ between instances.
             if (isContainerOfType($labels, 'application')) {
-                $applicationId = resolveContainerApplicationId($this->applications, $labels, $foreignApplicationIdsByUuid);
+                $applicationId = resolveContainerApplicationId($this->server, $this->applications, $labels, $foreignApplicationIdsByUuid);
                 if ($applicationId === null) {
                     continue;
                 }
@@ -296,6 +300,10 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
                 try {
                     if ($pullRequestId === '0') {
                         $application = $this->applicationsById->get((string) $applicationId);
+                        // An additional server reports only its own replica, see updateAdditionalServersStatus().
+                        if ($application && ! $this->isPrimaryServerOf($application)) {
+                            continue;
+                        }
                         if ($application && $application->container_present !== true) {
                             $application->update(['container_present' => true]);
                         }
@@ -488,7 +496,10 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
 
     private function loadPreviews(): Collection
     {
-        $applicationIds = $this->applications->pluck('id');
+        // Previews run only on the primary server of their application.
+        $applicationIds = $this->applications
+            ->filter(fn (Application $application) => $this->isPrimaryServerOf($application))
+            ->pluck('id');
 
         if ($applicationIds->isEmpty()) {
             return collect();
@@ -575,6 +586,20 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             StandaloneDocker::where('server_id', $this->server->id)->pluck('id'),
             SwarmDocker::where('server_id', $this->server->id)->pluck('id'),
         ];
+    }
+
+    /**
+     * Whether the primary destination of the application is on this server, not only an additional one.
+     */
+    private function isPrimaryServerOf(Application $application): bool
+    {
+        [$standaloneDockerIds, $swarmDockerIds] = $this->serverDestinationIds();
+
+        return match ($application->destination_type) {
+            StandaloneDocker::class => $standaloneDockerIds->contains($application->destination_id),
+            SwarmDocker::class => $swarmDockerIds->contains($application->destination_id),
+            default => false,
+        };
     }
 
     private function scopeDestination($query, Collection $standaloneDockerIds, Collection $swarmDockerIds): void
@@ -865,10 +890,15 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
                 'last_restart_type' => 'crash',
             ]);
         }
-        if (! $this->isCompleteSnapshot()) {
+        if (! $this->isCompleteSnapshot() || ! $this->isRunning($containerStatus)) {
             return;
         }
-        if ($this->isRunning($containerStatus) && $tcpProxy) {
+        // A snapshot can list the container of a database more than once; its TCP proxy is checked once.
+        if (isset($this->proxyCheckedDatabaseUuids[$databaseUuid])) {
+            return;
+        }
+        $this->proxyCheckedDatabaseUuids[$databaseUuid] = true;
+        if ($tcpProxy) {
             $tcpProxyContainerFound = $this->containers->filter(function ($value, $key) use ($databaseUuid) {
                 return data_get($value, 'name') === "$databaseUuid-proxy" && data_get($value, 'state') === 'running';
             })->first();
@@ -878,7 +908,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             } elseif (StartDatabaseProxy::claimOutdatedRefresh($databaseUuid, data_get($tcpProxyContainerFound, 'labels'))) {
                 StartDatabaseProxy::dispatch($database);
             }
-        } elseif ($this->isRunning($containerStatus) && ! $tcpProxy) {
+        } else {
             // Clean up orphaned proxy containers when is_public=false
             $orphanedProxy = $this->containers->filter(function ($value, $key) use ($databaseUuid) {
                 return data_get($value, 'name') === "$databaseUuid-proxy" && data_get($value, 'state') === 'running';

@@ -159,8 +159,7 @@ class DeleteServer
             }
 
             if (! $token) {
-
-                return;
+                throw new \RuntimeException('No Hetzner token found for the server team.');
             }
 
             $hetznerService = new HetznerService($token->token);

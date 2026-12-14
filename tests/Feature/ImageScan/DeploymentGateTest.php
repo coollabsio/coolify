@@ -420,7 +420,7 @@ it('blocks the deploy when the image has a problem that attackers are using', fu
         ->and($queue->status)->toBe(ApplicationDeploymentStatus::FAILED->value)
         ->and($queue->scan_gate_result['blocked'])->toBeTrue()
         ->and($queue->scan_gate_result['count'])->toBe(1)
-        ->and($queue->scan_gate_result['action'] ?? null)->toBe(['sentence' => 'Upgrade openssl to 3.0.15 or later, then redeploy.', 'button' => false])
+        ->and($queue->scan_gate_result['action'] ?? null)->toEqual(['sentence' => 'Upgrade openssl to 3.0.15 or later, then redeploy.', 'button' => false])
         ->and(deployGateLogs())->toContain(DEPLOY_GATE_HEADLINE)
         ->toContain('CVE-2026-1234  Critical  openssl 3.0.13  used by attackers')
         ->and(collect($job->commands)->contains(fn (string $command) => str_contains($command, ' up ')))->toBeFalse();
@@ -1178,7 +1178,11 @@ it('keeps the link of a reused scan for a preview deployment', function () {
     ScanImage::shouldRun()->never();
     test()->queue->update(['pull_request_id' => 3]);
 
-    expect(deployGateReachesStart(deployGateJob(['pull_request_id' => 3])))->toBeTrue()
+    $job = deployGateJob(['pull_request_id' => 3]);
+    // The labels of the preview image, which the job reads before the gate.
+    $job->outputs = ['{{json .Config.Labels}}' => '{}', ...$job->outputs];
+
+    expect(deployGateReachesStart($job))->toBeTrue()
         ->and($scan->fresh()->deployment_queue_id)->toBe($previous->id);
 });
 
@@ -1726,6 +1730,6 @@ describe('Compose images set with a variable', function () {
         $this->application->update(['docker_compose' => $this->variableCompose]);
 
         expect(ResourceScans::composeServiceNames($this->application->fresh()))
-            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db']);
+            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db', 'ghcr.io/zammad/zammad' => 'zammad']);
     });
 });

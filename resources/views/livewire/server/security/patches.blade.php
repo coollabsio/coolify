@@ -32,7 +32,7 @@
 
     <div class="application-settings-form flex w-full min-w-0 flex-col gap-6">
         @if (! $server->isFunctional())
-            <x-empty size="sm" icon-name="shield-alert" title="Coolify cannot reach {{ $server->name }}."
+            <x-empty size="sm" icon-name="shield-alert" :title="'Coolify cannot reach '.$server->name.'.'"
                 description="Patching runs commands on the server. Validate the server first." />
         @else
         <form wire:submit="submit">

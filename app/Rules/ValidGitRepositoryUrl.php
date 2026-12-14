@@ -48,7 +48,7 @@ class ValidGitRepositoryUrl implements ValidationRule
         if (preg_match('/[\x00-\x1F\x7F]/', $decodedValue)) {
             Log::warning('Git repository URL validation failed - control character', [
                 'url' => $value,
-                'ip' => request()->ip(),
+                'ip' => client_ip(request()),
                 'user_id' => auth()->id(),
             ]);
             $fail('The :attribute contains invalid characters.');
@@ -69,7 +69,7 @@ class ValidGitRepositoryUrl implements ValidationRule
                 Log::warning('Git repository URL validation failed - dangerous character', [
                     'url' => $value,
                     'character' => $char,
-                    'ip' => request()->ip(),
+                    'ip' => client_ip(request()),
                     'user_id' => auth()->id(),
                 ]);
                 $fail('The :attribute contains invalid characters.');
@@ -96,7 +96,7 @@ class ValidGitRepositoryUrl implements ValidationRule
                 Log::warning('Git repository URL validation failed - dangerous pattern', [
                     'url' => $value,
                     'pattern' => $pattern,
-                    'ip' => request()->ip(),
+                    'ip' => client_ip(request()),
                     'user_id' => auth()->id(),
                 ]);
                 $fail('The :attribute contains invalid patterns.');
@@ -149,7 +149,7 @@ class ValidGitRepositoryUrl implements ValidationRule
             if (! $this->allowIP && filter_var($host, FILTER_VALIDATE_IP)) {
                 Log::warning('Git repository URL contains IP address', [
                     'url' => $value,
-                    'ip' => request()->ip(),
+                    'ip' => client_ip(request()),
                     'user_id' => auth()->id(),
                 ]);
                 $fail('The :attribute cannot use IP addresses.');
@@ -165,7 +165,7 @@ class ValidGitRepositoryUrl implements ValidationRule
                 Log::warning('Git repository URL points to internal host', [
                     'url' => $value,
                     'host' => $host,
-                    'ip' => request()->ip(),
+                    'ip' => client_ip(request()),
                     'user_id' => auth()->id(),
                 ]);
                 $fail('The :attribute cannot point to internal hosts.');

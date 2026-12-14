@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasDatabaseHealthCheck;
@@ -86,6 +87,9 @@ class StandaloneClickhouse extends BaseModel
     ];
 
     protected $casts = [
+        'is_include_timestamps' => 'boolean',
+        'is_log_drain_enabled' => 'boolean',
+        'is_public' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'health_check_enabled' => 'boolean',
         'health_check_interval' => 'integer',
@@ -156,26 +160,8 @@ class StandaloneClickhouse extends BaseModel
         $newConfigHash = $this->image.$this->ports_mappings;
         $newConfigHash .= $this->healthCheckConfigurationHash();
         $newConfigHash .= json_encode($this->environment_variables()->get('value')->makeVisible('value')->sort());
-        $newConfigHash = md5($newConfigHash);
-        $oldConfigHash = data_get($this, 'config_hash');
-        if ($oldConfigHash === null) {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
 
-            return true;
-        }
-        if ($oldConfigHash === $newConfigHash) {
-            return false;
-        } else {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
-
-            return true;
-        }
+        return updateResourceConfigurationHash($this, $newConfigHash, $save);
     }
 
     public function isRunning()
@@ -226,7 +212,8 @@ class StandaloneClickhouse extends BaseModel
         }
 
         [$type, $name] = array_pad(explode(' ', trim((string) $output), 2), 2, '');
-        if ($type !== 'volume' || $name === '' || $this->persistentStorages()->where('name', $name)->exists()) {
+        // The server prints the name, and a stored volume name becomes part of paths and mounts.
+        if ($type !== 'volume' || preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $name) !== 1 || $this->persistentStorages()->where('name', $name)->exists()) {
             return null;
         }
 
@@ -413,7 +400,7 @@ class StandaloneClickhouse extends BaseModel
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function destination()
@@ -428,12 +415,12 @@ class StandaloneClickhouse extends BaseModel
 
     public function runtime_environment_variables()
     {
-        return $this->morphMany(EnvironmentVariable::class, 'resourceable');
+        return $this->morphMany(EnvironmentVariable::class, 'resourceable')->orderBy('id');
     }
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function scheduledBackups()

@@ -10,6 +10,7 @@ use App\Rules\ValidFluentBitConfig;
 use App\Rules\ValidHostname;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use OpenApi\Attributes as OA;
 
 class ServerLogDrainsController extends Controller
@@ -30,6 +31,37 @@ class ServerLogDrainsController extends Controller
         'logdrain_cloudwatch_group',
         'logdrain_cloudwatch_stream_prefix',
     ];
+
+    /** The fields that each log drain uses, by the field that enables it. */
+    private const DRAIN_FIELDS = [
+        'is_logdrain_newrelic_enabled' => ['logdrain_newrelic_license_key', 'logdrain_newrelic_base_uri'],
+        'is_logdrain_axiom_enabled' => ['logdrain_axiom_dataset_name', 'logdrain_axiom_api_key', 'logdrain_axiom_domain'],
+        'is_logdrain_custom_enabled' => ['logdrain_custom_config', 'logdrain_custom_config_parser'],
+        'is_logdrain_cloudwatch_enabled' => ['logdrain_cloudwatch_region', 'logdrain_cloudwatch_group', 'logdrain_cloudwatch_stream_prefix'],
+    ];
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function rules(): array
+    {
+        return [
+            'is_logdrain_newrelic_enabled' => 'boolean',
+            'logdrain_newrelic_license_key' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
+            'logdrain_newrelic_base_uri' => 'nullable|url',
+            'is_logdrain_axiom_enabled' => 'boolean',
+            'logdrain_axiom_dataset_name' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
+            'logdrain_axiom_api_key' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
+            'logdrain_axiom_domain' => ['nullable', 'string', new ValidHostname],
+            'is_logdrain_custom_enabled' => 'boolean',
+            'logdrain_custom_config' => ['nullable', 'string', new ValidFluentBitConfig],
+            'logdrain_custom_config_parser' => ['nullable', 'string', new ValidFluentBitConfig(parsersOnly: true)],
+            'is_logdrain_cloudwatch_enabled' => 'boolean',
+            'logdrain_cloudwatch_region' => ['nullable', 'string', 'max:64', 'regex:/^[a-z]{2}(-[a-z]+)+-\d+$/'],
+            'logdrain_cloudwatch_group' => ['nullable', 'string', 'regex:/^[\.\-_\/#A-Za-z0-9]{1,512}$/'],
+            'logdrain_cloudwatch_stream_prefix' => ['nullable', 'string', 'max:256', 'regex:/^[A-Za-z0-9_\-\.\/#]*$/'],
+        ];
+    }
 
     private function findServerForTeam(int $teamId, string $uuid): ?Server
     {
@@ -183,22 +215,7 @@ class ServerLogDrainsController extends Controller
 
         $this->authorize('update', $server);
 
-        $validator = customApiValidator($request->all(), [
-            'is_logdrain_newrelic_enabled' => 'boolean',
-            'logdrain_newrelic_license_key' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
-            'logdrain_newrelic_base_uri' => 'nullable|url',
-            'is_logdrain_axiom_enabled' => 'boolean',
-            'logdrain_axiom_dataset_name' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
-            'logdrain_axiom_api_key' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
-            'logdrain_axiom_domain' => ['nullable', 'string', new ValidHostname],
-            'is_logdrain_custom_enabled' => 'boolean',
-            'logdrain_custom_config' => ['nullable', 'string', new ValidFluentBitConfig],
-            'logdrain_custom_config_parser' => ['nullable', 'string', new ValidFluentBitConfig(parsersOnly: true)],
-            'is_logdrain_cloudwatch_enabled' => 'boolean',
-            'logdrain_cloudwatch_region' => ['nullable', 'string', 'max:64', 'regex:/^[a-z]{2}(-[a-z]+)+-\d+$/'],
-            'logdrain_cloudwatch_group' => ['nullable', 'string', 'regex:/^[\.\-_\/#A-Za-z0-9]{1,512}$/'],
-            'logdrain_cloudwatch_stream_prefix' => ['nullable', 'string', 'max:256', 'regex:/^[A-Za-z0-9_\-\.\/#]*$/'],
-        ]);
+        $validator = customApiValidator($request->all(), $this->rules());
 
         $extraFields = array_diff(array_keys($request->all()), self::ALLOWED_FIELDS);
         if ($validator->fails() || ! empty($extraFields)) {
@@ -274,6 +291,16 @@ class ServerLogDrainsController extends Controller
             if ($errors !== []) {
                 return response()->json(['message' => 'Validation failed.', 'errors' => $errors], 422);
             }
+        }
+
+        // The request can enable a log drain without its other fields, so check the stored values that the drain uses.
+        $enabledDrainFields = collect(self::DRAIN_FIELDS)
+            ->filter(fn (array $fields, string $enabledField): bool => (bool) $settings->{$enabledField})
+            ->flatten()
+            ->all();
+        $storedValidator = customApiValidator($settings->only($enabledDrainFields), Arr::only($this->rules(), $enabledDrainFields));
+        if ($storedValidator->fails()) {
+            return response()->json(['message' => 'Validation failed.', 'errors' => $storedValidator->errors()], 422);
         }
 
         $settings->save();

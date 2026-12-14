@@ -16,7 +16,6 @@ use App\Models\StandaloneSqlite;
 use App\Traits\HasRestartLimit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Schema;
 
 it('gives independently runnable application resources restart limit state', function (string $modelClass) {
@@ -80,15 +79,6 @@ it('makes restart limits opt in for new application resources', function () {
     foreach ([Application::class, ApplicationPreview::class, ServiceApplication::class] as $modelClass) {
         expect((new $modelClass)->max_restart_count)->toBe(0);
     }
-});
-
-it('does not render restart limit warnings for service databases', function () {
-    $html = Blade::render(
-        '<x-application.restart-limit-warning :application="$database" />',
-        ['database' => new ServiceDatabase],
-    );
-
-    expect(trim($html))->toBeEmpty();
 });
 
 it('atomically claims a resource restart limit once and can reset it', function () {

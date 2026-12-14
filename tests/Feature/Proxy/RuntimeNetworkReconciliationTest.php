@@ -51,3 +51,16 @@ it('preserves runtime reconciliation loops for non-root SSH users', function () 
         ->not->toContain('sudo done')
         ->not->toContain('sudo continue');
 });
+
+it('connects the proxy to a network with a lower gateway priority and falls back for Docker before 28', function () {
+    $server = Server::factory()->create([
+        'team_id' => Team::factory()->create()->id,
+        'user' => 'ubuntu',
+    ]);
+
+    $command = dockerProxyNetworkConnectCommand('clitest-net');
+
+    expect($command)->toBe("docker network connect --gw-priority -1 'clitest-net' coolify-proxy >/dev/null 2>&1 || docker network connect 'clitest-net' coolify-proxy >/dev/null 2>&1 || true")
+        ->and(parseCommandsByLineForSudo(collect([$command]), $server)[0])
+        ->toBe("sudo docker network connect --gw-priority -1 'clitest-net' coolify-proxy >/dev/null 2>&1 || sudo docker network connect 'clitest-net' coolify-proxy >/dev/null 2>&1 || sudo true");
+});

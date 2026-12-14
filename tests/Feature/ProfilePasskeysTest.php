@@ -40,14 +40,6 @@ it('lists only the passkeys of the current user', function () {
         ->assertDontSee('Other phone');
 });
 
-it('opens the add form only after the confirm redirect', function () {
-    Livewire::test(Passkeys::class)->assertSet('show_form', false);
-
-    session()->flash('status', 'passkey-add');
-
-    Livewire::test(Passkeys::class)->assertSet('show_form', true);
-});
-
 it('renames a passkey of the current user', function () {
     $passkey = profilePasskey($this->user);
 

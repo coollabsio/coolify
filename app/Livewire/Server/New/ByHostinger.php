@@ -4,6 +4,7 @@ namespace App\Livewire\Server\New;
 
 use App\Enums\ProxyTypes;
 use App\Jobs\ValidateNewCloudServerJob;
+use App\Livewire\Server\New\Concerns\AuthorizesCloudProviderAccess;
 use App\Livewire\Server\New\Concerns\SetsImageScanning;
 use App\Models\CloudProviderToken;
 use App\Models\PrivateKey;
@@ -19,6 +20,7 @@ use Livewire\Component;
 
 class ByHostinger extends Component
 {
+    use AuthorizesCloudProviderAccess;
     use AuthorizesRequests;
     use SetsImageScanning;
 

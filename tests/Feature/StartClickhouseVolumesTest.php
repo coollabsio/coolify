@@ -28,7 +28,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Server::flushIdentityMap();
-    InstanceSettings::forceCreate(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     config(['app.maintenance.store' => 'array', 'constants.ssh.mux_enabled' => false]);
     Process::fake();
     Queue::fake();
@@ -215,3 +215,16 @@ it('reports a blocked database in the deploy API', function () {
     expect($response->json('deployments.0.message'))->toContain('unnamed Docker volume 3f1c0ffee');
     Queue::assertNothingPushed();
 });
+
+it('does not offer a data mount name from the server that is not a volume name', function (string $reportedName) {
+    $database = create_standalone_clickhouse($this->environment->id, $this->destination);
+    fakeClickhouseDataMount($reportedName);
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(ClickhouseGeneral::class, ['database' => $database->fresh()])
+        ->call('keepCurrentDataVolume');
+
+    expect($database->persistentStorages()->where('mount_path', StandaloneClickhouse::DATA_DIRECTORY)->value('name'))
+        ->toBe("clickhouse-data-{$database->uuid}");
+})->with(['x/../../../srv/other-app-data', '../etc', '/srv/data']);

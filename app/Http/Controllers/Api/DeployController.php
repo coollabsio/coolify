@@ -24,6 +24,11 @@ use OpenApi\Attributes as OA;
 
 class DeployController extends Controller
 {
+    /**
+     * The most distinct UUIDs or tags in one deploy request. Each one costs database lookups before any check.
+     */
+    private const MAX_DEPLOY_TARGETS = 100;
+
     private function removeSensitiveData($deployment)
     {
         if (! canReadResourceSecretsFromApi($deployment->application)) {
@@ -35,6 +40,8 @@ class DeployController extends Controller
                 'logs',
             ]);
         }
+        // The checks above load the application with its project, team, and server. They are not part of a deployment.
+        $deployment->unsetRelation('application');
 
         return serializeApiResponse($deployment);
     }
@@ -200,14 +207,14 @@ class DeployController extends Controller
             ),
             new OA\Response(
                 response: 403,
-                description: 'User doesn\'t have permission to cancel this deployment.',
+                description: 'The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.',
                 content: [
                     new OA\MediaType(
                         mediaType: 'application/json',
                         schema: new OA\Schema(
                             type: 'object',
                             properties: [
-                                'message' => ['type' => 'string', 'example' => 'You do not have permission to cancel this deployment.'],
+                                'message' => ['type' => 'string', 'example' => 'Missing required permissions: deploy'],
                             ]
                         )
                     ),
@@ -239,7 +246,7 @@ class DeployController extends Controller
         // Include soft-deleted apps so in-flight deploys stay cancellable.
         $application = $deployment->application()->withTrashed()->first();
         if (! $application || data_get($application->team(), 'id') !== (int) $teamId) {
-            return response()->json(['message' => 'You do not have permission to cancel this deployment.'], 403);
+            return response()->json(['message' => 'Deployment not found.'], 404);
         }
         // For an actor limited by access grants, deployments of applications outside the grants do not exist.
         // Soft-deleted applications stay included so a deploy that runs during a delete can still be cancelled.
@@ -332,8 +339,8 @@ class DeployController extends Controller
         ],
         tags: ['Deployments'],
         parameters: [
-            new OA\Parameter(name: 'tag', in: 'query', description: 'Tag name(s). Comma separated list is also accepted.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'uuid', in: 'query', description: 'Resource UUID(s). Comma separated list is also accepted.', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'tag', in: 'query', description: 'Tag name(s). Comma separated list of at most 100 tags is also accepted.', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'uuid', in: 'query', description: 'Resource UUID(s). Comma separated list of at most 100 UUIDs is also accepted.', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'force', in: 'query', description: 'Force rebuild (without cache)', schema: new OA\Schema(type: 'boolean')),
             new OA\Parameter(name: 'pr', in: 'query', description: 'Pull Request Id for deploying specific PR builds. Cannot be used with tag parameter.', schema: new OA\Schema(type: 'integer', maximum: 2147483647)),
             new OA\Parameter(name: 'pull_request_id', in: 'query', description: 'Preview deployment identifier. Alias of pr.', schema: new OA\Schema(type: 'integer', maximum: 2147483647)),
@@ -426,11 +433,14 @@ class DeployController extends Controller
 
     private function by_uuids(string $uuid, int $teamId, bool $force = false, int $pr = 0, ?string $dockerTag = null, CancelPreviousDeployments $cancelPrevious = CancelPreviousDeployments::NONE)
     {
-        $uuids = explode(',', $uuid);
-        $uuids = collect(array_filter($uuids));
+        // array_unique compares the values as text, so each distinct UUID stays.
+        $uuids = collect(array_unique(array_filter(explode(',', $uuid))));
 
         if (count($uuids) === 0) {
             return response()->json(['message' => 'No UUIDs provided.'], 400);
+        }
+        if (count($uuids) > self::MAX_DEPLOY_TARGETS) {
+            return response()->json(['message' => 'Too many UUIDs. Deploy at most '.self::MAX_DEPLOY_TARGETS.' resources in one request.'], 400);
         }
         $deployments = collect();
         $payload = collect();
@@ -487,11 +497,14 @@ class DeployController extends Controller
 
     public function by_tags(string $tags, int $team_id, bool $force = false, CancelPreviousDeployments $cancelPrevious = CancelPreviousDeployments::NONE)
     {
-        $tags = explode(',', $tags);
-        $tags = collect(array_filter($tags));
+        // array_unique compares the values as text, so tags such as 1.0 and 1.00 both stay.
+        $tags = collect(array_unique(array_filter(explode(',', $tags))));
 
         if (count($tags) === 0) {
             return response()->json(['message' => 'No TAGs provided.'], 400);
+        }
+        if (count($tags) > self::MAX_DEPLOY_TARGETS) {
+            return response()->json(['message' => 'Too many tags. Deploy at most '.self::MAX_DEPLOY_TARGETS.' tags in one request.'], 400);
         }
         $message = collect([]);
         $deployments = collect();
@@ -593,14 +606,18 @@ class DeployController extends Controller
                 StartService::run($resource, pullLatestImages: true);
                 $message = "Service {$resource->name} started. It could take a while, be patient.";
                 auditLog('api.service.deployed', [
+                    'team_id' => $resource->team()?->id,
                     'service_uuid' => $resource->uuid,
                     'service_name' => $resource->name,
                 ]);
                 break;
             default:
-                // Database resource - check authorization
+                // Only standalone databases start here. A service database starts with its service.
+                if (! in_array($resource::class, STANDALONE_DATABASE_MODELS, true)) {
+                    return ['message' => 'Unauthorized to start this database.', 'deployment_uuid' => null];
+                }
                 try {
-                    $this->authorize('manage', $resource);
+                    $this->authorize('deploy', $resource);
                 } catch (AuthorizationException $e) {
                     return ['message' => 'Unauthorized to start this database.', 'deployment_uuid' => null];
                 }
@@ -621,6 +638,7 @@ class DeployController extends Controller
 
                 $message = "Database {$resource->name} started.";
                 auditLog('api.database.started', [
+                    'team_id' => $resource->team()?->id,
                     'database_uuid' => $resource->uuid,
                     'database_name' => $resource->name,
                     'database_type' => $resource->getMorphClass(),
@@ -765,7 +783,7 @@ class DeployController extends Controller
         $application = Application::ownedByCurrentTeamAPI($teamId)->where('uuid', $app_uuid)->first();
 
         if (is_null($application)) {
-            return response()->json(['message' => 'Application not found'], 404);
+            return response()->json(['message' => 'Application not found.'], 404);
         }
 
         // Check authorization to view application deployments

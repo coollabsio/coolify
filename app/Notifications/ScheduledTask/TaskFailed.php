@@ -26,6 +26,16 @@ class TaskFailed extends CustomEmailNotification implements ThrottledNotificatio
         $this->url = $task->url();
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->task->application ?? $this->task->service;
+    }
+
+    public function mailAbility(): string
+    {
+        return 'update';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('scheduled_task_failure');
@@ -69,12 +79,22 @@ class TaskFailed extends CustomEmailNotification implements ThrottledNotificatio
 
     public function toMail(): MailMessage
     {
+        return $this->mail($this->output);
+    }
+
+    public function toMailWithoutOutput(object $notifiable): MailMessage
+    {
+        return $this->mail(null);
+    }
+
+    private function mail(?string $output): MailMessage
+    {
         $mail = new MailMessage;
         $mail->subject("Coolify: [ACTION REQUIRED] {$this->title()}");
         $mail->view('emails.scheduled-task-failed', [
             'task' => $this->task,
             'url' => $this->url,
-            'output' => $this->output,
+            'output' => $output,
             'title' => $this->title(),
             'summary' => $this->streakSummary(),
         ]);

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Source\Gitea;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\GiteaApp;
 use App\Rules\SafeExternalUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -12,6 +13,7 @@ use Livewire\Component;
 class Create extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     /** @var array<string, string> Hosted instances that the provider choice fills in. */
     public const HOSTED_PROVIDERS = [
@@ -73,6 +75,7 @@ class Create extends Component
     {
         try {
             $this->authorize('create', GiteaApp::class);
+            $teamId = $this->mountedTeamId();
 
             $this->html_url = rtrim($this->html_url, '/');
             $this->api_url = filled($this->api_url)
@@ -102,7 +105,7 @@ class Create extends Component
                 'is_system_wide' => $this->is_system_wide,
                 'organization' => $this->organization,
                 'webhook_secret' => Str::random(32),
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
             ]);
 
             if (session('from')) {

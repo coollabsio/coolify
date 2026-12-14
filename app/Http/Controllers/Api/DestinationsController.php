@@ -258,11 +258,12 @@ class DestinationsController extends Controller
         }
 
         try {
-            $destination = $class::create([
+            // In an open transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+            $destination = $class::query()->withSavepointIfNeeded(fn () => $class::create([
                 'name' => $name,
                 'network' => $request->input('network'),
                 'server_id' => $server->id,
-            ]);
+            ]));
         } catch (QueryException $exception) {
             if ($this->isUniqueConstraintViolation($exception)) {
                 return response()->json(['message' => 'A destination with this network already exists on the server.'], 409);

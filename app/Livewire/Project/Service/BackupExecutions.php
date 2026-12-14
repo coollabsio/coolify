@@ -89,9 +89,14 @@ class BackupExecutions extends Component
         $this->executionModalOpen = true;
     }
 
-    public function downloadExecution(string $executionUuid): void
+    protected function authorizeBackupDownload(): void
     {
         $this->authorize('update', $this->service);
+    }
+
+    public function downloadExecution(string $executionUuid): void
+    {
+        $this->authorizeBackupDownload();
         $row = $this->executionQuery($executionUuid)->first();
         abort_unless($row, 404);
 
@@ -116,6 +121,14 @@ class BackupExecutions extends Component
     {
         $this->executionModalOpen = false;
         $this->selectedExecution = null;
+    }
+
+    /**
+     * Backup output can contain secrets, so only users who can read the secrets of the service may read it, as in the API.
+     */
+    public function canReadOutput(): bool
+    {
+        return auth()->user()?->can('viewSensitive', $this->service) ?? false;
     }
 
     public function render(): View
@@ -188,8 +201,10 @@ class BackupExecutions extends Component
             ->get()->keyBy('id');
 
         $serviceTeamId = $this->service->team()?->id;
+        $messageSecrets = null;
+        $canReadOutput = $this->canReadOutput();
 
-        return $rows->map(function (object $row) use ($databaseExecutions, $volumeExecutions, $serviceTeamId): array {
+        return $rows->map(function (object $row) use ($databaseExecutions, $volumeExecutions, $serviceTeamId, $canReadOutput, &$messageSecrets): array {
             $isDatabase = $row->type === 'database';
             $execution = $isDatabase ? $databaseExecutions->get($row->id) : $volumeExecutions->get($row->id);
             $schedule = $isDatabase ? $execution->scheduledDatabaseBackup : $execution->scheduledVolumeBackup;
@@ -210,7 +225,11 @@ class BackupExecutions extends Component
                 'started_at' => $execution->created_at,
                 'finished_at' => $execution->finished_at ?? $execution->updated_at,
                 'size' => $execution->size,
-                'message' => $execution->message,
+                'message' => match (true) {
+                    ! $canReadOutput => null,
+                    $isDatabase => $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->service)),
+                    default => $execution->message,
+                },
                 'filename' => $execution->filename,
                 'download_url' => $execution->status === 'success' && $execution->isDownloadable()
                     ? route($isDatabase ? 'download.backup' : 'download.volume-backup', $execution->id)

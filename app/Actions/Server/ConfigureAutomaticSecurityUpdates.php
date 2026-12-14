@@ -16,7 +16,9 @@ use RuntimeException;
  * https://github.com/mvo5/unattended-upgrades/blob/master/README.md. The Debian security suite keeps
  * the `<codename>-security` codename (for Debian 12 the suite is now `oldstable-security`). The Ubuntu Pro (ESM)
  * security origins are kept, as in the Ubuntu default file.
- * The time is set with a drop-in for `apt-daily-upgrade.timer`.
+ * The time is set with a drop-in for `apt-daily-upgrade.timer`. A drop-in for `apt-daily-upgrade.service` refreshes
+ * the package lists first: only `apt-daily.timer` refreshes them otherwise, at a random time, and with old lists
+ * unattended-upgrades stops at the first download that the mirror no longer has (404), so nothing is installed.
  *
  * dnf (RHEL family, Fedora): dnf-automatic with `upgrade_type = security` and `apply_updates = yes` in
  * `/etc/dnf/automatic.conf`. dnf4 reads only that file (https://dnf.readthedocs.io/en/latest/automatic.html);
@@ -37,6 +39,8 @@ class ConfigureAutomaticSecurityUpdates
 
     public const APT_TIMER_DROP_IN_DIRECTORY = '/etc/systemd/system/apt-daily-upgrade.timer.d';
 
+    public const APT_SERVICE_DROP_IN_DIRECTORY = '/etc/systemd/system/apt-daily-upgrade.service.d';
+
     public const DNF_CONFIG_FILE = '/etc/dnf/automatic.conf';
 
     private const SUPPORTED_PACKAGE_MANAGERS = ['apt', 'dnf'];
@@ -51,6 +55,46 @@ class ConfigureAutomaticSecurityUpdates
         }
 
         instant_remote_process(self::commands($packageManager, $enabled, $time), $server);
+    }
+
+    /**
+     * Applies the configuration again when the server does not have it (for example after a rebuild, or when the
+     * configuration of an older Coolify version is missing a file). Returns true when it applied it.
+     */
+    public static function ensureConfigured(Server $server, string $packageManager, string $time): bool
+    {
+        if (! self::supportFor($packageManager) || preg_match(self::TIME_PATTERN, $time) !== 1) {
+            return false;
+        }
+        $state = instant_remote_process([self::configuredCheckCommand($packageManager, $time)], $server, throwError: false);
+        if (str_contains((string) $state, 'CONFIGURED=yes')) {
+            return false;
+        }
+        instant_remote_process(self::commands($packageManager, true, $time), $server);
+
+        return true;
+    }
+
+    /**
+     * Prints CONFIGURED=yes when the server has the current enabled configuration, else CONFIGURED=no.
+     */
+    public static function configuredCheckCommand(string $packageManager, string $time): string
+    {
+        $timerDropIn = base64_encode(self::timerDropIn($time));
+
+        return match ($packageManager) {
+            'apt' => "sh -c 'if command -v unattended-upgrade >/dev/null 2>&1"
+                .' && echo '.base64_encode(self::aptConfig()).' | base64 -d | cmp -s - '.self::APT_CONFIG_FILE
+                ." && echo {$timerDropIn} | base64 -d | cmp -s - ".self::APT_TIMER_DROP_IN_DIRECTORY.'/coolify.conf'
+                .' && echo '.base64_encode(self::serviceDropIn()).' | base64 -d | cmp -s - '.self::APT_SERVICE_DROP_IN_DIRECTORY.'/coolify.conf'
+                ." && systemctl is-enabled --quiet apt-daily.timer && systemctl is-enabled --quiet apt-daily-upgrade.timer; then echo CONFIGURED=yes; else echo CONFIGURED=no; fi'",
+            'dnf' => "sh -c '".self::dnfTimerSelection()
+                .'if grep -qx "upgrade_type = security" '.self::DNF_CONFIG_FILE.' 2>/dev/null'
+                .' && grep -qx "apply_updates = yes" '.self::DNF_CONFIG_FILE
+                ." && echo {$timerDropIn} | base64 -d | cmp -s - /etc/systemd/system/\$t.d/coolify.conf"
+                ." && systemctl is-enabled --quiet \$t; then echo CONFIGURED=yes; else echo CONFIGURED=no; fi'",
+            default => throw new RuntimeException("Automatic security updates are not supported for the package manager {$packageManager}."),
+        };
     }
 
     public static function supportFor(?string $packageManager): bool
@@ -95,18 +139,29 @@ class ConfigureAutomaticSecurityUpdates
     }
 
     /**
+     * Refreshes the package lists before the upgrade run. The `-` keeps the run going with the old lists when the
+     * refresh fails (for example, a mirror is down).
+     */
+    public static function serviceDropIn(): string
+    {
+        return "[Service]\nExecStartPre=-/usr/bin/apt-get -qq update\n";
+    }
+
+    /**
      * @return list<string>
      */
     private static function aptEnableCommands(string $time): array
     {
         $dropIn = self::APT_TIMER_DROP_IN_DIRECTORY.'/coolify.conf';
+        $serviceDropIn = self::APT_SERVICE_DROP_IN_DIRECTORY.'/coolify.conf';
 
         return [
             "sh -c 'command -v unattended-upgrade >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y unattended-upgrades; }'",
-            'mkdir -p '.self::APT_TIMER_DROP_IN_DIRECTORY,
+            'mkdir -p '.self::APT_TIMER_DROP_IN_DIRECTORY.' '.self::APT_SERVICE_DROP_IN_DIRECTORY,
             "echo '".base64_encode(self::aptConfig())."' | base64 -d | tee ".self::APT_CONFIG_FILE.' > /dev/null',
             "echo '".base64_encode(self::timerDropIn($time))."' | base64 -d | tee {$dropIn} > /dev/null",
-            'chmod 644 '.self::APT_CONFIG_FILE." {$dropIn}",
+            "echo '".base64_encode(self::serviceDropIn())."' | base64 -d | tee {$serviceDropIn} > /dev/null",
+            'chmod 644 '.self::APT_CONFIG_FILE." {$dropIn} {$serviceDropIn}",
             'systemctl daemon-reload',
             'systemctl enable --now apt-daily.timer apt-daily-upgrade.timer',
         ];
@@ -118,7 +173,7 @@ class ConfigureAutomaticSecurityUpdates
     private static function aptDisableCommands(): array
     {
         return [
-            'rm -f '.self::APT_CONFIG_FILE.' '.self::APT_TIMER_DROP_IN_DIRECTORY.'/coolify.conf',
+            'rm -f '.self::APT_CONFIG_FILE.' '.self::APT_TIMER_DROP_IN_DIRECTORY.'/coolify.conf '.self::APT_SERVICE_DROP_IN_DIRECTORY.'/coolify.conf',
             'systemctl daemon-reload',
         ];
     }

@@ -83,7 +83,7 @@ it('creates Server with all fillable attributes', function () {
         'private_key_id' => $this->server->private_key_id,
         'cloud_provider_token_id' => $cloudToken->id,
         'team_id' => $this->team->id,
-        'hetzner_server_id' => 'htz-12345',
+        'hetzner_server_id' => 12345,
         'hetzner_server_status' => 'running',
         'digitalocean_droplet_id' => 987654,
         'digitalocean_droplet_status' => 'active',
@@ -104,7 +104,7 @@ it('creates Server with all fillable attributes', function () {
     expect((string) $server->description)->toBe('A test server with all fillable attrs');
     expect($server->private_key_id)->toBe($this->server->private_key_id);
     expect($server->cloud_provider_token_id)->toBe($cloudToken->id);
-    expect($server->hetzner_server_id)->toBe('htz-12345');
+    expect($server->hetzner_server_id)->toBe(12345);
     expect($server->hetzner_server_status)->toBe('running');
     expect($server->digitalocean_droplet_id)->toBe(987654);
     expect($server->digitalocean_droplet_status)->toBe('active');

@@ -86,10 +86,9 @@ class CreateNewUser implements CreatesNewUsers
                 'password' => Hash::make($input['password']),
             ]);
             $team = $user->teams()->first();
+            // Registration does not prove the email address. Only the emailed link does.
             if (isCloud()) {
                 SendVerificationEmailJob::dispatch($user);
-            } else {
-                $user->markEmailAsVerified();
             }
         }
         // Set session variable

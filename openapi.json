@@ -925,7 +925,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -1597,7 +1596,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -2272,7 +2270,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -2944,7 +2941,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -3506,7 +3502,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -4048,7 +4043,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -4879,7 +4873,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -11607,14 +11600,14 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "User doesn't have permission to cancel this deployment.",
+                        "description": "The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.",
                         "content": {
                             "application\/json": {
                                 "schema": {
                                     "properties": {
                                         "message": {
                                             "type": "string",
-                                            "example": "You do not have permission to cancel this deployment."
+                                            "example": "Missing required permissions: deploy"
                                         }
                                     },
                                     "type": "object"
@@ -11645,7 +11638,7 @@
                     {
                         "name": "tag",
                         "in": "query",
-                        "description": "Tag name(s). Comma separated list is also accepted.",
+                        "description": "Tag name(s). Comma separated list of at most 100 tags is also accepted.",
                         "schema": {
                             "type": "string"
                         }
@@ -11653,7 +11646,7 @@
                     {
                         "name": "uuid",
                         "in": "query",
-                        "description": "Resource UUID(s). Comma separated list is also accepted.",
+                        "description": "Resource UUID(s). Comma separated list of at most 100 UUIDs is also accepted.",
                         "schema": {
                             "type": "string"
                         }
@@ -12512,7 +12505,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the application."
+                        "description": "No write access to the application, or other resources use the hostname and the token has no write access on the whole team."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -12638,7 +12631,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the service."
+                        "description": "No write access to the service, or other resources use the hostname and the token has no write access on the whole team."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -12719,7 +12712,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the application."
+                        "description": "No write access to the application. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -12790,7 +12783,7 @@
                         "$ref": "#\/components\/responses\/401"
                     },
                     "403": {
-                        "description": "No write access to the service."
+                        "description": "No write access to the service. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -20128,7 +20121,7 @@
                     "Servers"
                 ],
                 "summary": "Update server proxy",
-                "description": "Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type needs a token with the `write` and `deploy` permissions.",
+                "description": "Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.",
                 "operationId": "update-server-proxy",
                 "parameters": [
                     {
@@ -20252,7 +20245,7 @@
                         "$ref": "#\/components\/responses\/400"
                     },
                     "403": {
-                        "description": "The token needs the deploy permission to change the proxy type."
+                        "description": "The token needs the deploy permission to change the proxy type or a setting that Coolify applies on the server."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -23485,7 +23478,7 @@
                                     },
                                     "docker_compose_raw": {
                                         "type": "string",
-                                        "description": "The base64 encoded Docker Compose content."
+                                        "description": "The base64 encoded Docker Compose content. New or changed inline content of a file mount (`content`) needs a token with the deploy permission."
                                     },
                                     "urls": {
                                         "type": "array",
@@ -26231,6 +26224,43 @@
                         "$ref": "#\/components\/responses\/400"
                     }
                 },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "\/teams\/current\/members": {
+            "get": {
+                "tags": [
+                    "Teams"
+                ],
+                "summary": "Authenticated Team Members",
+                "description": "Deprecated alias of GET \/team\/members. Get members of the team bound to the API token.",
+                "operationId": "get-current-team-members-deprecated",
+                "responses": {
+                    "200": {
+                        "description": "Members of the team bound to the API token.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#\/components\/schemas\/User"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "400": {
+                        "$ref": "#\/components\/responses\/400"
+                    }
+                },
+                "deprecated": true,
                 "security": [
                     {
                         "bearerAuth": []
@@ -29338,8 +29368,7 @@
                         "type": "boolean"
                     },
                     "gpu_driver": {
-                        "type": "string",
-                        "nullable": true
+                        "type": "string"
                     },
                     "gpu_count": {
                         "type": "string",
@@ -29564,6 +29593,26 @@
                     "fingerprint": {
                         "type": "string",
                         "description": "The fingerprint of the private key."
+                    },
+                    "key_type": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                            "ed25519",
+                            "ecdsa",
+                            "rsa",
+                            "dsa"
+                        ],
+                        "description": "The type of the key. Null when the key cannot be loaded."
+                    },
+                    "key_bits": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "The size of the key in bits. Null when the key cannot be loaded."
+                    },
+                    "is_weak": {
+                        "type": "boolean",
+                        "description": "True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys."
                     },
                     "is_git_related": {
                         "type": "boolean"
@@ -30260,6 +30309,7 @@
                     },
                     "email_verified_at": {
                         "type": "string",
+                        "nullable": true,
                         "description": "The date when the user email was verified."
                     },
                     "created_at": {
@@ -30272,11 +30322,12 @@
                     },
                     "two_factor_confirmed_at": {
                         "type": "string",
-                        "description": "The date when the user two factor was confirmed."
+                        "nullable": true,
+                        "description": "The date when the user two factor was confirmed. Only returned to team admins and owners."
                     },
                     "force_password_reset": {
                         "type": "boolean",
-                        "description": "The flag to force the user to reset the password."
+                        "description": "The flag to force the user to reset the password. Only returned to team admins and owners."
                     },
                     "marketing_emails": {
                         "type": "boolean",

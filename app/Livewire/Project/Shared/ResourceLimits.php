@@ -32,8 +32,8 @@ class ResourceLimits extends Component
         'limitsMemorySwap' => ['required', 'string', 'regex:/^(0|\d+[bBkKmMgG])$/'],
         'limitsMemorySwappiness' => 'required|integer|min:0|max:100',
         'limitsMemoryReservation' => ['required', 'string', 'regex:/^(0|\d+[bBkKmMgG])$/'],
-        'limitsCpus' => ['nullable', 'regex:/^\d*\.?\d+$/'],
-        'limitsCpuset' => ['nullable', 'regex:/^\d+([,-]\d+)*$/'],
+        'limitsCpus' => ['nullable', 'string', 'regex:/^\d*\.?\d+$/'],
+        'limitsCpuset' => ['nullable', 'string', 'regex:/^\d+([,-]\d+)*$/'],
         'limitsCpuShares' => 'nullable|integer|min:0',
     ];
 

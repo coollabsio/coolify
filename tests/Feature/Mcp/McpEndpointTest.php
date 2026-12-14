@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
@@ -148,7 +149,7 @@ test('MCP endpoint checks the allow-list against the client IP behind Cloudflare
     Once::flush();
     $token = $this->user->createToken('mcp-read', ['read'])->plainTextToken;
 
-    test()->withServerVariables(['REMOTE_ADDR' => '10.0.1.5'])
+    test()->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
         ->withHeaders(['X-Forwarded-For' => '172.71.194.182', 'CF-Connecting-IP' => '160.79.104.10']);
 
     mcpListTools($token)->assertOk();
@@ -159,7 +160,7 @@ test('MCP endpoint ignores a CF-Connecting-IP header that does not come from Clo
     Once::flush();
     $token = $this->user->createToken('mcp-read', ['read'])->plainTextToken;
 
-    test()->withServerVariables(['REMOTE_ADDR' => '10.0.1.5'])
+    test()->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
         ->withHeaders(['X-Forwarded-For' => '198.51.100.7', 'CF-Connecting-IP' => '160.79.104.10']);
 
     mcpListTools($token)
@@ -469,6 +470,35 @@ test('MCP tools audit execution errors after tool handling', function () {
     $response = mcpCallTool($token, 'get_server', ['uuid' => 'missing-server']);
     $response->assertOk();
     expect($response->json('result.isError'))->toBeTrue();
+});
+
+test('MCP tools audit limits the size of client input', function () {
+    $token = $this->user->createToken('mcp-read', ['read'])->plainTextToken;
+    $huge = str_repeat('z', 100_000);
+
+    // "list" has no {uuid} in its path, so the REST bridge does not validate the argument.
+    mcpCallTool($token, 'get_vulnerabilities', ['action' => 'list', 'uuid' => $huge, 'resource' => array_fill(0, 1000, $huge)])->assertOk();
+    mcpCallTool($token, 'get_server', ['uuid' => $huge])->assertOk();
+
+    $events = AuditEvent::query()->where('event', 'mcp.tool.called')->get();
+    expect($events)->toHaveCount(2);
+    foreach ($events as $event) {
+        expect(strlen(json_encode($event->metadata)))->toBeLessThan(20_000)
+            ->and(strlen((string) $event->resource_uuid))->toBeLessThanOrEqual(255);
+    }
+});
+
+test('MCP tools audit redacts credentials before it shortens client input', function () {
+    $token = $this->user->createToken('mcp-read', ['read'])->plainTextToken;
+
+    mcpCallTool($token, 'get_vulnerabilities', [
+        'action' => 'list',
+        'uuid' => 'https://admin:top-secret-password'.str_repeat('a', 400).'@example.com/',
+        'resource' => ['nested' => ['password' => 'top-secret-password']],
+    ])->assertOk();
+
+    $metadata = json_encode(AuditEvent::query()->where('event', 'mcp.tool.called')->sole()->metadata);
+    expect($metadata)->not->toContain('top-secret-password');
 });
 
 test('MCP rejects token when user no longer belongs to token team', function () {

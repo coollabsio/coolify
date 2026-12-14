@@ -230,6 +230,19 @@ class ServerSetting extends Model
     ];
 
     protected $casts = [
+        'delete_unused_networks' => 'boolean',
+        'delete_unused_volumes' => 'boolean',
+        'generate_exact_labels' => 'boolean',
+        'is_cloudflare_tunnel' => 'boolean',
+        'is_jump_server' => 'boolean',
+        'is_logdrain_axiom_enabled' => 'boolean',
+        'is_logdrain_custom_enabled' => 'boolean',
+        'is_logdrain_newrelic_enabled' => 'boolean',
+        'is_metrics_enabled' => 'boolean',
+        'is_sentinel_debug_enabled' => 'boolean',
+        'is_sentinel_enabled' => 'boolean',
+        'is_swarm_manager' => 'boolean',
+        'is_swarm_worker' => 'boolean',
         'force_disabled' => 'boolean',
         'image_scan_syft_timeout' => 'integer',
         'image_scan_grype_timeout' => 'integer',
@@ -285,6 +298,9 @@ class ServerSetting extends Model
         'logdrain_custom_config',
         'logdrain_custom_config_parser',
         'geoip_maxmind_license_key',
+        // The patch report is for team admins (ServerPolicy::viewSecurity).
+        'patch_check_result',
+        'patch_check_error',
     ];
 
     /** @var list<string>|null */

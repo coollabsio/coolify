@@ -201,6 +201,13 @@ class ApplicationDeploymentQueue extends Model
     ];
 
     protected $casts = [
+        'force_rebuild' => 'boolean',
+        'is_api' => 'boolean',
+        'is_mcp' => 'boolean',
+        'is_webhook' => 'boolean',
+        'only_this_server' => 'boolean',
+        'restart_only' => 'boolean',
+        'rollback' => 'boolean',
         'pull_request_id' => 'integer',
         'finished_at' => 'datetime',
         'scan_gate_result' => 'array',
@@ -345,12 +352,17 @@ class ApplicationDeploymentQueue extends Model
         return app(SensitiveDataRedactor::class)->containsKnownSecret($text, $unlockedValues);
     }
 
+    /**
+     * @param  bool  $sensitive  The entry holds output of the application (container logs), which only users who can
+     *                           change the application may read (see decode_remote_command_output()).
+     */
     public function addLogEntry(
         string $message,
         string $type = 'stdout',
         bool $hidden = false,
         ?string $command = null,
         int $batch = 1,
+        bool $sensitive = false,
     ): void {
         if ($type === 'error') {
             $type = 'stderr';
@@ -367,6 +379,9 @@ class ApplicationDeploymentQueue extends Model
             'hidden' => $hidden,
             'batch' => $batch,
         ];
+        if ($sensitive) {
+            $newLogEntry['sensitive'] = true;
+        }
 
         $addHiddenEnvValuesHint = ! $this->hiddenEnvValuesHintAdded && $this->hidesUnlockedEnvValues($message.' '.$command);
 

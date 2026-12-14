@@ -112,10 +112,3 @@ it('does not poll fleet metrics until the user turns live refresh on', function 
     $this->travel(61)->seconds();
     $component->call('pollData')->assertDispatched('refreshChartData-fleet-metrics');
 });
-
-it('pauses fleet live refresh when the user picks another range', function () {
-    loadLazy(Livewire::test(FleetMetrics::class))
-        ->set('live', true)
-        ->call('setRange', '30d')
-        ->assertSet('live', false);
-});

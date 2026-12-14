@@ -12,12 +12,14 @@ use App\Services\Access\AccessResolver;
 use App\Services\ImageScan\TeamVulnerabilities;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Dashboard extends Component
 {
+    use AuthorizesRequests;
     use RemembersCanvasView;
 
     /** The dashboard shows only the first projects and servers of the sorted lists. */
@@ -82,6 +84,21 @@ class Dashboard extends Component
                 'sqlites',
             ])
             ->get();
+    }
+
+    /**
+     * Livewire restores the lists from the snapshot on every request after the page load, without a team check.
+     * A page that is still open must stop working for a user who is no longer in the team of these records.
+     */
+    public function hydrate(): void
+    {
+        foreach ($this->servers as $server) {
+            $this->authorize('view', $server);
+        }
+
+        foreach ($this->projects as $project) {
+            $this->authorize('view', $project);
+        }
     }
 
     public function render()
@@ -266,6 +283,7 @@ class Dashboard extends Component
      * Unexpired invitations for the user's email to teams the user has not joined yet.
      *
      * Uses hasExpired() instead of isValid() so rendering never deletes invitations or users.
+     * An account that an invitation created sees none: it accepts only with the link that the invitation sent.
      *
      * @return Collection<int, TeamInvitation>
      */
@@ -273,7 +291,7 @@ class Dashboard extends Component
     {
         $user = auth()->user();
 
-        if (! $user) {
+        if (! $user || $user->created_by_invitation) {
             return collect();
         }
 

@@ -10,10 +10,14 @@ use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\ServerSetting;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\TwoFactorAuthenticationProvider;
+use PragmaRX\Google2FA\Google2FA;
 use Symfony\Component\Finder\Finder;
 
 uses(RefreshDatabase::class);
@@ -78,6 +82,35 @@ it('re-encrypts stored secrets so they decrypt without the previous key', functi
     $sentinelToken = $this->server->settings->fresh()->sentinel_token;
     expect($sentinelToken)->not->toBe($this->oldSentinelToken)
         ->and(json_decode(decrypt($sentinelToken), true))->toBe(['server_uuid' => $this->server->uuid]);
+});
+
+it('keeps two-factor login working after the previous key is removed', function () {
+    $user = User::factory()->create();
+    app(EnableTwoFactorAuthentication::class)($user);
+    $user->refresh();
+    $secret = decrypt($user->two_factor_secret);
+    $recoveryCodes = $user->recoveryCodes();
+    useAppKeys($this->newKey, [$this->oldKey]);
+
+    $this->artisan('app-key:reencrypt --force')->assertSuccessful();
+
+    useAppKeys($this->newKey);
+    $user->refresh();
+    $code = app(Google2FA::class)->getCurrentOtp($secret);
+
+    expect(decrypt($user->two_factor_secret))->toBe($secret)
+        ->and($user->recoveryCodes())->toBe($recoveryCodes)->toHaveCount(8)
+        ->and(app(TwoFactorAuthenticationProvider::class)->verify(decrypt($user->two_factor_secret), $code))->toBeTrue();
+});
+
+it('skips users without two-factor login', function () {
+    $user = User::factory()->create();
+    useAppKeys($this->newKey, [$this->oldKey]);
+
+    $this->artisan('app-key:reencrypt --force')->assertSuccessful();
+
+    expect($user->fresh()->two_factor_secret)->toBeNull()
+        ->and($user->fresh()->two_factor_recovery_codes)->toBeNull();
 });
 
 it('changes nothing when every secret already uses the current key', function () {

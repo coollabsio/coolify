@@ -41,6 +41,8 @@ class SlackNotificationSettings extends Model
     ];
 
     protected $casts = [
+        'docker_cleanup_failure_slack_notifications' => 'boolean',
+        'docker_cleanup_success_slack_notifications' => 'boolean',
         'slack_enabled' => 'boolean',
         'slack_webhook_url' => 'encrypted',
 

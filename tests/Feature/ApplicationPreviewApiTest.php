@@ -24,7 +24,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Bus::fake();
     config()->set('app.maintenance.store', 'array');
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -313,7 +313,7 @@ describe('PATCH /api/v1/applications/{uuid}/previews/{pull_request_id}', functio
 
         expect($queries->first(fn (string $sql): bool => str_contains($sql, '"application_id" in (select')
             && str_contains($sql, '"fqdn" is not null')
-            && str_contains($sql, '"fqdn" like ?')))->not->toBeNull();
+            && preg_match('/"fqdn"(::text)? like \?/', $sql) === 1))->not->toBeNull();
     });
 
     test('updates Docker Compose preview domains with per-domain ports', function () {

@@ -18,6 +18,9 @@ services:
       - MAGIC_DEFAULT=${MAGIC_DEFAULT_HOST:-${SERVICE_URL_WEB}}
       - MAGIC_DEFAULT_NO_BRACES=${MAGIC_DEFAULT_NO_BRACES_HOST:-$SERVICE_URL_WEB}
       - DASH_DEFAULT=${DASH_DEFAULT_VAR-dash-default}
+      - ALTERNATIVE=${ALTERNATIVE_FLAG:+enabled}
+      - ALTERNATIVE_IF_SET=${ALTERNATIVE_IF_SET_FLAG+set}
+      - ALTERNATIVE_NESTED=${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}
       - NO_BRACES_DEFAULT=$NO_BRACES_DEFAULT_VAR:-no-braces-default
       - SHARED={{environment.SHARED_KEY}}
       - SHARED_MISSING={{environment.NOT_DEFINED}}
@@ -172,6 +175,14 @@ services:
     image: nginx:alpine
     ports: []
     volumes: []
+  # Declared stop_grace_period: kept. The other services get the 30s default.
+  slow-stop:
+    image: nginx:alpine
+    stop_grace_period: 2m
+  # extends: no default, so the service keeps the stop_grace_period it inherits.
+  extended:
+    extends:
+      service: slow-stop
 
 volumes:
   web-data:

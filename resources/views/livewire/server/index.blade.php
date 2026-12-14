@@ -17,7 +17,8 @@
     </div>
 
     @php
-        $serverRows = $servers->map(function ($server) {
+        $resourceCounts = \App\Models\Server::definedResourceCounts($servers);
+        $serverRows = $servers->map(function ($server) use ($resourceCounts) {
             $isTransferredAway = $server->isTransferredAway();
             $isReady = $server->settings->is_reachable
                 && $server->settings->is_usable
@@ -64,7 +65,7 @@
                 'patchesHref' => route('server.security.patches', ['server_uuid' => $server->uuid]),
                 'status' => $status,
                 'statusType' => $statusType,
-                'resourceCount' => $server->definedResources()->count(),
+                'resourceCount' => $resourceCounts[$server->id] ?? 0,
                 'patchStatus' => $patchStatus === null ? null : [
                     'failed' => $patchStatus['error'] !== null,
                     'updates' => $patchStatus['error'] === null ? $patchStatus['updates'] : 0,

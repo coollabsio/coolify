@@ -139,7 +139,8 @@ class AuditEvent extends Model
             // request early (client abort, fatal error), and the committed change would have no row.
             DB::afterCommit(function () use ($attributes): void {
                 try {
-                    self::query()->create($attributes);
+                    // In an open transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+                    self::query()->withSavepointIfNeeded(fn () => self::query()->create($attributes));
                 } catch (Throwable $exception) {
                     try {
                         Log::warning('Audit event persistence failed', [
@@ -173,7 +174,8 @@ class AuditEvent extends Model
         $teamId = data_get(auth()->user()?->currentAccessToken(), 'team_id')
             ?? (array_key_exists('team_id', $context)
                 ? $context['team_id']
-                : currentTeam()?->id ?? self::teamIdFromContext($context));
+                // The team of the resource comes first: the session can be on another team of the user.
+                : self::teamIdFromContext($context) ?? currentTeam()?->id);
 
         $parts = explode('.', $event);
         $source = $parts[0] ?? 'system';

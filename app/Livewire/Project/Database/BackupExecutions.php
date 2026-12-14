@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Database;
 
 use App\Models\ScheduledDatabaseBackup;
+use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ServiceDatabase;
 use App\Traits\ListensToTeamChannel;
 use App\Traits\PreparesBackupDownloads;
@@ -39,6 +40,11 @@ class BackupExecutions extends Component
     public $delete_backup_s3 = false;
 
     public $delete_backup_sftp = false;
+
+    /**
+     * @var array{known: array<int, string>, locked: array<int, string>}|null
+     */
+    private ?array $messageRedactionSecrets = null;
 
     public function getListeners(): array
     {
@@ -128,10 +134,15 @@ class BackupExecutions extends Component
         return true;
     }
 
+    protected function authorizeBackupDownload(): void
+    {
+        $this->authorize('manageBackups', $this->database);
+    }
+
     public function download_file($executionId): void
     {
         try {
-            $this->authorize('manageBackups', $this->database);
+            $this->authorizeBackupDownload();
             $execution = $this->backup->executions()->whereKey($executionId)->first();
             if (! $execution) {
                 $this->dispatch('error', 'Backup execution not found.');
@@ -213,6 +224,29 @@ class BackupExecutions extends Component
         $this->currentPage = intval($this->skip / $this->defaultTake) + 1;
     }
 
+    /**
+     * The output of an execution with secrets hidden.
+     */
+    public function executionMessage(ScheduledDatabaseBackupExecution $execution): ?string
+    {
+        if (! $this->canReadOutput()) {
+            return null;
+        }
+
+        return $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->database));
+    }
+
+    /**
+     * Backup output can contain secrets, so only users who can read the secrets of the database may read it, as in the API.
+     * The secrets of a service database are those of its service.
+     */
+    public function canReadOutput(): bool
+    {
+        $resource = $this->database instanceof ServiceDatabase ? $this->database->service : $this->database;
+
+        return $resource && (auth()->user()?->can('viewSensitive', $resource) ?? false);
+    }
+
     public function mount(ScheduledDatabaseBackup $backup)
     {
         $this->backup = $backup;
@@ -221,7 +255,7 @@ class BackupExecutions extends Component
         $this->loadExecutions();
     }
 
-    public function server()
+    protected function server()
     {
         if ($this->database) {
             $server = null;

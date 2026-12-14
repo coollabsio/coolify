@@ -15,6 +15,9 @@ class ScheduledDatabaseBackup extends BaseModel
     protected function casts(): array
     {
         return [
+            'disable_local_backup' => 'boolean',
+            'enabled' => 'boolean',
+            'save_s3' => 'boolean',
             'dump_all' => 'boolean',
             'database_backup_retention_max_storage_locally' => 'float',
             'database_backup_retention_max_storage_s3' => 'float',

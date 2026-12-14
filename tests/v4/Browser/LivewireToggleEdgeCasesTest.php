@@ -134,7 +134,7 @@ it('switches from spa back to static and regenerates static nginx config', funct
     $nginx = (string) $this->application->custom_nginx_configuration;
     expect($this->application->settings->is_static)->toBeTrue()
         ->and($this->application->settings->is_spa)->toBeFalse()
-        ->and($nginx)->toContain('try_files $uri $uri.html $uri/index.html $uri/index.htm $uri/ =404')
+        ->and($nginx)->toContain('try_files $uri $uri.html $uri/ =404')
         ->and($nginx)->not->toContain('try_files $uri $uri/ /index.html');
 });
 it('returns to dynamic site type and hides nginx configuration section', function () {

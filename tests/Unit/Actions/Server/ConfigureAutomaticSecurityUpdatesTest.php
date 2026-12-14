@@ -63,7 +63,7 @@ test('apt installs unattended-upgrades and allows only the security origins at t
 
 test('apt disable removes only the Coolify files', function () {
     expect(ConfigureAutomaticSecurityUpdates::commands('apt', false, '03:00'))->toBe([
-        'rm -f /etc/apt/apt.conf.d/52coolify-unattended-upgrades /etc/systemd/system/apt-daily-upgrade.timer.d/coolify.conf',
+        'rm -f /etc/apt/apt.conf.d/52coolify-unattended-upgrades /etc/systemd/system/apt-daily-upgrade.timer.d/coolify.conf /etc/systemd/system/apt-daily-upgrade.service.d/coolify.conf',
         'systemctl daemon-reload',
     ]);
 });

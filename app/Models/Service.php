@@ -15,6 +15,7 @@ use App\Traits\HasSafeStringAttribute;
 use App\Traits\HasSecretManager;
 use App\Traits\HasStars;
 use App\Traits\ScopedByAccessGrants;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -74,6 +75,8 @@ class Service extends BaseModel
     protected $appends = ['server_status', 'status'];
 
     protected $casts = [
+        'connect_to_docker_network' => 'boolean',
+        'is_container_label_escape_enabled' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'redact_all_env_values_in_logs' => 'boolean',
     ];
@@ -111,9 +114,42 @@ class Service extends BaseModel
         });
         static::saving(function ($service) {
             if ($service->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw);
+            }
+            // The generated compose holds the shared variable values of the old scope, which the display redaction no longer knows.
+            if ($service->exists && $service->isDirty(['environment_id', 'server_id']) && ! $service->isDirty('docker_compose')) {
+                $service->keepSavedLegacyRoutingPorts();
+                $service->docker_compose = null;
             }
         });
+    }
+
+    /**
+     * Clears the generated compose of the services, which the next parse writes again. Routing ports that only the
+     * cleared files know are kept first.
+     */
+    public static function forgetGeneratedCompose(Builder $services): void
+    {
+        $services->whereNotNull('docker_compose');
+        (clone $services)
+            ->where(fn (Builder $query) => $query->whereNull('service_type')->orWhere('service_type', ''))
+            ->get()
+            ->each->keepSavedLegacyRoutingPorts();
+        $services->update(['docker_compose' => null]);
+    }
+
+    /**
+     * Keeps the routing ports that only the generated compose knows, before it is cleared.
+     */
+    public function keepSavedLegacyRoutingPorts(): void
+    {
+        if (filled($this->service_type) || blank($this->docker_compose)) {
+            return;
+        }
+        foreach ($this->applications()->get() as $application) {
+            $application->setRelation('service', $this);
+            $application->keepSavedLegacyRoutingPort();
+        }
     }
 
     public function isConfigurationChanged(bool $save = false)
@@ -140,26 +176,8 @@ class Service extends BaseModel
 
         $newConfigHash = $images.$domains.$images.$storages.$noindexDomains.json_encode($domainPortOverrides);
         $newConfigHash .= json_encode($this->environment_variables()->get('value')->makeVisible('value')->sort());
-        $newConfigHash = md5($newConfigHash);
-        $oldConfigHash = data_get($this, 'config_hash');
-        if ($oldConfigHash === null) {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
 
-            return true;
-        }
-        if ($oldConfigHash === $newConfigHash) {
-            return false;
-        } else {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
-
-            return true;
-        }
+        return updateResourceConfigurationHash($this, $newConfigHash, $save);
     }
 
     protected function serverStatus(): Attribute
@@ -1702,7 +1720,7 @@ class Service extends BaseModel
         $workdir = $this->workdir();
         // Absolute paths and tee, no cd or scp: a non-root SSH user cannot enter /data/coolify on the Coolify host.
         // File content goes over SSH stdin: inline in the command, a compose over ~96 KB exceeds the argument limit.
-        instant_remote_process(["mkdir -p $workdir"], $this->server);
+        instant_remote_process([...closeDataDirectoryCommands($this->server), "mkdir -p $workdir"], $this->server);
         instant_remote_write_file($this->server, "$workdir/docker-compose.yml", $this->docker_compose);
         $environmentFile = "$workdir/".new_public_id().'.env.tmp';
 

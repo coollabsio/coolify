@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Database\Sqlite;
 
 use App\Models\Server;
 use App\Models\StandaloneSqlite;
+use App\Rules\DockerImageFormat;
 use App\Support\ValidationPatterns;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -55,7 +56,7 @@ class General extends Component
             'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
             'sqliteDatabases' => ['required', 'string', 'max:255', 'regex:'.StandaloneSqlite::DATABASES_PATTERN],
-            'image' => 'required|string',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'customDockerRunOptions' => 'nullable|string',
             'isLogDrainEnabled' => 'nullable|boolean',
         ];

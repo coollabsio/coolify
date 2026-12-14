@@ -141,7 +141,7 @@ class Previews extends Component
         return is_int($headRepositoryId) && $headRepositoryId === $baseRepositoryId;
     }
 
-    public function save_preview($preview_id)
+    public function save_preview(int $preview_id)
     {
         try {
             $this->authorize('update', $this->application);
@@ -177,7 +177,6 @@ class Previews extends Component
                         'application_id' => $this->application->id,
                         'pull_request_id' => $pull_request_id,
                         'pull_request_html_url' => $pull_request_html_url,
-                        'docker_compose_domains' => $this->application->docker_compose_domains,
                     ]);
                     $this->auditPreviewEvent('ui.application.preview_created', $pull_request_id);
                     $found->recordSameRepository($this->isPullRequestFromRepository($pull_request_id));

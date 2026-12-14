@@ -3,6 +3,7 @@
 use App\Actions\User\DeleteUserTeams;
 use App\Livewire\Security\ApiTokens;
 use App\Livewire\Team\Member;
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Team;
@@ -191,20 +192,48 @@ test('member cannot create write token through livewire token form', function ()
     session(['currentTeam' => $this->team]);
 
     Livewire::test(ApiTokens::class)
-        ->set('description', 'member-write-token')
-        ->set('expiresInDays', 30)
-        ->set('permissions', ['write'])
+        ->set('form.description', 'member-write-token')
+        ->set('form.expiresInDays', 30)
+        ->set('form.permissions', ['write'])
         ->call('addNewToken');
 
     expect($this->user->tokens()->where('name', 'member-write-token')->exists())->toBeFalse();
 });
 
-test('password change revokes user personal access tokens', function () {
-    $token = $this->user->createToken('read-token', ['read'])->accessToken;
+test('password change keeps user personal access tokens', function () {
+    $token = $this->user->createToken('n8n', ['read'])->plainTextToken;
+    Project::create(['name' => 'Kept', 'team_id' => $this->team->id]);
 
     $this->user->forceFill(['password' => Hash::make('new-password')])->save();
 
-    expect(DB::table('personal_access_tokens')->where('id', $token->id)->exists())->toBeFalse();
+    $this->getJson('/api/v1/projects', bearerJson($token))
+        ->assertOk()
+        ->assertJsonPath('0.name', 'Kept');
+});
+
+test('role downgrade records an audit event for the revoked token', function () {
+    $owner = User::factory()->create();
+    $this->team->members()->attach($owner->id, ['role' => 'owner']);
+    $this->user->createToken('write-token', ['write']);
+
+    $this->actingAs($owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(Member::class, ['member' => $this->user])
+        ->call('makeReadonly');
+
+    $event = AuditEvent::query()->where('event', 'system.api_token.revoked')->sole();
+    expect([$event->team_id, $event->resource_name, $event->metadata['reason']])
+        ->toBe([$this->team->id, 'write-token', 'role_lowered']);
+});
+
+test('team deletion records an audit event for each revoked token', function () {
+    $this->user->createToken('read-token', ['read']);
+
+    $this->team->delete();
+
+    $event = AuditEvent::query()->where('event', 'system.api_token.revoked')->sole();
+    expect([$event->resource_name, $event->metadata['reason']])->toBe(['read-token', 'team_deleted']);
 });
 
 test('team deletion revokes team bound personal access tokens', function () {

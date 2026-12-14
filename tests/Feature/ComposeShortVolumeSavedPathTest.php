@@ -132,3 +132,61 @@ it('does not let a member switch the path of a storage', function () {
 
     expect($storage()->fs_path)->toBe($resource->workdir().'/data');
 });
+
+it('matches a saved bind storage by the value of its variable', function (string $kind) {
+    ['resource' => $resource, 'parse' => $parse] = savedPathResource($kind);
+    $resource->update(['docker_compose_raw' => <<<'YAML'
+services:
+  probe:
+    image: alpine:3.22
+    volumes:
+      - '${CONFIG:-./default.conf}:/config:ro'
+      - type: bind
+        source: ${LONG_CONFIG:-./long.conf}
+        target: /long
+        read_only: true
+YAML]);
+    $resource->environment_variables()->create(['key' => 'CONFIG', 'value' => '/host/first.conf']);
+    $resource->environment_variables()->create(['key' => 'LONG_CONFIG', 'value' => '/host/long.conf']);
+    $parse();
+
+    $owner = $kind === 'service' ? $resource->fresh()->applications()->firstOrFail() : $resource->fresh();
+    $storages = $owner->fileStorages()->get()->keyBy('mount_path');
+
+    expect($storages['/config']->fs_path)->toBe('/host/first.conf')
+        ->and($storages['/long']->fs_path)->toBe('/host/long.conf');
+    foreach ($storages as $storage) {
+        expect($storage->isReadOnlyVolume())->toBeTrue()
+            ->and($storage->isUsedInCompose($resource->fresh()))->toBeTrue();
+    }
+})->with(['application', 'service']);
+
+it('matches a saved bind storage by the preview value of its variable', function () {
+    ['resource' => $resource] = savedPathResource('application');
+    $resource->update(['docker_compose_raw' => <<<'YAML'
+services:
+  probe:
+    image: alpine:3.22
+    volumes:
+      - '${CONFIG:-./default.conf}:/config:ro'
+      - type: bind
+        source: ${LONG_CONFIG:-./long.conf}
+        target: /long
+        read_only: true
+YAML]);
+    foreach (['CONFIG' => '/host/preview.conf', 'LONG_CONFIG' => '/host/preview-long.conf'] as $key => $value) {
+        $resource->environment_variables()->create(['key' => $key, 'value' => $value, 'is_preview' => true]);
+    }
+
+    foreach (['/config' => '/host/preview.conf', '/long' => '/host/preview-long.conf'] as $mountPath => $fsPath) {
+        $storage = LocalFileVolume::query()->create([
+            'fs_path' => $fsPath,
+            'mount_path' => $mountPath,
+            'resource_id' => $resource->id,
+            'resource_type' => $resource->getMorphClass(),
+        ])->fresh();
+
+        expect($storage->isReadOnlyVolume())->toBeTrue()
+            ->and($storage->isUsedInCompose($resource->fresh()))->toBeTrue();
+    }
+});

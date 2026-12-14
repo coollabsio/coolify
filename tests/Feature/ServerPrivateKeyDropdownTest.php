@@ -103,6 +103,13 @@ describe('after the user switches the session team', function () {
         expect($this->server->fresh()->private_key_id)->toBe($this->currentPrivateKey->id);
     });
 
+    test('rejects a key UUID in place of the key ID', function () {
+        $this->component->call('setPrivateKey', $this->sameTeamKey->uuid)
+            ->assertDispatched('error', 'You are not allowed to use this private key.');
+
+        expect($this->server->fresh()->private_key_id)->toBe($this->currentPrivateKey->id);
+    });
+
     test('accepts a key of the server team', function () {
         $this->component->call('setPrivateKey', $this->sameTeamKey->id)
             ->assertDispatched('success');

@@ -1,0 +1,3 @@
+# Known failing tests. The test ratchet (scripts/test-ratchet) fails when a test fails that is
+# not in this list, and when a listed test passes. Remove a line when you fix its test.
+# Regenerate with: scripts/test-ratchet --update

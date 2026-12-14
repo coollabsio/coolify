@@ -41,9 +41,9 @@ class RepositoryDetector
     }
 
     /**
-     * Clones the repository without a checkout and lists the files with `git ls-tree`, so no file is
-     * written to the disk. Each command is one line because non-root servers send every line through
-     * parseCommandsByLineForSudo().
+     * Clones the repository without a checkout into a folder that only root can read, and lists the
+     * files with `git ls-tree`, so no working tree is written to the disk. Each command is one line
+     * because non-root servers send every line through parseCommandsByLineForSudo().
      *
      * @return Collection<int, string>
      */
@@ -76,12 +76,12 @@ AWK;
 
         return collect([
             // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another user of the server
-            // cannot plant the folder or a symbolic link at the path before the clone.
-            "mkdir /tmp/{$uuid}",
-            "cd /tmp/{$uuid}",
-            'sh -c '.escapeshellarg($this->application->serverCheckoutCommand($uuid, $checkoutDir)),
-            "cd {$checkoutDir}",
-            'sh -c '.escapeshellarg($scan),
+            // cannot plant the folder or a symbolic link at the path before the clone. Mode 700 keeps the clone
+            // private to root. The sudo parser runs mkdir as root, so each `cd` into the folder is inside a
+            // `sh -c` script that also runs as root.
+            "mkdir -m 700 /tmp/{$uuid}",
+            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; ".$this->application->serverCheckoutCommand($uuid, $checkoutDir)),
+            'sh -c '.escapeshellarg("cd {$checkoutDir} || exit 1; {$scan}"),
         ]);
     }
 

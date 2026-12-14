@@ -34,7 +34,7 @@
                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                         x-transition:leave-end="opacity-0"
                         class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-upgrade-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -46,7 +46,7 @@
 
                         <header class="flex-nowrap!">
                             <div class="min-w-0 flex-1">
-                                <h3 class="truncate"
+                                <h3 id="{{ $this->getId() }}-upgrade-title" class="truncate"
                                     x-text="upgradeComplete ? 'Upgrade complete' : (showProgress ? 'Upgrading…' : 'Upgrade available')">
                                 </h3>
                                 <p class="mt-0.5 text-[12px] leading-4"

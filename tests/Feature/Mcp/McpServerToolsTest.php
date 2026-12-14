@@ -105,6 +105,8 @@ beforeEach(function () {
     $this->otherKey = PrivateKey::factory()->create(['team_id' => $this->otherTeam->id]);
 
     $this->server = Server::factory()->create(['team_id' => $this->team->id, 'private_key_id' => $this->key->id]);
+    // Proxy restarts and new destinations need a validated server (6012232e97).
+    $this->server->settings->update(['is_reachable' => true, 'is_usable' => true]);
     $this->otherServer = Server::factory()->create(['team_id' => $this->otherTeam->id, 'private_key_id' => $this->otherKey->id, 'name' => 'Theirs']);
 
     session(['currentTeam' => $this->team]);

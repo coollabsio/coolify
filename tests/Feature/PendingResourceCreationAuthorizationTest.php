@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Project\Resource\Create;
+use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -65,8 +66,18 @@ test('pending creation rejects a destination transferred to another team', funct
     expect(StandaloneRedis::count())->toBe(0);
 });
 
+/**
+ * A member places resources only on a server that already runs a resource they can write (#12488),
+ * so the environment gets an application on the destination server.
+ */
 function pendingCreationMemberWithAccess(Team $team, array $access): User
 {
+    Application::factory()->create([
+        'environment_id' => test()->environment->id,
+        'destination_id' => test()->destination->id,
+        'destination_type' => test()->destination->getMorphClass(),
+    ]);
+
     $member = User::factory()->create();
     $member->teams()->attach($team, ['role' => 'member', 'access' => json_encode($access)]);
     test()->actingAs($member);
@@ -75,7 +86,7 @@ function pendingCreationMemberWithAccess(Team $team, array $access): User
     return $member;
 }
 
-test('pending creation allows a member with a write grant on the environment only', function () {
+test('pending creation allows a member with a write grant on the environment only, on a server of the environment', function () {
     pendingCreationMemberWithAccess($this->team, [
         ['scope' => 'environment', 'uuid' => $this->environment->uuid, 'levels' => ['write']],
     ]);
@@ -112,5 +123,33 @@ test('pending creation denies an environment write grant that was revoked after 
     $member->unsetRelation('teams');
 
     $component->call('createResource')->assertForbidden();
+    expect(StandaloneRedis::count())->toBe(0);
+});
+
+test('pending creation denies a server placement that was revoked after mount', function () {
+    $otherEnvironment = Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $this->team->id])->id]);
+    $placed = create_standalone_redis($otherEnvironment->id, $this->destination);
+    $environmentGrant = ['scope' => 'environment', 'uuid' => $this->environment->uuid, 'levels' => ['write']];
+    $member = User::factory()->create();
+    $member->teams()->attach($this->team, ['role' => 'member', 'access' => json_encode([
+        $environmentGrant,
+        ['scope' => 'resource', 'uuid' => $placed->uuid, 'levels' => ['write']],
+    ])]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+    $component = Livewire::withQueryParams(['type' => 'redis', 'destination' => $this->destination->uuid, 'database_image' => 'valkey/valkey:9-alpine'])->test(Create::class);
+
+    $member->teams()->updateExistingPivot($this->team->id, ['access' => json_encode([$environmentGrant])]);
+    $member->unsetRelation('teams');
+
+    $component->call('createResource')->assertForbidden();
+    expect(StandaloneRedis::where('environment_id', $this->environment->id)->count())->toBe(0);
+});
+
+test('pending creation rejects a database image with an invalid format', function () {
+    Livewire::withQueryParams(['type' => 'redis', 'destination' => $this->destination->uuid, 'database_image' => 'a b$(id)'])
+        ->test(Create::class)
+        ->assertStatus(422);
+
     expect(StandaloneRedis::count())->toBe(0);
 });

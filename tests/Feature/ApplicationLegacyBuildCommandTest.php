@@ -39,7 +39,7 @@ beforeEach(function () {
         'static_image' => 'nginx:alpine',
         'base_directory' => '/',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
         'install_command' => 'npm ci; npm run prepare',
         'build_command' => 'npm run build > build.log',
         'start_command' => 'node $ENTRY',

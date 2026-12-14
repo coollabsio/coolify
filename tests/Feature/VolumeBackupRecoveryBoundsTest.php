@@ -19,6 +19,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Channels\DiscordChannel;
 use App\Notifications\VolumeBackup\RecoveryFailed;
+use App\Rules\SafeWebhookUrl;
 use Aws\Command;
 use Aws\S3\Exception\S3Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,10 +40,13 @@ beforeEach(function () {
     Notification::fake();
     config(['broadcasting.default' => 'null']);
     InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    // Requests to a storage check its address, so the test hosts resolve to a public IP.
+    SafeWebhookUrl::resolveHostsUsing(fn (): array => ['93.184.216.34']);
 });
 
 afterEach(function () {
     Carbon::setTestNow();
+    SafeWebhookUrl::resolveHostsUsing(null);
 });
 
 /**

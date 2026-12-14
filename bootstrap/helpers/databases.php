@@ -1,5 +1,6 @@
 <?php
 
+use App\Helpers\SshMultiplexingHelper;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\EnvironmentVariable;
 use App\Models\S3Storage;
@@ -25,6 +26,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\File\Exception\FileNotFoundException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -234,6 +236,30 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
     $foldersToCheck->each(fn ($folder) => deleteEmptyBackupFolder($folder, $server));
 }
 
+/**
+ * Creates a local backup directory that only its owner can open. Backup files are written by a root shell with the
+ * default umask (0644), so the closed directory keeps them from other users of the server. On a server with a
+ * non-root SSH user, the directory gets the ownership step that the sudo parser adds only to unquoted paths, as
+ * every other directory that Coolify creates there. Backup downloads read the files with sudo.
+ *
+ * @return list<string>
+ */
+function backupDirectoryCommands(string $directory, Server $server): array
+{
+    $directory = escapeshellarg($directory);
+    $commands = [...closeDataDirectoryCommands($server), 'mkdir -p '.$directory];
+    if ($server->isNonRoot()) {
+        $commands[] = ownershipCommand($directory, $server);
+    }
+    $commands[] = 'chmod 700 '.$directory;
+
+    return $commands;
+}
+
+/**
+ * Streams a backup file from the server through the server's SSH connection: the same host key check, Cloudflare
+ * tunnel, and sudo rules as every other command on the server.
+ */
 function streamBackupFromServer(Server $server, string $filename, string $contentType): StreamedResponse
 {
     $privateKey = $server->privateKey;
@@ -241,35 +267,48 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
         throw new RuntimeException('Private key not found for this server.');
     }
 
-    $disk = Storage::build([
-        'driver' => 'sftp',
-        'host' => formatHostForUrl($server->ip),
-        'port' => (int) $server->port,
-        'username' => $server->user,
-        'privateKey' => $privateKey->getKeyLocation(),
-        'root' => '/',
-    ]);
-
-    if (! $disk->exists($filename)) {
+    $file = escapeshellarg($filename);
+    $size = instant_remote_process(["test -f {$file} && stat -c %s -- {$file}"], $server, throwError: false);
+    if (! is_string($size) || ! ctype_digit($size)) {
         throw new FileNotFoundException($filename);
     }
+    $readCommand = $server->isNonRoot() ? parseCommandsByLineForSudo(collect(["cat -- {$file}"]), $server)[0] : "cat -- {$file}";
+    // No timeout: a large backup can take longer than the command timeout to download.
+    $sshCommand = SshMultiplexingHelper::generateSshStdinCommand($server, $readCommand, commandTimeout: 0);
 
-    return new StreamedResponse(function () use ($disk, $filename) {
+    return new StreamedResponse(function () use ($sshCommand, $size, $filename) {
         if (ob_get_level()) {
             ob_end_clean();
         }
-        $stream = $disk->readStream($filename);
-        if ($stream === false || is_null($stream)) {
+        $stderr = tmpfile();
+        $process = proc_open($sshCommand, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => $stderr], $pipes);
+        if (! is_resource($process)) {
             abort(500, 'Failed to open stream for the requested file.');
         }
-        while (! feof($stream)) {
-            echo fread($stream, 2048);
+        $sentBytes = 0;
+        while (! feof($pipes[1])) {
+            $chunk = fread($pipes[1], 65536);
+            if ($chunk === false) {
+                break;
+            }
+            $sentBytes += strlen($chunk);
+            echo $chunk;
             flush();
         }
+        fclose($pipes[1]);
+        $exitCode = proc_close($process);
 
-        fclose($stream);
+        // The status line is sent already. A body shorter than the Content-Length makes the client mark the download
+        // as incomplete, so only report the failure: an error page here would become part of the file.
+        if ($exitCode !== 0 || $sentBytes !== (int) $size) {
+            rewind($stderr);
+            report(new RuntimeException("Backup download of {$filename} failed after {$sentBytes} of {$size} bytes (exit code {$exitCode}): ".trim((string) stream_get_contents($stderr))));
+        }
+        fclose($stderr);
     }, 200, [
         'Content-Type' => $contentType,
+        // A browser marks a download that ends early (lost connection, failed read) as incomplete.
+        'Content-Length' => $size,
         'Content-Disposition' => 'attachment; filename="'.basename($filename).'"',
     ]);
 }
@@ -289,20 +328,31 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
         return;
     }
 
-    $disk = Storage::build([
-        'driver' => 's3',
-        'key' => $s3->key,
-        'secret' => $s3->secret,
-        'region' => $s3->region,
-        'bucket' => $s3->bucket,
-        'endpoint' => $s3->endpoint,
-        'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
-        'aws_url' => $s3->awsUrl(),
-        'http' => ['verify' => ! $s3->skip_tls_verification],
-        'throw' => true,
-    ]);
-
     try {
+        $disk = Storage::build([
+            'driver' => 's3',
+            'key' => $s3->key,
+            'secret' => $s3->secret,
+            'credentials' => $s3->awsCredentials(),
+            'region' => $s3->region,
+            'bucket' => $s3->bucket,
+            'endpoint' => $s3->endpoint,
+            'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
+            'aws_url' => $s3->awsUrl(),
+            'http_handler' => $s3->httpHandler(),
+            // Without timeouts, an endpoint that accepts the connection and never answers blocks the caller forever.
+            'http' => array_merge($s3->httpClientOptions(), [
+                'connect_timeout' => S3Storage::CONNECTION_TIMEOUT_SECONDS,
+                'timeout' => S3Storage::REQUEST_TIMEOUT_SECONDS,
+                // Redirects are not followed, and the S3 client reads an unfollowed redirect as a deleted file.
+                'on_headers' => function (ResponseInterface $response): void {
+                    if ($response->getStatusCode() >= 300 && $response->getStatusCode() < 400) {
+                        throw new RuntimeException("The S3 endpoint answered the delete with a redirect (HTTP {$response->getStatusCode()}).");
+                    }
+                },
+            ]),
+            'throw' => true,
+        ]);
         $deleted = $disk->delete($filenames);
     } catch (Throwable $exception) {
         throw new RuntimeException('One or more S3 backup files could not be deleted.', previous: $exception);

@@ -310,7 +310,7 @@ class FileStorage extends Component
             return;
         }
 
-        $original = $this->fileStorage->getOriginal();
+        $original = $this->fileStorage->getRawOriginal();
         try {
             $this->validate();
             if ($this->fileStorage->is_directory) {

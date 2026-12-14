@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\StandaloneDocker;
+use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ServerTransfer\ServerTransferExporter;
@@ -357,6 +358,24 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
         'destination network with shell syntax' => [function (array &$bundle) {
             $bundle['destinations'][0]['network'] = 'coolify;id';
         }, 'destinations.0.network'],
+        'proxy settings hash with shell syntax' => [function (array &$bundle) {
+            $bundle['server']['proxy']['last_saved_settings'] = "';id>m;'";
+        }, 'server.proxy.last_saved_settings'],
+        'proxy redirect url with a line break' => [function (array &$bundle) {
+            $bundle['server']['proxy']['redirect_url'] = "https://example.com\n}\n:8080 {";
+        }, 'server.proxy.redirect_url'],
+        'service database name with nginx syntax' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['services'] = [['uuid' => 'svc-uuid', 'name' => 'svc', 'databases' => [['uuid' => 'svc-db-uuid', 'attributes' => ['name' => "db;}\nserver {"]]]]];
+        }, 'services.0.databases.0.name'],
+        'service application name with shell syntax' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['services'] = [['uuid' => 'svc-uuid', 'name' => 'svc', 'applications' => [['uuid' => 'svc-app-uuid', 'name' => 'app;id']]]];
+        }, 'services.0.applications.0.name'],
+        'certificate that is a file path' => [function (array &$bundle) {
+            $bundle['ssl_certificates'] = [['ssl_certificate' => 'file:///var/www/html/.env', 'ssl_private_key' => 'key', 'common_name' => 'Coolify CA', 'is_ca_certificate' => true]];
+        }, 'ssl_certificates.0.ssl_certificate'],
+        'certificate key that is a file path' => [function (array &$bundle) {
+            $bundle['ssl_certificates'] = [['ssl_certificate' => 'cert', 'ssl_private_key' => 'file:///var/www/html/.env', 'common_name' => 'Coolify CA', 'is_ca_certificate' => true]];
+        }, 'ssl_certificates.0.ssl_private_key'],
         'too many warnings' => [function (array &$bundle) {
             $bundle['warnings'] = array_fill(0, 1001, 'x');
         }, 'A bundle can have at most 1000 warnings'],
@@ -375,6 +394,32 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
             ->assertStatus(422);
 
         expect($response->json('errors.bundle.0'))->toBe("The application UUID {$appUuid} cannot be used on this instance. Adopt mode needs the same UUID to keep the running containers. If you deleted the application on this instance, delete it permanently first.");
+    });
+
+    test('an application cannot take the uuid of a database of another team', function () {
+        $export = transferExportForApiTest($this->server);
+        $this->application->forceDelete();
+        $this->server->forceDelete();
+        $otherTeam = Team::factory()->create();
+        $otherServer = Server::factory()->create(['team_id' => $otherTeam->id, 'private_key_id' => PrivateKey::factory()->create(['team_id' => $otherTeam->id])->id]);
+        $database = StandalonePostgresql::create([
+            'name' => 'other-db',
+            'postgres_user' => 'postgres',
+            'postgres_password' => 'password',
+            'postgres_db' => 'other',
+            'image' => 'postgres:15',
+            'environment_id' => Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $otherTeam->id])->id])->id,
+            'destination_id' => StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail()->id,
+            'destination_type' => StandaloneDocker::class,
+        ]);
+        $export['projects'][0]['environments'][0]['applications'][0]['uuid'] = $database->uuid;
+
+        $response = $this->withHeaders(transferHeaders($this->importToken))
+            ->postJson('/api/v1/servers/import', ['bundle' => $export])
+            ->assertStatus(422);
+
+        expect($response->json('errors.bundle.0'))->toStartWith("The application UUID {$database->uuid} cannot be used on this instance.")
+            ->and(Application::withTrashed()->where('uuid', $database->uuid)->exists())->toBeFalse();
     });
 });
 
@@ -572,6 +617,7 @@ describe('POST /api/v1/servers/{uuid}/migrate', function () {
 
     test('rejects a transfer while a deployment runs on the server', function () {
         Queue::fake();
+        Http::fake(['*/api/v1/servers/import/check*' => Http::response(['message' => 'ok', 'checks' => []])]);
         ApplicationDeploymentQueue::create([
             'application_id' => (string) $this->application->id,
             'deployment_uuid' => new_public_id(),

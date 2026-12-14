@@ -59,7 +59,7 @@ function sendManualWebhookPush(TestCase $test, string $provider, Application $ap
 
     if ($provider === 'bitbucket') {
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => $branch, 'target' => ['hash' => $commit]]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => $branch, 'target' => ['hash' => $commit]]]]],
             'repository' => ['full_name' => $repository],
         ]);
 
@@ -83,19 +83,22 @@ function sendManualWebhookPush(TestCase $test, string $provider, Application $ap
     ], $payload);
 }
 
-function manualWebhookFailureKey(string $provider, string $ip = '203.0.113.10', string $repository = 'test-org/test-repo', ?string $branch = 'main'): string
+function manualWebhookFailureKey(string $provider, Application $application, string $ip = '203.0.113.10'): string
 {
     $helper = new class
     {
         use MatchesManualWebhookApplications;
 
-        public function key(Request $request, string $provider, string $repository, ?string $branch): string
+        public function key(Request $request, string $provider, Application $application): ?string
         {
-            return $this->manualWebhookFailureRateLimitKey($request, $provider, $this->manualWebhookRepositoryFullName($repository), $branch);
+            return $this->manualWebhookFailureKey($request, $provider, $application, $application->{"manual_webhook_secret_{$provider}"});
         }
     };
 
-    return $helper->key(Request::create('/', 'POST', server: ['REMOTE_ADDR' => $ip]), $provider, $repository, $branch);
+    $key = $helper->key(Request::create('/', 'POST', server: ['REMOTE_ADDR' => $ip]), $provider, $application);
+    expect($key)->toBeString();
+
+    return $key;
 }
 
 function lockOutManualWebhookRepository(TestCase $test, string $provider, Application $application, string $repository = 'test-org/test-repo', string $branch = 'main'): void
@@ -123,10 +126,24 @@ function makeWebhookApplicationServerFunctional(Application $application): Appli
     return $application->refresh();
 }
 
+/**
+ * An application with short (human-chosen) manual webhook secrets, which the
+ * failure lockout protects. Generated secrets are long and never locked.
+ */
+function createApplicationWithShortWebhookSecrets(string $repo = 'test-org/test-repo', string $branch = 'main', array $overrides = []): Application
+{
+    return createApplicationWithWebhook($repo, $branch, $overrides + [
+        'manual_webhook_secret_github' => 'short-'.Str::random(10),
+        'manual_webhook_secret_gitlab' => 'short-'.Str::random(10),
+        'manual_webhook_secret_bitbucket' => 'short-'.Str::random(10),
+        'manual_webhook_secret_gitea' => 'short-'.Str::random(10),
+    ]);
+}
+
 describe('Manual Webhook Failed Authentication Rate Limiting', function () {
     test('a locked failure scope rejects invalid deliveries', function (string $provider) {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         lockOutManualWebhookRepository($this, $provider, $application);
 
@@ -137,8 +154,71 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
+    test('a locked application refuses the correct secret, so a 429 does not confirm a guess', function (string $provider) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
+
+        lockOutManualWebhookRepository($this, $provider, $application);
+
+        sendManualWebhookPush($this, $provider, $application)
+            ->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertJson(['status' => 'failed', 'message' => 'Too many failed webhook authentication attempts. Try again later.']);
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+
+        $this->travel(61)->seconds();
+
+        sendManualWebhookPush($this, $provider, $application)->assertOk()->assertSee('Deployment queued');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeTrue();
+    })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
+
+    test('another branch in the payload does not give a new bucket for the same application', function () {
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
+
+        lockOutManualWebhookRepository($this, 'gitlab', $application);
+
+        // A closed merge request matches the application for every target branch.
+        foreach (['main', 'other-branch', 'guess-branch-'.Str::random(8)] as $targetBranch) {
+            $this->call('POST', '/webhooks/source/gitlab/events/manual', [], [], [], [
+                'REMOTE_ADDR' => '203.0.113.10',
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_X-Gitlab-Token' => $application->manual_webhook_secret_gitlab,
+            ], json_encode([
+                'object_kind' => 'merge_request',
+                'project' => ['path_with_namespace' => 'test-org/test-repo'],
+                'object_attributes' => [
+                    'action' => 'close',
+                    'iid' => 7,
+                    'source_branch' => 'feature',
+                    'target_branch' => $targetBranch,
+                    'url' => 'https://gitlab.com/test-org/test-repo/-/merge_requests/7',
+                    'last_commit' => ['id' => 'abc1234'],
+                ],
+            ]))->assertStatus(429);
+        }
+    });
+
+    test('long secrets are never locked, so failed deliveries from the proxy address cannot block them', function (string $provider) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        // On self-hosted instances every delivery reaches PHP from the proxy container.
+        $proxyAddress = '10.0.1.5';
+
+        for ($i = 0; $i < 40; $i++) {
+            sendManualWebhookPush($this, $provider, $application, validSignature: false, ip: $proxyAddress)
+                ->assertOk()
+                ->assertSee('No matching application or invalid signature.');
+        }
+
+        $response = sendManualWebhookPush($this, $provider, $application, ip: $proxyAddress);
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('Deployment queued');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeTrue();
+    })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
+
     test('valid signed deliveries do not consume the failure limit', function (string $provider) {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 80; $i++) {
             $response = sendManualWebhookPush($this, $provider, $application);
@@ -147,44 +227,25 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
             expect($response->getContent())->not->toContain('No matching application or invalid signature.');
         }
 
-        expect(RateLimiter::attempts(manualWebhookFailureKey($provider)))->toBe(0);
-    })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
-
-    test('a signed delivery is processed while failed deliveries from the same proxy address lock the scope', function (string $provider) {
-        Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
-        // On self-hosted instances every delivery reaches PHP from the proxy container.
-        $proxyAddress = '10.0.1.5';
-
-        for ($i = 0; $i < 31; $i++) {
-            sendManualWebhookPush($this, $provider, $application, validSignature: false, ip: $proxyAddress, extraServer: ['HTTP_X_FORWARDED_FOR' => '198.51.100.66']);
-        }
-        sendManualWebhookPush($this, $provider, $application, validSignature: false, ip: $proxyAddress)->assertStatus(429);
-
-        $response = sendManualWebhookPush($this, $provider, $application, ip: $proxyAddress, extraServer: ['HTTP_X_FORWARDED_FOR' => '140.82.115.1']);
-
-        $response->assertOk();
-        expect($response->getContent())->toContain('Deployment queued');
-        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeTrue();
+        expect(RateLimiter::attempts(manualWebhookFailureKey($provider, $application)))->toBe(0);
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('a locked scope keeps rejecting invalid signatures without counting them again', function (string $provider) {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         lockOutManualWebhookRepository($this, $provider, $application);
-        $attempts = RateLimiter::attempts(manualWebhookFailureKey($provider));
+        $attempts = RateLimiter::attempts(manualWebhookFailureKey($provider, $application));
 
-        sendManualWebhookPush($this, $provider, $application)->assertOk();
         sendManualWebhookPush($this, $provider, $application, validSignature: false)
             ->assertStatus(429)
             ->assertHeader('Retry-After')
             ->assertJson(['status' => 'failed', 'message' => 'Too many failed webhook authentication attempts. Try again later.']);
 
-        expect(RateLimiter::attempts(manualWebhookFailureKey($provider)))->toBe($attempts);
+        expect(RateLimiter::attempts(manualWebhookFailureKey($provider, $application)))->toBe($attempts);
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('failed attempts are counted per connection address, not per forwarded address', function (string $provider) {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 30; $i++) {
             $response = sendManualWebhookPush($this, $provider, $application, validSignature: false, extraServer: ['HTTP_X_FORWARDED_FOR' => "198.51.100.{$i}"]);
@@ -194,12 +255,12 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         }
 
         sendManualWebhookPush($this, $provider, $application, validSignature: false, extraServer: ['HTTP_X_FORWARDED_FOR' => '198.51.100.200'])->assertStatus(429);
-        expect(RateLimiter::tooManyAttempts(manualWebhookFailureKey($provider), 30))->toBeTrue();
+        expect(RateLimiter::tooManyAttempts(manualWebhookFailureKey($provider, $application), 30))->toBeTrue();
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('failed attempts use the Cloudflare client address on cloud', function () {
         config()->set('constants.coolify.self_hosted', false);
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 30; $i++) {
             sendManualWebhookPush($this, 'github', $application, validSignature: false, extraServer: ['HTTP_CF_CONNECTING_IP' => '198.51.100.7'])->assertOk();
@@ -210,17 +271,9 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         sendManualWebhookPush($this, 'github', $application, validSignature: false, extraServer: ['HTTP_CF_CONNECTING_IP' => '198.51.100.8'])->assertOk();
     });
 
-    test('repeated invalid signatures are throttled after 30 failures', function (string $provider) {
-        $application = createApplicationWithWebhook();
-
-        lockOutManualWebhookRepository($this, $provider, $application);
-
-        expect(RateLimiter::tooManyAttempts(manualWebhookFailureKey($provider), 30))->toBeTrue();
-    })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
-
     test('a locked out repository rejects failed deliveries for that repository and branch', function (string $provider) {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         lockOutManualWebhookRepository($this, $provider, $application);
 
@@ -230,10 +283,10 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
-    test('a wrong secret for one repository does not block a signed delivery for another repository from the same IP', function (string $provider) {
+    test('a locked application does not block another application from the same IP', function (string $provider) {
         Queue::fake();
-        $misconfigured = createApplicationWithWebhook(repo: 'other-tenant/misconfigured-repo', overrides: ['name' => 'misconfigured-app']);
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $misconfigured = createApplicationWithShortWebhookSecrets(repo: 'other-tenant/misconfigured-repo', overrides: ['name' => 'misconfigured-app']);
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         lockOutManualWebhookRepository($this, $provider, $misconfigured, repository: 'other-tenant/misconfigured-repo');
 
@@ -246,29 +299,29 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         sendManualWebhookPush($this, $provider, $misconfigured, validSignature: false, repository: 'other-tenant/misconfigured-repo')->assertStatus(429);
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
-    test('deliveries for unknown repositories do not block signed deliveries for known repositories', function (string $provider) {
+    test('deliveries for unknown repositories are not counted and do not block known repositories', function (string $provider) {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         for ($i = 0; $i < 40; $i++) {
-            $response = sendManualWebhookPush($this, $provider, $application, validSignature: false, repository: 'deleted-org/deleted-repo');
-
-            expect($response->getStatusCode())->toBeIn([200, 429]);
+            sendManualWebhookPush($this, $provider, $application, validSignature: false, repository: 'deleted-org/deleted-repo')
+                ->assertOk()
+                ->assertSee('No matching application or invalid signature.');
         }
 
         $response = sendManualWebhookPush($this, $provider, $application);
 
         $response->assertOk();
         expect($response->getContent())->toContain('Deployment queued');
-        expect(RateLimiter::attempts(manualWebhookFailureKey($provider)))->toBe(0);
+        expect(RateLimiter::attempts(manualWebhookFailureKey($provider, $application)))->toBe(0);
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('pushes to untracked branches do not block the deployed branch', function (string $provider) {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         for ($i = 0; $i < 40; $i++) {
-            sendManualWebhookPush($this, $provider, $application, branch: 'feature/untracked');
+            sendManualWebhookPush($this, $provider, $application, validSignature: false, branch: 'feature/untracked');
         }
 
         $response = sendManualWebhookPush($this, $provider, $application);
@@ -277,23 +330,9 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         expect($response->getContent())->toContain('Deployment queued');
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
-    test('unknown repositories get the neutral invalid signature response and are still throttled', function () {
-        $application = createApplicationWithWebhook();
-
-        // Each delivery has a different payload. Identical redeliveries count once.
-        for ($i = 0; $i < 30; $i++) {
-            $response = sendManualWebhookPush($this, 'github', $application, repository: 'unknown-org/unknown-repo', commit: sprintf('abc%04d', $i));
-
-            $response->assertOk();
-            expect($response->getContent())->toContain('No matching application or invalid signature.');
-        }
-
-        sendManualWebhookPush($this, 'github', $application, repository: 'unknown-org/unknown-repo', commit: 'abc0030')->assertStatus(429);
-    });
-
     test('valid deliveries do not count when another matching application has a different secret', function () {
-        $application = createApplicationWithWebhook();
-        createApplicationWithWebhook(overrides: ['name' => 'second-webhook-test-app']);
+        $application = createApplicationWithShortWebhookSecrets();
+        $second = createApplicationWithShortWebhookSecrets(overrides: ['name' => 'second-webhook-test-app']);
 
         for ($i = 0; $i < 35; $i++) {
             $response = sendManualWebhookPush($this, 'github', $application);
@@ -302,13 +341,15 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
             expect($response->getContent())->not->toContain('No matching application or invalid signature.');
         }
 
-        expect(RateLimiter::attempts(manualWebhookFailureKey('github')))->toBe(0);
+        expect(RateLimiter::attempts(manualWebhookFailureKey('github', $application)))->toBe(0);
+        // A delivery that one application authorized does not count against the other.
+        expect(RateLimiter::attempts(manualWebhookFailureKey('github', $second)))->toBe(0);
     });
 
     test('one webhook per application deploys each application of a shared repository', function (string $provider) {
         Queue::fake();
-        $backend = makeWebhookApplicationServerFunctional(createApplicationWithWebhook(overrides: ['name' => 'backend']));
-        $frontend = makeWebhookApplicationServerFunctional(createApplicationWithWebhook(overrides: ['name' => 'frontend']));
+        $backend = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets(overrides: ['name' => 'backend']));
+        $frontend = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets(overrides: ['name' => 'frontend']));
 
         $response = sendManualWebhookPush($this, $provider, $backend);
 
@@ -324,7 +365,7 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
         expect($response->json())->toHaveCount(1)
             ->and($response->json('0.message'))->toBe('Deployment queued.');
         expect(ApplicationDeploymentQueue::query()->where('application_id', $frontend->id)->count())->toBe(1)
-            ->and(RateLimiter::attempts(manualWebhookFailureKey($provider)))->toBe(0);
+            ->and(RateLimiter::attempts(manualWebhookFailureKey($provider, $frontend)))->toBe(0);
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('one webhook deploys every application of a shared repository with the same secret', function (string $provider) {
@@ -345,7 +386,7 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('gitlab deliveries without a token are rejected and do not count as failed authentication', function () {
-        createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 40; $i++) {
             $response = $this->postJson('/webhooks/source/gitlab/events/manual', [
@@ -358,11 +399,11 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
             expect($response->getContent())->toContain('No matching application or invalid signature.');
         }
 
-        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab', '127.0.0.1')))->toBe(0);
+        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab', $application, '127.0.0.1')))->toBe(0);
     });
 
     test('ping deliveries do not count as failures', function () {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 40; $i++) {
             $this->call('POST', '/webhooks/source/github/events/manual', [], [], [], [
@@ -379,7 +420,7 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
     });
 
     test('failures on one provider do not block another provider', function () {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         lockOutManualWebhookRepository($this, 'github', $application);
 
@@ -392,7 +433,7 @@ describe('Manual Webhook Failed Authentication Rate Limiting', function () {
     });
 
     test('valid deliveries from a different client IP are not blocked', function () {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 30; $i++) {
             sendManualWebhookPush($this, 'github', $application, validSignature: false, ip: '198.51.100.7');
@@ -558,6 +599,38 @@ describe('GitHub App Webhook HMAC', function () {
         $response->assertOk();
         expect($response->getContent())->toContain('Invalid signature');
     });
+
+    test('answers an unknown app like a wrong signature', function () {
+        $team = Team::factory()->create();
+        GithubApp::create([
+            'uuid' => (string) str()->uuid(),
+            'name' => 'github-app-webhook-unknown-test',
+            'api_url' => 'https://api.github.com',
+            'html_url' => 'https://github.com',
+            'app_id' => 1234567890,
+            'webhook_secret' => 'app-secret',
+            'team_id' => $team->id,
+        ]);
+
+        $payload = json_encode([
+            'ref' => 'refs/heads/main',
+            'repository' => ['id' => 987654321],
+            'after' => 'abc1234',
+            'commits' => [],
+        ]);
+        $deliver = fn (string $appId) => $this->call('POST', '/webhooks/source/github/events', [], [], [], [
+            'HTTP_X-GitHub-Event' => 'push',
+            'HTTP_X-GitHub-Hook-Installation-Target-Id' => $appId,
+            'HTTP_X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $payload, 'wrong-secret'),
+            'CONTENT_TYPE' => 'application/json',
+        ], $payload);
+
+        $known = $deliver('1234567890');
+        $unknown = $deliver('1234567891');
+
+        expect($unknown->getStatusCode())->toBe($known->getStatusCode());
+        expect($unknown->getContent())->toBe($known->getContent())->toBe('Invalid signature.');
+    });
 });
 
 describe('GitLab Manual Webhook HMAC', function () {
@@ -627,7 +700,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         ]);
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -646,7 +719,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         $secret = $app->manual_webhook_secret_bitbucket;
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -664,7 +737,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         $app = createApplicationWithWebhook();
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -683,7 +756,7 @@ describe('Bitbucket Manual Webhook HMAC', function () {
         $secret = $app->manual_webhook_secret_bitbucket;
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 
@@ -802,7 +875,7 @@ describe('Manual Webhook HMAC in the local environment', function () {
 
 describe('Manual Webhook Repository Matching', function () {
     test('a signed delivery without a matching application gets the same neutral response as an invalid signature', function (string $provider) {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
         $neutral = json_encode([['status' => 'failed', 'message' => 'No matching application or invalid signature.']]);
 
         $unknownRepository = sendManualWebhookPush($this, $provider, $application, repository: 'unknown-org/unknown-repo');
@@ -812,7 +885,7 @@ describe('Manual Webhook Repository Matching', function () {
         $invalidSignature->assertOk();
         expect($unknownRepository->getContent())->toBe($neutral)
             ->and($invalidSignature->getContent())->toBe($neutral)
-            ->and(RateLimiter::attempts(manualWebhookFailureKey($provider, repository: 'unknown-org/unknown-repo')))->toBe(1);
+            ->and(RateLimiter::attempts(manualWebhookFailureKey($provider, $application)))->toBe(1);
     })->with(['github', 'gitlab', 'bitbucket', 'gitea']);
 
     test('github rejects empty repository without leaking applications', function () {
@@ -919,7 +992,7 @@ describe('Manual Webhook Repository Matching', function () {
             'bitbucket',
             '/webhooks/source/bitbucket/events/manual',
             [
-                'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+                'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
                 'repository' => ['full_name' => ''],
             ],
             ['HTTP_X-Event-Key' => 'repo:push', 'HTTP_X-Hub-Signature' => 'sha256=forgedhashvalue'],
@@ -970,7 +1043,7 @@ describe('Manual Webhook Repository Matching', function () {
             'bitbucket',
             '/webhooks/source/bitbucket/events/manual',
             [
-                'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+                'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
                 'repository' => ['full_name' => 'test-org/test'],
             ],
             ['HTTP_X-Event-Key' => 'repo:push', 'HTTP_X-Hub-Signature' => 'sha256=forgedhashvalue'],
@@ -1049,12 +1122,13 @@ describe('Webhook Secret Auto-Generation', function () {
 
 /**
  * Send a manual webhook with any payload. The signature or token is valid for
- * $application. The payload is the raw body when it is a string.
+ * $application. The payload is the raw body when it is a string. The query
+ * string is not part of what is signed.
  *
  * @param  array<string, mixed>|string  $payload
  * @param  array<string, string>  $server
  */
-function sendSignedManualWebhook(TestCase $test, string $provider, Application $application, array|string $payload, array $server = []): TestResponse
+function sendSignedManualWebhook(TestCase $test, string $provider, Application $application, array|string $payload, array $server = [], string $query = ''): TestResponse
 {
     $body = is_string($payload) ? $payload : json_encode($payload);
     $secret = $application->{"manual_webhook_secret_{$provider}"};
@@ -1066,7 +1140,7 @@ function sendSignedManualWebhook(TestCase $test, string $provider, Application $
         'gitea' => ['HTTP_X-Gitea-Event' => 'push', 'HTTP_X-Hub-Signature-256' => $signature],
     };
 
-    return $test->call('POST', "/webhooks/source/{$provider}/events/manual", [], [], [], $server + $headers + [
+    return $test->call('POST', "/webhooks/source/{$provider}/events/manual".($query === '' ? '' : "?{$query}"), [], [], [], $server + $headers + [
         'REMOTE_ADDR' => '203.0.113.10',
         'CONTENT_TYPE' => 'application/json',
     ], $body);
@@ -1177,24 +1251,29 @@ describe('Manual Webhook Malformed Payloads', function () {
         'github without repository' => ['github', ['ref' => 'refs/heads/main', 'commits' => []], 'Invalid repository'],
         'github without ref' => ['github', ['repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
         'github with an array ref' => ['github', ['ref' => ['main'], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'github with a tag named like a branch ref' => ['github', ['ref' => 'refs/tags/refs/heads/main', 'repository' => ['full_name' => 'test-org/test-repo'], 'after' => 'abc1234', 'commits' => []], 'No branch'],
         'github with a string commit list' => ['github', ['ref' => 'refs/heads/main', 'repository' => ['full_name' => 'test-org/test-repo'], 'commits' => 'none'], 'Deployment queued'],
         'github with malformed commits' => ['github', ['ref' => 'refs/heads/main', 'repository' => ['full_name' => 'test-org/test-repo'], 'head_commit' => null, 'commits' => ['text', ['message' => ['x'], 'added' => [['nested']], 'modified' => 'README.md']]], 'Deployment queued'],
         'gitea without repository' => ['gitea', ['ref' => 'refs/heads/main'], 'Invalid repository'],
         'gitea without ref' => ['gitea', ['repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
         'gitea with an array ref' => ['gitea', ['ref' => ['main'], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'gitea with a tag named like a branch ref' => ['gitea', ['ref' => 'refs/tags/refs/heads/main', 'repository' => ['full_name' => 'test-org/test-repo'], 'after' => 'abc1234', 'commits' => []], 'No branch'],
         'gitea with malformed commits' => ['gitea', ['ref' => 'refs/heads/main', 'repository' => ['full_name' => 'test-org/test-repo'], 'commits' => [['message' => ['x'], 'removed' => [1, null]]]], 'Deployment queued'],
         'gitlab without project' => ['gitlab', ['object_kind' => 'push', 'ref' => 'refs/heads/main'], 'Invalid repository'],
         'gitlab without ref' => ['gitlab', ['object_kind' => 'push', 'project' => ['path_with_namespace' => 'test-org/test-repo']], 'No branch'],
         'gitlab with an array ref' => ['gitlab', ['object_kind' => 'push', 'ref' => ['main'], 'project' => ['path_with_namespace' => 'test-org/test-repo']], 'No branch'],
+        'gitlab with a tag named like a branch ref' => ['gitlab', ['object_kind' => 'push', 'ref' => 'refs/tags/refs/heads/main', 'project' => ['path_with_namespace' => 'test-org/test-repo'], 'after' => 'abc1234', 'commits' => []], 'No branch'],
         'gitlab with a string commit list' => ['gitlab', ['object_kind' => 'push', 'ref' => 'refs/heads/main', 'project' => ['path_with_namespace' => 'test-org/test-repo'], 'commits' => 'none'], 'Deployment queued'],
         'gitlab with malformed commits' => ['gitlab', ['object_kind' => 'push', 'ref' => 'refs/heads/main', 'project' => ['path_with_namespace' => 'test-org/test-repo'], 'commits' => [['message' => ['x'], 'added' => ['a' => ['b']]]]], 'Deployment queued'],
         'gitlab merge request without attributes' => ['gitlab', ['object_kind' => 'merge_request', 'project' => ['path_with_namespace' => 'test-org/test-repo']], 'No branch'],
         'bitbucket without changes' => ['bitbucket', ['push' => [], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
         'bitbucket with null changes' => ['bitbucket', ['push' => ['changes' => null], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
         'bitbucket branch deletion' => ['bitbucket', ['push' => ['changes' => [['new' => null, 'old' => ['name' => 'main']]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
-        'bitbucket with an array branch' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => ['main']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
-        'bitbucket without repository' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => 'main']]]]], 'Invalid repository'],
-        'bitbucket with malformed commits' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']], 'commits' => [['message' => ['x']], 'text']]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'Deployment queued'],
+        'bitbucket with an array branch' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => ['main']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'bitbucket with a tag named like the branch' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'tag', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'bitbucket without a change type' => ['bitbucket', ['push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'No branch'],
+        'bitbucket without repository' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main']]]]], 'Invalid repository'],
+        'bitbucket with malformed commits' => ['bitbucket', ['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']], 'commits' => [['message' => ['x']], 'text']]]], 'repository' => ['full_name' => 'test-org/test-repo']], 'Deployment queued'],
     ]);
 
     test('gitea deliveries for unsupported events get a clean response', function () {
@@ -1294,7 +1373,7 @@ describe('App Webhook Push Payloads Without Commits', function () {
 describe('Manual Webhook Repeated Failed Deliveries', function () {
     test('gitlab deliveries that repeat the same wrong token count once', function () {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         for ($i = 0; $i < 40; $i++) {
             $response = sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'old-hook-token');
@@ -1303,7 +1382,7 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
             expect($response->getContent())->toContain('No matching application or invalid signature.');
         }
 
-        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab')))->toBe(1);
+        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab', $application)))->toBe(1);
 
         $response = sendManualWebhookPush($this, 'gitlab', $application);
 
@@ -1314,7 +1393,7 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
 
     test('gitlab deliveries with distinct wrong tokens lock the scope after 30', function () {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         for ($i = 0; $i < 30; $i++) {
             $response = sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: "guess-{$i}");
@@ -1329,25 +1408,28 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
 
         expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
 
+        // The correct token is refused too until the window ends.
+        sendManualWebhookPush($this, 'gitlab', $application)->assertStatus(429);
+        $this->travel(61)->seconds();
         sendManualWebhookPush($this, 'gitlab', $application)->assertOk()->assertSee('Deployment queued');
     });
 
     test('repeated tokens do not extend the guess limit', function () {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         // Repeats of counted tokens between new guesses do not reset or skip the count.
         for ($i = 0; $i < 29; $i++) {
             sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: "guess-{$i}")->assertOk();
             sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'guess-0')->assertOk();
         }
-        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab')))->toBe(29);
+        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab', $application)))->toBe(29);
 
         sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'guess-29')->assertOk();
         sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'guess-30')->assertStatus(429);
     });
 
     test('failure tracking stores no raw gitlab token and stays bounded', function () {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
         $rawToken = 'raw-token-that-must-never-be-stored';
 
         sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: $rawToken);
@@ -1359,7 +1441,7 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
         expect($stored)->not->toContain($rawToken);
         expect($stored)->not->toContain($application->manual_webhook_secret_gitlab);
 
-        $seen = Cache::get(manualWebhookFailureKey('gitlab').':seen');
+        $seen = Cache::get(manualWebhookFailureKey('gitlab', $application).':seen');
         expect($seen)->toBeArray();
         expect(count($seen))->toBeLessThanOrEqual(30);
         foreach ($seen as $marker) {
@@ -1368,21 +1450,21 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
     });
 
     test('a repeated wrong token counts again in a new failure window', function () {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'old-hook-token');
         sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'old-hook-token');
-        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab')))->toBe(1);
+        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab', $application)))->toBe(1);
 
         $this->travel(61)->seconds();
 
         sendManualWebhookPush($this, 'gitlab', $application, validSignature: false, wrongSecret: 'old-hook-token');
-        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab')))->toBe(1);
+        expect(RateLimiter::attempts(manualWebhookFailureKey('gitlab', $application)))->toBe(1);
     });
 
     test('identical redeliveries of a signed payload count once', function (string $provider) {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         for ($i = 0; $i < 40; $i++) {
             $response = sendManualWebhookPush($this, $provider, $application, validSignature: false, wrongSecret: 'old-hook-secret');
@@ -1391,7 +1473,7 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
             expect($response->getContent())->toContain('No matching application or invalid signature.');
         }
 
-        expect(RateLimiter::attempts(manualWebhookFailureKey($provider)))->toBe(1);
+        expect(RateLimiter::attempts(manualWebhookFailureKey($provider, $application)))->toBe(1);
 
         $response = sendManualWebhookPush($this, $provider, $application);
 
@@ -1401,7 +1483,7 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
 
     test('different wrong signatures for the same payload still lock after 30', function (string $provider) {
         Queue::fake();
-        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithShortWebhookSecrets());
 
         for ($i = 0; $i < 30; $i++) {
             sendManualWebhookPush($this, $provider, $application, validSignature: false, wrongSecret: "guess-{$i}")->assertOk();
@@ -1410,11 +1492,13 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
         sendManualWebhookPush($this, $provider, $application, validSignature: false, wrongSecret: 'guess-30')->assertStatus(429);
         expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
 
+        sendManualWebhookPush($this, $provider, $application)->assertStatus(429);
+        $this->travel(61)->seconds();
         sendManualWebhookPush($this, $provider, $application)->assertOk()->assertSee('Deployment queued');
     })->with(['github', 'bitbucket', 'gitea']);
 
     test('the same wrong signature for different payloads counts every payload', function (string $provider) {
-        $application = createApplicationWithWebhook();
+        $application = createApplicationWithShortWebhookSecrets();
 
         for ($i = 0; $i < 30; $i++) {
             sendManualWebhookPush($this, $provider, $application, validSignature: false, wrongSecret: 'old-hook-secret', commit: sprintf('abc%04d', $i))->assertOk();
@@ -1422,4 +1506,106 @@ describe('Manual Webhook Repeated Failed Deliveries', function () {
 
         sendManualWebhookPush($this, $provider, $application, validSignature: false, wrongSecret: 'old-hook-secret', commit: 'abc0030')->assertStatus(429);
     })->with(['github', 'bitbucket', 'gitea']);
+});
+
+/**
+ * A push of commit bad5678 to main, as query string parameters: the fields
+ * themselves for a JSON body, a form "payload" field and the Bitbucket fields.
+ */
+function unsignedWebhookPushQuery(array $repository = ['full_name' => 'test-org/test-repo']): string
+{
+    $push = ['ref' => 'refs/heads/main', 'after' => 'bad5678', 'repository' => $repository];
+
+    return http_build_query($push + [
+        'payload' => json_encode($push),
+        'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'bad5678']]]]],
+    ]);
+}
+
+describe('Signed Webhook Payload Source', function () {
+    // The signature covers the raw body only. A signed delivery that is not a
+    // push (here a ping body) must not become one through unsigned input.
+    test('a manual webhook takes no part of the payload from the query string', function (string $provider, string $contentType) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $payload = ['zen' => 'Keep it logically awesome.', 'hook_id' => 1, 'repository' => ['full_name' => 'test-org/test-repo']];
+
+        $response = sendSignedManualWebhook($this, $provider, $application, $payload, ['CONTENT_TYPE' => $contentType], unsignedWebhookPushQuery());
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('No branch');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['github', 'gitea', 'bitbucket'])
+        ->with(['application/json', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('a github app webhook takes no part of the payload from the query string', function (string $contentType) {
+        Queue::fake();
+        $team = Team::factory()->create();
+        $githubApp = GithubApp::create([
+            'uuid' => (string) str()->uuid(),
+            'name' => 'github-app-query-test',
+            'api_url' => 'https://api.github.com',
+            'html_url' => 'https://github.com',
+            'app_id' => 1234567892,
+            'webhook_secret' => 'app-secret',
+            'team_id' => $team->id,
+            'is_public' => false,
+        ]);
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook(overrides: [
+            'source_id' => $githubApp->id,
+            'source_type' => GithubApp::class,
+            'repository_project_id' => 987654321,
+        ]));
+        $payload = json_encode(['zen' => 'Keep it logically awesome.', 'hook_id' => 1, 'repository' => ['id' => 987654321]]);
+
+        $response = $this->call('POST', '/webhooks/source/github/events?'.unsignedWebhookPushQuery(['id' => 987654321]), [], [], [], [
+            'HTTP_X-GitHub-Event' => 'push',
+            'HTTP_X-GitHub-Hook-Installation-Target-Id' => '1234567892',
+            'HTTP_X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $payload, 'app-secret'),
+            'CONTENT_TYPE' => $contentType,
+        ], $payload);
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('No id or branch found');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['application/json', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('a signed JSON payload is read as JSON whatever the Content-Type header says', function (string $provider, string $contentType) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        // Read as a form, this commit message would be a "payload" field of its own.
+        $message = 'Update&payload='.urlencode(json_encode(manualWebhookPushPayloadWithoutCommits($provider, after: 'bad5678'))).'&';
+        $payload = manualWebhookPushPayloadWithoutCommits($provider) + ['commits' => [['message' => $message]]];
+
+        $response = sendSignedManualWebhook($this, $provider, $application, $payload, ['CONTENT_TYPE' => $contentType]);
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('Deployment queued');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->pluck('commit')->all())->toBe(['abc1234']);
+    })->with(['github', 'gitea'])
+        ->with(['application/json; charset=utf-8', 'application/x-www-form-urlencoded', 'text/plain']);
+
+    test('a form encoded delivery is read from the signed body', function (string $provider, string $contentType) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $body = 'payload='.urlencode(json_encode(manualWebhookPushPayloadWithoutCommits($provider)));
+
+        $response = sendSignedManualWebhook($this, $provider, $application, $body, ['CONTENT_TYPE' => $contentType], unsignedWebhookPushQuery());
+
+        $response->assertOk();
+        expect($response->getContent())->toContain('Deployment queued');
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->pluck('commit')->all())->toBe(['abc1234']);
+    })->with(['github', 'gitea'])
+        ->with(['application/x-www-form-urlencoded', 'application/json']);
+
+    test('a push of a branch whose name only looks like the deployed branch is not deployed', function (string $provider) {
+        Queue::fake();
+        $application = makeWebhookApplicationServerFunctional(createApplicationWithWebhook());
+        $payload = manualWebhookPushPayloadWithoutCommits($provider);
+        $payload['ref'] = "refs/heads/main\u{200B}";
+
+        sendSignedManualWebhook($this, $provider, $application, $payload)->assertOk();
+
+        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+    })->with(['github', 'gitea', 'gitlab']);
 });

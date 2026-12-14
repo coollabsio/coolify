@@ -11,6 +11,10 @@ workflows:
     '.github/workflows/clean-manifests.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/e2e.yaml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/lock-threads.yaml':
         - 'dessant/lock-threads@v6.0.2'
     '.github/workflows/main.yaml':
@@ -36,10 +40,27 @@ workflows:
     '.github/workflows/request-docs-update.yaml': []
     '.github/workflows/stale.yaml':
         - 'actions/stale@v11.0.0'
+    '.github/workflows/test-suite.yaml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'shivammathur/setup-php@2.40.0'
+    '.github/workflows/tests-pgsql.yaml':
+        - 'actions/cache@v6.1.0'
+        - 'actions/checkout@v7.0.1'
+        - 'actions/download-artifact@v8.0.2'
+        - 'actions/upload-artifact@v7.0.2'
+        - 'shivammathur/setup-php@2.40.0'
     '.github/workflows/tmp-remove-arch-tags.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
 dependencies:
+    'actions/cache@v6.1.0':
+        ref: 'v6.1.0'
+        commit: 'sha1-55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
+        owner_id: 44036562
+        repo_id: 215566462
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -85,3 +106,8 @@ dependencies:
         commit: 'sha1-57858eead489d08b255fab2af45a506c2ca6eab2'
         owner_id: 227272980
         repo_id: 1153153658
+    'shivammathur/setup-php@2.40.0':
+        ref: '2.40.0'
+        commit: 'sha1-eb7c497e18156a6bbabfef1d3a82760b9eda3962'
+        owner_id: 1571086
+        repo_id: 206578964

@@ -155,7 +155,7 @@ it('pulls the new image before it removes the running log drain', function () {
 });
 
 it('keeps the running log drain when the custom config is not allowed', function () {
-    $this->server->settings->update([
+    $this->server->settings->refresh()->update([
         'is_logdrain_axiom_enabled' => false,
         'is_logdrain_custom_enabled' => true,
         'logdrain_custom_config' => "[OUTPUT]\n    Name exec\n",

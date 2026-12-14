@@ -263,7 +263,7 @@ it('treats an empty file as editable text', function () {
 });
 
 it('writes content near or above the shell argument limit via docker cp', function (int $size) {
-    Process::fake(['*' => Process::result(output: '')]);
+    Process::fake(['*' => Process::result(output: '/tmp/coolify-upload-Ab3dE6gH9k')]);
     $server = fsServer();
 
     (new ContainerFilesystemService($server, 'app-123'))->write('/app/big.txt', str_repeat('a', $size));
@@ -359,18 +359,72 @@ it('rejects an unsafe path in the chmod builder', function () {
     fsService()->buildChmodCommand('/app/$(reboot)', '644');
 })->throws(Exception::class);
 
-it('uploads by scp-ing to the server then docker cp into the container', function () {
-    Process::fake(['*' => Process::result(output: '')]);
+it('stages uploads in a private mktemp directory owned by the SSH user', function (string $user) {
     $server = fsServer();
+    $server->update(['user' => $user]);
+    $commands = [];
+    Process::fake(function ($process) use (&$commands) {
+        $commands[] = remoteProcessScript($process);
+
+        return count($commands) === 1
+            ? Process::result(output: "/tmp/coolify-upload-Ab3dE6gH9k\n")
+            : Process::result(output: '');
+    });
     $local = tempnam(sys_get_temp_dir(), 'up');
     file_put_contents($local, 'data');
 
-    (new ContainerFilesystemService($server, 'app-123'))->upload($local, '/app/plugins/x.jar');
+    try {
+        (new ContainerFilesystemService($server, 'app-123'))->upload($local, '/app/plugins/x.jar');
+    } finally {
+        @unlink($local);
+    }
 
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'docker cp')
-        && str_contains(remoteProcessScript($process), 'app-123'));
-    @unlink($local);
+    $sudo = $user === 'root' ? '' : 'sudo ';
+    expect($commands)->toHaveCount(4)
+        ->and($commands[0])->toContain('mktemp -d /tmp/coolify-upload-XXXXXXXXXX')->not->toContain('sudo')
+        ->and($commands[1])->toContain('scp ')->toContain("'/tmp/coolify-upload-Ab3dE6gH9k/upload'")
+        ->and($commands[2])->toContain("{$sudo}timeout -k 5s 300s docker cp '/tmp/coolify-upload-Ab3dE6gH9k/upload' 'app-123':'/app/plugins/x.jar'")
+        ->and($commands[3])->toContain("{$sudo}rm -rf '/tmp/coolify-upload-Ab3dE6gH9k'");
+})->with(['root', 'deploy']);
+
+it('removes the staging directory when docker cp fails', function () {
+    $commands = [];
+    Process::fake(function ($process) use (&$commands) {
+        $commands[] = remoteProcessScript($process);
+
+        return match (count($commands)) {
+            1 => Process::result(output: '/tmp/coolify-upload-Ab3dE6gH9k'),
+            3 => Process::result(errorOutput: 'No such container', exitCode: 1),
+            default => Process::result(output: ''),
+        };
+    });
+    $local = tempnam(sys_get_temp_dir(), 'up');
+
+    try {
+        expect(fn () => (new ContainerFilesystemService(fsServer(), 'app-123'))->upload($local, '/app/x.env'))
+            ->toThrow(RuntimeException::class);
+    } finally {
+        @unlink($local);
+    }
+
+    expect(end($commands))->toContain("rm -rf '/tmp/coolify-upload-Ab3dE6gH9k'");
 });
+
+it('refuses to upload when the server returns an unexpected staging directory', function (string $output) {
+    $commands = [];
+    Process::fake(function ($process) use (&$commands, $output) {
+        $commands[] = remoteProcessScript($process);
+
+        return Process::result(output: $output);
+    });
+
+    try {
+        (new ContainerFilesystemService(fsServer(), 'app-123'))->upload('/nonexistent', '/app/x.env');
+    } finally {
+        expect($commands)->toHaveCount(1);
+    }
+})->with(['', '/tmp', '/tmp/coolify-upload-../../etc', "/tmp/coolify-upload-Ab3dE6gH9k\n/root"])
+    ->throws(RuntimeException::class, 'Could not create a temporary upload directory');
 
 it('rejects failed or corrupt read responses', function (string $output) {
     Process::fake(['*' => Process::result(output: $output)]);
@@ -487,4 +541,106 @@ it('streams the remote command output to the writer in chunks', function () {
     expect($remoteCommand)->toEndWith("docker exec 'app-123' cat -- '/app/a.bin'\n");
     expect(strlen($received))->toBe(200000);
     expect($chunks)->toBeGreaterThan(1);
+});
+
+it('limits the time of each file browser action on the server and in Coolify', function (Closure $action) {
+    $calls = [];
+    Process::fake(function ($process) use (&$calls) {
+        $calls[] = ['script' => remoteProcessScript($process), 'timeout' => $process->timeout];
+
+        return Process::result(output: 'file 1');
+    });
+
+    $server = fsServer();
+    $server->update(['user' => 'root']);
+    $calls = [];
+
+    $action(new ContainerFilesystemService($server, 'app-123'));
+
+    expect($calls)->toHaveCount(1)
+        ->and($calls[0]['script'])->toContain("timeout -k 5s 30s docker exec 'app-123'")
+        ->and($calls[0]['timeout'])->toBe(45);
+})->with([
+    'save' => [fn (ContainerFilesystemService $files) => $files->write('/app/notes.txt', 'text')],
+    'new folder' => [fn (ContainerFilesystemService $files) => $files->makeDirectory('/app/new')],
+    'new file' => [fn (ContainerFilesystemService $files) => $files->createFile('/app/new.txt')],
+    'permissions' => [fn (ContainerFilesystemService $files) => $files->chmod('/app/notes.txt', '644')],
+    'rename' => [fn (ContainerFilesystemService $files) => $files->rename('/app/a', '/app/b')],
+    'delete' => [fn (ContainerFilesystemService $files) => $files->delete('/app/a')],
+    'download size' => [fn (ContainerFilesystemService $files) => $files->downloadInfo('/app/a')],
+]);
+
+it('accepts only a folder or a regular file for a download', function (string $kind, bool $accepted) {
+    $server = fsServer();
+    $directory = sys_get_temp_dir().'/fs-download-'.uniqid();
+    mkdir($directory);
+    file_put_contents("{$directory}/regular", 'data');
+    match ($kind) {
+        'named pipe' => posix_mkfifo("{$directory}/target", 0600),
+        'device' => symlink('/dev/zero', "{$directory}/target"),
+        'link to a regular file' => symlink("{$directory}/regular", "{$directory}/target"),
+    };
+    Process::fake(function ($process) {
+        $body = implode("\n", array_slice(explode("\n", remoteProcessScript($process)), 1, -1));
+        $local = new Symfony\Component\Process\Process(['bash', '-c', 'sudo() { "$@"; }; docker() { shift 2; "$@"; }; timeout() { shift 3; "$@"; }; export -f sudo docker timeout;'."\n".$body]);
+        $local->run();
+
+        return Process::result(output: $local->getOutput(), exitCode: $local->getExitCode());
+    });
+    try {
+        $download = fn () => (new ContainerFilesystemService($server, 'app-123'))->downloadInfo("{$directory}/target");
+        if ($accepted) {
+            expect($download())->toBe(['isDir' => false, 'size' => 4]);
+        } else {
+            expect($download)->toThrow(RuntimeException::class, 'File not found.');
+        }
+    } finally {
+        @unlink("{$directory}/target");
+        @unlink("{$directory}/regular");
+        @rmdir($directory);
+    }
+})->with([
+    'named pipe' => ['named pipe', false],
+    'device' => ['device', false],
+    'link to a regular file' => ['link to a regular file', true],
+]);
+
+it('ends a download when the container sends nothing', function () {
+    $svc = new class(fsServer(), 'app-123') extends ContainerFilesystemService
+    {
+        protected const DOWNLOAD_IDLE_TIMEOUT = 1;
+
+        protected function sshCommand(): string
+        {
+            return 'cat > /dev/null; printf abc; exec sleep 30';
+        }
+    };
+    $received = '';
+    $started = microtime(true);
+
+    $svc->streamDownload('/app/pipe', false, function (string $chunk) use (&$received) {
+        $received .= $chunk;
+    });
+
+    expect($received)->toBe('abc')
+        ->and(microtime(true) - $started)->toBeLessThan(10);
+});
+
+it('ends a download that grows past the download size limit', function () {
+    $svc = new class(fsServer(), 'app-123') extends ContainerFilesystemService
+    {
+        public const MAX_DOWNLOAD_SIZE = 100000;
+
+        protected function sshCommand(): string
+        {
+            return 'cat > /dev/null; head -c 5000000 /dev/zero';
+        }
+    };
+    $received = 0;
+
+    $svc->streamDownload('/app/zero', false, function (string $chunk) use (&$received) {
+        $received += strlen($chunk);
+    });
+
+    expect($received)->toBeLessThanOrEqual(100000);
 });

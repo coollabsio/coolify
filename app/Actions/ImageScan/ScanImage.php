@@ -114,8 +114,10 @@ class ScanImage
      * @param  bool  $queueCandidateCheck  Queue the check for newer versions; the deploy gate queues it itself.
      * @param  bool  $retryWhenBusy  The caller retries later when the lock is busy: a busy lock is not recorded as the last error.
      * @param  bool  $pullWhenMissing  Pull an image that is not on the server ("Scan now"). Images that Coolify builds are never pulled.
+     * @param  ?string  $imageId  The image ID (`sha256:{hex}`) that a container of the resource runs. The scan inspects this ID,
+     *                            not $imageRef, because the tag can point to another image by now. Never pulled.
      */
-    public function handle(Server $server, Model $resource, string $imageRef, ?ApplicationDeploymentQueue $deployment = null, int $lockWaitSeconds = 0, ?string $baseImageRef = null, bool $queueCandidateCheck = true, bool $retryWhenBusy = false, bool $pullWhenMissing = false): ImageScan
+    public function handle(Server $server, Model $resource, string $imageRef, ?ApplicationDeploymentQueue $deployment = null, int $lockWaitSeconds = 0, ?string $baseImageRef = null, bool $queueCandidateCheck = true, bool $retryWhenBusy = false, bool $pullWhenMissing = false, ?string $imageId = null): ImageScan
     {
         $this->runId = Str::lower(Str::random(24));
         $this->lockTtl = self::lockTtl($server);
@@ -137,6 +139,13 @@ class ScanImage
             return $this->failBeforeRow($server, $resource, $imageRef, null, ImageScanErrorCode::Unknown, $failure->errorContext($context));
         }
 
+        if ($imageId !== null && preg_match('/\Asha256:[a-f0-9]{64}\z/', $imageId) !== 1) {
+            $failure = new ScanFailed(ImageScanErrorCode::Unknown, detail: 'invalid image ID');
+            $failure->log($server, $imageRef);
+
+            return $this->failBeforeRow($server, $resource, $imageRef, null, ImageScanErrorCode::Unknown, $failure->errorContext($context));
+        }
+
         $lock = self::serverLock($server);
         if (! self::acquireServerLock($lock, $server, $lockWaitSeconds)) {
             return $retryWhenBusy
@@ -145,7 +154,7 @@ class ScanImage
         }
 
         try {
-            $scan = $this->scan($server, $resource, $imageRef, $deployment, $policy, $context, self::validBaseImageRef($baseImageRef));
+            $scan = $this->scan($server, $resource, $imageRef, $deployment, $policy, $context, self::validBaseImageRef($baseImageRef), $imageId);
         } finally {
             $lock->release();
         }
@@ -359,7 +368,7 @@ class ScanImage
     /**
      * @param  array{server: string}  $context
      */
-    private function scan(Server $server, Model $resource, string $imageRef, ?ApplicationDeploymentQueue $deployment, ResolvedImageScanPolicy $policy, array $context, ?string $baseImageRef = null): ImageScan
+    private function scan(Server $server, Model $resource, string $imageRef, ?ApplicationDeploymentQueue $deployment, ResolvedImageScanPolicy $policy, array $context, ?string $baseImageRef = null, ?string $imageId = null): ImageScan
     {
         $commands = new ScannerCommands($server, $this->runId);
         $isBaseline = ! $this->resourceScans($resource)->where('status', ImageScanStatus::Completed)->exists();
@@ -369,9 +378,9 @@ class ScanImage
             $this->progress($resource, 'database');
             $databaseBuiltAt = $this->databaseBuiltAt($commands);
             $this->progress($resource, 'inspect');
-            $image = $this->inspectOrPull($commands, $resource, $imageRef);
+            $image = $imageId === null ? $this->inspectOrPull($commands, $resource, $imageRef) : $this->inspectId($commands, $imageId);
             $this->progress($resource, 'sbom');
-            [$sbom, $grype] = $this->sbomAndReport($commands, [$resource], $imageRef, $image);
+            [$sbom, $grype] = $this->sbomAndReport($commands, [$resource], $imageId ?? $imageRef, $image);
 
             return $this->complete($server, $resource, $imageRef, $deployment, $policy, $sbom, $this->report($grype), $image, $databaseBuiltAt, $isBaseline, $baseImageRef);
         } catch (ScanFailed $e) {
@@ -409,13 +418,7 @@ class ScanImage
             $this->progressAll($resources, 'database');
             $databaseBuiltAt = $this->databaseBuiltAt($commands);
             $this->progressAll($resources, 'inspect');
-            // By ID, not by a tag that can point to another image by now.
-            $image = $this->inspect($commands, $imageId);
-            if ($image['id'] !== $imageId) {
-                $image = null;
-
-                throw new ScanFailed(ImageScanErrorCode::ImageMissing);
-            }
+            $image = $this->inspectId($commands, $imageId);
             $this->progressAll($resources, 'sbom');
             [$sbom, $grype] = $this->sbomAndReport($commands, $resources, $imageId, $image);
             $report = $this->report($grype);
@@ -549,6 +552,21 @@ class ScanImage
         $this->progress($resource, 'inspect');
 
         return $this->inspect($commands, $imageRef);
+    }
+
+    /**
+     * Inspects an image by its ID, not by a tag that can point to another image by now.
+     *
+     * @return array{id: string, hex: string, repo_digest: ?string, platform: string, size: int}
+     */
+    private function inspectId(ScannerCommands $commands, string $imageId): array
+    {
+        $image = $this->inspect($commands, $imageId);
+        if ($image['id'] !== $imageId) {
+            throw new ScanFailed(ImageScanErrorCode::ImageMissing);
+        }
+
+        return $image;
     }
 
     /**
