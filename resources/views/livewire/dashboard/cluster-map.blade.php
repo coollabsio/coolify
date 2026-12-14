@@ -62,7 +62,6 @@
                         x-bind:class="showTraffic
                             ? 'bg-coollabs/10 text-coollabs ring-coollabs/25 dark:bg-warning/15 dark:text-warning dark:ring-warning/25'
                             : 'text-neutral-600 ring-neutral-200 hover:bg-neutral-100 hover:text-black dark:text-fg-dim dark:ring-white/[0.08] dark:hover:bg-white/[0.06] dark:hover:text-fg'">
-                        <x-reicon name="network" class="size-3.5" />
                         Traffic
                     </button>
                     <span class="mx-1 h-5 w-px bg-neutral-200 dark:bg-white/[0.08]" aria-hidden="true"></span>
