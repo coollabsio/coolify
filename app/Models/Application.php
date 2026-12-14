@@ -3256,15 +3256,8 @@ class Application extends BaseModel
                 throw new DeploymentException(e("The Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}) is not safe to use, so Coolify did not load it. {$e->getMessage()}"));
             }
 
-            $this->docker_compose_raw = $composeFileContent;
-            $this->save();
-            $parsedServices = $this->parse();
-            if ($this->docker_compose_domains) {
-                $this->reconcileDockerComposeDomains($parsedServices);
-            }
-
             return [
-                'parsedServices' => $parsedServices,
+                'parsedServices' => $this->saveLoadedComposeFile($composeFileContent),
                 'initialDockerComposeLocation' => $this->docker_compose_location,
             ];
         } else {
@@ -3275,6 +3268,22 @@ class Application extends BaseModel
 
             throw new RuntimeException("Docker Compose file at $workdir$composeFile (branch: {$this->git_branch}) is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.");
         }
+    }
+
+    /**
+     * Saves a Compose file that was read from the repository and validated, parses it, and drops the domains
+     * of services that are no longer in it.
+     */
+    public function saveLoadedComposeFile(string $composeFileContent): mixed
+    {
+        $this->docker_compose_raw = $composeFileContent;
+        $this->save();
+        $parsedServices = $this->parse();
+        if ($this->docker_compose_domains) {
+            $this->reconcileDockerComposeDomains($parsedServices);
+        }
+
+        return $parsedServices;
     }
 
     private function reconcileDockerComposeDomains(mixed $parsedServices): void
