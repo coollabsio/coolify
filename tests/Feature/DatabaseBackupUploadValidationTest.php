@@ -282,8 +282,12 @@ test('remote postgresql scanner blocks compressed backups after the decompressio
     $source = writeCompressedScanPayload($format, "CREATE TABLE x();\nCOPY x TO PROGRAM 'id';\n");
     $normalized = $source.'.restore';
 
-    expect(Process::run(['sh', '-c', $builder->buildNormalizeScript($source, $normalized)])->successful())->toBeTrue()
-        ->and(scannerBlocks(postgresScanScript($normalized)))->toBeTrue();
+    expect(Process::run(['sh', '-c', $builder->buildNormalizeScript($source, $normalized)])->successful())->toBeTrue();
+
+    $scan = Process::run(['sh', '-c', postgresScanScript($normalized)]);
+
+    expect($scan->exitCode())->toBe(1)
+        ->and($scan->output())->toContain('the backup contains a COPY ... PROGRAM');
 })->with(['zip', 'zip-gz', 'bz2', 'xz']);
 
 test('file scanner defers custom format archives to pg_restore inspection', function () {
