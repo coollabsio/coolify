@@ -136,11 +136,15 @@
                                         {{-- The server of the volume. The state shows only when it is not ready. --}}
                                         <div class="volumes-col-pr flex min-w-0 items-center gap-1.5 text-xs">
                                             <span class="volumes-mobile-label volumes-field-label">Placement</span>
-                                            <span class="min-w-0 truncate" title="Server">{{ $volume['server'] ?? '-' }}</span>
+                                            @if ($volume['server'] !== null)
+                                                <span class="min-w-0 truncate" title="Server">{{ $volume['server'] }}</span>
+                                            @endif
                                             @if ($volume['detached'])
                                                 <x-status-badge status="Removed" type="warning" />
                                             @elseif ($volume['receiving'])
                                                 <x-status-badge status="Moving" type="warning" pulse />
+                                            @elseif ($volume['status'] === 'not created')
+                                                <x-status-badge status="Not created" title="Coolify creates this volume on a server at the next deployment." />
                                             @elseif ($volume['status'] !== 'ready')
                                                 <x-status-badge :status="str($volume['status'])->ucfirst()" :type="$statusTypes[$volume['status']] ?? 'neutral'" />
                                             @endif
