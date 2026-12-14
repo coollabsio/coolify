@@ -31,7 +31,7 @@ class NodeCluster extends BaseModel
         'memory_pressure_threshold' => 90,
         'disk_pressure_threshold' => 90,
         'resource_stale_after_minutes' => 5,
-        'failover_delay_seconds' => 120,
+        'failover_delay_seconds' => 30,
         'is_failover_paused' => false,
     ];
 

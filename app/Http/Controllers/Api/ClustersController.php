@@ -357,7 +357,7 @@ class ClustersController extends Controller
             new OA\Property(property: 'memory_pressure_threshold', type: 'integer', description: 'Percent, 1 to 100.'),
             new OA\Property(property: 'disk_pressure_threshold', type: 'integer', description: 'Percent, 1 to 100.'),
             new OA\Property(property: 'resource_stale_after_minutes', type: 'integer', description: '1 to 60.'),
-            new OA\Property(property: 'failover_delay_seconds', type: 'integer', description: 'Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 60 to 86400.'),
+            new OA\Property(property: 'failover_delay_seconds', type: 'integer', description: 'Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 0 to 86400.'),
             new OA\Property(property: 'is_failover_paused', type: 'boolean', description: 'Pause automatic failover, for example for planned work.'),
             new OA\Property(property: 'image_storage', type: 'string', enum: ['local', 'external'], description: '`local`: builds stay on the servers, and each server copies an image from a server that has it. `external`: a registry of the team.'),
             new OA\Property(property: 'image_repository', type: 'string', nullable: true, description: 'For `external`: a repository without a tag, for example ghcr.io/acme/coolify-builds.'),

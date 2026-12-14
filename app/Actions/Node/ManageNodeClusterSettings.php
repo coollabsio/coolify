@@ -96,7 +96,7 @@ class ManageNodeClusterSettings
     {
         Gate::forUser($user)->authorize('update', $cluster);
         $validated = Validator::make($input, [
-            'failover_delay_seconds' => ['required', 'integer', 'between:60,86400'],
+            'failover_delay_seconds' => ['required', 'integer', 'between:0,86400'],
             'is_failover_paused' => ['required', 'boolean'],
         ])->validate();
         $cluster->update($validated);

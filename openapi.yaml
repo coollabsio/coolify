@@ -10559,7 +10559,7 @@ paths:
                   description: '1 to 60.'
                   type: integer
                 failover_delay_seconds:
-                  description: 'Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 60 to 86400.'
+                  description: 'Seconds after the unreachable notification before Coolify moves the applications of an offline server (decision 0039). 0 to 86400.'
                   type: integer
                 is_failover_paused:
                   description: 'Pause automatic failover, for example for planned work.'

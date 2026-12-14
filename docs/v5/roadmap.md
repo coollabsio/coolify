@@ -156,5 +156,5 @@ These items have no decision. Decide them after the first release.
 | P4 | Log export and retention | 0003 |
 | P5 | Volume replication, shared volumes, quotas, and resize | 0007 |
 | P6 | Combined mode (control plane and Node on one host), and a join without SSH | 0002 amendment |
-| P7 | ~~Automatic placement and automatic failover~~ Built: [0039](decisions/0039-node-automatic-failover.md). Applications and stack services without volume data move after the offline grace plus the cluster delay, unless another Node still sees the offline Node. Verified on dev with a Node power-off (2026-11-30). | 0014 |
+| P7 | ~~Automatic placement and automatic failover~~ Built: [0039](decisions/0039-node-automatic-failover.md). Applications and stack services without volume data move after the offline grace plus the cluster delay, unless another Node still sees the offline Node. Verified on dev with a Node power-off (2026-11-30), and on Hetzner (2026-12-14: about 8 minutes from the power cut to the moved application, fencing and DNS removal and re-add work). The waits are shorter since 2026-12-14 (grace 60 s, delay 30 s, witness recheck 60 s; about 3.5 minutes). | 0014 |
 | P8 | Remove Flux, and the single-container SQLite install | With the Go application: [0047](decisions/0047-remove-flux-with-the-go-application.md), [0048](decisions/0048-install-options.md) |

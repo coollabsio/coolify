@@ -48,9 +48,9 @@
             <x-unsaved-bar action="saveFailover" targets="failoverDelaySeconds,isFailoverPaused" />
         @endif
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <x-forms.input id="failoverDelaySeconds" type="number" min="60" max="86400"
+            <x-forms.input id="failoverDelaySeconds" type="number" min="0" max="86400"
                 label="Failover delay (seconds)" required canGate="update" :canResource="$cluster"
-                helper="Failover starts about {{ \Carbon\CarbonInterval::seconds($cluster->failoverAfterSeconds())->cascade()->forHumans() }} after a server stops reporting: {{ \App\Actions\Node\NotifyNodeReachability::OFFLINE_AFTER_SECONDS }} seconds until it counts as offline, plus this delay. 60 to 86400." />
+                helper="Failover starts about {{ \Carbon\CarbonInterval::seconds($cluster->failoverAfterSeconds())->cascade()->forHumans() }} after a server stops reporting: {{ \App\Actions\Node\NotifyNodeReachability::OFFLINE_AFTER_SECONDS }} seconds until it counts as offline, plus this delay. 0 to 86400." />
             <x-forms.listbox id="isFailoverPaused" label="Status" canGate="update" :canResource="$cluster"
                 helper="Pause it for planned work, such as a reboot of several servers. Sentinel upgrades need no pause."
                 :options="[

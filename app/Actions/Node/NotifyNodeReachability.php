@@ -12,14 +12,15 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * Notifies the owning team once per outage when a Node has had no Flux
  * heartbeat for longer than the grace period, and once when it recovers.
- * The grace period absorbs Sentinel restarts and upgrades, which reconnect
- * within about a minute.
+ * The grace period absorbs short Sentinel restarts and upgrades. A longer
+ * outage of a live Node does not start a failover: the witness check of
+ * FailOverNode sees its WireGuard handshakes.
  */
 class NotifyNodeReachability
 {
     use AsAction;
 
-    public const GRACE_PERIOD_SECONDS = 180;
+    public const GRACE_PERIOD_SECONDS = 60;
 
     /** About how long after its last heartbeat a Node counts as offline and the team gets the unreachable notification. */
     public const OFFLINE_AFTER_SECONDS = Node::FLUX_HEARTBEAT_WINDOW_SECONDS + self::GRACE_PERIOD_SECONDS;

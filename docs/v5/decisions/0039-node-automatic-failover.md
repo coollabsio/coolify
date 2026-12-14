@@ -81,8 +81,9 @@ workload with volume data never moves, whatever its setting:
 
 1. The Node is offline (`isOffline()`), and it has been offline for the
    cluster setting **Failover delay** (`node_clusters.failover_delay_seconds`,
-   default 120 s, minimum 60 s). Total time from the last heartbeat to a
-   failover: about 5 minutes by default.
+   default 30 s, minimum 0 s; was 120 s and 60 s before the amendment of
+   2026-12-14). Total time from the last heartbeat to a failover: about
+   3.5 minutes by default (was about 7 minutes).
 2. **Witness check**: no other online Node of the cluster saw a WireGuard
    handshake from the offline Node in the last 180 s. Coolify asks each
    online Node for its peer handshakes with the existing read-only
@@ -101,7 +102,7 @@ The scheduler checks offline Nodes each minute (`NotifyNodeHealthJob`, after
 `NotifyNodeReachability`). A Node gets one failover run for each outage:
 `nodes.failover_state` goes from null to `running` with an atomic update, then
 to `done`. After a witness veto it is `witnessed`, and Coolify checks again
-each 5 minutes without a second notification. `NotifyNodeReachability` clears
+each minute without a second notification (was 5 minutes). `NotifyNodeReachability` clears
 the state when the Node reports again, except while a run is `running`.
 
 ### 3. What a failover does
@@ -158,8 +159,8 @@ back are a manual action (no ping-pong after short outages).
 The **Advanced** page of the cluster gets **Automatic failover**: the delay
 and a **Status** of On or Paused (`node_clusters.is_failover_paused`).
 Use it for planned work, such as a reboot of several Nodes. Sentinel upgrades
-(`UpgradeSentinel`) already reconnect within the 180 s grace period, so they
-need no pause.
+(`UpgradeSentinel`) need no pause: a live Node keeps its WireGuard handshakes,
+so the witness check stops a failover also after the 60 s grace period.
 
 ### 7. Automatic placement
 
@@ -203,3 +204,22 @@ rebalance running workloads. Rebalancing is out of scope.
 - Cluster peers use `PersistentKeepalive = 25`
   (`ReconcileNodeClusterNetwork`), so a live peer renews its handshake about
   each 2 minutes even without traffic. A 180 s witness window is safe.
+
+## Amendment of 2026-12-14: shorter waits
+
+A live test on Hetzner (power-off of one of 2 Nodes) showed about 8 minutes
+from the power cut to the moved application: about 1.5 minutes until Flux
+lost the connection, the 180 s grace period, the 120 s failover delay, and
+the minute of the scheduler. The grace period and the delay do not protect
+against split brain. The witness check does. So:
+
+| Wait | Before | Now |
+| --- | --- | --- |
+| Grace period (`NotifyNodeReachability::GRACE_PERIOD_SECONDS`) | 180 s | 60 s |
+| Failover delay (default, minimum) | 120 s, 60 s | 30 s, 0 s |
+| Witness recheck (`FailOverNode::WITNESS_RECHECK_SECONDS`) | 300 s | 60 s |
+
+The witness window stays 180 s. When the first check comes before it ends,
+the Node is `witnessed`, and the next check comes one minute later.
+Clusters that still had the old default of 120 s get 30 s. The unreachable
+notification also comes 2 minutes earlier.
