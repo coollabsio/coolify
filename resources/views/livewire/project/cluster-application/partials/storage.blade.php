@@ -102,16 +102,18 @@
                 <div x-show="storageTab === 'volumes'" @if ($initialTab !== 'volumes') style="display: none" @endif>
                     @if ($volumeCount > 0)
                         <div class="data-table w-full">
-                            <div class="data-table-header volumes-table-grid">
+                            {{-- The grid of v4 with its extra column, here for Placement. --}}
+                            <div class="data-table-header volumes-table-grid-with-pr">
                                 <span>Storage Name</span>
                                 <span>Destination Path</span>
+                                <span>Placement</span>
                                 <span class="volumes-col-backup text-center">Backup</span>
                                 <span class="volumes-col-actions text-right">Actions</span>
                             </div>
 
                             @foreach ($volumes as $volume)
                                 <div class="env-table-item" wire:key="cluster-application-volume-{{ $volume['uuid'] }}">
-                                    <div class="data-table-row volumes-table-grid text-[13px] text-neutral-700 dark:text-fg-dim">
+                                    <div class="data-table-row volumes-table-grid-with-pr text-[13px] text-neutral-700 dark:text-fg-dim">
                                         <div class="volumes-cell-name min-w-0">
                                             <span class="volumes-mobile-label volumes-field-label">Storage Name</span>
                                             <x-forms.input aria-label="Storage Name" :value="$volume['name']" readonly />
@@ -125,26 +127,22 @@
 
                                         <div class="volumes-cell-dest min-w-0">
                                             <span class="volumes-mobile-label volumes-field-label">Destination Path</span>
-                                            {{-- The status and the server follow the inputs. --}}
-                                            <div class="flex min-w-0 items-center gap-2">
-                                                <div class="min-w-0 flex-1">
-                                                    <x-forms.input aria-label="Destination Path" :value="$volume['mountPath']" readonly />
-                                                </div>
-                                                <div class="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500 dark:text-fg-dim">
-                                                    @if ($volume['detached'])
-                                                        <x-status-badge status="Removed" type="warning" />
-                                                    @elseif ($volume['receiving'])
-                                                        <x-status-badge status="Moving" type="warning" pulse />
-                                                    @else
-                                                        <x-status-badge :status="str($volume['status'])->ucfirst()" :type="$statusTypes[$volume['status']] ?? 'neutral'" />
-                                                    @endif
-                                                    @if ($volume['server'])
-                                                        <span class="min-w-0 truncate" title="Server">{{ $volume['server'] }}</span>
-                                                    @endif
-                                                </div>
-                                            </div>
+                                            <x-forms.input aria-label="Destination Path" :value="$volume['mountPath']" readonly />
                                             @if ($volume['readOnly'])
                                                 <span class="mt-1 block text-xs text-neutral-500 dark:text-fg-dim">Read-only</span>
+                                            @endif
+                                        </div>
+
+                                        {{-- The server of the volume. The state shows only when it is not ready. --}}
+                                        <div class="volumes-col-pr flex min-w-0 items-center gap-1.5 text-xs">
+                                            <span class="volumes-mobile-label volumes-field-label">Placement</span>
+                                            <span class="min-w-0 truncate" title="Server">{{ $volume['server'] ?? '-' }}</span>
+                                            @if ($volume['detached'])
+                                                <x-status-badge status="Removed" type="warning" />
+                                            @elseif ($volume['receiving'])
+                                                <x-status-badge status="Moving" type="warning" pulse />
+                                            @elseif ($volume['status'] !== 'ready')
+                                                <x-status-badge :status="str($volume['status'])->ucfirst()" :type="$statusTypes[$volume['status']] ?? 'neutral'" />
                                             @endif
                                         </div>
 
