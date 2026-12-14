@@ -95,7 +95,7 @@ function deployedComposeBuilds(int $pullRequestId = 0, array $settings = []): ar
 
         return match (true) {
             str_contains($script, 'ls-remote') => Process::result(str_repeat('a', 40)."\trefs/heads/main\n"),
-            str_contains($script, 'cat-file blob') => Process::result(SCOPED_COMPOSE_FILE),
+            str_contains($script, 'cat-file blob'), str_contains($script, '__COOLIFY_COMPOSE_SYMLINK__') => Process::result(SCOPED_COMPOSE_FILE),
             str_contains($script, 'rev-parse HEAD') => Process::result(str_repeat('a', 40)."\n"),
             default => Process::result(''),
         };

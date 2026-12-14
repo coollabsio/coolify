@@ -5,6 +5,7 @@ calls:
     script: |-
       echo 'Starting database.'
       echo 'Creating directories.'
+      mkdir -p /data/coolify && chmod 700 /data/coolify || true
       mkdir -p /data/coolify/databases/goldenmongodb00000000001
       echo 'Directories created successfully.'
       rm -rf /data/coolify/databases/goldenmongodb00000000001/ssl
