@@ -3718,13 +3718,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         // A command can hold credentials, so only users who can change the application see it.
                         $this->application_deployment_queue->addLogEntry("{$healthcheckLabel} (inside the container): {$this->full_healthcheck_url}", sensitive: $this->application->health_check_type === 'cmd');
                     }
-                    $this->application_deployment_queue->addLogEntry("Waiting for the start period ({$this->application->health_check_start_period} seconds) before starting healthcheck.");
-                    $sleeptime = 0;
-                    while ($sleeptime < $this->application->health_check_start_period) {
-                        Sleep::for(1)->seconds();
-                        $sleeptime++;
-                    }
-                    while ($counter <= $this->application->health_check_retries) {
+                    // Docker does not count failed probes in the start period, and a healthy probe ends the start period early.
+                    // So poll from the start, and stop when Docker reports healthy or unhealthy, or when Docker had time for all retries.
+                    // A probe that starts before the end of the start period does not count, so allow one more probe than the retries.
+                    $startPeriod = max(0, (int) $this->application->health_check_start_period);
+                    $interval = max(1, (int) $this->application->health_check_interval);
+                    $retries = max(1, (int) $this->application->health_check_retries);
+                    $maxWait = $startPeriod + ($retries + 1) * ($interval + max(0, (int) $this->application->health_check_timeout));
+                    $maxAttempts = intdiv($maxWait, $interval) + 1;
+                    $elapsed = 0;
+                    while ($counter <= $maxAttempts) {
                         $this->execute_remote_command(
                             [
                                 "docker inspect --format='{{json .State.Health.Status}}' {$escapedContainerName}",
@@ -3739,7 +3742,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                                 'append' => false,
                             ],
                         );
-                        $this->application_deployment_queue->addLogEntry("Attempt {$counter} of {$this->application->health_check_retries} | Healthcheck status: {$this->saved_outputs->get('health_check')}");
+                        $startPeriodNote = $elapsed < $startPeriod ? ' (start period, failures do not count)' : '';
+                        $this->application_deployment_queue->addLogEntry("Attempt {$counter} of {$maxAttempts}{$startPeriodNote} | Healthcheck status: {$this->saved_outputs->get('health_check')}");
                         $health_check_logs = data_get(collect(json_decode($this->saved_outputs->get('health_check_logs')))->last(), 'Output', '(no logs)');
                         if (empty($health_check_logs)) {
                             $health_check_logs = '(no logs)';
@@ -3761,12 +3765,12 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                             $this->query_logs();
                             break;
                         }
-                        $counter++;
-                        $sleeptime = 0;
-                        while ($sleeptime < $this->application->health_check_interval) {
-                            Sleep::for(1)->seconds();
-                            $sleeptime++;
+                        if ($counter === $maxAttempts) {
+                            break;
                         }
+                        $counter++;
+                        Sleep::for($interval)->seconds();
+                        $elapsed += $interval;
                     }
                     if ($this->trimmedSavedOutput('health_check')->replace('"', '')->value() === 'starting') {
                         $this->query_logs();
