@@ -353,7 +353,7 @@
           - coolify.version=<coolify-version>
           - coolify.applicationUuid=referenceapplication0001
           - coolify.type=application
-          - coolify.name=apiv2-referenceapplication0001
+          - coolify.name=apiv2-ba81b846-referenceapplication0001
           - coolify.resourceName=reference
           - coolify.projectName=reference-project
           - coolify.serviceName=reference
@@ -1317,7 +1317,7 @@
           - coolify.version=<coolify-version>
           - coolify.applicationUuid=referenceapplication0001
           - coolify.type=application
-          - coolify.name=apiv2-referenceapplication0001
+          - coolify.name=apiv2-ba81b846-referenceapplication0001
           - coolify.resourceName=reference
           - coolify.projectName=reference-project
           - coolify.serviceName=reference
@@ -2352,7 +2352,7 @@
           - coolify.version=<coolify-version>
           - coolify.applicationUuid=referenceapplication0001
           - coolify.type=application
-          - coolify.name=apiv2-referenceapplication0001-pr-7
+          - coolify.name=apiv2-ba81b846-referenceapplication0001-pr-7
           - coolify.resourceName=reference
           - coolify.projectName=reference-project
           - coolify.serviceName=reference
@@ -3342,7 +3342,7 @@
           - coolify.version=<coolify-version>
           - coolify.applicationUuid=referenceapplication0001
           - coolify.type=application
-          - coolify.name=apiv2-referenceapplication0001-pr-8
+          - coolify.name=apiv2-ba81b846-referenceapplication0001-pr-8
           - coolify.resourceName=reference
           - coolify.projectName=reference-project
           - coolify.serviceName=reference
