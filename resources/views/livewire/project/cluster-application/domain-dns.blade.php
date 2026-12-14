@@ -47,7 +47,7 @@
                     </thead>
                     <tbody class="divide-y divide-neutral-200 dark:divide-white/10">
                         @foreach ($rows as $row)
-                            <tr wire:key="cluster-application-dns-record-{{ $row['hostname'] }}" class="align-top text-[13px] text-black dark:text-fg">
+                            <tr wire:key="cluster-application-dns-record-{{ $row['hostname'] }}" x-data="{ shown: false }" class="align-top text-[13px] text-black dark:text-fg">
                                 <td class="px-4 py-3"><span class="block truncate" title="{{ $row['hostname'] }}">{{ $row['hostname'] }}</span></td>
                                 <td class="px-4 py-3" style="overflow-wrap: anywhere; white-space: normal">
                                     @forelse ($row['zones'] as $zone)
@@ -61,16 +61,26 @@
                                     @endforelse
                                 </td>
                                 <td class="px-4 py-3" style="overflow-wrap: anywhere; white-space: normal">
+                                    {{-- Addresses stay hidden until the user shows them, as on the Node page. --}}
+                                    @if ($row['records'] !== [] || ($row['status'] === 'Manual' && $addresses !== []))
+                                        <button type="button" class="icon-button float-right size-6!" x-on:click="shown = !shown"
+                                            x-bind:aria-label="shown ? 'Hide addresses' : 'Show addresses'"
+                                            x-bind:title="shown ? 'Hide' : 'Show'">
+                                            <x-reicon name="eye" x-show="!shown" class="size-3.5" />
+                                            <x-reicon name="eye-off2" x-show="shown" x-cloak class="size-3.5" />
+                                        </button>
+                                    @endif
                                     @forelse ($row['records'] as $record)
                                         <div class="flex flex-wrap items-center gap-x-2">
-                                            <span class="font-mono text-[12px]">{{ $record['type'] }} {{ $record['content'] }}</span>
+                                            <span class="font-mono text-[12px]">{{ $record['type'] }}
+                                                <span x-show="shown" x-cloak>{{ $record['content'] }}</span><span x-show="!shown" class="tracking-widest text-neutral-400 dark:text-fg-faint" aria-hidden="true">••••••••</span></span>
                                             <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{{ $record['owned'] ? 'Created by Coolify' : 'Existing record' }}</span>
                                         </div>
                                     @empty
                                         <span class="text-neutral-500 dark:text-fg-dim">None</span>
                                     @endforelse
                                     @if ($row['records'] !== [] && $row['missing'] !== [])
-                                        <div class="text-[12px] text-neutral-500 dark:text-fg-dim">Missing: {{ implode(', ', $row['missing']) }}</div>
+                                        <div class="text-[12px] text-neutral-500 dark:text-fg-dim">Missing: <span x-show="shown" x-cloak>{{ implode(', ', $row['missing']) }}</span><span x-show="!shown" class="tracking-widest" aria-hidden="true">••••••••</span></div>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3" style="overflow-wrap: anywhere; white-space: normal">
@@ -80,7 +90,11 @@
                                     @endif
                                     @if ($row['status'] === 'Manual')
                                         <div class="pt-1 text-[12px] whitespace-normal text-neutral-500 dark:text-fg-dim">
-                                            Create the records at your DNS provider{{ $addresses !== [] ? ': an A or AAAA record to '.implode(', ', $addresses).'.' : '.' }}
+                                            @if ($addresses !== [])
+                                                Create the records at your DNS provider: an A or AAAA record to <span x-show="shown" x-cloak>{{ implode(', ', $addresses) }}</span><span x-show="!shown" class="tracking-widest" aria-hidden="true">••••••••</span>.
+                                            @else
+                                                Create the records at your DNS provider.
+                                            @endif
                                         </div>
                                     @endif
                                 </td>
