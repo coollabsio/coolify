@@ -151,6 +151,9 @@ class Show extends Component
     {
         $this->authorize('update', $this->stack);
         $this->validate(['name' => ['required', 'string', 'min:1', 'max:255']]);
+        if (trim($this->name) === $this->stack->name) {
+            return;
+        }
         $this->stack->update(['name' => trim($this->name)]);
         $this->dispatch('success', 'Stack saved.');
     }

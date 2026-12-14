@@ -34,7 +34,7 @@
         </x-slot:actions>
 
         <div class="grid gap-4 lg:grid-cols-2">
-            <x-forms.input canGate="update" :canResource="$stack" id="name" required label="Stack name" />
+            <x-forms.input canGate="update" :canResource="$stack" id="name" required label="Stack name" wire:blur="saveName" />
         </div>
         @if ($stack->hasGitSource())
             <p class="text-xs text-neutral-500 dark:text-fg-dim">
@@ -56,11 +56,6 @@
                 @endif
             </p>
         @endif
-        @can('update', $stack)
-            <div class="flex justify-end">
-                <x-forms.button type="submit">Save</x-forms.button>
-            </div>
-        @endcan
         @if ($stack->hasGitSource())
             @include('livewire.project.shared.partials.cluster-git-options', ['resource' => $stack])
         @endif
