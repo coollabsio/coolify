@@ -15,7 +15,7 @@
             'logs' => 'Runtime Logs',
             'metrics' => 'Metrics',
             'git-source' => 'Git Source',
-            'servers' => 'Servers',
+            'servers' => 'Scaling',
             'previews' => 'Previews',
             'webhooks' => 'Webhooks',
             'backups' => 'Backups',

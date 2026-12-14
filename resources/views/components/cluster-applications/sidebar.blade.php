@@ -14,6 +14,7 @@
         ? [
             'Settings' => [
                 ['key' => 'general', 'label' => 'General', 'icon' => 'settings'],
+                ['key' => 'servers', 'label' => 'Scaling', 'icon' => 'servers'],
                 ['key' => 'ports', 'label' => 'Published Ports', 'icon' => 'network'],
                 ['key' => 'environment-variables', 'label' => 'Environment Variables', 'icon' => 'variables'],
                 ['key' => 'storage', 'label' => 'Persistent Storage', 'icon' => 'storages'],
@@ -27,9 +28,6 @@
                 ['key' => 'files', 'label' => 'Files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
                 ['key' => 'metrics', 'label' => 'Metrics', 'icon' => 'graph'],
                 ['label' => 'Security', 'icon' => 'shield-alert'],
-            ],
-            'Deploy' => [
-                ['key' => 'servers', 'label' => 'Servers', 'icon' => 'servers'],
             ],
             'Automation' => [
                 ['key' => 'scheduled-tasks', 'label' => 'Scheduled Tasks', 'icon' => 'calendar'],
@@ -50,6 +48,7 @@
         : [
             'Settings' => [
                 ['key' => 'general', 'label' => 'General', 'icon' => 'settings'],
+                ['key' => 'servers', 'label' => 'Scaling', 'icon' => 'servers'],
                 ['key' => 'domains', 'label' => 'Domains', 'icon' => 'globe'],
                 ['key' => 'ports', 'label' => 'Published Ports', 'icon' => 'network'],
                 ['key' => 'environment-variables', 'label' => 'Environment Variables', 'icon' => 'variables'],
@@ -69,7 +68,6 @@
             ],
             'Deploy' => [
                 ['key' => 'git-source', 'label' => 'Git Source', 'icon' => 'sources', 'visible' => $workload->buildsFromGit()],
-                ['key' => 'servers', 'label' => 'Servers', 'icon' => 'servers'],
                 ['key' => 'previews', 'label' => 'Previews', 'icon' => 'eye', 'visible' => $workload->canHavePreviews()],
             ],
             'Automation' => [
