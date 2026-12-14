@@ -2217,9 +2217,9 @@ function legacyReplaceLocalSource(Stringable $source, Stringable $replacedWith):
 
 /**
  * The saved file storage of a Compose bind. Sibling binds can mount different host paths to the same
- * container path, so the storage must match the host path too. A storage of a short-syntax source with
- * `${VAR:-default}` can keep the default path (keepSavedComposeBindSource()), and an older storage can
- * keep the path with a preview suffix. A long-form `type: bind` source needs no local-path prefix.
+ * container path, so the storage must match the host path too. A storage of a source with `${VAR:-default}`
+ * can keep the path that an older version saved from the value of VAR or the default (keepSavedComposeBindSource()),
+ * and an older storage can keep the path with a preview suffix. A long-form `type: bind` source needs no local-path prefix.
  */
 function findLocalFileVolumeConfig(
     Application|ServiceApplication|ServiceDatabase $resource,
@@ -2249,6 +2249,12 @@ function findLocalFileVolumeConfig(
             }
         } catch (Exception) {
         }
+    }
+    if ($source->contains('${')) {
+        // Older versions saved the path that the value of the variable, or else its default, gave (both volume forms).
+        $variables = composeVolumeSourceVariables($resource instanceof Application ? $resource : $service);
+        $sources[] = str(resolveComposeVolumeSourceVariables($source->value(), $variables));
+        $sources[] = str(resolveComposeVolumeSourceVariables($source->value()));
     }
 
     $storages = $resource->fileStorages()->where('mount_path', $target->value())->get();

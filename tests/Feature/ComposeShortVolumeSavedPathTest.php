@@ -226,3 +226,30 @@ YAML]);
             ->and($storage->isUsedInCompose($resource->fresh()))->toBeTrue();
     }
 });
+
+/**
+ * Before this change, the parser saved the path that the value of the variable (or else its default) gave, for both
+ * volume forms. The first deployment after the upgrade must reuse that storage and its path, not add a second
+ * storage for the same mount.
+ */
+it('keeps one storage for a bind path that an older version resolved from its variable', function (string $kind, string $syntax, ?string $value) {
+    ['resource' => $resource, 'parse' => $parse] = savedPathResource($kind);
+    $resource->update(['docker_compose_raw' => $syntax === 'short'
+        ? "services:\n  probe:\n    image: alpine:3.22\n    volumes:\n      - '\${DATA_DIR:-./data}:/data'\n"
+        : "services:\n  probe:\n    image: alpine:3.22\n    volumes:\n      - type: bind\n        source: \${DATA_DIR:-./data}\n        target: /data\n"]);
+    if ($value !== null) {
+        $resource->environment_variables()->create(['key' => 'DATA_DIR', 'value' => $value]);
+    }
+    $owner = $kind === 'service'
+        ? $resource->fresh()->applications()->create(['name' => 'probe'])
+        : $resource->fresh();
+    $mainDirectory = base_configuration_dir().'/'.($kind === 'service' ? 'services' : 'applications')."/{$resource->uuid}";
+    $savedPath = $value ?? "{$mainDirectory}/data";
+    $owner->fileStorages()->create(['fs_path' => $savedPath, 'mount_path' => '/data', 'is_directory' => true]);
+
+    $volume = $parse();
+
+    expect($owner->fileStorages()->where('mount_path', '/data')->pluck('fs_path')->all())->toBe([$savedPath])
+        ->and(is_array($volume) ? $volume['source'] : $volume)->toBe($syntax === 'short' ? "{$savedPath}:/data" : $savedPath)
+        ->and(test()->warnings)->toBe([]);
+})->with(['application', 'service'])->with(['short', 'long'])->with(['variable value' => '/srv/custom-data', 'default' => null]);
