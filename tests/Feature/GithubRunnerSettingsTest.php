@@ -554,6 +554,8 @@ describe('runner executions list', function () {
     it('filters runners by repository and status', function () {
         GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 3, 'status' => GithubRunnerStatus::Failed, 'repository_full_name' => 'acme/broken']);
         GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 4, 'status' => GithubRunnerStatus::TimedOut, 'repository_full_name' => 'acme/slow', 'workflow_name' => 'Nightly']);
+        GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 5, 'status' => GithubRunnerStatus::Completed, 'repository_full_name' => 'acme/my_repo']);
+        GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 6, 'status' => GithubRunnerStatus::Completed, 'repository_full_name' => 'acme/myXrepo']);
 
         Livewire::actingAs($this->owner)
             ->test(GithubRunnerExecutions::class, ['server' => $this->server])
@@ -563,6 +565,9 @@ describe('runner executions list', function () {
             ->set('search', 'nightly')
             ->assertSee('acme/slow')
             ->assertDontSee('acme/api')
+            ->set('search', 'acme/my_repo')
+            ->assertSee('acme/my_repo')
+            ->assertDontSee('acme/myXrepo')
             ->set('search', '')
             ->set('status', 'failed')
             ->assertSee('acme/broken')
