@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\DomainPortOverrides;
+use App\Support\DomainUrlParts;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRestartLimit;
 use App\Traits\ReleasesManagedDnsRecords;
@@ -218,8 +219,9 @@ class ApplicationPreview extends BaseModel
      */
     public function generate_preview_fqdn(bool $generateWithoutApplicationDomain = false, bool $keepExistingDomains = false)
     {
-        if ($keepExistingDomains && filled($this->fqdn)) {
-            $normalized = DomainPortOverrides::normalize($this->fqdn, $this->domain_port_overrides);
+        $existingFqdn = $keepExistingDomains ? $this->withoutApplicationDomains($this->fqdn) : null;
+        if (filled($existingFqdn)) {
+            $normalized = DomainPortOverrides::normalize($existingFqdn, $this->domain_port_overrides);
             $this->fqdn = $normalized['fqdn'];
             $this->domain_port_overrides = $normalized['overrides'];
             $this->save();
@@ -298,7 +300,7 @@ class ApplicationPreview extends BaseModel
         $previewPortOverrides = [];
         foreach ($serviceNames as $service_name) {
             $existingPreviewDomains = $keepExistingDomains
-                ? DomainPortOverrides::normalize(getComposeServiceDomainString($previewDomains, $service_name), $this->domain_port_overrides)
+                ? DomainPortOverrides::normalize($this->withoutApplicationDomains(getComposeServiceDomainString($previewDomains, $service_name)), $this->domain_port_overrides)
                 : ['fqdn' => null, 'overrides' => null];
             if (filled($existingPreviewDomains['fqdn'])) {
                 $docker_compose_domains = putComposeServiceDomain(
@@ -373,6 +375,47 @@ class ApplicationPreview extends BaseModel
         $this->domain_port_overrides = $previewPortOverrides ?: null;
 
         $this->save();
+    }
+
+    /**
+     * Remove the domains of the application from a comma-separated list of preview domains.
+     * A preview with a domain of its application gets a router with the same rule and takes its traffic.
+     */
+    private function withoutApplicationDomains(?string $fqdn): ?string
+    {
+        if (blank($fqdn)) {
+            return null;
+        }
+
+        $applicationDomains = collect(json_decode($this->application->docker_compose_domains ?: '[]', true) ?: [])
+            ->map(fn (mixed $entry): ?string => composeDomainEntryString($entry))
+            ->push($this->application->fqdn)
+            ->filter()
+            ->flatMap(fn (string $domains): array => explode(',', $domains))
+            ->map(fn (string $domain): string => self::routingKey($domain))
+            ->filter()
+            ->all();
+
+        $kept = collect(explode(',', $fqdn))
+            ->map(fn (string $domain): string => trim($domain))
+            ->filter()
+            ->reject(fn (string $domain): bool => in_array(self::routingKey($domain), $applicationDomains, true))
+            ->implode(',');
+
+        return $kept === '' ? null : $kept;
+    }
+
+    /**
+     * The host and path that the proxy routes on: scheme, port, case, and a trailing slash do not matter.
+     */
+    private static function routingKey(string $domain): string
+    {
+        $parts = DomainUrlParts::split(trim($domain));
+        if ($parts['host'] === '') {
+            return '';
+        }
+
+        return strtolower($parts['host']).rtrim($parts['path'], '/');
     }
 
     /**
