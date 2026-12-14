@@ -125,7 +125,7 @@ test('the ingress options validate and save the allowlist', function () {
         ->set('ipAllowlist', '203.0.113.5 10.0.0.0/8')
         ->call('saveIpAllowlist')
         ->assertNotDispatched('error')
-        ->assertSet('ipAllowlist', '203.0.113.5,10.0.0.0/8');
+        ->assertSet('ipAllowlist', "203.0.113.5\n10.0.0.0/8");
 
     expect($application->refresh()->ip_allowlist)->toBe('203.0.113.5,10.0.0.0/8');
 });

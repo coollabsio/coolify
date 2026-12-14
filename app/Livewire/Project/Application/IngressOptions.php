@@ -103,10 +103,18 @@ class IngressOptions extends Component
         $this->httpBasicAuthArgon2idMemoryCost = $this->application->http_basic_auth_argon2id_memory_cost;
         $this->httpBasicAuthArgon2idTimeCost = $this->application->http_basic_auth_argon2id_time_cost;
 
-        $this->ipAllowlist = $this->application->ip_allowlist;
+        $this->ipAllowlist = $this->allowlistLines();
         $this->isGzipEnabled = $this->application->isGzipEnabled();
         $this->isStripprefixEnabled = $this->application->isStripprefixEnabled();
         $this->syncCertificateResolverFromModel();
+    }
+
+    /**
+     * The model stores the entries separated by commas; the field shows one entry on each line.
+     */
+    private function allowlistLines(): ?string
+    {
+        return filled($this->application->ip_allowlist) ? str_replace(',', "\n", $this->application->ip_allowlist) : null;
     }
 
     private function syncCertificateResolverFromModel(): void
@@ -178,7 +186,7 @@ class IngressOptions extends Component
 
             $this->resetDefaultLabels();
             $this->application->refresh();
-            $this->ipAllowlist = $this->application->ip_allowlist;
+            $this->ipAllowlist = $this->allowlistLines();
 
             $this->dispatch('success', 'Settings saved.');
             $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);

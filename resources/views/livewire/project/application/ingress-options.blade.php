@@ -83,8 +83,9 @@
                     </div>
                     <form wire:submit="saveIpAllowlist" class="w-full border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
                         <x-unsaved-bar action="saveIpAllowlist" targets="ipAllowlist" />
-                        <x-forms.input id="ipAllowlist" label="IP allowlist" placeholder="203.0.113.5, 10.0.0.0/8, 2001:db8::/32"
-                            helper="Only these IP addresses or CIDR ranges (IPv4 or IPv6, separated by commas or spaces) can reach the application. Other clients get HTTP 403. Leave empty to allow everyone.<br><br>The proxy checks the IP that connects to it. If a CDN or another proxy (for example Cloudflare) is in front of Coolify, restrict access there instead."
+                        <x-forms.textarea id="ipAllowlist" label="IP allowlist" rows="3" monospace
+                            :placeholder="'203.0.113.0/24'.PHP_EOL.'2001:db8::/32'"
+                            helper="Only these IP addresses or CIDR ranges (IPv4 or IPv6, one on each line) can reach the application. Other clients get HTTP 403. Leave empty to allow everyone.<br><br>The proxy checks the IP that connects to it. If a CDN or another proxy (for example Cloudflare) is in front of Coolify, restrict access there instead."
                             canGate="update" :canResource="$application" />
                     </form>
                 @endunless
