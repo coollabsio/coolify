@@ -9,7 +9,7 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 const SCANNER_TEST_RUN_ID = 'run1234abcd';
-const SCANNER_TEST_INIT_IMAGE = 'alpine@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f';
+const SCANNER_TEST_INIT_IMAGE = 'regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5';
 const SCANNER_TEST_HEX = 'aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999';
 
 beforeEach(function () {
@@ -81,7 +81,7 @@ function scannerUnwrapped(array $commands): array
  */
 function scannerDockerRuns(array $commands): array
 {
-    return array_values(array_filter(scannerUnwrapped($commands), fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, SCANNER_TEST_INIT_IMAGE)));
+    return array_values(array_filter(scannerUnwrapped($commands), fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, 'db-volume')));
 }
 
 it('runs syft with one worker and without file metadata, so a large image fits in the memory limit', function () {
@@ -235,7 +235,7 @@ it('gives the work directory to the scanner user before a container uses it', fu
     $chown = "chown -R 65534:65534 '/data/coolify/image-scans/tmp-".SCANNER_TEST_RUN_ID."'";
 
     foreach (scannerCommandLists($this->commands) as $name => $commands) {
-        $run = collect($commands)->search(fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, SCANNER_TEST_INIT_IMAGE));
+        $run = collect($commands)->search(fn (string $line) => str_contains($line, 'docker run') && ! str_contains($line, 'db-volume'));
         if ($run === false) {
             continue;
         }
@@ -255,9 +255,50 @@ it('pins scanner images by digest', function () {
 
     expect($all)->toContain("'anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'")
         ->toContain("'anchore/grype@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea'")
-        ->toContain("'regclient/regctl@sha256:45b57933c2b67bb1e280b4baaa220ef1ab212c81268ab19589fa1e83719c7c82'")
+        ->toContain("'regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5'")
         ->not->toMatch('/(syft|grype|regctl):latest/');
 });
+
+it('pulls and runs the scanner images from ghcr.io when the Docker registry setting is ghcr.io', function () {
+    config()->set('constants.coolify.registry_url', 'ghcr.io');
+    // deleteScannerData removes the images of both registries on purpose.
+    $lists = collect(scannerCommandLists(new ScannerCommands($this->server, SCANNER_TEST_RUN_ID)))->except('deleteScannerData');
+    $all = implode("\n", scannerUnwrapped($lists->flatten()->all()));
+
+    expect($all)->toContain("docker pull 'ghcr.io/anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'")
+        ->toContain("'ghcr.io/anchore/grype@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea' 'db' 'update'")
+        ->toContain("'ghcr.io/regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5' 'regctl'")
+        ->toContain("--mount type=volume,src=coolify-grype-db,dst=/db 'ghcr.io/regclient/regctl@sha256:")
+        ->not->toMatch('~(?<!ghcr\\.io/)(anchore/syft|anchore/grype|regclient/regctl)@~');
+});
+
+it('uses an explicit registry instead of the Docker registry setting', function (string $setting, string $registry, string $expected) {
+    config()->set('constants.coolify.registry_url', $setting);
+
+    expect(ScannerCommands::image('syft', $registry))->toBe($expected.'anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a');
+})->with([
+    'ghcr.io over docker.io' => ['docker.io', 'ghcr.io', 'ghcr.io/'],
+    'docker.io over ghcr.io' => ['ghcr.io', 'docker.io', ''],
+]);
+
+it('keeps a scanner image on Docker Hub when its pin is not on ghcr.io', function () {
+    config()->set('constants.coolify.registry_url', 'ghcr.io');
+    config()->set('constants.image_scan.images.syft.ghcr', false);
+
+    expect(ScannerCommands::image('syft'))->toBe('anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a')
+        ->and(ScannerCommands::image('grype'))->toStartWith('ghcr.io/anchore/grype@');
+});
+
+it('removes the scanner images of both registries when the scanner data is deleted', function (string $setting) {
+    config()->set('constants.coolify.registry_url', $setting);
+    $remove = collect((new ScannerCommands($this->server, SCANNER_TEST_RUN_ID))->deleteScannerData())->first(fn (string $line) => str_starts_with($line, 'docker image rm'));
+
+    foreach (['syft', 'grype', 'regctl'] as $tool) {
+        $config = config("constants.image_scan.images.{$tool}");
+        expect($remove)->toContain("'{$config['repo']}@{$config['digest']}'")
+            ->toContain("'ghcr.io/{$config['repo']}@{$config['digest']}'");
+    }
+})->with(['docker.io', 'ghcr.io']);
 
 it('refuses to build commands with a scanner image digest that is not pinned', function (string $digest) {
     config()->set('constants.image_scan.images.grype.digest', $digest);

@@ -91,7 +91,7 @@ class BackupExecutions extends Component
 
     protected function authorizeBackupDownload(): void
     {
-        $this->authorize('update', $this->service);
+        $this->authorize('manageBackups', $this->service);
     }
 
     public function downloadExecution(string $executionUuid): void

@@ -29,6 +29,11 @@
       fqdn: 'http://gateway-referenceservice00000001.10.0.0.1.sslip.io/ws'
       exclude_from_status: false
       ports: ''
+    multi-endpoint:
+      fqdn: 'http://multiendpoint-referenceservice00000001.10.0.0.1.sslip.io,http://multisite-referenceservice00000001.10.0.0.1.sslip.io'
+      required_port: 3210
+      exclude_from_status: false
+      ports: ''
     my-app:
       fqdn: 'http://my_app-referenceservice00000001.10.0.0.1.sslip.io'
       required_port: 80
@@ -44,6 +49,24 @@
     slow-stop:
       exclude_from_status: false
       ports: ''
+    target-variables:
+      exclude_from_status: false
+      ports: ''
+      volumes:
+        - 'referenceservice00000001_target-environment:/srv/default'
+      files:
+        -
+          fs_path: /data/coolify/services/referenceservice00000001/target-config
+          mount_path: /etc/target
+          is_directory: true
+        -
+          fs_path: /data/coolify/services/referenceservice00000001/target-long
+          mount_path: /opt/long
+          is_directory: true
+        -
+          fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
+          mount_path: /srv/repo
+          is_directory: true
     web:
       fqdn: 'http://web-referenceservice00000001.10.0.0.1.sslip.io'
       required_port: 8080
@@ -64,7 +87,7 @@
           mount_path: /etc/nginx/conf.d
           is_directory: true
         -
-          fs_path: /srv/web/default/logs
+          fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
           mount_path: /var/log/web
           is_directory: true
     worker:
@@ -82,6 +105,7 @@
       exclude_from_status: false
       volumes:
         - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
+        - 'shared-external:/backups'
   environment_variables:
     ALTERNATIVE_FLAG: null
     ALTERNATIVE_IF_SET_FLAG: null
@@ -132,6 +156,10 @@
     SERVICE_FQDN_DB_5432: 'db-referenceservice00000001.10.0.0.1.sslip.io:5432'
     SERVICE_FQDN_GATEWAY: gateway-referenceservice00000001.10.0.0.1.sslip.io/ws
     SERVICE_FQDN_GHOST: ghost-referenceservice00000001.10.0.0.1.sslip.io
+    SERVICE_FQDN_MULTIENDPOINT: multiendpoint-referenceservice00000001.10.0.0.1.sslip.io
+    SERVICE_FQDN_MULTIENDPOINT_3210: 'multiendpoint-referenceservice00000001.10.0.0.1.sslip.io:3210'
+    SERVICE_FQDN_MULTISITE: multisite-referenceservice00000001.10.0.0.1.sslip.io
+    SERVICE_FQDN_MULTISITE_3211: 'multisite-referenceservice00000001.10.0.0.1.sslip.io:3211'
     SERVICE_FQDN_MY_APP: my_app-referenceservice00000001.10.0.0.1.sslip.io
     SERVICE_FQDN_MY_APP_80: 'my_app-referenceservice00000001.10.0.0.1.sslip.io:80'
     SERVICE_FQDN_WEB: web-referenceservice00000001.10.0.0.1.sslip.io
@@ -155,6 +183,10 @@
     SERVICE_URL_DB_5432: 'http://db-referenceservice00000001.10.0.0.1.sslip.io:5432'
     SERVICE_URL_GATEWAY: 'http://gateway-referenceservice00000001.10.0.0.1.sslip.io/ws'
     SERVICE_URL_GHOST: 'http://ghost-referenceservice00000001.10.0.0.1.sslip.io'
+    SERVICE_URL_MULTIENDPOINT: 'http://multiendpoint-referenceservice00000001.10.0.0.1.sslip.io'
+    SERVICE_URL_MULTIENDPOINT_3210: 'http://multiendpoint-referenceservice00000001.10.0.0.1.sslip.io:3210'
+    SERVICE_URL_MULTISITE: 'http://multisite-referenceservice00000001.10.0.0.1.sslip.io'
+    SERVICE_URL_MULTISITE_3211: 'http://multisite-referenceservice00000001.10.0.0.1.sslip.io:3211'
     SERVICE_URL_MY_APP: 'http://my_app-referenceservice00000001.10.0.0.1.sslip.io'
     SERVICE_URL_MY_APP_80: 'http://my_app-referenceservice00000001.10.0.0.1.sslip.io:80'
     SERVICE_URL_WEB: 'http://web-referenceservice00000001.10.0.0.1.sslip.io'
@@ -162,7 +194,9 @@
     SERVICE_URL_WWW: 'http://www-referenceservice00000001.10.0.0.1.sslip.io'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    SITE_ORIGIN: '${SERVICE_URL_MULTISITE}'
     SUPABASE_ANON_WITHOUT_JWT: '${SERVICE_SUPABASEANON_KEY}'
+    TARGET_FROM_ENVIRONMENT: null
     UNKNOWN_MAGIC: '${SERVICE_FOO_WEB}'
     USER: '${SERVICE_USER_WEB}'
     WITH_DEFAULT: null
@@ -221,6 +255,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -229,6 +264,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -259,7 +295,7 @@
           - 'referenceservice00000001_web-data:/usr/share/nginx/html'
           - '/data/coolify/services/referenceservice00000001/config:/etc/nginx/conf.d:ro'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/services/referenceservice00000001/web-init.sh
@@ -279,7 +315,7 @@
             condition: service_healthy
         env_file:
           - custom.env
-          - .env
+          - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
         stop_grace_period: 30s
@@ -312,6 +348,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -320,6 +357,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
           - '3000:3000'
           -
@@ -372,7 +410,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.api.env
       my-app:
         image: 'httpd:2.4-alpine'
         environment:
@@ -392,6 +430,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -400,6 +439,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -429,7 +469,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.my-app.env
       www:
         image: 'nginx:alpine'
         environment:
@@ -449,6 +489,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -457,6 +498,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -484,7 +526,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.www.env
       blog:
         image: 'ghost:5-alpine'
         environment:
@@ -504,6 +546,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -512,6 +555,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -546,7 +590,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.blog.env
       gateway:
         image: traefik/whoami
         environment:
@@ -566,6 +610,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -574,6 +619,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -601,7 +647,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.gateway.env
       gateway-ws:
         image: traefik/whoami
         environment:
@@ -621,6 +667,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -629,6 +676,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -657,7 +705,73 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.gateway-ws.env
+      multi-endpoint:
+        image: traefik/whoami
+        environment:
+          SERVICE_URL_MULTIENDPOINT_3210: 'http://multiendpoint-referenceservice00000001.10.0.0.1.sslip.io:3210'
+          SERVICE_URL_MULTISITE_3211: 'http://multisite-referenceservice00000001.10.0.0.1.sslip.io:3211'
+          SITE_ORIGIN: '${SERVICE_URL_MULTISITE}'
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: multi-endpoint-referenceservice00000001
+          COOLIFY_FQDN: 'multiendpoint-referenceservice00000001.10.0.0.1.sslip.io,multisite-referenceservice00000001.10.0.0.1.sslip.io'
+          COOLIFY_URL: 'http://multiendpoint-referenceservice00000001.10.0.0.1.sslip.io,http://multisite-referenceservice00000001.10.0.0.1.sslip.io'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        container_name: multi-endpoint-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=multi-endpoint-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=multi-endpoint
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:multi-endpoint>'
+          - coolify.service.subType=application
+          - coolify.service.subName=multi-endpoint
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.middlewares=gzip-no-media
+          - 'traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multiendpoint-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/`)'
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.service=http-0-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.entryPoints=http
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.middlewares=gzip-no-media
+          - 'traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multisite-referenceservice00000001.10.0.0.1.sslip.io`) && PathPrefix(`/`)'
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.service=http-1-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.services.http-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
+          - traefik.http.services.http-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        env_file:
+          - .coolify.multi-endpoint.env
       worker:
         image: 'nginx:alpine'
         command:
@@ -679,6 +793,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -687,6 +802,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -707,7 +823,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.worker.env
       scheduler:
         image: 'nginx:alpine'
         command:
@@ -727,6 +843,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -735,6 +852,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -755,7 +873,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.scheduler.env
       db:
         image: 'postgres:16-alpine'
         environment:
@@ -776,6 +894,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -784,6 +903,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -813,7 +933,7 @@
           - coolify.service.subName=db
         stop_grace_period: 30s
         env_file:
-          - .env
+          - .coolify.db.env
       cache:
         image: 'redis:7-alpine'
         networks:
@@ -851,6 +971,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -859,8 +980,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.cache.env
       sidecar:
         image: busybox
         restart: 'no'
@@ -897,6 +1019,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -905,8 +1028,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.sidecar.env
       empty-lists:
         image: 'nginx:alpine'
         container_name: empty-lists-referenceservice00000001
@@ -942,6 +1066,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -950,8 +1075,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.empty-lists.env
       slow-stop:
         image: 'nginx:alpine'
         stop_grace_period: 2m
@@ -987,6 +1113,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -995,8 +1122,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.slow-stop.env
       extended:
         extends:
           service: slow-stop
@@ -1032,6 +1160,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1040,8 +1169,67 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.extended.env
+      target-variables:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        volumes:
+          - '/data/coolify/services/referenceservice00000001/target-config:/etc/target'
+          - 'referenceservice00000001_target-environment:/srv/default'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/services/referenceservice00000001/target-long
+            target: /opt/long
+            bind:
+              create_host_path: true
+        container_name: target-variables-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=target-variables-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=target-variables
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:target-variables>'
+          - coolify.service.subType=application
+          - coolify.service.subName=target-variables
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        env_file:
+          - .coolify.target-variables.env
     volumes:
       db-data:
         driver_opts:
@@ -1063,6 +1251,8 @@
           o: bind
           device: /srv/db
         name: referenceservice00000001_db-data
+      referenceservice00000001_target-environment:
+        name: referenceservice00000001_target-environment
     networks:
       internal: null
       default: null
@@ -1103,6 +1293,11 @@
       fqdn: 'https://gateway.example.com/ws'
       exclude_from_status: false
       ports: ''
+    multi-endpoint:
+      fqdn: 'https://multiendpoint.example.com,https://multisite.example.com'
+      required_port: 3210
+      exclude_from_status: false
+      ports: ''
     my-app:
       fqdn: 'https://my_app.example.com'
       required_port: 80
@@ -1118,6 +1313,24 @@
     slow-stop:
       exclude_from_status: false
       ports: ''
+    target-variables:
+      exclude_from_status: false
+      ports: ''
+      volumes:
+        - 'referenceservice00000001_target-environment:/srv/default'
+      files:
+        -
+          fs_path: /data/coolify/services/referenceservice00000001/target-config
+          mount_path: /etc/target
+          is_directory: true
+        -
+          fs_path: /data/coolify/services/referenceservice00000001/target-long
+          mount_path: /opt/long
+          is_directory: true
+        -
+          fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
+          mount_path: /srv/repo
+          is_directory: true
     web:
       fqdn: 'https://web.example.com'
       required_port: 8080
@@ -1138,7 +1351,7 @@
           mount_path: /etc/nginx/conf.d
           is_directory: true
         -
-          fs_path: /srv/web/default/logs
+          fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
           mount_path: /var/log/web
           is_directory: true
     worker:
@@ -1156,6 +1369,7 @@
       exclude_from_status: false
       volumes:
         - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
+        - 'shared-external:/backups'
   environment_variables:
     ALTERNATIVE_FLAG: null
     ALTERNATIVE_IF_SET_FLAG: null
@@ -1206,6 +1420,10 @@
     SERVICE_FQDN_DB_5432: 'db-referenceservice00000001.10.0.0.1.sslip.io:5432'
     SERVICE_FQDN_GATEWAY: gateway.example.com/ws
     SERVICE_FQDN_GHOST: ghost-referenceservice00000001.10.0.0.1.sslip.io
+    SERVICE_FQDN_MULTIENDPOINT: multiendpoint.example.com
+    SERVICE_FQDN_MULTIENDPOINT_3210: 'multiendpoint.example.com:3210'
+    SERVICE_FQDN_MULTISITE: multisite.example.com
+    SERVICE_FQDN_MULTISITE_3211: 'multisite.example.com:3211'
     SERVICE_FQDN_MY_APP: my_app.example.com
     SERVICE_FQDN_MY_APP_80: 'my_app.example.com:80'
     SERVICE_FQDN_WEB: web.example.com
@@ -1229,6 +1447,10 @@
     SERVICE_URL_DB_5432: 'http://db-referenceservice00000001.10.0.0.1.sslip.io:5432'
     SERVICE_URL_GATEWAY: 'https://gateway.example.com/ws'
     SERVICE_URL_GHOST: 'http://ghost-referenceservice00000001.10.0.0.1.sslip.io'
+    SERVICE_URL_MULTIENDPOINT: 'https://multiendpoint.example.com'
+    SERVICE_URL_MULTIENDPOINT_3210: 'https://multiendpoint.example.com:3210'
+    SERVICE_URL_MULTISITE: 'https://multisite.example.com'
+    SERVICE_URL_MULTISITE_3211: 'https://multisite.example.com:3211'
     SERVICE_URL_MY_APP: 'https://my_app.example.com'
     SERVICE_URL_MY_APP_80: 'https://my_app.example.com:80'
     SERVICE_URL_WEB: 'https://web.example.com'
@@ -1236,7 +1458,9 @@
     SERVICE_URL_WWW: 'https://www.example.com'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    SITE_ORIGIN: '${SERVICE_URL_MULTISITE}'
     SUPABASE_ANON_WITHOUT_JWT: '${SERVICE_SUPABASEANON_KEY}'
+    TARGET_FROM_ENVIRONMENT: null
     UNKNOWN_MAGIC: '${SERVICE_FOO_WEB}'
     USER: '${SERVICE_USER_WEB}'
     WITH_DEFAULT: null
@@ -1295,6 +1519,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1303,6 +1528,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -1340,7 +1566,7 @@
           - 'referenceservice00000001_web-data:/usr/share/nginx/html'
           - '/data/coolify/services/referenceservice00000001/config:/etc/nginx/conf.d:ro'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/services/referenceservice00000001/web-init.sh
@@ -1360,7 +1586,7 @@
             condition: service_healthy
         env_file:
           - custom.env
-          - .env
+          - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
         stop_grace_period: 30s
@@ -1393,6 +1619,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1401,6 +1628,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
           - '3000:3000'
           -
@@ -1460,7 +1688,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.api.env
       my-app:
         image: 'httpd:2.4-alpine'
         environment:
@@ -1480,6 +1708,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1488,6 +1717,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1524,7 +1754,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.my-app.env
       www:
         image: 'nginx:alpine'
         environment:
@@ -1544,6 +1774,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1552,6 +1783,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1584,7 +1816,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.www.env
       blog:
         image: 'ghost:5-alpine'
         environment:
@@ -1604,6 +1836,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1612,6 +1845,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1653,7 +1887,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.blog.env
       gateway:
         image: traefik/whoami
         environment:
@@ -1673,6 +1907,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1681,6 +1916,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1713,7 +1949,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.gateway.env
       gateway-ws:
         image: traefik/whoami
         environment:
@@ -1733,6 +1969,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1741,6 +1978,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1774,7 +2012,87 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.gateway-ws.env
+      multi-endpoint:
+        image: traefik/whoami
+        environment:
+          SERVICE_URL_MULTIENDPOINT_3210: 'https://multiendpoint.example.com:3210'
+          SERVICE_URL_MULTISITE_3211: 'https://multisite.example.com:3211'
+          SITE_ORIGIN: '${SERVICE_URL_MULTISITE}'
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: multi-endpoint-referenceservice00000001
+          COOLIFY_FQDN: 'multiendpoint.example.com,multisite.example.com'
+          COOLIFY_URL: 'https://multiendpoint.example.com,https://multisite.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        container_name: multi-endpoint-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=multi-endpoint-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=multi-endpoint
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:multi-endpoint>'
+          - coolify.service.subType=application
+          - coolify.service.subName=multi-endpoint
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multiendpoint.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.service=http-0-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.entryPoints=http
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multisite.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.service=http-1-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.entryPoints=https
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multiendpoint.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.service=https-0-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.tls=true
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.entryPoints=https
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multisite.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.service=https-1-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.tls=true
+          - traefik.http.services.http-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
+          - traefik.http.services.http-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+          - traefik.http.services.https-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
+          - traefik.http.services.https-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        env_file:
+          - .coolify.multi-endpoint.env
       worker:
         image: 'nginx:alpine'
         command:
@@ -1796,6 +2114,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1804,6 +2123,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1824,7 +2144,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.worker.env
       scheduler:
         image: 'nginx:alpine'
         command:
@@ -1844,6 +2164,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1852,6 +2173,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -1872,7 +2194,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.scheduler.env
       db:
         image: 'postgres:16-alpine'
         environment:
@@ -1893,6 +2215,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1901,6 +2224,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -1930,7 +2254,7 @@
           - coolify.service.subName=db
         stop_grace_period: 30s
         env_file:
-          - .env
+          - .coolify.db.env
       cache:
         image: 'redis:7-alpine'
         networks:
@@ -1968,6 +2292,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -1976,8 +2301,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.cache.env
       sidecar:
         image: busybox
         restart: 'no'
@@ -2014,6 +2340,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2022,8 +2349,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.sidecar.env
       empty-lists:
         image: 'nginx:alpine'
         container_name: empty-lists-referenceservice00000001
@@ -2059,6 +2387,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2067,8 +2396,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.empty-lists.env
       slow-stop:
         image: 'nginx:alpine'
         stop_grace_period: 2m
@@ -2104,6 +2434,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2112,8 +2443,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.slow-stop.env
       extended:
         extends:
           service: slow-stop
@@ -2149,6 +2481,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2157,8 +2490,67 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.extended.env
+      target-variables:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceservice00000001
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        volumes:
+          - '/data/coolify/services/referenceservice00000001/target-config:/etc/target'
+          - 'referenceservice00000001_target-environment:/srv/default'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/services/referenceservice00000001/target-long
+            target: /opt/long
+            bind:
+              create_host_path: true
+        container_name: target-variables-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=target-variables-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=target-variables
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:target-variables>'
+          - coolify.service.subType=application
+          - coolify.service.subName=target-variables
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        env_file:
+          - .coolify.target-variables.env
     volumes:
       db-data:
         driver_opts:
@@ -2180,6 +2572,8 @@
           o: bind
           device: /srv/db
         name: referenceservice00000001_db-data
+      referenceservice00000001_target-environment:
+        name: referenceservice00000001_target-environment
     networks:
       internal: null
       default: null
@@ -2222,6 +2616,11 @@
       fqdn: 'https://gateway.example.com/ws'
       exclude_from_status: false
       ports: ''
+    multi-endpoint:
+      fqdn: 'https://multiendpoint.example.com,https://multisite.example.com'
+      required_port: 3210
+      exclude_from_status: false
+      ports: ''
     my-app:
       fqdn: 'https://my_app.example.com'
       required_port: 80
@@ -2240,6 +2639,25 @@
       fqdn: 'https://slow-stop-extra.example.com'
       exclude_from_status: false
       ports: ''
+    target-variables:
+      fqdn: 'https://target-variables-extra.example.com'
+      exclude_from_status: false
+      ports: ''
+      volumes:
+        - 'referenceservice00000001_target-environment:/srv/default'
+      files:
+        -
+          fs_path: /data/coolify/services/referenceservice00000001/target-config
+          mount_path: /etc/target
+          is_directory: true
+        -
+          fs_path: /data/coolify/services/referenceservice00000001/target-long
+          mount_path: /opt/long
+          is_directory: true
+        -
+          fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
+          mount_path: /srv/repo
+          is_directory: true
     web:
       fqdn: 'https://web.example.com'
       required_port: 8080
@@ -2260,7 +2678,7 @@
           mount_path: /etc/nginx/conf.d
           is_directory: true
         -
-          fs_path: /srv/web/default/logs
+          fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
           mount_path: /var/log/web
           is_directory: true
     worker:
@@ -2279,6 +2697,7 @@
       exclude_from_status: false
       volumes:
         - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
+        - 'shared-external:/backups'
   environment_variables:
     ALTERNATIVE_FLAG: null
     ALTERNATIVE_IF_SET_FLAG: null
@@ -2329,6 +2748,10 @@
     SERVICE_FQDN_DB_5432: 'db-referenceservice00000001.10.0.0.1.sslip.io:5432'
     SERVICE_FQDN_GATEWAY: gateway.example.com/ws
     SERVICE_FQDN_GHOST: ghost-referenceservice00000001.10.0.0.1.sslip.io
+    SERVICE_FQDN_MULTIENDPOINT: multiendpoint.example.com
+    SERVICE_FQDN_MULTIENDPOINT_3210: 'multiendpoint.example.com:3210'
+    SERVICE_FQDN_MULTISITE: multisite.example.com
+    SERVICE_FQDN_MULTISITE_3211: 'multisite.example.com:3211'
     SERVICE_FQDN_MY_APP: my_app.example.com
     SERVICE_FQDN_MY_APP_80: 'my_app.example.com:80'
     SERVICE_FQDN_WEB: web.example.com
@@ -2352,6 +2775,10 @@
     SERVICE_URL_DB_5432: 'http://db-referenceservice00000001.10.0.0.1.sslip.io:5432'
     SERVICE_URL_GATEWAY: 'https://gateway.example.com/ws'
     SERVICE_URL_GHOST: 'http://ghost-referenceservice00000001.10.0.0.1.sslip.io'
+    SERVICE_URL_MULTIENDPOINT: 'https://multiendpoint.example.com'
+    SERVICE_URL_MULTIENDPOINT_3210: 'https://multiendpoint.example.com:3210'
+    SERVICE_URL_MULTISITE: 'https://multisite.example.com'
+    SERVICE_URL_MULTISITE_3211: 'https://multisite.example.com:3211'
     SERVICE_URL_MY_APP: 'https://my_app.example.com'
     SERVICE_URL_MY_APP_80: 'https://my_app.example.com:80'
     SERVICE_URL_WEB: 'https://web.example.com'
@@ -2359,7 +2786,9 @@
     SERVICE_URL_WWW: 'https://www.example.com'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    SITE_ORIGIN: '${SERVICE_URL_MULTISITE}'
     SUPABASE_ANON_WITHOUT_JWT: '${SERVICE_SUPABASEANON_KEY}'
+    TARGET_FROM_ENVIRONMENT: null
     UNKNOWN_MAGIC: '${SERVICE_FOO_WEB}'
     USER: '${SERVICE_USER_WEB}'
     WITH_DEFAULT: null
@@ -2418,6 +2847,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2426,6 +2856,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$$5
@@ -2463,7 +2894,7 @@
           - 'referenceservice00000001_web-data:/usr/share/nginx/html'
           - '/data/coolify/services/referenceservice00000001/config:/etc/nginx/conf.d:ro'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/services/referenceservice00000001/web-init.sh
@@ -2483,7 +2914,7 @@
             condition: service_healthy
         env_file:
           - custom.env
-          - .env
+          - .coolify.web.env
         container_name: web-referenceservice00000001
         restart: unless-stopped
         stop_grace_period: 30s
@@ -2516,6 +2947,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2524,6 +2956,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
           - '3000:3000'
           -
@@ -2583,7 +3016,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.api.env
       my-app:
         image: 'httpd:2.4-alpine'
         environment:
@@ -2603,6 +3036,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2611,6 +3045,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: my-app-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2647,7 +3082,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.my-app.env
       www:
         image: 'nginx:alpine'
         environment:
@@ -2667,6 +3102,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2675,6 +3111,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: www-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2707,7 +3144,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.www.env
       blog:
         image: 'ghost:5-alpine'
         environment:
@@ -2727,6 +3164,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2735,6 +3173,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: blog-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2776,7 +3215,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.blog.env
       gateway:
         image: traefik/whoami
         environment:
@@ -2796,6 +3235,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2804,6 +3244,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: gateway-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2836,7 +3277,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.gateway.env
       gateway-ws:
         image: traefik/whoami
         environment:
@@ -2856,6 +3297,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2864,6 +3306,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: gateway-ws-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2897,7 +3340,87 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.gateway-ws.env
+      multi-endpoint:
+        image: traefik/whoami
+        environment:
+          SERVICE_URL_MULTIENDPOINT_3210: 'https://multiendpoint.example.com:3210'
+          SERVICE_URL_MULTISITE_3211: 'https://multisite.example.com:3211'
+          SITE_ORIGIN: '${SERVICE_URL_MULTISITE}'
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: multi-endpoint-referenceservice00000001
+          COOLIFY_FQDN: 'multiendpoint.example.com,multisite.example.com'
+          COOLIFY_URL: 'https://multiendpoint.example.com,https://multisite.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        container_name: multi-endpoint-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=multi-endpoint-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=multi-endpoint
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:multi-endpoint>'
+          - coolify.service.subType=application
+          - coolify.service.subName=multi-endpoint
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multiendpoint.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.http-0-referenceservice00000001-multi-endpoint-e0ba.service=http-0-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.entryPoints=http
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multisite.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.http-1-referenceservice00000001-multi-endpoint-e0ba.service=http-1-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.entryPoints=https
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multiendpoint.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.service=https-0-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-0-referenceservice00000001-multi-endpoint-e0ba.tls=true
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.entryPoints=https
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.rule=Host(`multisite.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.service=https-1-referenceservice00000001-multi-endpoint-e0ba
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-1-referenceservice00000001-multi-endpoint-e0ba.tls=true
+          - traefik.http.services.http-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
+          - traefik.http.services.http-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+          - traefik.http.services.https-0-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3210
+          - traefik.http.services.https-1-referenceservice00000001-multi-endpoint-e0ba.loadbalancer.server.port=3211
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        env_file:
+          - .coolify.multi-endpoint.env
       worker:
         image: 'nginx:alpine'
         command:
@@ -2921,6 +3444,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2929,6 +3453,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: worker-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -2965,7 +3490,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.worker.env
       scheduler:
         image: 'nginx:alpine'
         command:
@@ -2987,6 +3512,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -2995,6 +3521,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: scheduler-referenceservice00000001
         restart: unless-stopped
         labels:
@@ -3031,7 +3558,7 @@
         networks:
           referenceservice00000001: null
         env_file:
-          - .env
+          - .coolify.scheduler.env
       db:
         image: 'postgres:16-alpine'
         environment:
@@ -3052,6 +3579,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -3060,6 +3588,7 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         volumes:
           - 'referenceservice00000001_db-data:/var/lib/postgresql/data'
           - 'shared-external:/backups'
@@ -3089,7 +3618,7 @@
           - coolify.service.subName=db
         stop_grace_period: 30s
         env_file:
-          - .env
+          - .coolify.db.env
       cache:
         image: 'redis:7-alpine'
         networks:
@@ -3127,6 +3656,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -3135,8 +3665,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.cache.env
       sidecar:
         image: busybox
         restart: 'no'
@@ -3186,6 +3717,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -3194,8 +3726,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.sidecar.env
       empty-lists:
         image: 'nginx:alpine'
         container_name: empty-lists-referenceservice00000001
@@ -3245,6 +3778,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -3253,8 +3787,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.empty-lists.env
       slow-stop:
         image: 'nginx:alpine'
         stop_grace_period: 2m
@@ -3304,6 +3839,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -3312,8 +3848,9 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.slow-stop.env
       extended:
         extends:
           service: slow-stop
@@ -3363,6 +3900,7 @@
           SERVICE_NAME_BLOG: blog
           SERVICE_NAME_GATEWAY: gateway
           SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_SCHEDULER: scheduler
           SERVICE_NAME_DB: db
@@ -3371,8 +3909,81 @@
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SLOW_STOP: slow-stop
           SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         env_file:
-          - .env
+          - .coolify.extended.env
+      target-variables:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_RESOURCE_UUID: referenceservice00000001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceservice00000001
+          COOLIFY_FQDN: target-variables-extra.example.com
+          COOLIFY_URL: 'https://target-variables-extra.example.com'
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_WWW: www
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_GATEWAY: gateway
+          SERVICE_NAME_GATEWAY_WS: gateway-ws
+          SERVICE_NAME_MULTI_ENDPOINT: multi-endpoint
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_SCHEDULER: scheduler
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SLOW_STOP: slow-stop
+          SERVICE_NAME_EXTENDED: extended
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        volumes:
+          - '/data/coolify/services/referenceservice00000001/target-config:/etc/target'
+          - 'referenceservice00000001_target-environment:/srv/default'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/services/referenceservice00000001/target-long
+            target: /opt/long
+            bind:
+              create_host_path: true
+        container_name: target-variables-referenceservice00000001
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.serviceUuid=referenceservice00000001
+          - coolify.type=service
+          - coolify.name=target-variables-referenceservice00000001
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=target-variables
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+          - 'coolify.service.subUuid=<uuid:target-variables>'
+          - coolify.service.subType=application
+          - coolify.service.subName=target-variables
+          - traefik.docker.network=referenceservice00000001
+          - traefik.enable=true
+          - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
+          - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+          - traefik.http.routers.http-0-referenceservice00000001-target-variables-ba12.entryPoints=http
+          - traefik.http.routers.http-0-referenceservice00000001-target-variables-ba12.middlewares=redirect-to-https
+          - 'traefik.http.routers.http-0-referenceservice00000001-target-variables-ba12.rule=Host(`target-variables-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-target-variables-ba12.entryPoints=https
+          - traefik.http.routers.https-0-referenceservice00000001-target-variables-ba12.middlewares=gzip-no-media
+          - 'traefik.http.routers.https-0-referenceservice00000001-target-variables-ba12.rule=Host(`target-variables-extra.example.com`) && PathPrefix(`/`)'
+          - traefik.http.routers.https-0-referenceservice00000001-target-variables-ba12.tls.certresolver=letsencrypt
+          - traefik.http.routers.https-0-referenceservice00000001-target-variables-ba12.tls=true
+        stop_grace_period: 30s
+        networks:
+          referenceservice00000001: null
+        env_file:
+          - .coolify.target-variables.env
     volumes:
       db-data:
         driver_opts:
@@ -3394,6 +4005,8 @@
           o: bind
           device: /srv/db
         name: referenceservice00000001_db-data
+      referenceservice00000001_target-environment:
+        name: referenceservice00000001_target-environment
     networks:
       internal: null
       default: null

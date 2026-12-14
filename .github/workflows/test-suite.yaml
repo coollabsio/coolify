@@ -62,10 +62,15 @@ jobs:
       - name: Install the Composer packages
         run: composer install --no-interaction --no-progress --prefer-dist
 
+      - name: Install aube
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
+        with:
+          version: 2.11.3 # the version of the aube image in docker/production/Dockerfile
+
       - name: Build the frontend assets that the rendered pages load
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          aube install --frozen-lockfile
+          aube run --no-install build
 
       - name: Run one shard of the Feature, Unit, and Golden tests
         env:
@@ -144,11 +149,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the npm packages and Chromium for the browser tests
+      - name: Install aube
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
+        with:
+          version: 2.11.3 # the version of the aube image in docker/production/Dockerfile
+
+      - name: Install the packages and Chromium for the browser tests
         run: |
           node --version
-          npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          aube install --frozen-lockfile
+          aube exec -- playwright install --with-deps chromium
 
       - name: Run the JavaScript tests
-        run: npm run test:js
+        run: aube run --no-install test:js

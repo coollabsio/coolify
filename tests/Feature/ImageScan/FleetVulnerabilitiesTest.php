@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Dashboard;
+use App\Livewire\Dashboard\NeedsAttention;
 use App\Livewire\GlobalSearch;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Models\Application;
@@ -255,9 +255,9 @@ describe('page', function () {
             ->assertSet('perPage', 25)
             ->assertSee('now-app')
             ->assertDontSee('available-app')
-            ->assertSee('Update now (2)')
-            ->assertSee('Security update (1)')
-            ->assertSee('Not checked (0)');
+            ->assertViewHas('statusOptions', fn (array $options): bool => $options['update_now'] === ['label' => 'Update now', 'count' => 2]
+                && $options['update_available'] === ['label' => 'Security update', 'count' => 1]
+                && $options['not_checked'] === ['label' => 'Not checked', 'count' => 0]);
     });
 
     it('ignores malformed status filters in the URL', function (mixed $statuses, array $expected) {
@@ -396,7 +396,7 @@ describe('page', function () {
         fleetPage($this->admin, query: ['showNotChecked' => true])
             ->assertSee('2 resources on 2 servers were not scanned, so Coolify cannot tell.')
             ->assertSeeInOrder(['scanned-app', 'Security update', 'off-app', 'Not checked'])
-            ->assertDontSeeHtml('<span class="truncate">Update now</span>')
+            ->assertViewHas('statusOptions', fn (array $options): bool => $options['update_now']['count'] === 0)
             ->set('search', 'openssl')
             ->assertSee('scanned-app')
             ->assertDontSee('off-app')
@@ -620,39 +620,34 @@ describe('markers', function () {
 });
 
 describe('dashboard and search', function () {
-    it('shows the dashboard callout only for resources that need an update now', function () {
+    it('lists only the resources that need an update now under Needs attention', function () {
         $this->actingAs($this->admin);
         session(['currentTeam' => $this->team]);
         fleetScan(fleetApplication('available-app'), 'update_available');
         fleetScan(fleetApplication('nofix-app'), 'no_fix');
 
-        Livewire::test(Dashboard::class)->assertDontSee('a security update now.');
+        Livewire::test(NeedsAttention::class)->assertDontSee('An image needs a security update now');
 
-        $scan = fleetScan(fleetApplication('now-app'), 'update_now');
+        fleetScan(fleetApplication('now-app'), 'update_now');
 
         $now = Application::query()->where('name', 'now-app')->firstOrFail();
-        Livewire::test(Dashboard::class)
-            ->assertSee('1 resource needs a security update now.')
-            ->assertSee('Review')
-            ->assertSeeHtml($now->uuid)
-            ->assertSeeHtml('coolify.image-scan.dashboard-update-now-dismissed.'.$this->team->id)
-            ->assertSeeHtml('href="'.e(route('vulnerabilities', ['statuses' => ['update_now']])).'"');
-
-        fleetScan(fleetApplication('other-now-app'), 'update_now');
-
-        Livewire::test(Dashboard::class)->assertSee('2 resources need a security update now.');
-
-        expect(Dashboard::securityCalloutTitle(1))->toBe('1 resource needs a security update now.')
-            ->and(Dashboard::securityCalloutTitle(3))->toBe('3 resources need a security update now.');
+        // CheckProviders is scoped to the request; a new render is a new request.
+        app()->forgetScopedInstances();
+        Livewire::test(NeedsAttention::class)
+            ->assertSee('An image needs a security update now')
+            ->assertSee('now-app')
+            ->assertSeeHtml(e(TeamVulnerabilities::vulnerabilitiesUrl($now)))
+            ->assertDontSee('available-app')
+            ->assertDontSee('nofix-app');
     });
 
-    it('offers the Security page and a search for a vulnerability ID', function () {
+    it('offers the Vulnerabilities page and a search for a vulnerability ID', function () {
         $this->actingAs($this->admin);
         session(['currentTeam' => $this->team]);
 
         $search = Livewire::test(GlobalSearch::class)->call('openSearchModal');
         $entry = collect($search->get('allSearchableItems'))->firstWhere('link', route('vulnerabilities'));
-        expect($entry['name'])->toBe('Security');
+        expect($entry['name'])->toBe('Vulnerabilities');
     });
 });
 
@@ -789,7 +784,7 @@ function fleetExpectNotScannedEverywhere(mixed $test, Application $application):
 
     fleetPage($test->admin, query: ['showNotChecked' => true])
         ->assertSeeInOrder(['marked-app', 'Not checked'])
-        ->assertDontSeeHtml('<span class="truncate">Update now</span>')
+        ->assertViewHas('statusOptions', fn (array $options): bool => $options['update_now']['count'] === 0)
         ->assertSee('1 resource on 1 server was not scanned, so Coolify cannot tell.');
 }
 

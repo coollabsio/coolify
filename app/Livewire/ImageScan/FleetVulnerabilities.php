@@ -269,7 +269,7 @@ class FleetVulnerabilities extends Component
 
         $statusCounts = $inScope->countBy(fn (array $entry): string => $entry['security']->status->value);
         $statusOptions = collect(TeamVulnerabilities::STATUS_ORDER)
-            ->mapWithKeys(fn (string $status): array => [$status => TeamVulnerabilities::statusLabel(SecurityStatusType::from($status)).' ('.number_format($statusCounts[$status] ?? 0).')'])
+            ->mapWithKeys(fn (string $status): array => [$status => ['label' => TeamVulnerabilities::statusLabel(SecurityStatusType::from($status)), 'count' => $statusCounts[$status] ?? 0]])
             ->all();
 
         $notScannedServers = $notScanned->pluck('server')->filter()->unique('id')->count();

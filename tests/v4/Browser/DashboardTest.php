@@ -85,22 +85,8 @@ it('shows dashboard after skipping onboarding', function () {
     $page = loginAndSkipBoarding();
 
     $page->assertSee('Dashboard')
-        ->assertSee('Projects')
         ->assertSee('Servers')
         ->screenshot(filename: 'dashboard-after-onboarding');
-});
-
-it('shows all projects on dashboard', function () {
-    $page = loginAndSkipBoarding();
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        ->assertSee('This is a test project in development')
-        ->assertSee('Production API')
-        ->assertSee('Backend services for production')
-        ->assertSee('Staging Environment')
-        ->assertSee('Staging and QA testing')
-        ->screenshot();
 });
 
 it('shows servers on dashboard', function () {

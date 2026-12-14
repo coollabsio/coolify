@@ -91,6 +91,7 @@ function resource_logo(Model $resource): ?array
 
     if ($resource instanceof Application) {
         $logo = match (true) {
+            $resource->is_archive_source => $resourceLogo('static-archive'),
             $resource->build_pack === 'dockerimage' => $resourceLogo('docker-image'),
             $resource->build_pack === 'dockerfile' => $resourceLogo('dockerfile'),
             $resource->build_pack === 'dockercompose' => $resourceLogo('docker-compose'),
@@ -117,6 +118,7 @@ function resource_logo(Model $resource): ?array
         'keydb' => $resourceLogo('keydb', true),
         'dragonfly' => $resourceLogo('dragonfly', true),
         'clickhouse' => $resourceLogo('clickhouse'),
+        'influxdb' => $resourceLogo('influxdb'),
         'sqlite' => $resourceLogo('sqlite'),
         default => null,
     };
@@ -267,31 +269,6 @@ function replaceVariables(string $variable): Stringable
     return $str;
 }
 
-/**
- * Quote a storage path without changing its existing simple shell-variable expansion.
- */
-function filesystemVolumeShellArgument(string $path): string
-{
-    if (trim($path) === '') {
-        throw new Exception('Invalid storage path: path is empty.');
-    }
-    validateComposeArrayVolumeSource($path);
-
-    $tilde = '';
-    if (preg_match('/^~[A-Za-z0-9_-]*(?:\/|$)/', $path, $matches)) {
-        $tilde = $matches[0];
-        $path = substr($path, strlen($tilde));
-    }
-
-    if (! str_contains($path, '$')) {
-        return $tilde === '' ? escapeshellarg($path) : $tilde.($path === '' ? '' : escapeshellarg($path));
-    }
-
-    $quotedPath = str_replace(['\\', '"'], ['\\\\', '\\"'], $path);
-
-    return $tilde.'"'.$quotedPath.'"';
-}
-
 function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Application $oneService, bool $isInit = false)
 {
     try {
@@ -302,25 +279,36 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
             $workdir = $oneService->service->workdir();
             $server = $oneService->service->server;
         }
-        $fileVolumes = $oneService->fileStorages()->get();
+        // Coolify does not create or check the files of a storage that the Compose file does not mount anymore.
+        $fileVolumes = $oneService->fileStorages()->get()->reject->is_detached_from_compose;
         if ($isInit) {
             instant_remote_process(['mkdir -p -- '.escapeshellarg($workdir).' > /dev/null 2>&1 || true'], $server);
         }
+        // Pending storages are written by the next deployment or start. A storage that cannot be
+        // resolved yet, for example before its Compose file exists, is skipped.
+        $fileLocations = [];
+        $fileVolumes = $fileVolumes->reject(function (LocalFileVolume $fileVolume) use ($server, &$fileLocations): bool {
+            if ($fileVolume->is_host_file || $fileVolume->pending_initialization) {
+                return true;
+            }
+            try {
+                // No remote check for each path: the batched state check below is the only server command.
+                $fileLocations[] = $fileVolume->contentPathOnServer($server);
+            } catch (Throwable) {
+                return true;
+            }
+
+            return false;
+        })->values();
         if ($fileVolumes->isEmpty()) {
             return;
         }
-        // A relative path is inside the resource directory, never in the SSH user's working
-        // directory. A persisted Compose expression (`${VAR:-/path}`) stays as it is.
-        $fileLocations = $fileVolumes->map(function (LocalFileVolume $fileVolume) use ($workdir): string {
-            $fsPath = trim((string) $fileVolume->fs_path);
-
-            return str_starts_with($fsPath, '$') ? $fsPath : $fileVolume->resolvedFsPath($workdir)->value();
-        })->values()->all();
-        $states = LocalFileVolume::remoteFileStates($fileLocations, $server, filesystemVolumeShellArgument(...));
-        foreach ($fileVolumes->values() as $index => $fileVolume) {
+        $states = LocalFileVolume::remoteFileStates($fileLocations, $server);
+        foreach ($fileVolumes as $index => $fileVolume) {
             $content = data_get($fileVolume, 'content');
             $fileLocation = $fileLocations[$index];
-            $escapedFileLocation = filesystemVolumeShellArgument($fileLocation);
+            $escapedFileLocation = escapeshellarg($fileLocation);
+
             // A token with only the write permission can save a Compose file, so Coolify does not
             // write outside the resource directory here. A deployment or start writes those paths.
             // A container can put a symbolic link into a directory that it mounts, so the path must
@@ -351,7 +339,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                     $fileVolume->loadStorageOnServer();
                 } elseif (is_null($content)) {
                     // Without saved content, a clone or a new server would get an empty file.
-                    rescue(fn () => $isOutsideResourceDirectory() ? null : $fileVolume->loadStorageOnServer(), report: false);
+                    rescue(fn () => $fileVolume->isOutsideResourceDirectory() ? null : $fileVolume->loadStorageOnServer(), report: false);
                 }
             } elseif ($isDir && ! $fileVolume->is_directory && filled($content)) {
                 // A configured file must not lose its content because a directory is at its path.
@@ -365,7 +353,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 $fileVolume->content = null;
                 $fileVolume->is_directory = true;
                 $fileVolume->save();
-            } elseif ($state === 'missing' && ! $fileVolume->is_directory && $isInit && $content) {
+            } elseif ($state === 'missing' && ! $fileVolume->is_directory && $isInit && ! is_null($content)) {
                 // Does not exists (no dir or file), not flagged as directory, is init, has content
                 if (! $canWrite()) {
                     continue;
@@ -374,8 +362,9 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 $fileVolume->is_directory = false;
                 $fileVolume->save();
                 $content = base64_encode($content);
+                $dir = escapeshellarg(dirname($fileLocation));
                 instant_remote_process([
-                    'mkdir -p -- "$(dirname -- '.$escapedFileLocation.')"',
+                    "mkdir -p -- {$dir}",
                     "echo '$content' | base64 -d | tee -- {$escapedFileLocation}",
                     // Same mode as LocalFileVolume::saveStorageOnServer(): readable for a non-root container user with any umask.
                     "chmod a+rx -- {$escapedFileLocation}",
@@ -527,18 +516,20 @@ function updateCompose(ServiceApplication|ServiceDatabase $resource)
         }
 
         if ($resource->fqdn) {
-            $firstFqdn = firstDomainFromList($resource->fqdn);
-            $url = Url::fromString($firstFqdn);
-            $port = $url->getPort();
-
-            // Same helpers as application/service parsers (COOLIFY_URL / COOLIFY_FQDN).
-            $urlValue = getFqdnWithoutPort($firstFqdn);
-            $fqdnValue = getHostWithoutPort($firstFqdn);
-
             // For each service name found in template, create BOTH SERVICE_URL and SERVICE_FQDN pairs
             foreach ($serviceNamesToProcess as $serviceInfo) {
                 $serviceName = $serviceInfo['base'];
                 $ports = array_unique($serviceInfo['ports']);
+
+                // A name with its own endpoint takes its domain, the others the first domain.
+                $firstFqdn = ($resource instanceof ServiceApplication ? $resource->endpointUrl($serviceName) : null)
+                    ?? firstDomainFromList($resource->fqdn);
+                $url = Url::fromString($firstFqdn);
+                $port = $url->getPort();
+
+                // Same helpers as application/service parsers (COOLIFY_URL / COOLIFY_FQDN).
+                $urlValue = getFqdnWithoutPort($firstFqdn);
+                $fqdnValue = getHostWithoutPort($firstFqdn);
 
                 // ALWAYS create base pair (without port)
                 $resource->service->environment_variables()->updateOrCreate([
@@ -710,10 +701,13 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
     $teamId = $source->team()->id;
     $uuid = $overrides['uuid'] ?? new_public_id();
 
+    // A clone is not managed by coolify.json: config_key is unique per environment.
     $newService = $source->replicate([
         'id',
         'created_at',
         'updated_at',
+        'config_key',
+        'config_meta',
     ])->fill([
         'name' => clone_resource_name($source->name, $uuid),
         ...$overrides,
@@ -748,6 +742,7 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
             'id',
             'created_at',
             'updated_at',
+            'config_meta',
         ])->fill([
             'resourceable_id' => $newService->id,
             'resourceable_type' => $newService->getMorphClass(),
