@@ -1317,12 +1317,12 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function registry_image_compose_services(): Collection
     {
         $services = collect(data_get(Yaml::parse($this->generated_docker_compose), 'services', []));
-        $builtImages = $services->filter(fn ($service) => filled(data_get($service, 'build')))->pluck('image')->filter();
+        $builtImages = $services->filter(fn ($service) => filled(data_get($service, 'build')))->pluck('image')->filter()->all();
 
         return $services
             ->filter(fn ($service) => filled(data_get($service, 'image'))
                 && blank(data_get($service, 'build'))
-                && ! $builtImages->contains(data_get($service, 'image')))
+                && ! in_array(data_get($service, 'image'), $builtImages, true))
             ->keys()
             ->map(fn ($service) => (string) $service)
             ->values();
