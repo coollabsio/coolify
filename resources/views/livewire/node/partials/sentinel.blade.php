@@ -45,9 +45,6 @@
                     <x-loading-on-button wire:loading
                         wire:target="refreshFluxConnection,testFluxConnection,upgradeSentinel,restartSentinel,installSentinel" />
                     Actions
-                    @if ($sentinelUpgradeAvailable && ! $sentinelUpgradeActive)
-                        <span class="size-1.5 rounded-full bg-warning" title="Upgrade available"></span>
-                    @endif
                     <x-reicon name="chevron-down" class="size-3 transition-transform" ::class="open && 'rotate-180'" />
                 </button>
             </x-slot:trigger>

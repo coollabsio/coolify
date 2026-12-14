@@ -4,6 +4,9 @@
     $nodeRouteParameters = ['node_uuid' => $node->uuid];
     $sentinelNeedsAttention = data_get(\Illuminate\Support\Facades\Cache::get($node->cacheKey()), 'status') !== 'connected'
         || ! $node->is_usable;
+    $sentinelUpgradeAvailable = ! $sentinelNeedsAttention
+        && (bool) auth()->user()?->can('manageSentinel', $node)
+        && $node->needsSentinelUpgrade(\App\Actions\Node\FetchLatestSentinelRelease::run());
     // v4 server pages whose cluster equivalent lives on the cluster page; hidden when the user cannot open it.
     $nodeCluster = $node->cluster;
     $canViewNodeCluster = $nodeCluster !== null && (bool) auth()->user()?->can('view', $nodeCluster);
@@ -48,6 +51,7 @@
             'icon' => 'shield-star',
             'group' => 'Platform',
             'warning' => $sentinelNeedsAttention,
+            'upgrade' => $sentinelUpgradeAvailable,
         ],
         [
             'label' => 'Applications',
@@ -195,6 +199,9 @@
                     @if ($menuItem['warning'] ?? false)
                         <x-reicon name="alert-triangle" title="Sentinel needs attention"
                             class="ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning" />
+                    @elseif ($menuItem['upgrade'] ?? false)
+                        <span role="img" aria-label="Upgrade available" data-tooltip="Upgrade available"
+                            class="ml-auto size-1.5 shrink-0 rounded-full bg-warning"></span>
                     @endif
                 </a>
                 @isset($menuItem['route'])
