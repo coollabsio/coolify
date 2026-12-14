@@ -35,6 +35,8 @@ use App\Models\PersonalAccessToken;
 use App\Models\PrivateKey;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledTask;
+use App\Models\Server;
+use App\Models\Service;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneKeydb;
@@ -80,7 +82,7 @@ final class ClusterMoveMapper
 
     public static function supports(Model $resource): bool
     {
-        return $resource instanceof Application || isset(self::DATABASE_TYPES[$resource::class]);
+        return $resource instanceof Application || $resource instanceof Service || isset(self::DATABASE_TYPES[$resource::class]);
     }
 
     /**
@@ -100,6 +102,9 @@ final class ClusterMoveMapper
         }
         if (! $cluster->acceptsNewResources()) {
             $reasons[] = 'The cluster network is not ready.';
+        }
+        if (ClusterMoveStackMapper::supports($resource)) {
+            return [...$reasons, ...ClusterMoveStackMapper::check($resource, $cluster, $targetNode, $user)];
         }
         if ($resource instanceof Application) {
             $reasons = [...$reasons, ...self::applicationReasons($resource)];
@@ -132,9 +137,6 @@ final class ClusterMoveMapper
         $buildPack = $application->build_pack;
         if ($buildPack === 'nixpacks') {
             return ['Nixpacks applications cannot move to a cluster. Change the build pack to Railpack or Dockerfile, deploy the application once, and move it then.'];
-        }
-        if ($buildPack === 'dockercompose') {
-            return ['Docker Compose applications cannot move to a cluster yet.'];
         }
         if ($application->is_archive_source) {
             return ['Static archive applications cannot move to a cluster yet.'];
@@ -232,12 +234,36 @@ final class ClusterMoveMapper
     }
 
     /**
+     * The v4 data and the cluster volume that receives it, for the copies of a move.
+     *
+     * @return list<array{source: array{name: string, source: string, host_path: bool, mount_path: string}, volume: NodeVolume}>
+     */
+    public static function dataPairs(ClusterMove $move, Model $resource): array
+    {
+        if ($move->stack !== null) {
+            return ClusterMoveStackMapper::dataPairs($resource, $move->stack);
+        }
+        $workload = $move->workload ?? throw new RuntimeException('The cluster resource of the move no longer exists.');
+        $volumes = $workload->volumes()->whereNull('detached_at')->with('node')->get()->keyBy('mount_path');
+
+        return array_map(function (array $source) use ($volumes): array {
+            $volume = $volumes->get((string) CreateNodeVolume::normalizeMountPath($source['mount_path']))
+                ?? throw new RuntimeException("The cluster resource has no volume for {$source['mount_path']}.");
+
+            return ['source' => $source, 'volume' => $volume];
+        }, self::dataSources($resource));
+    }
+
+    /**
      * The settings of the resource that the cluster resource does not have and that have a value.
      *
      * @return list<string>
      */
     public static function lostSettings(Model $resource): array
     {
+        if (ClusterMoveStackMapper::supports($resource)) {
+            return ClusterMoveStackMapper::lostSettings($resource);
+        }
         $lost = ClusterMoveCoverage::lostSettings($resource->getTable(), $resource->getAttributes());
         if ($resource instanceof Application) {
             $lost = [...$lost, ...ClusterMoveCoverage::lostSettings('application_settings', $resource->settings?->getAttributes() ?? [])];
@@ -251,7 +277,7 @@ final class ClusterMoveMapper
             if ($git && filled($resource->git_https_username)) {
                 $lost[] = 'HTTPS credentials of the repository';
             }
-            if (collect($resource->fqdns)->contains(fn (string $url): bool => self::isGeneratedDomain($resource, $url))) {
+            if (collect($resource->fqdns)->contains(fn (string $url): bool => self::isGeneratedDomain($resource->destination?->server, $url))) {
                 $lost[] = 'Generated sslip.io domain of the v4 server';
             }
         } else {
@@ -268,10 +294,10 @@ final class ClusterMoveMapper
     }
 
     /** A sslip.io domain of the address of the v4 server, which does not reach the cluster. */
-    private static function isGeneratedDomain(Application $application, string $url): bool
+    public static function isGeneratedDomain(?Server $server, string $url): bool
     {
         $host = strtolower((string) parse_url(trim($url), PHP_URL_HOST));
-        $ip = (string) $application->destination?->server?->ip;
+        $ip = (string) $server?->ip;
 
         return str_ends_with($host, '.sslip.io') && $ip !== '' && str_contains($host, $ip);
     }
@@ -286,24 +312,38 @@ final class ClusterMoveMapper
     public static function routes(Application $application, ?string $fqdn = null): array
     {
         $exposed = (int) (collect($application->settings?->is_static ? [80] : $application->ports_exposes_array)->first() ?: 80);
-        $noindex = array_map('strtolower', (array) ($application->noindex_domains ?? []));
 
-        return collect(explode(',', (string) ($fqdn ?? $application->fqdn)))
+        return self::urlRoutes((string) ($fqdn ?? $application->fqdn), $application->destination?->server, $exposed, (array) ($application->domain_port_overrides ?? []), (array) ($application->noindex_domains ?? []));
+    }
+
+    /**
+     * The routes of comma-separated v4 URLs, without the generated sslip.io domains of the v4 server.
+     *
+     * @param  array<string, int|string>  $portOverrides  v4 `domain_port_overrides`, by the URL without its port.
+     * @param  list<string>  $noindex  v4 `noindex_domains`.
+     * @return list<array{scheme: string, host: string, port: int, path: string, noindex: bool}>
+     */
+    public static function urlRoutes(string $urls, ?Server $server, int $defaultPort, array $portOverrides = [], array $noindex = []): array
+    {
+        $noindex = array_map('strtolower', $noindex);
+
+        return collect(explode(',', $urls))
             ->map(fn (string $url): string => trim($url))
-            ->filter(fn (string $url): bool => $url !== '' && ! self::isGeneratedDomain($application, $url))
-            ->map(function (string $url) use ($application, $exposed, $noindex): array {
-                $parts = parse_url($url) ?: [];
+            ->filter(fn (string $url): bool => $url !== '' && ! self::isGeneratedDomain($server, $url))
+            ->map(function (string $url) use ($defaultPort, $portOverrides, $noindex): array {
+                $parts = parse_url(str_contains($url, '://') ? $url : 'https://'.$url) ?: [];
                 $host = strtolower((string) ($parts['host'] ?? ''));
-                $override = $application->domain_port_overrides[DomainPortOverrides::withoutPort($url)] ?? null;
+                $override = $portOverrides[DomainPortOverrides::withoutPort($url)] ?? null;
 
                 return [
                     'scheme' => strtolower((string) ($parts['scheme'] ?? 'https')),
                     'host' => $host,
-                    'port' => (int) ($parts['port'] ?? $override ?? $exposed),
+                    'port' => (int) ($parts['port'] ?? $override ?? $defaultPort),
                     'path' => rtrim((string) ($parts['path'] ?? ''), '/'),
                     'noindex' => in_array($host, $noindex, true) || in_array(strtolower($url), $noindex, true),
                 ];
             })
+            ->filter(fn (array $route): bool => $route['host'] !== '')
             ->values()
             ->all();
     }
@@ -612,7 +652,7 @@ final class ClusterMoveMapper
      * Gives each member and API token with a grant on the v4 resource the same grant on the cluster
      * resource. Grants point to resources by UUID.
      */
-    private static function copyResourceGrants(string $fromUuid, string $toUuid, int $teamId): void
+    public static function copyResourceGrants(string $fromUuid, string $toUuid, int $teamId): void
     {
         $copy = function (mixed $grants) use ($fromUuid, $toUuid): ?array {
             $grants = is_string($grants) ? json_decode($grants, true) : $grants;

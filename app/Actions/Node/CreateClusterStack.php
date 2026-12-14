@@ -42,11 +42,16 @@ use RuntimeException;
  * With `$spread`, the services spread across the servers of the cluster: each placement unit (the
  * services that share a volume, decision 0024, or one service) goes to the least loaded server
  * that can take it. Without it, every service runs on one server.
+ *
+ * `$variables` are existing values of the generated variables, which stay: a v4 resource that moves
+ * to the cluster keeps its passwords and domains (decision 0041). Without `$withRoutes`, the services
+ * get no domains yet.
  */
 class CreateClusterStack
 {
     use AsAction;
 
+    /** @param  array<string, string>  $variables */
     public function handle(
         Project $project,
         Environment $environment,
@@ -58,6 +63,8 @@ class CreateClusterStack
         ?string $template = null,
         ?NodeStackGitSource $git = null,
         bool $spread = false,
+        array $variables = [],
+        bool $withRoutes = true,
     ): NodeStack {
         if ($spread && $targetNode !== null) {
             throw new RuntimeException('Select the cluster, not one server, to spread the stack across the cluster.');
@@ -89,7 +96,7 @@ class CreateClusterStack
         $buildsAreNew = ! $cluster->runsBuilds();
         $architectures = $spread ? null : self::architectures($cluster, $yaml);
 
-        $stack = DB::transaction(function () use ($project, $environment, $cluster, $compose, $yaml, $requestedBy, $targetNode, $name, $template, $git, $composeDirectory, $architectures, $spread): NodeStack {
+        $stack = DB::transaction(function () use ($project, $environment, $cluster, $compose, $yaml, $requestedBy, $targetNode, $name, $template, $git, $composeDirectory, $architectures, $spread, $variables, $withRoutes): NodeStack {
             $node = $spread ? null : CreateClusterDockerImageWorkload::placementNode($cluster, $targetNode, $architectures, $requestedBy);
             NodeCluster::query()->whereKey($cluster->id)->lockForUpdate()->first();
             $stack = NodeStack::query()->create([
@@ -116,7 +123,7 @@ class CreateClusterStack
             // Fails before any workload exists.
             $stack->deployOrder();
 
-            $variables = self::stackVariables($cluster, $stack, $yaml, $compose, []);
+            $variables = self::stackVariables($cluster, $stack, $yaml, $compose, $variables);
             $stack->update(['variables' => $variables]);
 
             $services = NodeStackComposeMapper::services($yaml, $variables, $composeDirectory);
@@ -127,7 +134,7 @@ class CreateClusterStack
             $placements = $node === null ? self::spreadPlacements($cluster, $services, $requestedBy) : array_fill_keys(array_column($services, 'service'), $node);
             $workloads = [];
             foreach ($services as $service) {
-                $workloads[$service['service']] = self::createService($stack, $placements[$service['service']], $service, $requestedBy);
+                $workloads[$service['service']] = self::createService($stack, $placements[$service['service']], $withRoutes ? $service : [...$service, 'routes' => []], $requestedBy);
             }
             self::createStackVolumes($stack, NodeStackComposeMapper::stackMounts($services), $workloads);
             foreach (collect($placements)->unique('id') as $placed) {
@@ -152,7 +159,7 @@ class CreateClusterStack
      * @param  array<string, mixed>  $yaml
      * @return list<string>|null
      */
-    private static function architectures(NodeCluster $cluster, array $yaml): ?array
+    public static function architectures(NodeCluster $cluster, array $yaml): ?array
     {
         return CpuArchitecture::common(collect($yaml['services'] ?? [])
             ->filter(fn ($service): bool => is_array($service))

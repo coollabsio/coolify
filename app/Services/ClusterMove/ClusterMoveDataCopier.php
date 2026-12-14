@@ -3,16 +3,13 @@
 namespace App\Services\ClusterMove;
 
 use App\Actions\Node\BackupNodeVolume;
-use App\Actions\Node\CreateNodeVolume;
 use App\Actions\Node\ImportNodeDatabase;
 use App\Actions\Node\SendFluxCommand;
 use App\Models\ClusterMove;
 use App\Models\Node;
 use App\Models\NodeVolume;
-use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Traits\StagesCloneArchives;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Validator;
@@ -51,21 +48,18 @@ final class ClusterMoveDataCopier
     }
 
     /**
+     * Copies each v4 source into its cluster volume.
+     *
+     * @param  list<array{source: array{name: string, source: string, host_path: bool, mount_path: string}, volume: NodeVolume}>  $pairs  See ClusterMoveMapper::dataPairs().
      * @param  callable(string): void  $progress  Gets a line for the move log.
      */
-    public function copy(ClusterMove $move, Model $resource, NodeWorkload $workload, callable $progress): void
+    public function copy(ClusterMove $move, Server $server, array $pairs, callable $progress): void
     {
-        $server = $resource->destination?->server;
-        if (! $server instanceof Server) {
-            throw new RuntimeException('The v4 resource has no server.');
-        }
-        $volumes = $workload->volumes()->whereNull('detached_at')->with('node')->get()->keyBy('mount_path');
-        foreach (ClusterMoveMapper::dataSources($resource) as $source) {
-            $volume = $volumes->get((string) CreateNodeVolume::normalizeMountPath($source['mount_path']));
-            if (! $volume instanceof NodeVolume || ! $volume->node instanceof Node) {
-                throw new RuntimeException("The cluster resource has no volume for {$source['mount_path']}.");
+        foreach ($pairs as ['source' => $source, 'volume' => $volume]) {
+            if (! $volume->node instanceof Node) {
+                throw new RuntimeException("The cluster volume {$volume->name} has no server.");
             }
-            $progress("Copying {$source['mount_path']}.");
+            $progress("Copying {$source['name']} to {$volume->name}.");
             $this->copyVolume($move, $server, $source, $volume);
         }
     }

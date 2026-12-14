@@ -8,7 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
- * The move of one v4 application or database to a cluster (decision 0041). The cluster resource is
+ * The move of one v4 application, database, Compose application, or service to a cluster (decision
+ * 0041). The cluster resource, a cluster application (`workload`) or for Compose a stack (`stack`), is
  * created stopped, the data is copied in two passes, the v4 resource stops, the cluster resource
  * deploys, and the domains move. The v4 resource stays stopped, with its data, until `purge_after`;
  * until then, Move back starts it again.
@@ -30,13 +31,15 @@ class ClusterMove extends BaseModel
 
     protected $guarded = [];
 
-    protected $hidden = ['v4_fqdn'];
+    protected $hidden = ['v4_fqdn', 'v4_domains'];
 
     protected function casts(): array
     {
         return [
             'lost_settings' => 'array',
             'paused_v4_settings' => 'array',
+            // The domains of each v4 Compose service, for Move back.
+            'v4_domains' => 'encrypted:array',
             'completed_at' => 'datetime',
             'purge_after' => 'datetime',
         ];
@@ -51,6 +54,11 @@ class ClusterMove extends BaseModel
     public function workload(): BelongsTo
     {
         return $this->belongsTo(NodeWorkload::class, 'node_workload_id');
+    }
+
+    public function stack(): BelongsTo
+    {
+        return $this->belongsTo(NodeStack::class, 'node_stack_id');
     }
 
     public function cluster(): BelongsTo

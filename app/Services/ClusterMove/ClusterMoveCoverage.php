@@ -49,6 +49,8 @@ final class ClusterMoveCoverage
             'replicas' => ['Replicas', 1],
             'is_sticky_session_enabled' => ['Sticky sessions', false],
             'git_ssh_known_hosts' => ['SSH known hosts', null],
+            'docker_compose_custom_start_command' => ['Custom Docker Compose start command', null],
+            'docker_compose_custom_build_command' => ['Custom Docker Compose build command', null],
         ],
         'application_settings' => [
             'is_spa' => ['Single page application mode', false],
@@ -62,6 +64,27 @@ final class ClusterMoveCoverage
             'stop_grace_period' => ['Stop grace period', null],
             'is_image_scan_enabled' => ['Image scans', false],
             'is_pr_deployments_public_enabled' => ['Public pull request deployments', false],
+            'is_raw_compose_deployment_enabled' => ['Raw Docker Compose deployment', false],
+        ],
+        'services' => [
+            'connect_to_docker_network' => ['Connect to the predefined network', false],
+            'is_maintenance_enabled' => ['Maintenance mode', false],
+        ],
+        'service_applications' => [
+            'is_log_drain_enabled' => ['Log drain', false],
+            'is_gzip_enabled' => ['Gzip compression turned off', true],
+            'is_stripprefix_enabled' => ['Strip prefix turned off', true],
+            'redirect' => ['Redirect between www and non-www', 'both'],
+            'is_force_https_enabled' => ['Force HTTPS turned off', true],
+            'is_permanent_redirect_enabled' => ['Permanent redirect', false],
+            'max_restart_count' => ['Restart limit', 0],
+            'traefik_certificate_resolver' => ['Traefik certificate resolver', null],
+        ],
+        'service_databases' => [
+            'is_public' => ['Public port (use Published Ports)', false],
+            'is_log_drain_enabled' => ['Log drain', false],
+            'is_gzip_enabled' => ['Gzip compression turned off', true],
+            'is_stripprefix_enabled' => ['Strip prefix turned off', true],
         ],
         'databases' => [
             'is_public' => ['Public port (use Published Ports)', false],
@@ -144,14 +167,12 @@ final class ClusterMoveCoverage
         'ip_allowlist' => 'Mapped to the IP allow list of the domains.',
         'noindex_domains' => 'Mapped to the noindex option of each domain.',
         'domain_port_overrides' => 'Mapped to the container port of each domain.',
-        'docker_compose_location' => 'Docker Compose applications move as stacks, not built yet.',
-        'docker_compose' => 'Docker Compose applications move as stacks, not built yet.',
-        'docker_compose_raw' => 'Docker Compose applications move as stacks, not built yet.',
-        'docker_compose_domains' => 'Docker Compose applications move as stacks, not built yet.',
-        'docker_compose_custom_start_command' => 'Docker Compose applications move as stacks, not built yet.',
-        'docker_compose_custom_build_command' => 'Docker Compose applications move as stacks, not built yet.',
-        'docker_compose_image_overrides' => 'Docker Compose applications move as stacks, not built yet.',
-        'compose_parsing_version' => 'Docker Compose applications move as stacks, not built yet.',
+        'docker_compose_location' => 'Mapped to the Compose location of the stack.',
+        'docker_compose' => 'The stack parses the raw Compose file again.',
+        'docker_compose_raw' => 'The stack reads the Compose file from Git again.',
+        'docker_compose_domains' => 'Mapped to the domains of each stack service when the stack is healthy, and kept for Move back.',
+        'docker_compose_image_overrides' => 'Lost: the dialog lists the active image overrides of security updates.',
+        'compose_parsing_version' => 'v4 parser version; the stack has its own mapping version.',
         'maintenance_page' => 'Only used with maintenance mode.',
         'load_balancer_strategy' => self::PROXY,
         'sticky_session_cookie_name' => 'Only used with sticky sessions.',
@@ -197,7 +218,6 @@ final class ClusterMoveCoverage
         'is_debug_enabled' => 'v4 deployment log setting.',
         'is_include_timestamps' => 'v4 log view setting.',
         'is_swarm_only_worker_nodes' => 'Swarm setting.',
-        'is_raw_compose_deployment_enabled' => 'Docker Compose applications move as stacks, not built yet.',
         'is_container_label_escape_enabled' => self::PROXY,
         'is_container_label_readonly_enabled' => self::PROXY,
         'is_preserve_repository_enabled' => 'v4 deployment setting; a cluster build never keeps the repository.',
@@ -212,6 +232,61 @@ final class ClusterMoveCoverage
         'dismissed_recommendations' => 'v4 page state.',
         'has_unlinked_config_file' => 'v4 coolify.json state.',
         'is_pr_deployments_public_approval_required' => 'Only used with public pull request deployments.',
+    ];
+
+    /**
+     * The decision of each column of a v4 service (it moves as a stack) that LOST does not list.
+     *
+     * @var array<string, string>
+     */
+    public const SERVICE = [
+        'name' => 'Mapped to the stack name.',
+        'description' => self::MAPPED,
+        'server_id' => 'The stack runs on a server of the cluster.',
+        'docker_compose_raw' => 'Mapped to the Compose file of the stack.',
+        'docker_compose' => 'The stack parses the raw Compose file again.',
+        'service_type' => 'Mapped to the template of the stack.',
+        'is_container_label_escape_enabled' => self::PROXY,
+        'compose_parsing_version' => 'v4 parser version; the stack has its own mapping version.',
+        'redact_all_env_values_in_logs' => 'Cluster logs redact the values of locked variables.',
+        'include_coolify_default_variables' => 'Each stack service gets the default variables of the cluster.',
+        'maintenance_page' => 'Only used with maintenance mode.',
+        'template_reference_hash' => 'v4 template update state.',
+        'template_dismissed_hash' => 'v4 template update state.',
+        'config_meta' => 'v4 coolify.json state.',
+    ];
+
+    /**
+     * The decision of each column of a service application or service database that LOST does not list.
+     *
+     * @var array<string, string>
+     */
+    public const SERVICE_RESOURCE = [
+        'name' => 'The Compose service name is the stack service.',
+        'human_name' => 'v4 display name.',
+        'description' => 'v4 display text.',
+        'fqdn' => 'Mapped to the domains of the stack service when the stack is healthy, and kept for Move back.',
+        'domain_port_overrides' => 'Mapped to the container port of each domain.',
+        'noindex_domains' => 'Mapped to the noindex option of each domain.',
+        'domain_endpoints' => 'v4 proxy endpoints; the ingress routes each domain itself.',
+        'domain_dns_statuses' => 'The cluster resource checks its own DNS records.',
+        'required_fqdn' => 'Template flag; the stack generates the domains that the Compose file needs.',
+        'ports' => self::PROXY,
+        'exposes' => self::PROXY,
+        'image' => 'The stack takes the image from the Compose file.',
+        'service_id' => self::NEW,
+        'is_include_timestamps' => 'v4 log view setting.',
+        'last_online_at' => self::RUNTIME,
+        'is_migrated' => 'v4 template migration state.',
+        'is_removed_from_compose' => 'v4 state of a service that the Compose file no longer has.',
+        'restart_count' => self::RUNTIME,
+        'restart_limit_reached' => self::RUNTIME,
+        'last_restart_at' => self::RUNTIME,
+        'last_restart_type' => self::RUNTIME,
+        'public_port' => 'Only used with a public port.',
+        'public_port_timeout' => 'Only used with a public port.',
+        'custom_type' => 'v4 database type of the backup page.',
+        'exclude_from_status' => 'The stack status counts a finished one-time service as done.',
     ];
 
     /**
@@ -292,6 +367,8 @@ final class ClusterMoveCoverage
         return match (true) {
             $table === 'applications' => self::APPLICATION[$column] ?? null,
             $table === 'application_settings' => self::APPLICATION_SETTING[$column] ?? null,
+            $table === 'services' => self::SERVICE[$column] ?? null,
+            $table === 'service_applications', $table === 'service_databases' => self::SERVICE_RESOURCE[$column] ?? null,
             str_starts_with($table, 'standalone_') => self::DATABASE[$column] ?? null,
             default => null,
         };

@@ -70,7 +70,7 @@ beforeEach(function () {
 });
 
 it('has a move decision for every column of v4 applications and databases', function () {
-    $tables = ['applications', 'application_settings', ...array_map(
+    $tables = ['applications', 'application_settings', 'services', 'service_applications', 'service_databases', ...array_map(
         fn (string $class): string => (new $class)->getTable(),
         array_keys(ClusterMoveMapper::DATABASE_TYPES),
     )];

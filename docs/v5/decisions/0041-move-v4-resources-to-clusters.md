@@ -1,6 +1,6 @@
 # Decision 0041: Move v4 resources to a cluster one at a time
 
-**Status: Accepted, partly built (applications and databases; Compose applications and services are open)**
+**Status: Accepted, built (applications, databases, Compose applications, and one-click services)**
 
 **Date: 2026-12-07**
 
@@ -112,3 +112,33 @@ not downtime.
 Move back starts the v4 resource with the data of the moment of the move.
 Data that changed on the cluster after the move stays on the cluster resource.
 
+
+## Amendment (2026-12-14): Compose applications and services move as a stack
+
+A Docker Compose application (from Git or from a raw Compose file) and a
+one-click service move as one cluster stack (decision 0023), not as one
+cluster resource per service.
+
+- **One server.** All services of the stack go to one Node. Services that
+  share a volume must stay together (decision 0024), and one Node keeps the
+  copy and the downtime simple. The check refuses the move when no Node of
+  the cluster can run every image of the stack.
+- **Compose check first.** The stack mapper (decisions 0028 and 0036) parses
+  the Compose file before anything changes. Keys that Nodes cannot run, such
+  as `privileged`, `network_mode`, `pid`, or the Docker socket, refuse the
+  move with the reason. The v4 resource keeps running.
+- **Same variables.** The stack gets the values of the v4 variables, so
+  generated passwords and keys stay. A generated v4 domain of the v4 server
+  IP gets a new generated cluster domain. Other domains stay.
+- **Volumes.** Each named volume, relative bind mount, and host bind mount of
+  the stack gets the data of its v4 source. A volume that two services share
+  copies once. An anonymous volume, or a volume with no v4 record, starts
+  empty.
+- **Domains after the deploy.** The stack services have no domains until the
+  stack is deployed and healthy. Then Coolify moves the domains, the same as
+  for an application. Move back removes them from the stack again.
+- **Builds are downtime.** The services with `build:` build in the stack
+  deploy, after the v4 stop. A stack has no build before the stop.
+- **Lost settings.** The settings of the services and their databases that a
+  stack does not have (for example, service database backups and image
+  overrides of a Compose application) show in the move dialog.

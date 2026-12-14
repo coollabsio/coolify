@@ -10,6 +10,7 @@ use App\Models\ClusterMove;
 use App\Models\Environment;
 use App\Models\Node;
 use App\Models\NodeCluster;
+use App\Models\Service;
 use App\Services\ClusterMove\ClusterMoveMapper;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -27,7 +28,7 @@ class ClusterMovesController extends Controller
 
     #[OA\Post(
         summary: 'Move to Cluster',
-        description: 'Move a v4 application to a cluster. Coolify creates the cluster application, copies the volumes, stops the v4 application, deploys the cluster application, and moves the domains. The v4 application stays stopped for 7 days, then Coolify deletes it. Only Docker image, Dockerfile, Railpack, and static applications can move.',
+        description: 'Move a v4 application to a cluster. Coolify creates the cluster application, copies the volumes, stops the v4 application, deploys the cluster application, and moves the domains. The v4 application stays stopped for 7 days, then Coolify deletes it. Docker image, Dockerfile, Railpack, static, and Docker Compose applications can move. A Docker Compose application becomes a cluster stack on one server.',
         path: '/applications/{uuid}/move-to-cluster',
         operationId: 'move-application-to-cluster',
         security: [['bearerAuth' => []]],
@@ -55,6 +56,38 @@ class ClusterMovesController extends Controller
         }
 
         return $this->move($request, $application);
+    }
+
+    #[OA\Post(
+        summary: 'Move to Cluster',
+        description: 'Move a v4 service to a cluster as a cluster stack on one server. Coolify copies the volumes while the service runs, stops it, copies them again, deploys the stack with the same variables, and moves the domains. Services that share a volume stay on one server. The v4 service stays stopped for 7 days, then Coolify deletes it.',
+        path: '/services/{uuid}/move-to-cluster',
+        operationId: 'move-service-to-cluster',
+        security: [['bearerAuth' => []]],
+        tags: ['Services'],
+        parameters: [new OA\Parameter(name: 'uuid', in: 'path', description: 'UUID of the service.', required: true, schema: new OA\Schema(type: 'string'))],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(type: 'object', required: ['cluster_uuid'], properties: [
+            new OA\Property(property: 'cluster_uuid', type: 'string', description: 'UUID of the target cluster.'),
+            new OA\Property(property: 'server_uuid', type: 'string', description: 'UUID of a server of the cluster. Default: Coolify selects one.'),
+            new OA\Property(property: 'project_uuid', type: 'string', description: 'Target project, with environment_uuid. Default: the project of the resource.'),
+            new OA\Property(property: 'environment_uuid', type: 'string', description: 'Target environment, with project_uuid. Default: the environment of the resource.'),
+            new OA\Property(property: 'check_only', type: 'boolean', description: 'Only run the checks and list the reasons and the lost settings. Nothing changes.'),
+        ])),
+        responses: [
+            new OA\Response(response: 200, description: 'The move started, or the result of `check_only`.', content: new OA\JsonContent(type: 'object')),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
+        ]
+    )]
+    public function service(Request $request): JsonResponse
+    {
+        $service = Service::query()->whereRelation('environment.project', 'team_id', (int) getTeamIdFromToken())->where('uuid', (string) $request->route('uuid'))->first();
+        if ($service === null) {
+            return response()->json(['message' => 'Service not found.'], 404);
+        }
+
+        return $this->move($request, $service);
     }
 
     #[OA\Post(
@@ -200,8 +233,8 @@ class ClusterMovesController extends Controller
             return null;
         }
         $source = $move->source;
-        $workload = $move->workload;
-        $visible = ($source !== null && Gate::allows('view', $source)) || ($workload !== null && Gate::allows('view', $workload));
+        $target = $move->stack ?? $move->workload;
+        $visible = ($source !== null && Gate::allows('view', $source)) || ($target !== null && Gate::allows('view', $target));
 
         return $visible ? $move : null;
     }
@@ -217,6 +250,7 @@ class ClusterMovesController extends Controller
             'source_type' => $move->source_type,
             'source_uuid' => $move->source_uuid,
             'cluster_resource_uuid' => $move->workload?->uuid,
+            'cluster_stack_uuid' => $move->stack?->uuid,
             'lost_settings' => $move->lost_settings ?? [],
             'log' => $move->log,
             'completed_at' => $move->completed_at?->toIso8601String(),

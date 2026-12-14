@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\Node\Build\StartNodeBuild;
+use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
 use App\Actions\Node\MoveV4ResourceToCluster;
 use App\Actions\Node\RollOutNodeWorkload;
@@ -11,8 +12,12 @@ use App\Enums\NodeOperationStatus;
 use App\Models\Application;
 use App\Models\ClusterMove;
 use App\Models\NodeBuild;
+use App\Models\NodeStack;
 use App\Models\NodeWorkload;
+use App\Models\Server;
+use App\Models\Service;
 use App\Services\ClusterMove\ClusterMoveDataCopier;
+use App\Services\ClusterMove\ClusterMoveMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Queue\Queueable;
@@ -50,11 +55,13 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
         $move = ClusterMove::query()->find($this->moveId);
         $resource = $move?->source;
         $workload = $move?->workload;
+        $stack = $move?->stack;
         $user = $move?->requestedBy;
         if ($move === null || ! $move->isRunning()) {
             return;
         }
-        if ($resource === null || $workload === null || $user === null) {
+        $server = $resource?->destination?->server;
+        if ($resource === null || ($workload === null && $stack === null) || $user === null || ! $server instanceof Server) {
             $this->failMove($move, null, 'The v4 resource, the cluster resource, or the user of the move no longer exists.');
 
             return;
@@ -65,12 +72,14 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
             $copier = app(ClusterMoveDataCopier::class);
             $log = fn (string $line) => $move->addLog($line);
             // A Git application builds its image while the v4 resource runs, so the build is not downtime.
-            $build = $workload->buildsFromSource() ? StartNodeBuild::run($workload, $user, skipDeploy: true) : null;
+            // A stack builds its services in its deploy.
+            $build = $workload?->buildsFromSource() ? StartNodeBuild::run($workload, $user, skipDeploy: true) : null;
             if ($build !== null) {
                 $move->addLog('Building the image while the v4 resource runs.');
             }
             $this->step($move, 'copying', 'First copy of the data while the v4 resource runs.');
-            $copier->copy($move, $resource, $workload, $log);
+            $pairs = ClusterMoveMapper::dataPairs($move, $resource);
+            $copier->copy($move, $server, $pairs, $log);
             if ($build !== null) {
                 $this->step($move, 'building', 'Waiting for the build of the image.');
                 $build = $this->waitForBuild($build);
@@ -81,15 +90,20 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
             $stopped = true;
 
             $this->step($move, 'final_copy', 'Second copy of the data.');
-            $copier->copy($move, $resource, $workload, $log);
+            $copier->copy($move, $server, $pairs, $log);
 
             $this->step($move, 'deploying', 'Deploying the cluster resource.');
-            if ($build !== null) {
+            if ($stack !== null) {
+                DeployNodeStack::run($stack, $user);
+                $this->waitUntilStackDeployed($stack);
+            } elseif ($build !== null) {
                 RollOutNodeWorkload::run($build->revision, RollOutNodeWorkload::nodeIds($workload->id), $user, 'missing', (string) Str::uuid());
             } else {
                 DeployNodeWorkload::run($workload, $user);
             }
-            $this->waitUntilHealthy($workload->refresh());
+            if ($workload !== null) {
+                $this->waitUntilHealthy($workload->refresh());
+            }
         } catch (Throwable $exception) {
             $this->failMove($move, $stopped ? $resource : null, $exception->getMessage());
 
@@ -99,7 +113,10 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
         }
 
         try {
-            if ($resource instanceof Application) {
+            if ($stack !== null && ($resource instanceof Application || $resource instanceof Service)) {
+                $this->step($move, 'domains', 'Moving the domains to the services of the stack.');
+                MoveV4ResourceToCluster::moveStackDomains($move, $resource, $stack, $user);
+            } elseif ($resource instanceof Application && $workload !== null) {
                 $this->step($move, 'domains', 'Moving the domains to the cluster resource.');
                 MoveV4ResourceToCluster::moveDomains($move, $resource, $workload, $user);
             }
@@ -120,6 +137,24 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
     {
         $move->update(['step' => $step]);
         $move->addLog($line);
+    }
+
+    /** Waits until each service of the stack reached its `depends_on` condition (DeployNodeStackJob). */
+    private function waitUntilStackDeployed(NodeStack $stack): void
+    {
+        $deadline = now()->addSeconds(self::HEALTHY_SECONDS);
+        while (now()->lt($deadline)) {
+            $stack->refresh();
+            if ($stack->deploy_status === 'deployed') {
+                return;
+            }
+            if ($stack->deploy_status === 'failed') {
+                throw new RuntimeException('The deploy of the stack failed: '.(filled($stack->deploy_error) ? (string) $stack->deploy_error : 'no reason reported').'.');
+            }
+            Sleep::for(self::POLL_SECONDS)->seconds();
+        }
+
+        throw new RuntimeException('The stack was not deployed within '.(self::HEALTHY_SECONDS / 60).' minutes.');
     }
 
     /** Waits until the build has published its revision. Fails when the build fails. */

@@ -18,7 +18,13 @@
                     </x-callout>
                 @endif
 
-                @if ($move->workload !== null)
+                @if ($move->stack !== null)
+                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
+                        Cluster stack:
+                        <a class="underline" wire:navigate
+                            href="{{ route('project.cluster-stack.show', ['project_uuid' => $move->stack->project?->uuid, 'environment_uuid' => $move->stack->environment?->uuid, 'stack_uuid' => $move->stack->uuid]) }}">{{ $move->stack->name }}</a>
+                    </p>
+                @elseif ($move->workload !== null)
                     <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
                         Cluster resource:
                         <a class="underline" wire:navigate
@@ -60,7 +66,13 @@
             @if ($move?->status === \App\Models\ClusterMove::FAILED)
                 <x-callout type="danger" title="The last move failed">
                     {{ $move->error }}
-                    @if ($move->workload !== null)
+                    @if ($move->stack !== null)
+                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
+                        Cluster stack:
+                        <a class="underline" wire:navigate
+                            href="{{ route('project.cluster-stack.show', ['project_uuid' => $move->stack->project?->uuid, 'environment_uuid' => $move->stack->environment?->uuid, 'stack_uuid' => $move->stack->uuid]) }}">{{ $move->stack->name }}</a>
+                    </p>
+                @elseif ($move->workload !== null)
                         The cluster resource {{ $move->workload->name }} stays; delete it before you try again.
                     @endif
                 </x-callout>

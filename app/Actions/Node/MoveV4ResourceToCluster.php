@@ -5,6 +5,8 @@ namespace App\Actions\Node;
 use App\Actions\Application\StopApplication;
 use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StopDatabase;
+use App\Actions\Service\StartService;
+use App\Actions\Service\StopService;
 use App\Enums\NodeWorkloadAction;
 use App\Jobs\MoveV4ResourceToClusterJob;
 use App\Models\Application;
@@ -12,11 +14,15 @@ use App\Models\ClusterMove;
 use App\Models\Environment;
 use App\Models\Node;
 use App\Models\NodeCluster;
+use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledTask;
+use App\Models\Service;
+use App\Models\ServiceDatabase;
 use App\Models\User;
 use App\Services\ClusterMove\ClusterMoveMapper;
+use App\Services\ClusterMove\ClusterMoveStackMapper;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Database\Eloquent\Model;
@@ -30,7 +36,8 @@ use Throwable;
 use Visus\Cuid2\Cuid2;
 
 /**
- * Moves one v4 application or database to a cluster (decision 0041), and moves it back. The user
+ * Moves one v4 application, database, Compose application, or service to a cluster (decision 0041),
+ * and moves it back. A Compose application or a service becomes a stack (ClusterMoveStackMapper). The user
  * needs `update` and `delete` on the v4 resource, `create` in the target environment, and
  * `placeResource` on the selected server. The checks run before anything changes; the cluster
  * resource is then created stopped, and MoveV4ResourceToClusterJob copies the data, stops the v4
@@ -65,8 +72,11 @@ class MoveV4ResourceToCluster
             throw ValidationException::withMessages(['move' => $reasons]);
         }
         $lost = ClusterMoveMapper::lostSettings($resource);
+        $isStack = ClusterMoveStackMapper::supports($resource);
         try {
-            $workload = ClusterMoveMapper::create($resource, $environment, $cluster, $targetNode, $user);
+            $target = $isStack
+                ? ClusterMoveStackMapper::create($resource, $environment, $cluster, $targetNode, $user)
+                : ClusterMoveMapper::create($resource, $environment, $cluster, $targetNode, $user);
         } catch (ValidationException $exception) {
             throw ValidationException::withMessages(['move' => collect($exception->errors())->flatten()->values()->all()]);
         } catch (RuntimeException $exception) {
@@ -74,19 +84,20 @@ class MoveV4ResourceToCluster
         }
         $move = ClusterMove::query()->create([
             'uuid' => (string) Str::uuid(),
-            'team_id' => $workload->team_id,
+            'team_id' => $target->team_id,
             'source_type' => $resource->getMorphClass(),
             'source_id' => $resource->getKey(),
             'source_uuid' => $resource->uuid,
             'source_name' => $resource->name,
-            'node_workload_id' => $workload->id,
+            'node_workload_id' => $isStack ? null : $target->id,
+            'node_stack_id' => $isStack ? $target->id : null,
             'node_cluster_id' => $cluster->id,
             'requested_by_id' => $user->id,
             'status' => ClusterMove::RUNNING,
             'step' => 'copying',
             'lost_settings' => $lost,
         ]);
-        $move->addLog("Created the cluster resource {$workload->name}.");
+        $move->addLog(($isStack ? 'Created the cluster stack ' : 'Created the cluster resource ').$target->name.'.');
         MoveV4ResourceToClusterJob::dispatch($move->id);
 
         return $move;
@@ -115,6 +126,20 @@ class MoveV4ResourceToCluster
             throw new RuntimeException('This move cannot go back: it did not finish, or the v4 resource was deleted.');
         }
         Gate::forUser($user)->authorize('update', $resource);
+        $stack = $move->stack;
+        if ($stack !== null) {
+            Gate::forUser($user)->authorize('update', $stack);
+            foreach ($stack->workloads()->get() as $service) {
+                if (filled($service->domains)) {
+                    UpdateNodeWorkloadDomains::run($service, [], $user);
+                }
+            }
+            QueueNodeWorkloadLifecycle::forStack($stack, NodeWorkloadAction::STOP, $user);
+        }
+        if ($move->v4_domains !== null) {
+            ClusterMoveStackMapper::restoreV4Domains($resource, $move->v4_domains);
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($resource->refresh(), []);
+        }
         $workload = $move->workload;
         if ($workload !== null) {
             Gate::forUser($user)->authorize('update', $workload);
@@ -139,7 +164,13 @@ class MoveV4ResourceToCluster
     public static function stopV4(ClusterMove $move, Model $resource): void
     {
         $paused = ['tasks' => [], 'backups' => [], 'auto_deploy' => null];
-        if ($resource instanceof Application) {
+        if ($resource instanceof Service) {
+            $paused['tasks'] = $resource->scheduled_tasks()->where('enabled', true)->pluck('id')->all();
+            ScheduledTask::query()->whereKey($paused['tasks'])->update(['enabled' => false]);
+            $paused['backups'] = ScheduledDatabaseBackup::query()->where('database_type', (new ServiceDatabase)->getMorphClass())
+                ->whereIn('database_id', $resource->databases()->pluck('id'))->where('enabled', true)->pluck('id')->all();
+            ScheduledDatabaseBackup::query()->whereKey($paused['backups'])->update(['enabled' => false]);
+        } elseif ($resource instanceof Application) {
             $paused['tasks'] = $resource->scheduled_tasks()->where('enabled', true)->pluck('id')->all();
             ScheduledTask::query()->whereKey($paused['tasks'])->update(['enabled' => false]);
             if ($resource->settings?->is_auto_deploy_enabled) {
@@ -151,7 +182,9 @@ class MoveV4ResourceToCluster
             ScheduledDatabaseBackup::query()->whereKey($paused['backups'])->update(['enabled' => false]);
         }
         $move->update(['paused_v4_settings' => $paused]);
-        if ($resource instanceof Application) {
+        if ($resource instanceof Service) {
+            StopService::run($resource);
+        } elseif ($resource instanceof Application) {
             StopApplication::run($resource);
         } else {
             StopDatabase::run($resource);
@@ -172,12 +205,40 @@ class MoveV4ResourceToCluster
     /** Starts the v4 resource: a deployment of an application, the start of a database. */
     public static function startV4(Model $resource): void
     {
+        if ($resource instanceof Service) {
+            StartService::run($resource);
+
+            return;
+        }
         if ($resource instanceof Application) {
             queue_application_deployment(application: $resource, deployment_uuid: (string) new Cuid2, restart_only: true, no_questions_asked: true);
 
             return;
         }
         StartDatabase::run($resource);
+    }
+
+    /** Moves the domains of each Compose service from the v4 resource to the services of the stack. */
+    public static function moveStackDomains(ClusterMove $move, Application|Service $resource, NodeStack $stack, User $user): void
+    {
+        $routes = ClusterMoveStackMapper::routesByService($resource, $stack);
+        $previousHostnames = array_keys(app(ResourceDnsRecords::class)->hostnameUsers($resource));
+        DB::transaction(function () use ($move, $resource): void {
+            $move->update(['v4_domains' => ClusterMoveStackMapper::takeV4Domains($resource)]);
+        });
+        try {
+            app(ManagedDnsRecordCleanup::class)->releaseRemovedHostnames($resource->refresh(), $previousHostnames, (int) $resource->team()->id);
+        } catch (Throwable $exception) {
+            $move->addLog('The v4 DNS records were not released: '.$exception->getMessage());
+        }
+        $workloads = $stack->workloads()->get()->keyBy('stack_service');
+        foreach ($routes as $service => $serviceRoutes) {
+            $workload = $workloads->get($service);
+            if ($workload !== null) {
+                UpdateNodeWorkloadDomains::run($workload, $serviceRoutes, $user);
+                $move->addLog("Domains of {$service}: ".implode(', ', array_map(fn (array $route): string => $route['host'].$route['path'], $serviceRoutes)).'.');
+            }
+        }
     }
 
     /** Moves the domains of an application from the v4 resource to the cluster resource. */

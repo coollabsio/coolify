@@ -8,6 +8,7 @@ use App\Models\ClusterMove;
 use App\Models\Environment;
 use App\Models\Node;
 use App\Models\NodeCluster;
+use App\Models\NodeWorkload;
 use App\Services\ClusterMove\ClusterMoveMapper;
 use App\Services\Dns\NodeWorkloadDnsRecords;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -151,8 +152,11 @@ class MoveToCluster extends Component
             ->get()
             ->sortBy(fn (Environment $environment): string => $environment->project->name.'/'.$environment->name);
         $dns = null;
-        if ($move?->status === ClusterMove::COMPLETED && $move->workload !== null && filled($move->workload->domains)) {
-            $dns = app(NodeWorkloadDnsRecords::class)->status($move->workload);
+        if ($move?->status === ClusterMove::COMPLETED) {
+            $workloads = $move->stack?->workloads()->get() ?? collect([$move->workload])->filter();
+            $hostnames = $workloads->filter(fn (NodeWorkload $workload): bool => filled($workload->domains))
+                ->flatMap(fn (NodeWorkload $workload): array => app(NodeWorkloadDnsRecords::class)->status($workload)['hostnames'] ?? []);
+            $dns = $hostnames->isEmpty() ? null : ['hostnames' => $hostnames->values()->all()];
         }
 
         return view('livewire.project.shared.move-to-cluster', [
