@@ -3,7 +3,7 @@
     $hasStorage = $volumeCount > 0 || $fileMountCount > 0;
     $initialTab = $volumeCount === 0 && $fileMountCount > 0 ? 'files' : 'volumes';
     $statusTypes = ['ready' => 'success', 'missing' => 'error', 'not created' => 'neutral', 'unknown' => 'neutral'];
-    $canAddVolume = ! $multipleServers;
+    $canAddVolume = ! $multipleServers && ! $stackFromGit;
     $canAddFile = auth()->user()?->can('viewSensitive', $workload) ?? false;
     $tabs = [
         'volumes' => ['label' => 'Volumes', 'count' => $volumeCount],
@@ -70,7 +70,11 @@
                         <x-slot:content></x-slot:content>
                         <form wire:submit="addVolume" class="application-settings-form flex flex-col gap-4">
                             <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">
-                                Mount a volume inside the container. Redeploy the application to mount it.
+                                @if ($workload->node_stack_id !== null)
+                                    Mount a volume inside the container. Coolify adds it to this service in the Compose file of the stack. Deploy the stack to mount it.
+                                @else
+                                    Mount a volume inside the container. Redeploy the application to mount it.
+                                @endif
                             </p>
                             <x-forms.input id="newVolumeName" label="Name" placeholder="data" required
                                 helper="A label for this volume in Coolify." />
@@ -83,6 +87,14 @@
                     </x-modal-input>
                 @endif
             @endcan
+
+            @if ($stackFromGit)
+                <div class="px-4 pt-4">
+                    <x-callout type="info" title="Volumes come from the Compose file in Git">
+                        This stack reads its Compose file from the repository. To add a volume, change the file in the repository.
+                    </x-callout>
+                </div>
+            @endif
 
             @if ($multipleServers)
                 <div class="px-4 pt-4">

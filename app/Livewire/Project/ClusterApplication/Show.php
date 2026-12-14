@@ -10,6 +10,7 @@ use App\Actions\Node\DeleteNodeVolumeCopy;
 use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
+use App\Actions\Node\EditStackServiceVolumes;
 use App\Actions\Node\ManageNodeVolumeBackups;
 use App\Actions\Node\MoveNodeWorkload;
 use App\Actions\Node\NotifyNodeReachability;
@@ -60,6 +61,7 @@ use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
+use RuntimeException;
 use Throwable;
 
 class Show extends Component
@@ -786,9 +788,19 @@ class Show extends Component
             'newVolumeName.regex' => 'Use letters, numbers, spaces, dots, dashes, and underscores.',
         ]);
         try {
-            CreateNodeVolume::run($this->workload, $validated['newVolumeName'], $validated['newVolumeMountPath']);
+            if ($this->workload->node_stack_id !== null) {
+                EditStackServiceVolumes::add($this->workload, $validated['newVolumeName'], $validated['newVolumeMountPath'], auth()->user());
+            } else {
+                CreateNodeVolume::run($this->workload, $validated['newVolumeName'], $validated['newVolumeMountPath']);
+            }
         } catch (ValidationException $exception) {
-            $this->addError('newVolumeMountPath', collect($exception->errors())->flatten()->first());
+            foreach ($exception->errors() as $field => $messages) {
+                $this->addError($field === 'newVolumeName' ? 'newVolumeName' : 'newVolumeMountPath', $messages[0]);
+            }
+
+            return;
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return;
         }
@@ -796,14 +808,19 @@ class Show extends Component
         $this->newVolumeMountPath = '';
         $this->dispatch('close-modal');
         $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
-        $this->dispatch('success', 'Volume added. Redeploy the application to mount it.');
+        $this->dispatch('success', $this->workload->node_stack_id !== null
+            ? 'Volume added to the Compose file. Deploy the stack to mount it.'
+            : 'Volume added. Redeploy the application to mount it.');
     }
 
     public function removeVolume(string $volumeUuid): void
     {
         try {
             $this->authorize('update', $this->workload);
-            $outcome = RemoveNodeVolume::run($this->findVolume($volumeUuid), $this->workload);
+            $volume = $this->findVolume($volumeUuid);
+            $outcome = $this->workload->node_stack_id !== null && ! $this->workload->stack->hasGitSource()
+                ? EditStackServiceVolumes::remove($this->workload, $volume, auth()->user())
+                : RemoveNodeVolume::run($volume, $this->workload);
             $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
             $this->dispatch('success', $outcome === 'deleted'
                 ? 'Volume removed.'
@@ -856,7 +873,7 @@ class Show extends Component
     }
 
     /**
-     * @return array{volumes: list<array<string, mixed>>, retainedCopies: list<array<string, mixed>>, multipleServers: bool, fileMountCount: int, backupsUrl: string}
+     * @return array{volumes: list<array<string, mixed>>, retainedCopies: list<array<string, mixed>>, multipleServers: bool, stackFromGit: bool, fileMountCount: int, backupsUrl: string}
      */
     private function storageData(): array
     {
@@ -897,6 +914,7 @@ class Show extends Component
                 ]))->values()->all(),
             // More than one replica, also on one server: a volume has one writer.
             'multipleServers' => $this->workload->nodes->count() > 1,
+            'stackFromGit' => $this->workload->node_stack_id !== null && $this->workload->stack?->hasGitSource(),
             'fileMountCount' => count($this->workload->file_mounts ?? []),
             'backupsUrl' => route('project.cluster-application.backups', $routeParameters),
         ];
@@ -1174,7 +1192,7 @@ class Show extends Component
         try {
             CreateMoveOperation::ensureRecoverable($this->workload->volumeGroup(), $source);
             $error = null;
-        } catch (\RuntimeException $exception) {
+        } catch (RuntimeException $exception) {
             $error = $exception->getMessage();
         }
 

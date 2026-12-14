@@ -1,13 +1,16 @@
 @php($statusTypes = ['ready' => 'success', 'missing' => 'error', 'not created' => 'neutral', 'unknown' => 'neutral'])
 
 <div class="flex flex-col gap-6">
-    <x-callout type="info" title="Where to change volumes">
-        To add or remove a volume of one service, click <span class="font-medium">Manage storage</span> of that service. A later change of the Compose file keeps it.
-        Shared volumes come from the Compose file. Edit the Compose file to change them.
+    <x-callout type="info" title="Volumes come from the Compose file">
+        @if ($stack->hasGitSource())
+            This stack reads its Compose file from the repository. To add or remove a volume, change the file in the repository.
+        @else
+            To add or remove a volume, edit the Compose file, or click <span class="font-medium">Manage storage</span> of a service. Both change the Compose file.
+        @endif
     </x-callout>
     @foreach ($services as $service)
         <x-application.settings-section :id="'storage-service-'.$service['uuid']" :title="str($service['service'])->headline()" :flush="true"
-            helper="The volume mounts of this service. Add or remove them on its storage page."
+            helper="The volume mounts of this service, from the Compose file."
             wire:key="cluster-stack-storage-{{ $service['uuid'] }}">
             <x-slot:actions>
                 <a class="button" {{ wireNavigate() }} href="{{ $service['storageHref'] }}">Manage storage</a>
