@@ -28,11 +28,13 @@
             </x-slot:actions>
 
             <div class="grid gap-4 lg:grid-cols-2">
-                <x-forms.input placeholder="coollabsio/coolify-example" id="gitRepository" label="Repository"
+                <x-forms.input placeholder="coollabsio/coolify-example" id="gitRepository" label="Repository" required
+                    helper="An https:// URL or an owner/repository path for a public repository or a Git App source, or an SSH URL (git@host:owner/repo.git) for a deploy key."
                     canGate="update" :canResource="$application" />
-                <x-forms.input placeholder="main" id="gitBranch" label="Branch" canGate="update"
+                <x-forms.input placeholder="main" id="gitBranch" label="Branch" required canGate="update"
                     :canResource="$application" />
                 <x-forms.input placeholder="HEAD" id="gitCommitSha" label="Commit SHA" canGate="update"
+                    helper="A full commit SHA to build on each manual and API deploy. HEAD or empty builds the latest commit of the branch. A push webhook always builds its pushed commit."
                     :canResource="$application" />
             </div>
         </x-application.settings-section>
