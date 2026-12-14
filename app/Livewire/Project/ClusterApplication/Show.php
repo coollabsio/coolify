@@ -960,7 +960,7 @@ class Show extends Component
      * server of another CPU architecture, or where the user may not place resources, is disabled
      * unless it is selected already (decision 0042).
      *
-     * @return list<array{uuid: string, name: string, description: ?string, disabled: bool}>
+     * @return list<array{uuid: string, name: string, ip: ?string, replicas: int, offline: bool, description: ?string, disabled: bool}>
      */
     private function replicaServerOptions(): array
     {
@@ -970,17 +970,26 @@ class Show extends Component
         }
         $architectures = ReadImageArchitectures::forWorkload($this->workload);
         $selected = $this->workload->selectedNodes()->pluck('nodes.id');
+        $replicas = $this->workload->nodes()->pluck('nodes.id')->countBy();
 
         return $cluster->nodes()
             ->where('team_id', $this->workload->team_id)
             ->orderBy('name')
             ->get()
             ->filter(fn (Node $node): bool => $node->role->runsWorkloads())
-            ->map(function (Node $node) use ($architectures, $selected): array {
+            ->map(function (Node $node) use ($architectures, $selected, $replicas): array {
                 $reason = CpuArchitecture::mismatch($node, $architectures)
                     ?? (! $selected->contains($node->id) && ! Gate::allows('placeResource', $node) ? 'You may not place resources on this server.' : null);
 
-                return ['uuid' => $node->uuid, 'name' => $node->name, 'description' => $reason, 'disabled' => $reason !== null];
+                return [
+                    'uuid' => $node->uuid,
+                    'name' => $node->name,
+                    'ip' => $node->ip,
+                    'replicas' => (int) ($replicas[$node->id] ?? 0),
+                    'offline' => NotifyNodeReachability::isOffline($node),
+                    'description' => $reason,
+                    'disabled' => $reason !== null,
+                ];
             })
             ->values()
             ->all();

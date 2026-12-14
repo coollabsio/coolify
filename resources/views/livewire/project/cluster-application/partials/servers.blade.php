@@ -64,22 +64,60 @@
                         : 'A new replica goes to the server with the fewest replicas, the least loaded one on a tie, and deploys the current version without a build. A removed replica stops after its open requests end.'" />
             </div>
             @if ($replicaServerOptions !== [])
-                <div class="flex flex-col gap-1">
-                    <p class="text-sm font-medium text-black dark:text-fg">Servers for the replicas</p>
-                    <p class="text-xs text-neutral-500 dark:text-fg-dim">Select none to let Coolify use any server of the cluster.
-                        With a selection, scaling, moves, and automatic failover use only the selected servers. One server can run more than one replica.</p>
-                    <div class="grid gap-1 sm:grid-cols-2">
+                @php($canUpdateReplicas = auth()->user()?->can('update', $workload) ?? false)
+                <fieldset class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-1">
+                        <legend class="text-sm font-medium text-black dark:text-fg">Servers for the replicas</legend>
+                        <p class="text-xs text-neutral-500 dark:text-fg-dim">
+                            @if ($selectedServerUuids === [])
+                                No server selected: Coolify uses any server of the cluster.
+                            @else
+                                {{ count($selectedServerUuids) }} of {{ count($replicaServerOptions) }} selected: scaling, moves, and automatic failover use only these servers.
+                            @endif
+                            One server can run more than one replica.
+                        </p>
+                    </div>
+                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         @foreach ($replicaServerOptions as $option)
-                            <x-forms.checkbox wire:key="replica-server-{{ $option['uuid'] }}" id="replicaServer-{{ $option['uuid'] }}"
-                                wire:model="selectedServerUuids" :domValue="$option['uuid']" :label="$option['name']"
-                                :helper="$option['description']"
-                                :disabled="$option['disabled'] && ! in_array($option['uuid'], $selectedServerUuids, true)" />
+                            @php($optionDisabled = ! $canUpdateReplicas || ($option['disabled'] && ! in_array($option['uuid'], $selectedServerUuids, true)))
+                            <label wire:key="replica-server-{{ $option['uuid'] }}" for="replicaServer-{{ $option['uuid'] }}"
+                                @class([
+                                    'flex items-center gap-3 rounded-lg border border-neutral-200 bg-white p-3 transition-colors has-[:checked]:border-coollabs/40 has-[:checked]:bg-coollabs/[0.06] dark:border-white/[0.08] dark:bg-white/[0.03] dark:has-[:checked]:border-warning/40 dark:has-[:checked]:bg-warning/[0.07]',
+                                    'cursor-pointer hover:bg-neutral-50 dark:hover:bg-white/[0.05]' => ! $optionDisabled,
+                                    'cursor-not-allowed opacity-55' => $optionDisabled,
+                                ])>
+                                <input type="checkbox" id="replicaServer-{{ $option['uuid'] }}" wire:model.live="selectedServerUuids"
+                                    value="{{ $option['uuid'] }}" @disabled($optionDisabled)
+                                    class="size-4 shrink-0 rounded border-neutral-300 text-coollabs focus:ring-0 focus-visible:ring-2 focus-visible:ring-coollabs dark:border-white/20 dark:bg-transparent dark:text-warning dark:focus-visible:ring-warning">
+                                <div
+                                    class="flex size-8 shrink-0 items-center justify-center rounded-md bg-neutral-100 text-neutral-500 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:text-fg-dim dark:ring-white/[0.07]">
+                                    <x-reicon name="servers" class="size-4" />
+                                </div>
+                                <span class="min-w-0 grow">
+                                    <span class="flex items-center gap-2">
+                                        <strong class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ $option['name'] }}</strong>
+                                        @if ($option['offline'])
+                                            <span class="shrink-0 text-[11px] font-medium text-error">Offline</span>
+                                        @endif
+                                    </span>
+                                    <span class="block truncate text-xs text-neutral-500 dark:text-fg-dim">
+                                        @if ($option['description'])
+                                            {{ $option['description'] }}
+                                        @else
+                                            @if ($option['ip'])
+                                                <span class="font-mono">{{ $option['ip'] }}</span> ·
+                                            @endif
+                                            {{ $option['replicas'] === 0 ? 'No replica' : ($option['replicas'] === 1 ? '1 replica' : $option['replicas'].' replicas') }}
+                                        @endif
+                                    </span>
+                                </span>
+                            </label>
                         @endforeach
                     </div>
                     @error('selectedServerUuids')
                         <p class="text-xs text-error">{{ $message }}</p>
                     @enderror
-                </div>
+                </fieldset>
             @endif
             @can('update', $workload)
                 <div>
