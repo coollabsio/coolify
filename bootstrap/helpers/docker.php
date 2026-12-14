@@ -805,10 +805,18 @@ function generateApplicationContainerName(Application $application, $pull_reques
  *
  * Sentinel records container metrics under this label. Unlike the container name, it does not
  * change between deployments, so each compose service keeps a single metrics history.
+ * defaultLabels() slugs the label, which maps service names such as `queue_worker` and
+ * `queue-worker` to the same value. A service name that the slug changes gets a short hash of
+ * the original name, so each service keeps its own metrics.
  */
 function generateComposeContainerMetricsName(Application $application, string $serviceName, int $pullRequestId = 0): string
 {
-    return Str::slug(addPreviewDeploymentSuffix("{$serviceName}-{$application->uuid}", $pullRequestId));
+    $name = Str::slug($serviceName);
+    if ($name !== $serviceName) {
+        $name .= '-'.substr(hash('sha256', $serviceName), 0, 8);
+    }
+
+    return addPreviewDeploymentSuffix("{$name}-{$application->uuid}", $pullRequestId);
 }
 
 /**

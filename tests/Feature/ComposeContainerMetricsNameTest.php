@@ -34,6 +34,8 @@ services:
     image: nginx:alpine
   queue_worker:
     image: redis:alpine
+  queue-worker:
+    image: redis:alpine
 YAML,
     ]);
 });
@@ -54,7 +56,18 @@ it('keeps the compose container metrics name stable across deployments', functio
         ->not->toBe(data_get($secondDeployment, 'services.web.container_name'))
         ->and(composeMetricsNameLabels($firstDeployment, 'web'))->toContain("coolify.name=web-{$this->application->uuid}")
         ->and(composeMetricsNameLabels($secondDeployment, 'web'))->toContain("coolify.name=web-{$this->application->uuid}")
-        ->and(composeMetricsNameLabels($secondDeployment, 'queue_worker'))->toContain("coolify.name=queue-worker-{$this->application->uuid}");
+        ->and(composeMetricsNameLabels($firstDeployment, 'queue_worker'))->toContain("coolify.name=queue-worker-963d6d17-{$this->application->uuid}")
+        ->and(composeMetricsNameLabels($secondDeployment, 'queue_worker'))->toContain("coolify.name=queue-worker-963d6d17-{$this->application->uuid}");
+});
+
+it('gives compose services whose names slug to the same value separate metrics names', function () {
+    $compose = applicationParser($this->application->fresh());
+
+    expect(composeMetricsNameLabels($compose, 'queue-worker'))
+        ->toContain("coolify.name=queue-worker-{$this->application->uuid}")
+        ->not->toContain("coolify.name=queue-worker-963d6d17-{$this->application->uuid}")
+        ->and(composeMetricsNameLabels($compose, 'queue_worker'))
+        ->toContain("coolify.name=queue-worker-963d6d17-{$this->application->uuid}");
 });
 
 it('suffixes the compose container metrics name of preview deployments', function () {
