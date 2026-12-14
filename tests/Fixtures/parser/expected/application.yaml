@@ -44,11 +44,11 @@
       mount_path: /opt/long
       is_directory: true
     -
-      fs_path: /srv/repo
+      fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
       mount_path: /srv/repo
       is_directory: true
     -
-      fs_path: /srv/web/default/logs
+      fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
@@ -200,7 +200,7 @@
           - '/data/coolify/applications/referenceapplication0001/config:/app/config:ro'
           - '/data/coolify/applications/referenceapplication0001/selinux:/app/selinux:z'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/web-init.sh
@@ -926,7 +926,7 @@
           - 'referenceapplication0001_target-stored:/data/production-value'
           - '/data/coolify/applications/referenceapplication0001/target-config:/etc/target'
           - 'referenceapplication0001_target-environment:/srv/default'
-          - '/srv/repo:/srv/repo:ro'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:/srv/repo:ro'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/target-long
@@ -1047,11 +1047,11 @@
       mount_path: /opt/long
       is_directory: true
     -
-      fs_path: /srv/repo
+      fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
       mount_path: /srv/repo
       is_directory: true
     -
-      fs_path: /srv/web/default/logs
+      fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
@@ -1214,7 +1214,7 @@
           - '/data/coolify/applications/referenceapplication0001/config:/app/config:ro'
           - '/data/coolify/applications/referenceapplication0001/selinux:/app/selinux:z'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs:/var/log/web'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/web-init.sh
@@ -2016,7 +2016,7 @@
           - 'referenceapplication0001_target-stored:/data/production-value'
           - '/data/coolify/applications/referenceapplication0001/target-config:/etc/target'
           - 'referenceapplication0001_target-environment:/srv/default'
-          - '/srv/repo:/srv/repo:ro'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:/srv/repo:ro'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/target-long
@@ -2170,11 +2170,11 @@
       mount_path: /opt/long
       is_directory: true
     -
-      fs_path: /srv/repo
+      fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
       mount_path: /srv/repo
       is_directory: true
     -
-      fs_path: /srv/web/default/logs
+      fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
@@ -2339,7 +2339,7 @@
           - '/data/coolify/applications/referenceapplication0001/config-pr-7:/app/config:ro'
           - '/data/coolify/applications/referenceapplication0001/selinux-pr-7:/app/selinux:z'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs-pr-7:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs-pr-7:/var/log/web'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/web-init.sh-pr-7
@@ -3170,7 +3170,7 @@
           - 'referenceapplication0001_target-stored-pr-7:/data/preview-value'
           - '/data/coolify/applications/referenceapplication0001/target-config-pr-7:/etc/target'
           - 'referenceapplication0001_target-environment-pr-7:/srv/default'
-          - '/srv/repo-pr-7:/srv/repo:ro'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}-pr-7:/srv/repo:ro'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/target-long-pr-7
@@ -3328,11 +3328,11 @@
       mount_path: /opt/long
       is_directory: true
     -
-      fs_path: /srv/repo
+      fs_path: '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}'
       mount_path: /srv/repo
       is_directory: true
     -
-      fs_path: /srv/web/default/logs
+      fs_path: '/srv/web/${WEB_STAGE:-default}/logs'
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
@@ -3457,7 +3457,7 @@
           - '/data/coolify/applications/referenceapplication0001/config-pr-8:/app/config:ro'
           - '/data/coolify/applications/referenceapplication0001/selinux-pr-8:/app/selinux:z'
           - '/var/run/docker.sock:/var/run/docker.sock:ro'
-          - '/srv/web/default/logs-pr-8:/var/log/web'
+          - '/srv/web/${WEB_STAGE:-default}/logs-pr-8:/var/log/web'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/web-init.sh-pr-8
@@ -4007,7 +4007,7 @@
           - 'referenceapplication0001_target-stored-pr-8:/data/preview-value'
           - '/data/coolify/applications/referenceapplication0001/target-config-pr-8:/etc/target'
           - 'referenceapplication0001_target-environment-pr-8:/srv/default'
-          - '/srv/repo-pr-8:/srv/repo:ro'
+          - '${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}-pr-8:/srv/repo:ro'
           -
             type: bind
             source: /data/coolify/applications/referenceapplication0001/target-long-pr-8

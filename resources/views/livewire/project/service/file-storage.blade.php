@@ -5,6 +5,8 @@
     $canEditSettings = !$isDetachedFromCompose && $hasContent;
     $canConfigureBackup = $fileStorage->is_directory && !$isDetachedFromCompose && $resource instanceof \App\Models\Application;
     $canDelete = $isDetachedFromCompose || !$isReadOnly;
+    $keepsHostPath = !$isDetachedFromCompose && filled($fileStorage->variable_fs_path);
+    $newHostPath = $keepsHostPath ? $fileStorage->variableHostPath() : null;
     $confirmationLabel = 'Please confirm the execution of the actions by entering the Filepath below';
     $displaySourcePath = $fileStorage->fs_path;
     foreach (rescue(fn () => $fileStorage->contentBaseDirectories(), [], false) as $directory) {
@@ -14,7 +16,7 @@
         }
     }
     $hasStatus = $isDetachedFromCompose || $fileStorage->is_host_file || $fileStorage->is_too_large || $isReadOnly
-        || $fileStorage->is_based_on_git || $hasEnabledBackup || filled($fileStorage->variable_fs_path);
+        || $fileStorage->is_based_on_git || $hasEnabledBackup || $keepsHostPath;
 @endphp
 
 <div class="env-table-item">
@@ -82,10 +84,10 @@
                             <span class="table-badge table-badge-success">Backup</span>
                         @endif
                     @endif
-                    @if (filled($fileStorage->variable_fs_path))
+                    @if ($keepsHostPath)
                         <span class="table-badge table-badge-warning"
-                            data-tooltip="This storage keeps its saved host path. The variable in the Compose file gives {{ $fileStorage->variable_fs_path }}."
-                            data-tooltip-wrap>Saved path</span>
+                            data-tooltip="This {{ $kind }} keeps the host path {{ $fileStorage->fs_path }}, so its data does not move. Its Compose source {{ $fileStorage->variable_fs_path }} {{ $newHostPath ? 'now gives ' . $newHostPath : 'can give another path, which Docker Compose resolves at the next deployment' }}. Use the new path in the actions menu switches to it."
+                            data-tooltip-wrap>Kept path</span>
                     @endif
                 </div>
                 <div class="flex items-center justify-end" @click.stop>
@@ -97,16 +99,16 @@
                             @if ($hasContent)
                                 <x-table.row-action wire:click="loadStorageOnServer">Load from server</x-table.row-action>
                             @endif
-                            @if (filled($fileStorage->variable_fs_path) && !$isDetachedFromCompose)
-                                <x-modal-confirmation buttonFullWidth title="Use the Variable Path?" submitAction="useVariablePath"
+                            @if ($keepsHostPath)
+                                <x-modal-confirmation buttonFullWidth :ignoreWire="false" title="Use the New Path?" submitAction="useVariablePath"
                                     :confirmWithText="false" :confirmWithPassword="false"
-                                    warningMessage="The data stays at the saved host path. Coolify does not copy or delete it."
+                                    warningMessage="Coolify does not copy, move, or delete the data at the old path."
                                     :actions="[
-                                        'From the next deployment, the storage mounts ' . $fileStorage->variable_fs_path . '.',
-                                        'Coolify does not move the data from ' . $fileStorage->fs_path . '. Copy it yourself if you need it.',
-                                    ]" step2ButtonText="Use the variable path">
+                                        'From the next deployment, the storage mounts ' . ($newHostPath ?? $fileStorage->variable_fs_path) . '.',
+                                        'The data stays at ' . $fileStorage->fs_path . '. Copy it to the new path before you deploy if you need it.',
+                                    ]" step2ButtonText="Use the new path">
                                     <x-slot:trigger>
-                                        <x-table.row-action>Use the variable path</x-table.row-action>
+                                        <x-table.row-action>Use the new path</x-table.row-action>
                                     </x-slot:trigger>
                                 </x-modal-confirmation>
                             @endif

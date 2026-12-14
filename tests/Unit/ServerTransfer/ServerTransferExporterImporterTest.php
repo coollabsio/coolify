@@ -863,6 +863,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
             'mount_path' => '/app/config.json',
             'content' => '{"nested":true}',
             'is_directory' => false,
+            'pending_initialization' => true,
             'compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
             'resource_type' => $serviceApp->getMorphClass(),
             'resource_id' => $serviceApp->id,
@@ -1049,6 +1050,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($importedSvcApp->persistentStorages)->toHaveCount(1)
         ->and($importedSvcApp->fileStorages)->toHaveCount(1)
         ->and($importedSvcApp->fileStorages->first()->content)->toBe('{"nested":true}')
+        ->and($importedSvcApp->fileStorages->first()->pending_initialization)->toBeTrue()
         ->and($importedSvcApp->fileStorages->first()->compose_status)->toBe(LocalFileVolume::COMPOSE_STATUS_DETACHED);
 
     $importedSvcDb = ServiceDatabase::where('uuid', 'svc-db-postgres')->first();
