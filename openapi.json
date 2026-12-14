@@ -1134,7 +1134,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -1851,7 +1850,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -2567,7 +2565,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -3284,7 +3281,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -3891,7 +3887,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -4478,7 +4473,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -5457,7 +5451,6 @@
                                     },
                                     "gpu_driver": {
                                         "type": "string",
-                                        "nullable": true,
                                         "description": "GPU driver name."
                                     },
                                     "gpu_count": {
@@ -12571,7 +12564,7 @@
                     {
                         "name": "tag",
                         "in": "query",
-                        "description": "Tag name(s). Comma separated list is also accepted.",
+                        "description": "Tag name(s). Comma separated list of at most 100 tags is also accepted.",
                         "schema": {
                             "type": "string"
                         }
@@ -12579,7 +12572,7 @@
                     {
                         "name": "uuid",
                         "in": "query",
-                        "description": "Resource UUID(s). Comma separated list is also accepted.",
+                        "description": "Resource UUID(s). Comma separated list of at most 100 UUIDs is also accepted.",
                         "schema": {
                             "type": "string"
                         }
@@ -22588,7 +22581,7 @@
                     "Servers"
                 ],
                 "summary": "Update server proxy",
-                "description": "Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type needs a token with the `write` and `deploy` permissions.",
+                "description": "Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.",
                 "operationId": "update-server-proxy",
                 "parameters": [
                     {
@@ -22727,7 +22720,7 @@
                         "$ref": "#\/components\/responses\/400"
                     },
                     "403": {
-                        "description": "The token needs the deploy permission to change the proxy type."
+                        "description": "The token needs the deploy permission to change the proxy type or a setting that Coolify applies on the server."
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
@@ -26148,7 +26141,7 @@
                                     },
                                     "docker_compose_raw": {
                                         "type": "string",
-                                        "description": "The base64 encoded Docker Compose content."
+                                        "description": "The base64 encoded Docker Compose content. New or changed inline content of a file mount (`content`) needs a token with the deploy permission."
                                     },
                                     "urls": {
                                         "type": "array",
@@ -33129,8 +33122,7 @@
                         "type": "boolean"
                     },
                     "gpu_driver": {
-                        "type": "string",
-                        "nullable": true
+                        "type": "string"
                     },
                     "gpu_count": {
                         "type": "string",
@@ -34180,11 +34172,11 @@
                     "two_factor_confirmed_at": {
                         "type": "string",
                         "nullable": true,
-                        "description": "The date when the user two factor was confirmed."
+                        "description": "The date when the user two factor was confirmed. Only returned to team admins and owners."
                     },
                     "force_password_reset": {
                         "type": "boolean",
-                        "description": "The flag to force the user to reset the password."
+                        "description": "The flag to force the user to reset the password. Only returned to team admins and owners."
                     },
                     "marketing_emails": {
                         "type": "boolean",

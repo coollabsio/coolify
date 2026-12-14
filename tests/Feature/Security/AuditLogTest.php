@@ -294,7 +294,7 @@ describe('webhook signature failure logging', function () {
         Log::shouldReceive('error')->andReturnNull();
 
         $payload = json_encode([
-            'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
+            'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => 'abc1234']]]]],
             'repository' => ['full_name' => 'test-org/test-repo'],
         ]);
 

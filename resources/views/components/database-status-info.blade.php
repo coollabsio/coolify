@@ -25,7 +25,7 @@
         <x-forms.input :label="$label . ' URL (public)'" disabled value="Hidden (only admins can view)" />
     @elseif ($isCredentialLocked)
         <x-forms.input :label="$label . ' URL (internal)'" disabled value="Locked (shown once)"
-            helper="The password variable is locked, so the URL that contains it is not shown." />
+            helper="A credential variable is locked, so the URL that contains it is not shown." />
     @else
         <x-forms.input :label="$label . ' URL (internal)'" :helper="$urlHelper" type="password" readonly copyable
             wire:model="dbUrl" canGate="update" :canResource="$database" />

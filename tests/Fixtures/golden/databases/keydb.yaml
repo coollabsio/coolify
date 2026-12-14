@@ -20,6 +20,12 @@ variants:
       - { match: 'resolve() {', stdout: OK }
   custom-conf:
     database: { keydb_conf: "maxmemory 100mb\nmaxmemory-policy allkeys-lru" }
+  # A comment that names requirepass sets no password, so Coolify still passes its own.
+  custom-conf-requirepass-comment:
+    database: { keydb_conf: "maxmemory 100mb\n# requirepass foobared" }
+  # A requirepass directive of the configuration replaces the password of Coolify.
+  custom-conf-requirepass:
+    database: { keydb_conf: "maxmemory 100mb\nrequirepass own-password" }
   public:
     database: { is_public: true, public_port: 16380 }
   non-root:

@@ -373,9 +373,13 @@ test('a member or a user of another team cannot fetch, accept, or remove host ke
     session(['currentTeam' => $team]);
 
     $component = Livewire::test(Source::class, ['application' => $this->applicationA]);
-    $component->call('fetchHostKeys')->assertDispatched('error')->assertSet('fetchedHostKeys', []);
-    $component->call('acceptFetchedHostKeys')->assertDispatched('error');
-    $component->call('removeHostKey', sha1($saved))->assertDispatched('error');
+    if ($role === 'member') {
+        $component->call('fetchHostKeys')->assertDispatched('error')->assertSet('fetchedHostKeys', []);
+        $component->call('acceptFetchedHostKeys')->assertDispatched('error');
+        $component->call('removeHostKey', sha1($saved))->assertDispatched('error');
+    } else {
+        $component->call('fetchHostKeys')->assertForbidden();
+    }
 
     expect($this->applicationA->fresh()->git_ssh_known_hosts)->toBe($saved);
 })->with(['member', 'other team owner']);

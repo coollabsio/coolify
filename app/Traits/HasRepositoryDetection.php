@@ -131,6 +131,12 @@ trait HasRepositoryDetection
 
             return;
         }
+        // Like the server picker: only a validated server. A scan logs in over SSH outside the validation limit.
+        if (! $destination->server->isFunctional()) {
+            $this->dispatch('error', 'The server is not validated or not reachable. Validate it first.');
+
+            return;
+        }
 
         $this->detectionRan = false;
         $this->detectionFailed = false;

@@ -130,7 +130,7 @@ it('routes manual GitLab, Gitea, and Bitbucket pushes', function () {
     $this->call('POST', '/webhooks/source/gitlab/events/manual', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_GITLAB_TOKEN' => 'link-secret', 'HTTP_X_GITLAB_EVENT' => 'Push Hook'], $gitlab);
     $gitea = json_encode(webhookPushPayload());
     $this->call('POST', '/webhooks/source/gitea/events/manual', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_GITEA_EVENT' => 'push', 'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $gitea, 'link-secret')], $gitea);
-    $bitbucket = json_encode(['push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => str_repeat('5', 40)]], 'commits' => []]]], 'repository' => ['full_name' => 'acme/api']]);
+    $bitbucket = json_encode(['push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => str_repeat('5', 40)]], 'commits' => []]]], 'repository' => ['full_name' => 'acme/api']]);
     $this->call('POST', '/webhooks/source/bitbucket/events/manual', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_EVENT_KEY' => 'repo:push', 'HTTP_X_HUB_SIGNATURE' => 'sha256='.hash_hmac('sha256', $bitbucket, 'link-secret')], $bitbucket);
 
     Queue::assertPushed(PlanEnvironmentConfigJob::class, 3);

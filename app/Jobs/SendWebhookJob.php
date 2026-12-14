@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\WebhookNotificationSettings;
 use App\Rules\SafeWebhookUrl;
+use App\Support\LimitResponseBody;
 use App\Traits\HandlesNotificationResponse;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -73,6 +74,7 @@ class SendWebhookJob implements ShouldBeEncrypted, ShouldQueue
         }
 
         $response = $this->sendNotificationRequest('Webhook', $this->webhookUrl, fn () => Http::withOptions($httpOptions)
+            ->withMiddleware(new LimitResponseBody)
             ->when(filled($this->authorizationHeader), fn ($request) => $request->withHeaders(['Authorization' => $this->authorizationHeader]))
             ->post($this->webhookUrl, $this->payload));
 

@@ -5,7 +5,9 @@
             <form wire:submit="submit"
                 class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
                 <x-forms.input id="newTags" label="Tag names"
-                    helper="Existing tags are assigned automatically. New names create team tags."
+                    :helper="auth()->user()->can('create', [\App\Models\Tag::class, $resource->team()])
+                        ? 'Existing tags are assigned automatically. New names create team tags.'
+                        : 'Existing tags are assigned automatically. Creating a new team tag needs team-wide write access.'"
                     placeholder="production api customer-a" />
                 <x-forms.button type="submit"
                     class="button-highlighted">

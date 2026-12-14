@@ -921,7 +921,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         $archiveName = ltrim($this->backup_file, '/');
 
         try {
-            $commands = [...$this->backupDirectoryCommands(), ...InfluxdbBackupCommand::make(
+            $commands = [...backupDirectoryCommands($this->backup_dir, $this->server), ...InfluxdbBackupCommand::make(
                 containerName: $this->container_name,
                 bucket: $bucket,
                 archiveName: $archiveName,
@@ -1268,6 +1268,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                 webhookEvent: 'backup_recovered',
                 url: $this->database->link() ?? base_url(),
                 webhookData: ['database_name' => $this->database->name, 'database_uuid' => $this->database->uuid, 'backup_uuid' => $this->backup->uuid],
+                resource: $this->database,
             ));
         } catch (Throwable $e) {
             Log::channel('scheduled-errors')->warning('Failed to send backup recovery notification', [

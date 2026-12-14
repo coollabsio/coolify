@@ -56,6 +56,68 @@ tolower($0) ~ /^[ \t]*create[ \t]+(database|schema)[ \t]/ { if (is_system(databa
 AWK;
 
     /**
+     * Prints each statement of a MySQL dump on its own line, so the account change check
+     * sees statements that span lines and ignores SQL data. It removes the contents of
+     * string literals and comments, keeps the contents of executable comments (MySQL runs
+     * them), quoted identifiers and double-quoted text (an identifier with ANSI_QUOTES), and
+     * ends a statement at ";", at a custom delimiter (DELIMITER or \d) and at a client command.
+     * The quotes of a line are split once, so long extended INSERT lines take linear time.
+     */
+    private const MYSQL_STATEMENT_FILTER = <<<'AWK'
+function emit(t,   r, k) {
+  if (dl != ";") { r = ""; while ((k = index(t, dl)) > 0) { r = r substr(t, 1, k - 1) ";"; t = substr(t, k + length(dl)) } t = r t }
+  gsub(/;/, "\n", t)
+  printf "%s", t
+}
+function lex(t,   c) {
+  while (t != "") {
+    if (st == "l") { return }
+    if (st == "c") { if (!match(t, /\*\//)) { return } t = substr(t, RSTART + 2); st = ""; emit(" "); continue }
+    if (st == "b") { if (!match(t, /`/)) { emit(t); return } emit(substr(t, 1, RSTART)); t = substr(t, RSTART + 1); st = ""; continue }
+    if (st == "d") {
+      if (!match(t, /["\\]/)) { emit(t); return }
+      if (substr(t, RSTART, 1) == "\\") { emit(substr(t, 1, RSTART + 1)); t = substr(t, RSTART + 2); continue }
+      emit(substr(t, 1, RSTART)); t = substr(t, RSTART + 1); st = ""; continue
+    }
+    if (!match(t, /["`#\\]|--|\/\*|\*\//)) { emit(t); return }
+    emit(substr(t, 1, RSTART - 1)); c = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+    if (c == "\"") { st = "d"; emit(c) }
+    else if (c == "`") { st = "b"; emit(c) }
+    else if (c == "#") { st = "l" }
+    else if (c == "--") { if ((t == "" && eol) || t ~ /^[ \t\r\f\v]/) { st = "l" } else { emit(c) } }
+    else if (c == "/*") { if (t ~ /^M?!/) { sub(/^M?![0-9]*/, "", t) } else { st = "c" } emit(" ") }
+    else if (c == "*/") { emit(" ") }
+    else {
+      if (substr(t, 1, 1) == "d") { sub(/^d[ \t]*/, "", t); dl = t; sub(/[ \t].*$/, "", dl); t = substr(t, length(dl) + 1); if (dl == "") { dl = ";" } }
+      else { t = substr(t, 2) }
+      emit(";")
+    }
+  }
+}
+BEGIN { dl = ";" }
+{
+  if (st == "l") { st = "" }
+  if (st == "" && tolower($0) ~ /^[ \t]*delimiter[ \t]/) {
+    dl = $0; sub(/^[ \t]*[^ \t]+[ \t]+/, "", dl); sub(/[ \t].*$/, "", dl); if (dl == "") { dl = ";" }
+    printf "\n"; next
+  }
+  n = split($0, p, "'")
+  for (i = 1; i <= n; i++) {
+    eol = i == n
+    if (i > 1) {
+      if (st == "s") { if (!esc) { st = ""; emit("''") } }
+      else if (st == "") { st = "s" }
+      else { p[i] = "'" p[i] }
+    }
+    if (st == "s") { esc = match(p[i], /\\+$/) && RLENGTH % 2 } else { lex(p[i]) }
+  }
+  esc = 0
+  printf " "
+}
+END { printf "\n" }
+AWK;
+
+    /**
      * mysql and mariadb client commands that run a shell command, write or read a file:
      * system, tee, pager, edit and source, as a long command at the start of a line or as
      * a short command (\!, \T, \P, \e, \.) anywhere. An odd backslash run starts a short
@@ -67,9 +129,59 @@ AWK;
     private const MYSQL_NAMED_CLIENT_COMMAND_PATTERN = '^[[:space:]]*(system|tee|pager|edit|source)([[:space:]]|;|$)';
 
     /**
-     * Prints a PostgreSQL SQL dump without the table data of its COPY ... FROM stdin blocks.
+     * Prints a PostgreSQL SQL dump without the table data of its COPY ... FROM stdin blocks. Same
+     * rules as DatabaseBackupFileValidator::withoutCopyData(), which documents them: a block starts
+     * at a "COPY ... FROM stdin;" line at the top level of the psql lexer and ends at "\." or "\.\r".
+     * After a line that psql can read in another way (unsure), every later line is printed.
      */
-    private const POSTGRES_COPY_DATA_FILTER = 'data { if ($0 == "\\\\.") data = 0; next } { print } /^COPY .* FROM stdin;$/ { data = 1 }';
+    private const POSTGRES_COPY_DATA_FILTER = <<<'AWK'
+data { if ($0 == "\\." || $0 == "\\.\r") data = 0; next }
+{ print }
+unsure { next }
+/[\200-\377][\\'"$*\/:-]/ { unsure = 1; next }
+{
+  top = state == ""; copies = 0; commented = 0
+  lex($0)
+  if (copies && !unsure) {
+    if (top && copies == 1 && !commented && state == "" && $0 ~ /^COPY .* FROM stdin;$/) data = 1
+    else unsure = 1
+  }
+}
+function lex(line,   i, tok) {
+  while (line != "") {
+    if (state == "c") {
+      if (!match(line, /\/\*|\*\//)) return
+      if (substr(line, RSTART, 1) == "/") depth++
+      else if (--depth == 0) state = ""
+      line = substr(line, RSTART + 2)
+    } else if (state == "q") {
+      if (!match(line, /\\*'/)) return
+      if (RLENGTH % 2 == 0) { unsure = 1; return }
+      state = ""; line = substr(line, RSTART + RLENGTH)
+    } else if (state == "d" || state == "$") {
+      tok = state == "d" ? "\"" : tag
+      if (!(i = index(line, tok))) return
+      state = ""; line = substr(line, i + length(tok))
+    } else {
+      if (!match(line, /--|\/\*|['"$:\\]|[A-Za-z_\200-\377][A-Za-z0-9_$\200-\377]*/)) return
+      tok = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+      if (tok == "--") { commented = 1; return }
+      if (tok == "/*") { commented = 1; state = "c"; depth = 1 }
+      else if (tok == "'") state = "q"
+      else if (tok == "\"") state = "d"
+      else if (tok == "$") {
+        if (match(line, /^([A-Za-z_\200-\377][A-Za-z0-9_\200-\377]*)?\$/)) { state = "$"; tag = "$" substr(line, 1, RLENGTH); line = substr(line, RLENGTH + 1) }
+      } else if (tok == ":") {
+        if (substr(line, 1, 1) == ":") line = substr(line, 2)
+        else if (line ~ /^[A-Za-z0-9_\200-\377'"]/) { unsure = 1; return }
+      } else if (tok == "\\") {
+        if (line ~ /^[;:]/) line = substr(line, 2)
+        else { if (!(line ~ /^(connect|c|restrict|unrestrict)([ \t]|$)/ && !index(line, "\\"))) unsure = 1; return }
+      } else if (tolower(tok) == "copy") copies++
+    }
+  }
+}
+AWK;
 
     /**
      * @param  bool  $keepOwners  PostgreSQL archives: restore object owners and privileges. Off by default,
@@ -402,8 +514,16 @@ SH;
         } else {
             // Without pipefail a failing filter would feed an empty restore, so it ends the
             // input with an invalid statement and the client fails instead.
-            $preflight .= "command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'\n";
             $source = '{ stream | awk '.escapeshellarg(self::MYSQL_SYSTEM_DATABASE_FILTER)." || echo 'Coolify could not filter the system databases of the backup;'; }";
+            $statements = escapeshellarg(self::MYSQL_STATEMENT_FILTER);
+            $accountChangePattern = escapeshellarg($this->mysqlAccountChangePattern());
+            $preflight .= <<<SH
+command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'
+if {$source} | LC_ALL=C awk {$statements} | LC_ALL=C grep -Eiq {$accountChangePattern}; then
+  fail 'Blocked restore: the backup changes users, passwords, or privileges outside the system databases. Turn on "Restore users and privileges" to restore them. Nothing was changed.'
+fi
+
+SH;
         }
 
         return $preflight.$clientSafety.$selectRootLogin.<<<SH
@@ -412,6 +532,23 @@ for pid in \$({$root} -N -e "SELECT id FROM information_schema.processlist WHERE
 {$root} -e "CREATE DATABASE IF NOT EXISTS \\`{$database}\\`;" || exit 1
 {$source} | {$binary} \$client_safety {$rootLogin} {$database}
 SH;
+    }
+
+    /**
+     * Matches a statement (one line of MYSQL_STATEMENT_FILTER) that the system database filter
+     * keeps but that still changes users, passwords or privileges: an account statement
+     * (GRANT, REVOKE, CREATE/ALTER/DROP/RENAME USER or ROLE, SET PASSWORD, SET DEFAULT ROLE),
+     * a USE of a system database, or a user or privilege table of the mysql database named
+     * with its schema.
+     */
+    private function mysqlAccountChangePattern(): string
+    {
+        $end = '([^a-z0-9_$]|$)';
+        $account = "^[[:space:]]*(grant|revoke|(create([[:space:]]+or[[:space:]]+replace)?|alter|drop|rename)[[:space:]]+(user|role)|set[[:space:]]+(password|default[[:space:]]+role)){$end}";
+        $use = "^[[:space:]]*use[[:space:]]+[`\"]?(mysql|sys|performance_schema|information_schema)([`\"]|{$end})";
+        $table = "(^|[^a-z0-9_$.])[`\"]?mysql[`\"]?[[:space:]]*[.][[:space:]]*[`\"]?(user|global_priv|db|tables_priv|columns_priv|procs_priv|proxies_priv|roles_mapping|role_edges|default_roles|password_history|global_grants){$end}";
+
+        return "{$account}|{$use}|{$table}";
     }
 
     /**

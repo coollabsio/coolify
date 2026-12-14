@@ -15,7 +15,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::create(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0]);
 
     $this->team = Team::factory()->create();
     $this->owner = User::factory()->create();
@@ -33,6 +33,7 @@ beforeEach(function () {
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
         'environment_id' => $project->environments()->firstOrFail()->id,
+        'connect_to_docker_network' => false,
     ]);
     ServiceApplication::create([
         'uuid' => (string) Str::uuid(),
@@ -164,4 +165,32 @@ it('shows extra-field values without a password flag to an owner of the service 
 
     expect(mountStackForm()->get('fields')['DATABASE_URL']['value'])
         ->toBe('postgresql://vw:vaultwarden-db-secret@db:5432/vw');
+});
+
+it('does not run a callable that the browser sends as an extra-field key', function () {
+    $this->masterPassword->update(['is_shown_once' => true]);
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    mountStackForm()
+        ->set('fields.x', ['key' => ['Illuminate\Support\Facades\Session', 'put'], 'value' => 'x'])
+        ->call('submit');
+
+    expect(session()->has('SERVICE_PASSWORD_DRIZZLE'))->toBeFalse()
+        ->and($this->masterPassword->fresh()->value)->toBe('drizzle-master-secret');
+});
+
+it('saves only the extra fields of the service template, with the template rules', function () {
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    mountStackForm()
+        ->set('fields.INJECTED', ['key' => 'INJECTED', 'value' => 'injected-value'])
+        ->set('fields.SERVICE_PASSWORD_DRIZZLE.rules', 'in:allowed-only')
+        ->set('fields.SERVICE_PASSWORD_DRIZZLE.value', 'new-master-secret')
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    expect($this->service->environment_variables()->where('key', 'INJECTED')->exists())->toBeFalse()
+        ->and($this->masterPassword->fresh()->value)->toBe('new-master-secret');
 });

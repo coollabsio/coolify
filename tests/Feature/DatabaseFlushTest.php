@@ -101,9 +101,8 @@ it('forbids flushing without permission to manage the database', function (strin
     actingAsFlushUser($sameTeam ? $database->team() : Team::factory()->create(), $role);
     Process::fake();
 
-    Livewire::test(Danger::class, ['resource' => $database])
-        ->call('flush', 'password')
-        ->assertDispatched('error');
+    $component = Livewire::test(Danger::class, ['resource' => $database])->call('flush', 'password');
+    $sameTeam ? $component->assertDispatched('error') : $component->assertForbidden();
 
     Process::assertNothingRan();
 })->with([

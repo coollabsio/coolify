@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\SlackNotificationSettings;
 use App\Notifications\Dto\SlackMessage;
 use App\Rules\SafeWebhookUrl;
+use App\Support\LimitResponseBody;
 use App\Traits\HandlesNotificationResponse;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -98,7 +99,7 @@ class SendMessageToSlackJob implements ShouldBeEncrypted, ShouldQueue
      */
     private function sendToSlack(array $httpOptions): Response
     {
-        return Http::withOptions($httpOptions)->post($this->webhookUrl, [
+        return Http::withOptions($httpOptions)->withMiddleware(new LimitResponseBody)->post($this->webhookUrl, [
             'text' => $this->message->title,
             'blocks' => [
                 [
@@ -143,7 +144,7 @@ class SendMessageToSlackJob implements ShouldBeEncrypted, ShouldQueue
     {
         $username = config('app.name');
 
-        return Http::withOptions($httpOptions)->post($this->webhookUrl, [
+        return Http::withOptions($httpOptions)->withMiddleware(new LimitResponseBody)->post($this->webhookUrl, [
             'username' => $username,
             'attachments' => [
                 [

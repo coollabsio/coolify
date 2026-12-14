@@ -337,9 +337,10 @@ class SharedEnvironmentVariablesController extends Controller
 
     private function resolveEnvironment(Project $project, string $environmentNameOrUuid): Environment|JsonResponse
     {
-        $environment = $project->environments()->whereName($environmentNameOrUuid)->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = $project->environments()->whereUuid($environmentNameOrUuid)->first();
         if (! $environment) {
-            $environment = $project->environments()->whereUuid($environmentNameOrUuid)->first();
+            $environment = $project->environments()->whereName($environmentNameOrUuid)->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);

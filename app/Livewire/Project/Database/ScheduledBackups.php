@@ -86,7 +86,7 @@ class ScheduledBackups extends Component
         }
     }
 
-    public function delete($scheduled_backup_id): void
+    public function delete(int $scheduled_backup_id): void
     {
         try {
             $this->authorize('delete', $this->database);

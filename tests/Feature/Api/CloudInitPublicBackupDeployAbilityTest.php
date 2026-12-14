@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Database\StartDatabaseProxy;
+use App\Actions\Database\StopDatabaseProxy;
 use App\Jobs\DatabaseBackupJob;
 use App\Models\Application;
 use App\Models\CloudProviderToken;
@@ -20,6 +22,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 
 uses(RefreshDatabase::class);
 
@@ -196,6 +199,33 @@ test('service database is_public change needs the deploy permission', function (
 })->with([
     'write only' => [['write'], 403],
     'write and deploy' => [['write', 'deploy'], 200],
+]);
+
+test('service database is_public sent as a number or string starts or stops the proxy', function (bool $wasPublic, int|string $isPublic, string $job) {
+    $service = Service::factory()->create($this->destinationAttributes + [
+        'server_id' => $this->server->id,
+        'docker_compose_raw' => "services:\n  postgres:\n    image: postgres:17-alpine\n",
+    ]);
+    $serviceDatabase = ServiceDatabase::create([
+        'uuid' => (string) Str::uuid(),
+        'name' => 'postgres',
+        'service_id' => $service->id,
+        'image' => 'postgres:17-alpine',
+        'is_public' => $wasPublic,
+        'public_port' => 25433,
+    ]);
+
+    $this->withHeaders(deployAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
+        ->patchJson("/api/v1/services/{$service->uuid}/databases/{$serviceDatabase->uuid}", ['is_public' => $isPublic])
+        ->assertOk()
+        ->assertJsonPath('is_public', ! $wasPublic);
+
+    Queue::assertPushed(JobDecorator::class, fn ($decorator) => $decorator->getAction()::class === $job);
+})->with([
+    'private as 0' => [true, 0, StopDatabaseProxy::class],
+    'private as "0"' => [true, '0', StopDatabaseProxy::class],
+    'public as 1' => [false, 1, StartDatabaseProxy::class],
+    'public as "1"' => [false, '1', StartDatabaseProxy::class],
 ]);
 
 test('backup_now needs the deploy permission when creating a database backup', function (array $abilities, int $status) {

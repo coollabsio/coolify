@@ -8,6 +8,7 @@ use App\Rules\SafeWebhookUrl;
 use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -176,6 +177,12 @@ class ServerTransferBundle
             return $errors;
         }
 
+        // Coolify writes an md5 hash here, and the proxy save puts it into shell commands.
+        self::check($errors, 'server.proxy.last_saved_settings', data_get($bundle, 'server.proxy.last_saved_settings'), ['nullable', 'string', 'regex:/\A[0-9a-f]{32}\z/']);
+        // Line breaks would add blocks to the generated proxy configuration. Older servers may have
+        // any URL here, so the check is only for control characters.
+        self::check($errors, 'server.proxy.redirect_url', data_get($bundle, 'server.proxy.redirect_url'), ['nullable', 'string', 'not_regex:/[\x00-\x1F\x7F]/']);
+
         foreach (self::items(data_get($bundle, 'destinations')) as $i => $destination) {
             self::check($errors, "destinations.{$i}.network", $destination['network'] ?? null, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_NETWORK_PATTERN]);
         }
@@ -210,6 +217,11 @@ class ServerTransferBundle
         }
 
         foreach (self::items(data_get($bundle, 'ssl_certificates')) as $i => $certificate) {
+            foreach (['ssl_certificate', 'ssl_private_key'] as $field) {
+                if (SslHelper::isFilePath($certificate[$field] ?? null)) {
+                    $errors[] = "The ssl_certificates.{$i}.{$field} must be PEM content, not a file path.";
+                }
+            }
             self::checkPath($errors, "ssl_certificates.{$i}.configuration_dir", $certificate['configuration_dir'] ?? null);
             self::checkPath($errors, "ssl_certificates.{$i}.mount_path", $certificate['mount_path'] ?? null);
             // Coolify makes the certificate again from these names, so they must be plain host names or IPs.
@@ -236,6 +248,14 @@ class ServerTransferBundle
             self::checkCron($errors, "volume_backups.{$i}.frequency", $backup['frequency'] ?? null);
         }
 
+        // The scheduler evaluates these on every run for every server, so a value that it cannot evaluate stops it.
+        foreach (['docker_cleanup_frequency', 'server_disk_usage_check_frequency', 'patch_check_frequency'] as $field) {
+            self::checkCron($errors, "server.settings.{$field}", data_get($bundle, "server.settings.{$field}"));
+        }
+
+        // Coolify hashes the basic auth password with these costs itself, so they get the limits of the API.
+        $hashCostRules = Arr::only(sharedDataApplications(), ['http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost']);
+
         foreach (self::items(data_get($bundle, 'projects')) as $p => $project) {
             foreach (self::items($project['environments'] ?? null) as $e => $environment) {
                 $at = "projects.{$p}.environments.{$e}";
@@ -245,6 +265,9 @@ class ServerTransferBundle
                     self::checkComposeDomains($errors, "{$at}.applications.{$a}.docker_compose_domains", data_get($application, 'attributes.docker_compose_domains'));
                     self::checkStorages($errors, "{$at}.applications.{$a}", $application);
                     self::checkScheduledTasks($errors, "{$at}.applications.{$a}", $application);
+                    foreach ($hashCostRules as $field => $rules) {
+                        self::check($errors, "{$at}.applications.{$a}.attributes.{$field}", data_get($application, "attributes.{$field}"), ['nullable', ...explode('|', $rules)]);
+                    }
                     foreach (self::items($application['previews'] ?? null) as $r => $preview) {
                         self::checkDomains($errors, "{$at}.applications.{$a}.previews.{$r}.fqdn", $preview['fqdn'] ?? null);
                         self::checkComposeDomains($errors, "{$at}.applications.{$a}.previews.{$r}.docker_compose_domains", $preview['docker_compose_domains'] ?? null);
@@ -261,10 +284,12 @@ class ServerTransferBundle
                 foreach (self::items($environment['services'] ?? null) as $s => $service) {
                     self::checkScheduledTasks($errors, "{$at}.services.{$s}", $service);
                     foreach (self::items($service['applications'] ?? null) as $a => $serviceApplication) {
+                        self::checkServiceName($errors, "{$at}.services.{$s}.applications.{$a}.name", $serviceApplication);
                         self::checkDomains($errors, "{$at}.services.{$s}.applications.{$a}.fqdn", data_get($serviceApplication, 'attributes.fqdn', $serviceApplication['fqdn'] ?? null));
                         self::checkStorages($errors, "{$at}.services.{$s}.applications.{$a}", $serviceApplication);
                     }
                     foreach (self::items($service['databases'] ?? null) as $d => $serviceDatabase) {
+                        self::checkServiceName($errors, "{$at}.services.{$s}.databases.{$d}.name", $serviceDatabase);
                         self::checkStorages($errors, "{$at}.services.{$s}.databases.{$d}", $serviceDatabase);
                         self::checkScheduledBackups($errors, "{$at}.services.{$s}.databases.{$d}", $serviceDatabase);
                     }
@@ -342,6 +367,19 @@ class ServerTransferBundle
         foreach ($validator->errors()->all() as $message) {
             $errors[] = $message;
         }
+    }
+
+    /**
+     * The name of a service application or database starts its container name, which Coolify writes into
+     * Compose files, commands, and proxy configurations. The importer takes the flat name when the attributes have none.
+     *
+     * @param  list<string>  $errors
+     * @param  array<string, mixed>  $item
+     */
+    private static function checkServiceName(array &$errors, string $at, array $item): void
+    {
+        $name = data_get($item, 'attributes.name') ?: ($item['name'] ?? null);
+        self::check($errors, $at, $name, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::CONTAINER_NAME_PATTERN]);
     }
 
     /**
