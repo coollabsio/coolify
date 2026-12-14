@@ -540,6 +540,24 @@ describe('runner executions list', function () {
             ->assertDontSee('acme/history-30');
     });
 
+    it('restores a later page with the page size from the URL', function () {
+        foreach (range(1, 30) as $index) {
+            GithubRunnerExecution::create(['github_app_id' => $this->githubApp->id, 'server_id' => $this->server->id, 'trigger_workflow_job_id' => 100 + $index, 'status' => GithubRunnerStatus::Completed, 'repository_full_name' => sprintf('acme/history-%02d', $index)]);
+        }
+
+        Livewire::withQueryParams([GithubRunnerExecutions::PAGE_NAME => 3, 'runnersPerPage' => 10])
+            ->actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server])
+            ->assertSee('21–30 of 32')
+            ->assertSee('acme/history-01')
+            ->assertDontSee('acme/history-11');
+
+        Livewire::withQueryParams(['runnersPerPage' => 500])
+            ->actingAs($this->owner)
+            ->test(GithubRunnerExecutions::class, ['server' => $this->server])
+            ->assertSet('perPage', 100);
+    });
+
     it('keeps the pages reachable with a page size below ten', function () {
         $footerIsHidden = fn ($component): bool => (bool) preg_match('/<footer\s+hidden/', $component->html());
 

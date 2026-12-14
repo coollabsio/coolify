@@ -59,7 +59,6 @@ class GithubRunnerExecutions extends Component
 
     public function updatedPerPage(): void
     {
-        $this->perPage = max(1, min(100, $this->perPage));
         $this->resetPage(self::PAGE_NAME);
     }
 
