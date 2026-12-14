@@ -72,8 +72,11 @@ use Throwable;
  *                   queued deployment that application.deploy runs
  *   preview         uuid, pull_request_id, pull_request_html_url, and the other fields of a preview deployment
  *                   (fqdn empty: Coolify generates it from the preview URL template)
- *   server_replies  [{match, stdout, stderr, exit_code}]: the first reply whose match is a substring of the
- *                   command or its stdin answers; other calls succeed with no output
+ *   server_replies  [{match, stdout, stderr, exit_code, duration}]: the first reply whose match is a substring of the
+ *                   command or its stdin answers; other calls succeed with no output. A list as stdout answers
+ *                   the calls in turn, and its last item answers all later calls. duration: the seconds that
+ *                   the call takes (moves the fixed time forward)
+ *   sleeps_move_time  true: each sleep of the operation moves the fixed time forward (default false)
  *   http_replies    [{match, status, body}]: match is a substring of "<METHOD> <url>"
  *   compare         exact (default) or semantic
  *   variants        name => overrides; each variant is its own case <case>-<name>. Maps merge by key,
@@ -111,6 +114,9 @@ final class GoldenHarness
     private array $requests = [];
 
     private bool $recording = false;
+
+    /** @var array<int, int> the last answered call of each server reply with a list as stdout */
+    private array $replyCalls = [];
 
     /**
      * @param  array<string, mixed>  $fixture
@@ -378,7 +384,7 @@ final class GoldenHarness
     {
         Queue::fake();
         Notification::fake();
-        Sleep::fake();
+        Sleep::fake(syncWithCarbon: (bool) ($this->fixture['sleeps_move_time'] ?? false));
 
         $job = new ApplicationDeploymentJob($deployment->id);
         try {
@@ -438,9 +444,18 @@ final class GoldenHarness
             }
             $this->processes[] = ['command' => $command, 'input' => $input, 'uploads' => $this->uploads($command)];
 
-            foreach ($replies as $reply) {
+            foreach ($replies as $index => $reply) {
                 if (str_contains($command."\n".$input, $reply['match'])) {
-                    return Process::result(output: $reply['stdout'] ?? '', errorOutput: $reply['stderr'] ?? '', exitCode: $reply['exit_code'] ?? 0);
+                    $stdout = $reply['stdout'] ?? '';
+                    if (is_array($stdout)) {
+                        $call = $this->replyCalls[$index] = ($this->replyCalls[$index] ?? -1) + 1;
+                        $stdout = $stdout[min($call, count($stdout) - 1)];
+                    }
+                    if (isset($reply['duration'])) {
+                        test()->travel((int) $reply['duration'])->seconds();
+                    }
+
+                    return Process::result(output: $stdout, errorOutput: $reply['stderr'] ?? '', exitCode: $reply['exit_code'] ?? 0);
                 }
             }
 
