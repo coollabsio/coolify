@@ -182,8 +182,12 @@ class ApplicationsController extends Controller
 
         $data = redactLockedApiResourceValues($application, serializeApiResponse($application));
         if ($application instanceof Application) {
+            // In this key order: PostgreSQL jsonb stores object keys in its own order.
             $data['trigger_set'] = is_array($application->trigger_set)
-                ? array_intersect_key($application->trigger_set, array_flip(['display', 'limits', 'resolvers', 'anchor', 'widened', 'evaluated_commit']))
+                ? collect(['display', 'limits', 'resolvers', 'anchor', 'widened', 'evaluated_commit'])
+                    ->filter(fn (string $key): bool => array_key_exists($key, $application->trigger_set))
+                    ->mapWithKeys(fn (string $key): array => [$key => $application->trigger_set[$key]])
+                    ->all()
                 : null;
         }
 
