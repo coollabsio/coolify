@@ -19,7 +19,7 @@ are in each item below.
 
 | Order | # | Work | Decision |
 | --- | --- | --- | --- |
-| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.1, then remove the digest from `constants.sentinel.host_image` | — |
+| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.2, then remove the digest from `constants.sentinel.host_image` | — |
 | 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
 | 3 | B17 | Replicas: a live failover that starts a lost replica on a free third Node, and a live failover of a workload with more than one replica on a Node | [0042](decisions/0042-node-workload-replicas.md) |
 | 4 | L24 | Merge the template fixes for `executor`, `gramps-web`, and `langfuse` (branch `fix/template-compose-defects`, to `main`) | [0043](decisions/0043-parse-compose-with-compose-go.md) (rejected) |
@@ -45,7 +45,7 @@ are in each item below.
 
 | # | Work | Notes |
 | --- | --- | --- |
-| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) and 1.2.1 (CertMagic) on 2026-12-14, 1.2.1 pinned by digest | Left: update the CDN `versions.json` to 1.2.1, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
+| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) 1.2.1 (CertMagic), and 1.2.2 (DNS retry backoff) on 2026-12-14, 1.2.2 pinned by digest | Left: update the CDN `versions.json` to 1.2.2, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
 | R2 | Live tests that are not done | GPU (L17), a crash failover of a published port to a third Node (L22), and GitHub, GitLab, and Bitbucket previews (L5, checked by code reading only). |
 
 ## Build for beta
@@ -86,12 +86,14 @@ are in each item below.
 Sentinel 1.2.0 (2026-12-14) is the Go build (decision 0046) and has every
 change of this roadmap, also `volume.import.v1` and the round-robin ingress.
 Sentinel 1.2.1 (2026-12-14) adds CertMagic (decision 0049).
+Sentinel 1.2.2 (2026-12-14) checks a certificate again 30 s after a DNS
+mismatch, then doubles the wait up to 600 s (was 600 s at once).
 Flux (`FLUX_IMAGE` in the Dockerfiles), the builder
 (`constants.node.builder_image`), `constants.sentinel.host_image`, and
-`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.1 by digest.
+`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.2 by digest.
 
-The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.1, the digest on
-`host_image` keeps Nodes on 1.2.1. After the CDN update, remove that digest so
+The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.2, the digest on
+`host_image` keeps Nodes on 1.2.2. After the CDN update, remove that digest so
 that host Sentinel follows `versions.json` again.
 
 ## Build when there is time
