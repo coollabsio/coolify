@@ -5,6 +5,7 @@ calls:
     script: |-
       echo 'Starting database.'
       echo 'Creating directories.'
+      mkdir -p /data/coolify && chmod 700 /data/coolify || true
       mkdir -p /data/coolify/databases/goldenpostgres0000000001
       mkdir -p /data/coolify/databases/goldenpostgres0000000001/docker-entrypoint-initdb.d/
       echo 'Directories created successfully.'

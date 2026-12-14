@@ -77,6 +77,9 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
   - via: batch
     host: golden-server
+    script: 'mkdir -p /data/coolify && chmod 700 /data/coolify || true'
+  - via: batch
+    host: golden-server
     script: 'mkdir -p /data/coolify/applications/goldencompose00000000001'
   - via: batch
     host: golden-server
@@ -86,19 +89,10 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'test -f '\\''/artifacts/goldendeploy000000000001/coolify.json'\\'' && echo '\\''exists'\\'' || echo '\\''missing'\\'''"
   - via: batch
     host: golden-server
+    script: 'docker exec goldendeploy000000000001 bash -c ''file=''\''''/artifacts/goldendeploy000000000001/docker-compose.yaml''\''''; root=''\''''/artifacts/goldendeploy000000000001''\''''; if [ -L "$file" ]; then echo __COOLIFY_COMPOSE_SYMLINK__; elif [ ! -f "$file" ]; then echo __COOLIFY_COMPOSE_NOT_FOUND__; else case "$(realpath "$file")" in "$root"/*) if [ "$(stat -c %s "$file")" -gt 5242880 ]; then echo __COOLIFY_COMPOSE_TOO_LARGE__; else cat "$file"; fi ;; *) echo __COOLIFY_COMPOSE_SYMLINK__ ;; esac; fi'''
+  - via: batch
+    host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
-  - via: batch
-    host: golden-server
-    script: "git ls-remote -- 'https://github.com/coollabsio/coolify-examples'"
-  - via: batch
-    host: golden-server
-    script: |-
-      mkdir -m 700 /tmp/<tmp>
-      sh -c 'cd /tmp/<tmp> || exit 1; exec >&2 && export GIT_LFS_SKIP_SMUDGE=1 && git clone --quiet --depth=1 --recurse-submodules --shallow-submodules --no-checkout -b '\''main'\'' -- '\''https://github.com/coollabsio/coolify-examples'\'' '\''/tmp/<tmp>/checkout'\'' && cd '\''/tmp/<tmp>/checkout'\'' && git read-tree HEAD && git ls-files -s | while read -r mode object stage path; do if [ "$mode" = 160000 ]; then case '\''docker-compose.yaml'\'' in "$path"/*) git submodule update --init --recursive --depth=1 -- "$path" >/dev/null || exit 1 ;; esac; fi; done'
-      sh -c 'cd /tmp/<tmp>/checkout || exit 1; file='\''docker-compose.yaml'\''; while sub=$(git ls-tree -r HEAD | while read -r mode type object path; do if [ "$mode" = 160000 ]; then case "$file" in "$path"/*) echo "$path"; break ;; esac; fi; done) && [ -n "$sub" ]; do { cd "$sub" && [ -e .git ]; } || { echo "The Git submodule $sub is not checked out." >&2; exit 1; }; file="${file#"$sub"/}"; done; git ls-tree HEAD -- "$file" | { read -r mode type object path; case "$mode" in 100644|100755) ;; 120000) echo '\''The Docker Compose file is a symbolic link.'\'' >&2; exit 1 ;; *) echo '\''No such file'\'' >&2; exit 1 ;; esac; if [ "$(git cat-file -s "$object")" -gt 5242880 ]; then echo '\''__COOLIFY_COMPOSE_TOO_LARGE__'\''; else git cat-file blob "$object"; fi; }'
-  - via: batch
-    host: golden-server
-    script: 'rm -rf /tmp/<tmp>'
   - via: batch
     host: golden-server
     script: 'docker exec goldendeploy000000000001 rm -f /artifacts/goldendeploy000000000001/docker-compose.yaml'

@@ -5,6 +5,7 @@ namespace App\Services\ProjectConfig\Adapters;
 use App\Actions\Application\LookupGitAppRepository;
 use App\Jobs\DeleteResourceJob;
 use App\Models\Application;
+use App\Models\ApplicationSetting;
 use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -153,6 +154,11 @@ class ApplicationAdapter implements ResourceAdapter
             Field::managed('post_deployment_command_container', 'deployment.post_command_container'),
             Field::managed('preview_url_template', 'preview.url_template', '{{pr_id}}.{{domain}}'),
             Field::managed('swarm_replicas', 'swarm.replicas', 1, 'integer'),
+            Field::managed('replicas', 'scaling.replicas', 1, 'integer'),
+            Field::managed('load_balancer_strategy', 'scaling.load_balancer.strategy', 'round_robin'),
+            Field::managed('is_sticky_session_enabled', 'scaling.load_balancer.sticky_session.enabled', false, 'boolean'),
+            Field::managed('sticky_session_cookie_name', 'scaling.load_balancer.sticky_session.cookie_name', 'lb'),
+            Field::managed('sticky_session_max_age', 'scaling.load_balancer.sticky_session.max_age', null, 'integer'),
             Field::managed('swarm_placement_constraints', 'swarm.placement_constraints', format: FieldValues::BASE64),
             Field::managed('is_http_basic_auth_enabled', 'basic_auth.enabled', false, 'boolean'),
             Field::managed('http_basic_auth_username', 'basic_auth.username'),
@@ -465,12 +471,47 @@ class ApplicationAdapter implements ResourceAdapter
             $errors[] = new ConfigError("{$base}.{$path}", $messages[0]);
         }
 
+        if ($validator->errors()->isEmpty()) {
+            $errors = [...$errors, ...$this->scalingErrors($base, $desired, $columns, $server, $current)];
+        }
+
         if ($domains !== []) {
             $existing = $current ?? $this->find($ctx->environment, $key);
             $conflicts = checkIfDomainIsAlreadyUsedViaAPI(array_map(FieldValues::normalizeDomain(...), $domains), (string) $ctx->teamId, $existing?->uuid);
             foreach ($conflicts['conflicts'] ?? [] as $conflict) {
                 $errors[] = new ConfigError("{$base}.domains", $conflict['message']);
             }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * The checks of the Scaling page: replicas need one server without host ports, and a new load balancer
+     * strategy needs a proxy that supports it.
+     *
+     * @param  array{applications: array<string, mixed>, application_settings: array<string, mixed>}  $columns
+     * @return list<ConfigError>
+     */
+    private function scalingErrors(string $base, array $desired, array $columns, ?Server $server, ?Model $current): array
+    {
+        // Raw attributes: the setters of these models save related records.
+        $candidate = (new Application)->setRawAttributes($columns['applications']);
+        $candidate->setRelation('settings', (new ApplicationSetting)->setRawAttributes($columns[self::SETTINGS]));
+        $candidate->setRelation('destination', $server ? $this->destination($server, $desired['destination'] ?? null) : null);
+
+        $errors = [];
+        if ($candidate->replicas > 1) {
+            $reason = filled($desired['additional_servers'] ?? null)
+                ? 'Replicas run on one server. Remove the additional servers to use replicas.'
+                : $candidate->replicasUnavailableReason();
+            if ($reason !== null) {
+                $errors[] = new ConfigError("{$base}.scaling.replicas", $reason);
+            }
+        }
+        $strategy = $candidate->load_balancer_strategy;
+        if ($strategy !== null && $strategy !== $current?->load_balancer_strategy && ($reason = $candidate->loadBalancer()->strategyUnavailableReason($strategy))) {
+            $errors[] = new ConfigError("{$base}.scaling.load_balancer.strategy", $reason);
         }
 
         return $errors;

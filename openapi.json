@@ -30896,6 +30896,13 @@
                             "null"
                         ]
                     },
+                    "config_key": {
+                        "description": "Key of the database in the coolify.json file of its environment. Null when coolify.json does not manage the database.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
                     "database_type": {
                         "type": "string",
                         "enum": [

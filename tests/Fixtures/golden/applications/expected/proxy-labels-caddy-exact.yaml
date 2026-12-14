@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: 'echo $HOME'
   - via: batch
     host: golden-server
@@ -36,6 +39,9 @@ calls:
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /data/coolify && chmod 700 /data/coolify || true'
   - via: batch
     host: golden-server
     script: 'mkdir -p /data/coolify/applications/goldenlabels000000000001'
@@ -73,6 +79,9 @@ calls:
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c ' docker compose --project-name goldenlabels000000000001 --project-directory /artifacts/goldendeploy000000000001 up --build -d'"
+  - via: batch
+    host: golden-server
+    script: "docker inspect --format='{{json .Config.Healthcheck}}' 'goldenlabels000000000001-20260101T000000'"
   - via: batch
     host: golden-server
     script: |-
@@ -140,6 +149,7 @@ files:
                 - .env
             labels:
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
                 - 'caddy_0.handle_path=/*'
@@ -148,6 +158,7 @@ files:
                 - 'caddy_0.try_files={path} /index.html /index.php'
                 - 'caddy_0=https://labels.example.com'
                 - 'caddy_1.encode=zstd gzip'
+                - caddy_1.handle_path.1_reverse_proxy.lb_try_duration=5s
                 - caddy_1.handle_path.1_reverse_proxy.stream_close_delay=24h
                 - 'caddy_1.handle_path.1_reverse_proxy={{upstreams 8080}}'
                 - 'caddy_1.handle_path=/v1*'
@@ -206,6 +217,7 @@ files:
                 - .env
             labels:
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
                 - 'caddy_0.handle_path=/*'
@@ -214,6 +226,7 @@ files:
                 - 'caddy_0.try_files={path} /index.html /index.php'
                 - 'caddy_0=https://labels.example.com'
                 - 'caddy_1.encode=zstd gzip'
+                - caddy_1.handle_path.1_reverse_proxy.lb_try_duration=5s
                 - caddy_1.handle_path.1_reverse_proxy.stream_close_delay=24h
                 - 'caddy_1.handle_path.1_reverse_proxy={{upstreams 8080}}'
                 - 'caddy_1.handle_path=/v1*'

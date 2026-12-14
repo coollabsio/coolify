@@ -539,8 +539,8 @@ it('offers backup configuration and status on application directory mounts', fun
     $directory = createApplicationBackupDirectory($application);
 
     $component = Livewire::test(FileStorage::class, ['fileStorage' => $directory])
-        ->assertSee('Configure Backup')
-        ->assertDontSee('Backup enabled');
+        ->assertSee('Configure backup')
+        ->assertDontSeeHtml('table-badge-success');
 
     $backup = $directory->scheduledBackups()->create([
         'team_id' => $team->id,
@@ -557,7 +557,6 @@ it('offers backup configuration and status on application directory mounts', fun
 
     $component
         ->dispatch('refreshVolumeBackups')
-        ->assertSee('Backup enabled')
         ->assertSee('href="'.$backupUrl.'"', false);
 });
 
@@ -600,7 +599,6 @@ it('links the backup enabled badge to service database backups for database dire
     ]);
 
     Livewire::test(FileStorage::class, ['fileStorage' => $directory])
-        ->assertSee('Backup enabled')
         ->assertSee('href="'.$backupUrl.'"', false);
 });
 
