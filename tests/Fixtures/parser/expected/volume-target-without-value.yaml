@@ -1,0 +1,2 @@
+1_deploy:
+  error: 'Exception: Invalid Docker volume definition: the container path ${DATA_TARGET_DIR} uses the variable DATA_TARGET_DIR, which has no value. Set DATA_TARGET_DIR in the environment variables of the resource, or add a default, for example ${DATA_TARGET_DIR:-/data}.'

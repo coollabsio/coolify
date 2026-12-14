@@ -5,9 +5,11 @@ namespace App\Livewire\Security;
 use App\Enums\AccessLevel;
 use App\Enums\AccessScope;
 use App\Livewire\Forms\ApiTokenForm;
+use App\Livewire\Forms\TrustedPublisherForm;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\TrustedPublisher;
 use App\Services\Access\AccessResolver;
 use App\Services\Access\Grant;
 use Carbon\CarbonInterface;
@@ -32,7 +34,11 @@ class ApiTokens extends Component
      */
     public ApiTokenForm $editForm;
 
+    public TrustedPublisherForm $publisherForm;
+
     public $tokens = [];
+
+    public $trustedPublishers = [];
 
     /**
      * Search text of each listed token. Alpine filters and pages the list with it through $wire, so it must change with $tokens.
@@ -172,13 +178,29 @@ class ApiTokens extends Component
         $this->canUseDeletePermissions = auth()->user()->can('useDeletePermissions', PersonalAccessToken::class);
         $this->canUseTeamScope = app(AccessResolver::class)->coversWholeTeam(auth()->user(), currentTeam()->id);
         $this->form->scopeMode = $this->canUseTeamScope ? 'team' : 'selected';
+        $this->resetPublisherForm();
         $this->getTokens();
+    }
+
+    private function resetPublisherForm(): void
+    {
+        $this->publisherForm->reset();
+        $this->publisherForm->scopeMode = $this->canUseTeamScope ? 'team' : 'selected';
+        $this->publisherForm->audience = base_url();
     }
 
     private function getTokens()
     {
+        // Tokens of trusted publishers live for minutes, so they are listed only as a count on their publisher.
         $this->tokens = auth()->user()->tokens()
             ->where('team_id', currentTeam()->id)
+            ->whereNull('trusted_publisher_id')
+            ->latest()
+            ->get();
+        $this->trustedPublishers = TrustedPublisher::query()
+            ->where('user_id', auth()->id())
+            ->where('team_id', currentTeam()->id)
+            ->withCount(['tokens as active_tokens_count' => fn ($query) => $query->where('expires_at', '>', now())])
             ->latest()
             ->get();
 
@@ -220,6 +242,71 @@ class ApiTokens extends Component
             $this->form->scopeMode = $this->canUseTeamScope ? 'team' : 'selected';
             // Do NOT strip the numeric prefix (e.g. "69|...") — Sanctum uses it to index and look up tokens.
             $this->dispatch('api-token-issued', token: $token->plainTextToken);
+        } catch (\Exception $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    /**
+     * Let a CI workflow exchange its OIDC ID token for a short-lived token with these permissions and this access.
+     */
+    public function addTrustedPublisher()
+    {
+        try {
+            $this->authorize('create', PersonalAccessToken::class);
+
+            $teamId = currentTeam()->id;
+            ['permissions' => $permissions, 'scopes' => $storedScopes] = $this->validateTokenForm($this->publisherForm, $teamId);
+            if (array_diff($permissions, TrustedPublisher::ABILITIES) !== []) {
+                throw new \Exception('A trusted publisher cannot issue tokens with root or terminal permissions.');
+            }
+            $attributes = $this->publisherForm->publisherAttributes();
+
+            $publisher = TrustedPublisher::create([
+                ...$attributes,
+                'user_id' => auth()->id(),
+                'team_id' => $teamId,
+                'name' => $this->publisherForm->description,
+                'abilities' => $permissions,
+                'scopes' => $storedScopes,
+            ]);
+            auditLog('ui.trusted_publisher.created', [
+                'team_id' => $teamId,
+                'trusted_publisher_uuid' => $publisher->uuid,
+                'trusted_publisher_name' => $publisher->name,
+                'issuer' => $publisher->issuer,
+                'subject' => $publisher->subject,
+                'claims' => $publisher->claims,
+                'abilities' => $permissions,
+                'scopes' => $storedScopes,
+            ]);
+            $this->resetPublisherForm();
+            $this->getTokens();
+            $this->dispatch('trusted-publisher-created');
+            $this->dispatch('success', 'Trusted publisher created.');
+        } catch (\Exception $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    /**
+     * Delete a trusted publisher. Its issued tokens stop working at once.
+     */
+    public function deleteTrustedPublisher(int $id)
+    {
+        try {
+            $publisher = TrustedPublisher::query()
+                ->where('user_id', auth()->id())
+                ->where('team_id', currentTeam()->id)
+                ->findOrFail($id);
+            $publisher->tokens()->delete();
+            $publisher->delete();
+            auditLog('ui.trusted_publisher.deleted', [
+                'team_id' => currentTeam()->id,
+                'trusted_publisher_uuid' => $publisher->uuid,
+                'trusted_publisher_name' => $publisher->name,
+            ]);
+            $this->getTokens();
         } catch (\Exception $e) {
             return handleError($e, $this);
         }

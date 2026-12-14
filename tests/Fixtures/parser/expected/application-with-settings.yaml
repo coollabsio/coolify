@@ -13,6 +13,10 @@
   previews: {}
   volumes:
     - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
+    - 'referenceapplication0001_target-empty-default:/empty/'
+    - 'referenceapplication0001_target-environment:/srv/default'
+    - 'referenceapplication0001_target-long-volume:/cache/production-value'
+    - 'referenceapplication0001_target-stored:/data/production-value'
     - 'referenceapplication0001_web-data:/app/data'
     - 'shared-external:/shared'
   files:
@@ -31,6 +35,18 @@
       content: |
         #!/bin/sh
         echo "application reference fixture"
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-config
+      mount_path: /etc/target
+      is_directory: true
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-long
+      mount_path: /opt/long
+      is_directory: true
+    -
+      fs_path: /srv/repo
+      mount_path: /srv/repo
+      is_directory: true
     -
       fs_path: /srv/web/default/logs
       mount_path: /var/log/web
@@ -81,6 +97,7 @@
     SERVICE_URL_WEB_3000: 'http://web-referenceapplication0001.10.0.0.1.sslip.io:3000'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    TARGET_FROM_ENVIRONMENT: null
     WITH_DEFAULT: null
   compose:
     services:
@@ -147,6 +164,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$5
@@ -243,6 +261,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
           - '3001:3001'
           -
@@ -329,6 +348,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: my-app-referenceapplication0001-20260102T030405
         restart: unless-stopped
         labels:
@@ -417,6 +437,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -461,6 +482,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         networks:
           internal:
             ipv4_address: 172.30.0.10
@@ -538,6 +560,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: blog-referenceapplication0001-20260102T030405
         restart: unless-stopped
         labels:
@@ -617,6 +640,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         volumes:
           - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
         networks:
@@ -701,6 +725,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -759,6 +784,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -807,6 +833,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         depends_on:
           - db
         container_name: worker-referenceapplication0001-20260102T030405
@@ -883,6 +910,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -942,6 +970,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -952,8 +981,88 @@
             labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
         env_file:
           - .coolify.scaled.env
+      target-variables:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_BRANCH: '"main"'
+          COOLIFY_RESOURCE_UUID: referenceapplication0001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceapplication0001-20260102T030405
+          SERVICE_URL_WEB: 'http://web-referenceapplication0001.10.0.0.1.sslip.io'
+          SERVICE_FQDN_WEB: web-referenceapplication0001.10.0.0.1.sslip.io
+          SERVICE_URL_API: 'http://api-referenceapplication0001.10.0.0.1.sslip.io'
+          SERVICE_FQDN_API: api-referenceapplication0001.10.0.0.1.sslip.io
+          SERVICE_URL_MY_APP: 'http://my-app-referenceapplication0001.10.0.0.1.sslip.io'
+          SERVICE_FQDN_MY_APP: my-app-referenceapplication0001.10.0.0.1.sslip.io
+          SERVICE_URL_ADMIN: 'http://admin-referenceapplication0001.10.0.0.1.sslip.io'
+          SERVICE_FQDN_ADMIN: admin-referenceapplication0001.10.0.0.1.sslip.io
+          SERVICE_URL_BLOG: 'http://blog-referenceapplication0001.10.0.0.1.sslip.io/blog:2368'
+          SERVICE_FQDN_BLOG: blog-referenceapplication0001.10.0.0.1.sslip.io
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_API_V2: api.v2
+          SERVICE_NAME_ADMIN: admin
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        volumes:
+          - 'referenceapplication0001_target-stored:/data/production-value'
+          - '/data/coolify/applications/referenceapplication0001/target-config:/etc/target'
+          - 'referenceapplication0001_target-environment:/srv/default'
+          - '/srv/repo:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/applications/referenceapplication0001/target-long
+            target: /opt/long
+            bind:
+              create_host_path: true
+          -
+            type: volume
+            source: referenceapplication0001_target-long-volume
+            target: /cache/production-value
+          - 'referenceapplication0001_target-empty-default:/empty/'
+        container_name: target-variables-referenceapplication0001-20260102T030405
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.applicationUuid=referenceapplication0001
+          - coolify.type=application
+          - coolify.name=target-variables-referenceapplication0001-20260102t030405
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=reference
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+        networks:
+          referenceapplication0001: null
+          coolify: null
+        logging:
+          driver: fluentd
+          options:
+            fluentd-address: 'tcp://127.0.0.1:24224'
+            fluentd-async: 'true'
+            fluentd-sub-second-precision: 'true'
+            env: 'COOLIFY_APP_NAME,COOLIFY_PROJECT_NAME,COOLIFY_SERVER_IP,COOLIFY_ENVIRONMENT_NAME'
+            labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
+        env_file:
+          - .coolify.target-variables.env
     volumes:
       web-data: {}
+      target-stored: {}
+      target-environment: {}
+      target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -974,6 +1083,14 @@
           o: bind
           device: /srv/db
         name: referenceapplication0001_db-data
+      referenceapplication0001_target-stored:
+        name: referenceapplication0001_target-stored
+      referenceapplication0001_target-environment:
+        name: referenceapplication0001_target-environment
+      referenceapplication0001_target-long-volume:
+        name: referenceapplication0001_target-long-volume
+      referenceapplication0001_target-empty-default:
+        name: referenceapplication0001_target-empty-default
     networks:
       internal: null
       default: null
@@ -1004,6 +1121,10 @@
   previews: {}
   volumes:
     - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
+    - 'referenceapplication0001_target-empty-default:/empty/'
+    - 'referenceapplication0001_target-environment:/srv/default'
+    - 'referenceapplication0001_target-long-volume:/cache/production-value'
+    - 'referenceapplication0001_target-stored:/data/production-value'
     - 'referenceapplication0001_web-data:/app/data'
     - 'shared-external:/shared'
   files:
@@ -1022,6 +1143,18 @@
       content: |
         #!/bin/sh
         echo "application reference fixture"
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-config
+      mount_path: /etc/target
+      is_directory: true
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-long
+      mount_path: /opt/long
+      is_directory: true
+    -
+      fs_path: /srv/repo
+      mount_path: /srv/repo
+      is_directory: true
     -
       fs_path: /srv/web/default/logs
       mount_path: /var/log/web
@@ -1074,6 +1207,7 @@
     SERVICE_URL_WEB_3000: 'https://web.example.com:3000'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    TARGET_FROM_ENVIRONMENT: null
     WITH_DEFAULT: null
   compose:
     services:
@@ -1142,6 +1276,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$5
@@ -1247,6 +1382,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         ports:
           - '3001:3001'
           -
@@ -1347,6 +1483,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: my-app-referenceapplication0001-20260102T030405
         restart: unless-stopped
         labels:
@@ -1463,6 +1600,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -1509,6 +1647,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         networks:
           internal:
             ipv4_address: 172.30.0.10
@@ -1595,6 +1734,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         container_name: blog-referenceapplication0001-20260102T030405
         restart: unless-stopped
         labels:
@@ -1681,6 +1821,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         volumes:
           - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
         networks:
@@ -1767,6 +1908,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -1827,6 +1969,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -1877,6 +2020,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         depends_on:
           - db
         container_name: worker-referenceapplication0001-20260102T030405
@@ -1955,6 +2099,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -2016,6 +2161,7 @@
           SERVICE_NAME_WORKER: worker
           SERVICE_NAME_EMPTY_LISTS: empty-lists
           SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
         logging:
           driver: fluentd
           options:
@@ -2026,8 +2172,90 @@
             labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
         env_file:
           - .coolify.scaled.env
+      target-variables:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_BRANCH: '"main"'
+          COOLIFY_RESOURCE_UUID: referenceapplication0001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceapplication0001-20260102T030405
+          SERVICE_URL_WEB: 'https://web.example.com'
+          SERVICE_FQDN_WEB: web.example.com
+          SERVICE_URL_API: 'https://www.api.example.com'
+          SERVICE_FQDN_API: www.api.example.com
+          SERVICE_URL_MY_APP: 'https://my-app.example.com'
+          SERVICE_FQDN_MY_APP: my-app.example.com
+          SERVICE_URL_ADMIN: 'https://admin.example.com'
+          SERVICE_FQDN_ADMIN: admin.example.com
+          SERVICE_URL_BLOG: 'https://blog.example.com/blog:2368'
+          SERVICE_FQDN_BLOG: blog.example.com
+          SERVICE_URL_API_V2: 'https://api-v2.example.com'
+          SERVICE_FQDN_API_V2: api-v2.example.com
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web
+          SERVICE_NAME_API: api
+          SERVICE_NAME_MY_APP: my-app
+          SERVICE_NAME_API_V2: api.v2
+          SERVICE_NAME_ADMIN: admin
+          SERVICE_NAME_BLOG: blog
+          SERVICE_NAME_DB: db
+          SERVICE_NAME_CACHE: cache
+          SERVICE_NAME_SIDECAR: sidecar
+          SERVICE_NAME_WORKER: worker
+          SERVICE_NAME_EMPTY_LISTS: empty-lists
+          SERVICE_NAME_SCALED: scaled
+          SERVICE_NAME_TARGET_VARIABLES: target-variables
+        volumes:
+          - 'referenceapplication0001_target-stored:/data/production-value'
+          - '/data/coolify/applications/referenceapplication0001/target-config:/etc/target'
+          - 'referenceapplication0001_target-environment:/srv/default'
+          - '/srv/repo:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/applications/referenceapplication0001/target-long
+            target: /opt/long
+            bind:
+              create_host_path: true
+          -
+            type: volume
+            source: referenceapplication0001_target-long-volume
+            target: /cache/production-value
+          - 'referenceapplication0001_target-empty-default:/empty/'
+        container_name: target-variables-referenceapplication0001-20260102T030405
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.applicationUuid=referenceapplication0001
+          - coolify.type=application
+          - coolify.name=target-variables-referenceapplication0001-20260102t030405
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=reference
+          - coolify.environmentName=production
+          - coolify.pullRequestId=0
+        networks:
+          referenceapplication0001: null
+          coolify: null
+        logging:
+          driver: fluentd
+          options:
+            fluentd-address: 'tcp://127.0.0.1:24224'
+            fluentd-async: 'true'
+            fluentd-sub-second-precision: 'true'
+            env: 'COOLIFY_APP_NAME,COOLIFY_PROJECT_NAME,COOLIFY_SERVER_IP,COOLIFY_ENVIRONMENT_NAME'
+            labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
+        env_file:
+          - .coolify.target-variables.env
     volumes:
       web-data: {}
+      target-stored: {}
+      target-environment: {}
+      target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -2048,6 +2276,14 @@
           o: bind
           device: /srv/db
         name: referenceapplication0001_db-data
+      referenceapplication0001_target-stored:
+        name: referenceapplication0001_target-stored
+      referenceapplication0001_target-environment:
+        name: referenceapplication0001_target-environment
+      referenceapplication0001_target-long-volume:
+        name: referenceapplication0001_target-long-volume
+      referenceapplication0001_target-empty-default:
+        name: referenceapplication0001_target-empty-default
     networks:
       internal: null
       default: null
@@ -2099,11 +2335,21 @@
           domain: ''
         scaled:
           domain: ''
+        target-variables:
+          domain: ''
   volumes:
     - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
     - 'referenceapplication0001_db-data-pr-7:/var/lib/postgresql/data'
     - 'referenceapplication0001_nfs-data-pr-7:/mnt/nfs'
     - 'referenceapplication0001_shared-external-pr-7:/shared'
+    - 'referenceapplication0001_target-empty-default:/empty/'
+    - 'referenceapplication0001_target-empty-default-pr-7:/empty/'
+    - 'referenceapplication0001_target-environment:/srv/default'
+    - 'referenceapplication0001_target-environment-pr-7:/srv/default'
+    - 'referenceapplication0001_target-long-volume:/cache/production-value'
+    - 'referenceapplication0001_target-long-volume-pr-7:/cache/preview-value'
+    - 'referenceapplication0001_target-stored:/data/production-value'
+    - 'referenceapplication0001_target-stored-pr-7:/data/preview-value'
     - 'referenceapplication0001_web-data:/app/data'
     - 'referenceapplication0001_web-data-pr-7:/app/data'
     - 'shared-external:/shared'
@@ -2123,6 +2369,18 @@
       content: |
         #!/bin/sh
         echo "application reference fixture"
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-config
+      mount_path: /etc/target
+      is_directory: true
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-long
+      mount_path: /opt/long
+      is_directory: true
+    -
+      fs_path: /srv/repo
+      mount_path: /srv/repo
+      is_directory: true
     -
       fs_path: /srv/web/default/logs
       mount_path: /var/log/web
@@ -2175,6 +2433,7 @@
     SERVICE_URL_WEB_3000: 'https://web.example.com:3000'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    TARGET_FROM_ENVIRONMENT: null
     WITH_DEFAULT: null
   compose:
     services:
@@ -2243,6 +2502,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$5
@@ -2353,6 +2613,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         ports:
           - '3001:3001'
           -
@@ -2453,6 +2714,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         container_name: my-app-referenceapplication0001-pr-7
         restart: unless-stopped
         labels:
@@ -2579,6 +2841,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         logging:
           driver: fluentd
           options:
@@ -2625,6 +2888,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         networks:
           internal:
             ipv4_address: 172.30.0.10
@@ -2716,6 +2980,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         container_name: blog-referenceapplication0001-pr-7
         restart: unless-stopped
         labels:
@@ -2806,6 +3071,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         volumes:
           - 'referenceapplication0001_db-data-pr-7:/var/lib/postgresql/data'
         networks:
@@ -2896,6 +3162,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         logging:
           driver: fluentd
           options:
@@ -2956,6 +3223,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         logging:
           driver: fluentd
           options:
@@ -3006,6 +3274,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         depends_on:
           - db-pr-7
         container_name: worker-referenceapplication0001-pr-7
@@ -3088,6 +3357,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         logging:
           driver: fluentd
           options:
@@ -3152,6 +3422,7 @@
           SERVICE_NAME_WORKER: worker-pr-7
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
           SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
         logging:
           driver: fluentd
           options:
@@ -3162,8 +3433,92 @@
             labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
         env_file:
           - .coolify.scaled-pr-7.env
+      target-variables-pr-7:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_BRANCH: '"pull/7/head"'
+          COOLIFY_RESOURCE_UUID: referenceapplication0001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceapplication0001-pr-7
+          SERVICE_URL_WEB: 'https://7.web.example.com'
+          SERVICE_FQDN_WEB: 7.web.example.com
+          SERVICE_URL_API: 'https://7.www.api.example.com'
+          SERVICE_FQDN_API: 7.www.api.example.com
+          SERVICE_URL_MY_APP: 'https://7.my-app.example.com'
+          SERVICE_FQDN_MY_APP: 7.my-app.example.com
+          SERVICE_URL_ADMIN: 'https://7.admin.example.com'
+          SERVICE_FQDN_ADMIN: 7.admin.example.com
+          SERVICE_URL_BLOG: 'https://7.blog.example.com/blog:2368'
+          SERVICE_FQDN_BLOG: 7.blog.example.com
+          SERVICE_URL_API_V2: 'https://7.api-v2.example.com'
+          SERVICE_FQDN_API_V2: 7.api-v2.example.com
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web-pr-7
+          SERVICE_NAME_API: api-pr-7
+          SERVICE_NAME_MY_APP: my-app-pr-7
+          SERVICE_NAME_API_V2: api.v2-pr-7
+          SERVICE_NAME_ADMIN: admin-pr-7
+          SERVICE_NAME_BLOG: blog-pr-7
+          SERVICE_NAME_DB: db-pr-7
+          SERVICE_NAME_CACHE: cache-pr-7
+          SERVICE_NAME_SIDECAR: sidecar-pr-7
+          SERVICE_NAME_WORKER: worker-pr-7
+          SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-7
+          SERVICE_NAME_SCALED: scaled-pr-7
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-7
+        volumes:
+          - 'referenceapplication0001_target-stored-pr-7:/data/preview-value'
+          - '/data/coolify/applications/referenceapplication0001/target-config-pr-7:/etc/target'
+          - 'referenceapplication0001_target-environment-pr-7:/srv/default'
+          - '/srv/repo-pr-7:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/applications/referenceapplication0001/target-long-pr-7
+            target: /opt/long
+            bind:
+              create_host_path: true
+          -
+            type: volume
+            source: referenceapplication0001_target-long-volume-pr-7
+            target: /cache/preview-value
+          - 'referenceapplication0001_target-empty-default-pr-7:/empty/'
+        container_name: target-variables-referenceapplication0001-pr-7
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.applicationUuid=referenceapplication0001
+          - coolify.type=application
+          - coolify.name=target-variables-referenceapplication0001-pr-7
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=reference
+          - coolify.environmentName=production
+          - coolify.pullRequestId=7
+        networks:
+          referenceapplication0001-7:
+            aliases:
+              - target-variables
+          coolify: null
+        logging:
+          driver: fluentd
+          options:
+            fluentd-address: 'tcp://127.0.0.1:24224'
+            fluentd-async: 'true'
+            fluentd-sub-second-precision: 'true'
+            env: 'COOLIFY_APP_NAME,COOLIFY_PROJECT_NAME,COOLIFY_SERVER_IP,COOLIFY_ENVIRONMENT_NAME'
+            labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
+        env_file:
+          - .coolify.target-variables-pr-7.env
     volumes:
       web-data: {}
+      target-stored: {}
+      target-environment: {}
+      target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -3177,6 +3532,14 @@
         name: referenceapplication0001_nfs-data-pr-7
       referenceapplication0001_db-data-pr-7:
         name: referenceapplication0001_db-data-pr-7
+      referenceapplication0001_target-stored-pr-7:
+        name: referenceapplication0001_target-stored-pr-7
+      referenceapplication0001_target-environment-pr-7:
+        name: referenceapplication0001_target-environment-pr-7
+      referenceapplication0001_target-long-volume-pr-7:
+        name: referenceapplication0001_target-long-volume-pr-7
+      referenceapplication0001_target-empty-default-pr-7:
+        name: referenceapplication0001_target-empty-default-pr-7
     networks:
       internal: null
       default: null
@@ -3229,6 +3592,8 @@
           domain: ''
         scaled:
           domain: ''
+        target-variables:
+          domain: ''
   volumes:
     - 'referenceapplication0001_db-data:/var/lib/postgresql/data'
     - 'referenceapplication0001_db-data-pr-7:/var/lib/postgresql/data'
@@ -3237,6 +3602,18 @@
     - 'referenceapplication0001_nfs-data-pr-8:/mnt/nfs'
     - 'referenceapplication0001_shared-external-pr-7:/shared'
     - 'referenceapplication0001_shared-external-pr-8:/shared'
+    - 'referenceapplication0001_target-empty-default:/empty/'
+    - 'referenceapplication0001_target-empty-default-pr-7:/empty/'
+    - 'referenceapplication0001_target-empty-default-pr-8:/empty/'
+    - 'referenceapplication0001_target-environment:/srv/default'
+    - 'referenceapplication0001_target-environment-pr-7:/srv/default'
+    - 'referenceapplication0001_target-environment-pr-8:/srv/default'
+    - 'referenceapplication0001_target-long-volume:/cache/production-value'
+    - 'referenceapplication0001_target-long-volume-pr-7:/cache/preview-value'
+    - 'referenceapplication0001_target-long-volume-pr-8:/cache/preview-value'
+    - 'referenceapplication0001_target-stored:/data/production-value'
+    - 'referenceapplication0001_target-stored-pr-7:/data/preview-value'
+    - 'referenceapplication0001_target-stored-pr-8:/data/preview-value'
     - 'referenceapplication0001_web-data:/app/data'
     - 'referenceapplication0001_web-data-pr-7:/app/data'
     - 'referenceapplication0001_web-data-pr-8:/app/data'
@@ -3257,6 +3634,18 @@
       content: |
         #!/bin/sh
         echo "application reference fixture"
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-config
+      mount_path: /etc/target
+      is_directory: true
+    -
+      fs_path: /data/coolify/applications/referenceapplication0001/target-long
+      mount_path: /opt/long
+      is_directory: true
+    -
+      fs_path: /srv/repo
+      mount_path: /srv/repo
+      is_directory: true
     -
       fs_path: /srv/web/default/logs
       mount_path: /var/log/web
@@ -3309,6 +3698,7 @@
     SERVICE_URL_WEB_3000: 'https://web.example.com:3000'
     SERVICE_USER_DB: '<generated:SERVICE_USER_DB:16>'
     SERVICE_USER_WEB: '<generated:SERVICE_USER_WEB:16>'
+    TARGET_FROM_ENVIRONMENT: null
     WITH_DEFAULT: null
   compose:
     services:
@@ -3363,6 +3753,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         labels:
           - com.example.team=platform
           - com.example.dollar=price-$5
@@ -3435,6 +3826,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         ports:
           - '3001:3001'
           -
@@ -3497,6 +3889,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         container_name: my-app-referenceapplication0001-pr-8
         restart: unless-stopped
         labels:
@@ -3565,6 +3958,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         logging:
           driver: fluentd
           options:
@@ -3597,6 +3991,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         networks:
           internal:
             ipv4_address: 172.30.0.10
@@ -3650,6 +4045,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         container_name: blog-referenceapplication0001-pr-8
         restart: unless-stopped
         labels:
@@ -3703,6 +4099,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         volumes:
           - 'referenceapplication0001_db-data-pr-8:/var/lib/postgresql/data'
         networks:
@@ -3781,6 +4178,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         logging:
           driver: fluentd
           options:
@@ -3829,6 +4227,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         logging:
           driver: fluentd
           options:
@@ -3867,6 +4266,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         depends_on:
           - db-pr-8
         container_name: worker-referenceapplication0001-pr-8
@@ -3937,6 +4337,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         logging:
           driver: fluentd
           options:
@@ -3989,6 +4390,7 @@
           SERVICE_NAME_WORKER: worker-pr-8
           SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
           SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
         logging:
           driver: fluentd
           options:
@@ -3999,8 +4401,80 @@
             labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
         env_file:
           - .coolify.scaled-pr-8.env
+      target-variables-pr-8:
+        image: 'alpine:3'
+        environment:
+          TARGET_FROM_ENVIRONMENT: '${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}'
+          COOLIFY_BRANCH: '"pull/8/head"'
+          COOLIFY_RESOURCE_UUID: referenceapplication0001
+          COOLIFY_CONTAINER_NAME: target-variables-referenceapplication0001-pr-8
+          COOLIFY_APP_NAME: reference
+          COOLIFY_PROJECT_NAME: 'Reference Project'
+          COOLIFY_ENVIRONMENT_NAME: production
+          COOLIFY_SERVER_IP: 10.0.0.1
+          SERVICE_NAME_WEB: web-pr-8
+          SERVICE_NAME_API: api-pr-8
+          SERVICE_NAME_MY_APP: my-app-pr-8
+          SERVICE_NAME_API_V2: api.v2-pr-8
+          SERVICE_NAME_ADMIN: admin-pr-8
+          SERVICE_NAME_BLOG: blog-pr-8
+          SERVICE_NAME_DB: db-pr-8
+          SERVICE_NAME_CACHE: cache-pr-8
+          SERVICE_NAME_SIDECAR: sidecar-pr-8
+          SERVICE_NAME_WORKER: worker-pr-8
+          SERVICE_NAME_EMPTY_LISTS: empty-lists-pr-8
+          SERVICE_NAME_SCALED: scaled-pr-8
+          SERVICE_NAME_TARGET_VARIABLES: target-variables-pr-8
+        volumes:
+          - 'referenceapplication0001_target-stored-pr-8:/data/preview-value'
+          - '/data/coolify/applications/referenceapplication0001/target-config-pr-8:/etc/target'
+          - 'referenceapplication0001_target-environment-pr-8:/srv/default'
+          - '/srv/repo-pr-8:/srv/repo:ro'
+          -
+            type: bind
+            source: /data/coolify/applications/referenceapplication0001/target-long-pr-8
+            target: /opt/long
+            bind:
+              create_host_path: true
+          -
+            type: volume
+            source: referenceapplication0001_target-long-volume-pr-8
+            target: /cache/preview-value
+          - 'referenceapplication0001_target-empty-default-pr-8:/empty/'
+        container_name: target-variables-referenceapplication0001-pr-8
+        restart: unless-stopped
+        labels:
+          - coolify.managed=true
+          - coolify.version=<coolify-version>
+          - coolify.applicationUuid=referenceapplication0001
+          - coolify.type=application
+          - coolify.name=target-variables-referenceapplication0001-pr-8
+          - coolify.resourceName=reference
+          - coolify.projectName=reference-project
+          - coolify.serviceName=reference
+          - coolify.environmentName=production
+          - coolify.pullRequestId=8
+        networks:
+          referenceapplication0001-8:
+            aliases:
+              - target-variables
+          coolify: null
+        logging:
+          driver: fluentd
+          options:
+            fluentd-address: 'tcp://127.0.0.1:24224'
+            fluentd-async: 'true'
+            fluentd-sub-second-precision: 'true'
+            env: 'COOLIFY_APP_NAME,COOLIFY_PROJECT_NAME,COOLIFY_SERVER_IP,COOLIFY_ENVIRONMENT_NAME'
+            labels: 'coolify.projectName,coolify.environmentName,coolify.resourceName,coolify.serviceName'
+        env_file:
+          - .coolify.target-variables-pr-8.env
     volumes:
       web-data: {}
+      target-stored: {}
+      target-environment: {}
+      target-long-volume: {}
+      target-empty-default: {}
       db-data:
         driver_opts:
           type: none
@@ -4014,6 +4488,14 @@
         name: referenceapplication0001_nfs-data-pr-8
       referenceapplication0001_db-data-pr-8:
         name: referenceapplication0001_db-data-pr-8
+      referenceapplication0001_target-stored-pr-8:
+        name: referenceapplication0001_target-stored-pr-8
+      referenceapplication0001_target-environment-pr-8:
+        name: referenceapplication0001_target-environment-pr-8
+      referenceapplication0001_target-long-volume-pr-8:
+        name: referenceapplication0001_target-long-volume-pr-8
+      referenceapplication0001_target-empty-default-pr-8:
+        name: referenceapplication0001_target-empty-default-pr-8
     networks:
       internal: null
       default: null
