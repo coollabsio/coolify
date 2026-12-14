@@ -20,14 +20,15 @@
             {{ wireNavigate() }}
             class="{{ $serverGridClasses }} min-h-14 items-center border-b border-neutral-200 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
             <div class="flex min-w-0 items-center gap-3">
+                {{-- Below sm, the icon and the architecture give their room to the name. --}}
                 <div
-                    class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.1] dark:bg-white/[0.035] dark:text-fg-dim">
+                    class="hidden size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 sm:flex dark:border-white/[0.1] dark:bg-white/[0.035] dark:text-fg-dim">
                     <x-reicon name="servers" class="size-4" />
                 </div>
                 <div class="min-w-0">
                     <div class="flex min-w-0 items-center gap-1.5">
-                        <p class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ $node->name }}</p>
-                        <x-node.architecture :node="$node" />
+                        <p class="truncate text-[13px] font-semibold text-black dark:text-fg" title="{{ $node->name }}">{{ $node->name }}</p>
+                        <span class="hidden sm:inline-flex"><x-node.architecture :node="$node" /></span>
                     </div>
                     <p class="truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $node->description }}</p>
                 </div>
