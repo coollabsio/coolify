@@ -1141,6 +1141,22 @@ describe('storage page', function () {
         ]]);
     });
 
+    it('shows the mount path of an external volume with the value of its variable', function () {
+        $compose = "services:\n  web:\n    image: nginx\n    volumes:\n      - 'shared-data:\${DATA_DIR:-/data}'\n      - 'shared-data:\${BACKUP_DIR:-/backup}'\nvolumes:\n  shared-data:\n    external: true\n";
+        $application = externalVolumeApplication($compose);
+        $application->environment_variables()->create(['key' => 'DATA_DIR', 'value' => '/srv/data', 'is_preview' => false]);
+        loginExternalVolumeOwner();
+
+        $component = Livewire::test(StoragePage::class, ['resource' => $application->fresh()]);
+
+        expect($component->get('externalVolumes'))->toBe([[
+            'key' => 'shared-data',
+            'dockerName' => 'shared-data',
+            'service' => 'web',
+            'mountPaths' => ['/srv/data', '/backup'],
+        ]]);
+    });
+
     it('does not list an external volume while the old storage entry is kept', function () {
         $application = externalVolumeApplication(EXTERNAL_VOLUME_SHORT_COMPOSE);
         legacyExternalVolumeRow($application, "{$application->uuid}_shared-data");
