@@ -269,6 +269,7 @@ class LocalPersistentVolume extends BaseModel
                         : null);
                     $source = data_get($parsedVolume, 'source');
                     $target = data_get($parsedVolume, 'target');
+                    $target = is_null($target) ? null : composeVolumeMountPath((string) $target, $resource instanceof Application ? $resource : $resource->service);
                     $declaration = $source ? $topLevelVolumes->get((string) $source) : null;
                     if (isComposeExternalVolume($declaration)) {
                         // The parsers use an external volume as written and give it an external entry with the
@@ -482,12 +483,12 @@ class LocalPersistentVolume extends BaseModel
             foreach ($volumes as $volume) {
                 // Volume can be string like "host:container:ro" or "host:container"
                 if (is_string($volume)) {
-                    $parts = explode(':', $volume);
+                    $parsedVolume = parseDockerVolumeString($volume);
 
                     // Check if this volume matches our mount_path
-                    if (count($parts) >= 2) {
-                        $containerPath = $parts[1];
-                        $options = $parts[2] ?? null;
+                    if ($parsedVolume['source'] !== null) {
+                        $containerPath = composeVolumeMountPath($parsedVolume['target']?->value(), $actualService);
+                        $options = $parsedVolume['mode']?->value();
 
                         // Match based on mount_path
                         // Remove leading slash from mount_path if present for comparison
@@ -501,6 +502,7 @@ class LocalPersistentVolume extends BaseModel
                 } elseif (is_array($volume)) {
                     // Long-form syntax: { type: bind/volume, source: ..., target: ..., read_only: true }
                     $containerPath = data_get($volume, 'target');
+                    $containerPath = is_string($containerPath) ? composeVolumeMountPath($containerPath, $actualService) : $containerPath;
                     $readOnly = data_get($volume, 'read_only', false);
 
                     // Match based on mount_path
