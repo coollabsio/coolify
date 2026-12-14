@@ -283,7 +283,7 @@ final class ClusterMoveMapper
         } else {
             $backups = ScheduledDatabaseBackup::query()->where('database_type', $resource->getMorphClass())->where('database_id', $resource->id)->get();
             if ($backups->contains(fn (ScheduledDatabaseBackup $backup): bool => ! $backup->save_s3 || $backup->s3_storage_id === null)) {
-                $lost[] = 'Local backups (cluster databases back up to S3)';
+                $lost[] = 'Backup schedules without S3 storage (cluster databases back up only to S3; enable S3 on the schedule to move it)';
             }
         }
         if ($resource->fileStorages()->where('is_directory', false)->where('is_host_file', true)->exists()) {
