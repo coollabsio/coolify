@@ -267,6 +267,27 @@ dataset('postgresql copy data rows', [
     'escaped tab before backquotes' => ["COPY public.notes (id, body) FROM stdin;\n1\ttab\\t `backticks` here\n\\.\n"],
     'null row before text' => ["COPY a (x) FROM stdin;\n\\N\nfrom program\n\\.\n"],
     'several blocks' => ["COPY a (x) FROM stdin;\nfrom program\n\\.\n\nCOPY b (y) FROM stdin;\n\\.\nCOPY c (z) FROM stdin;\nto program\n\\.\nSELECT 1;\n"],
+    'block after the functions, strings, comments and meta-commands of a pg_dump' => [<<<'SQL'
+        SET standard_conforming_strings = on;
+        SELECT pg_catalog.set_config('search_path', '', false);
+        \connect -reuse-previous=on "dbname='app'"
+        \restrict k3y
+        CREATE FUNCTION public.f() RETURNS trigger LANGUAGE plpgsql AS $_$
+        BEGIN
+          -- it's /* no comment
+          RETURN NEW;
+        END;
+        $_$;
+        COMMENT ON TABLE public.notes IS 'Notes -- with ''quotes'', /* and \d+';
+        CREATE TABLE public."odd""name" (id integer DEFAULT nextval('public.s'::regclass), body text CHECK (body ~ '^\d+$'));
+        /* a /* nested */ comment */
+        COPY public."odd""name" (id, body) FROM stdin;
+        1	how to program
+        \.
+        \unrestrict k3y
+
+        SQL],
+    'block after non-ASCII text' => ["COMMENT ON TABLE t IS 'Donn\u{e9}es caf\u{e9}s';\nCOPY t (x) FROM stdin;\nto program\n\\.\n"],
 ]);
 
 dataset('postgresql statements around copy data', [
@@ -274,6 +295,17 @@ dataset('postgresql statements around copy data', [
     'shell command after a copy block' => ["COPY notes FROM stdin;\n1\tok\n\\.\n\\! id\n"],
     'copy header that is not alone on its line' => ["SELECT 1; COPY notes FROM stdin;\nCOPY x FROM PROGRAM 'id';\n\\.\n"],
     'program statement before a copy block' => ["COPY x TO PROGRAM 'id';\nCOPY notes FROM stdin;\n1\tok\n\\.\n"],
+    'copy line in a block comment' => ["/*\nCOPY public.demo FROM stdin;\n*/\nCOPY x TO PROGRAM 'id';\n"],
+    'copy line in a block comment before a data end' => ["/*\nCOPY public.demo FROM stdin;\n*/\n\\! id\n/*\n\\.\n*/\n"],
+    'copy line in nested block comments' => ["/* /* */\nCOPY t FROM stdin;\n*/\nCOPY x TO PROGRAM 'id';\n\\.\n"],
+    'copy line in a string' => ["SELECT '\nCOPY public.demo FROM stdin;\n';\nCOPY x TO PROGRAM 'id';\n"],
+    'copy line in a quoted identifier' => ["SELECT 1 AS \"\nCOPY t FROM stdin;\n\";\nALTER SYSTEM SET work_mem = '1MB';\n"],
+    'copy line in a dollar quote' => ["SELECT \$q\$\nCOPY public.demo FROM stdin;\n\$q\$;\n\\! id\n"],
+    'copy data end with a carriage return' => ["COPY t FROM stdin;\n\\.\r\nCOPY x TO PROGRAM 'id';\n/*\n\\.\n*/\n"],
+    'copy statement that is not a pg_dump header' => ["copy t from stdin;\n'\n\\.\nSELECT 1;\n'\nCOPY t FROM stdin;\n' \\! id\n\\.\n"],
+    'copy line after a psql variable' => ["SELECT '/*' AS c \\gset\n:c\nCOPY t FROM stdin;\n*/ COPY x TO PROGRAM 'id';\n\\.\n"],
+    'copy line after a backslash before a quote' => ["SET standard_conforming_strings = off;\nSELECT 'a\\';\nCOPY t FROM stdin;\n';\nCOPY x TO PROGRAM 'id';\n\\.\n"],
+    'copy line after a multibyte backslash' => ["SET client_encoding = 'SJIS';\nSELECT 1 AS x\x95\\connect /*\nCOPY t FROM stdin;\n*/ COPY x TO PROGRAM 'id';\n\\.\n"],
     'commented-out program statement' => ["-- COPY x FROM PROGRAM 'id'\nSELECT 1;\n"],
     'program statement in a block comment' => ["/* COPY x TO PROGRAM 'id' */\nSELECT 1;\n"],
 ]);

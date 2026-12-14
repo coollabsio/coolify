@@ -223,25 +223,146 @@ class DatabaseBackupFileValidator
 
     /**
      * Removes the table data of COPY ... FROM stdin blocks: rows are data, not SQL, and ordinary
-     * text such as "how to program" matched the patterns. Same rule as the restore scan in
-     * DatabaseImportCommandBuilder: a block starts at the line "COPY ... FROM stdin;" as pg_dump
-     * writes it and ends at the line "\.".
+     * text such as "how to program" matched the patterns. Same rules as the restore scan in
+     * DatabaseImportCommandBuilder::POSTGRES_COPY_DATA_FILTER.
+     *
+     * A block starts at the line "COPY ... FROM stdin;" as pg_dump writes it, and ends at the line
+     * "\." (psql also accepts "\.\r"). The SQL lines are read with the psql lexer rules (comments,
+     * quoted strings and identifiers, dollar quotes, meta-commands), so that a COPY line inside a
+     * comment or a string does not start a block. When a line can be read in more than one way,
+     * or a COPY statement is not such a line, no later data is removed: the scan then reads more
+     * input, never less.
      */
     private static function withoutCopyData(string $sql): string
     {
         $kept = '';
         $offset = 0;
+        $length = strlen($sql);
+        $lexer = ['state' => '', 'depth' => 0, 'tag' => ''];
 
-        while (preg_match('/^COPY .* FROM stdin;$/m', $sql, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
-            $dataStart = $match[0][1] + strlen($match[0][0]);
-            $kept .= substr($sql, $offset, $dataStart - $offset);
-            $end = preg_match('/^\\\\\\.$/m', $sql, $terminator, PREG_OFFSET_CAPTURE, $dataStart) === 1
-                ? $terminator[0][1] + 2
-                : strlen($sql);
-            $offset = $end;
+        while ($offset < $length) {
+            $lineEnd = strpos($sql, "\n", $offset);
+            $lineEnd = $lineEnd === false ? $length : $lineEnd;
+            $line = substr($sql, $offset, $lineEnd - $offset);
+            $atTopLevel = $lexer['state'] === '';
+            $read = self::readSqlLine($line, $lexer);
+            if ($read === null) {
+                return $kept.substr($sql, $offset);
+            }
+
+            $offset = min($lineEnd + 1, $length);
+            $kept .= $line."\n";
+            [$copies, $commented] = $read;
+            if ($copies === 0) {
+                continue;
+            }
+            if (! $atTopLevel || $copies !== 1 || $commented || $lexer['state'] !== '' || preg_match('/^COPY .* FROM stdin;$/', $line) !== 1) {
+                return $kept.substr($sql, $offset);
+            }
+
+            $offset = preg_match('/^\\\\\\.\r?$/m', $sql, $terminator, PREG_OFFSET_CAPTURE, $offset) === 1
+                ? $terminator[0][1] + strlen($terminator[0][0]) + 1
+                : $length;
         }
 
-        return $kept.substr($sql, $offset);
+        return $kept;
+    }
+
+    /**
+     * Reads one SQL line as psql does and updates the lexer state that continues on the next
+     * line: '' (top level), 'c' (block comment of $lexer['depth'] levels), 'q' (string), 'd'
+     * (quoted identifier) or '$' (dollar quote that ends at $lexer['tag']).
+     *
+     * Returns the number of COPY keywords at the top level and whether a comment starts at the top
+     * level, or null when psql can read the line in another way: a backslash before a closing quote
+     * (standard_conforming_strings decides), a psql variable, a meta-command other than the ones
+     * pg_dump writes, or a non-ASCII byte before a character that the lexer uses (a client-only
+     * encoding such as SJIS reads the two bytes as one character).
+     *
+     * @param  array{state: string, depth: int, tag: string}  $lexer
+     * @return array{0: int, 1: bool}|null
+     */
+    private static function readSqlLine(string $line, array &$lexer): ?array
+    {
+        if (preg_match('~[\x80-\xff][\\\\\'"$*/:-]~', $line) === 1) {
+            return null;
+        }
+
+        $copies = 0;
+        $commented = false;
+        $at = 0;
+        $length = strlen($line);
+
+        while ($at < $length) {
+            if ($lexer['state'] === 'c') {
+                if (preg_match('~/\*|\*/~', $line, $match, PREG_OFFSET_CAPTURE, $at) !== 1) {
+                    break;
+                }
+                $lexer['depth'] += $match[0][0] === '/*' ? 1 : -1;
+                $lexer['state'] = $lexer['depth'] === 0 ? '' : 'c';
+                $at = $match[0][1] + 2;
+            } elseif ($lexer['state'] === 'q') {
+                if (preg_match("~\\\\*'~", $line, $match, PREG_OFFSET_CAPTURE, $at) !== 1) {
+                    break;
+                }
+                if (strlen($match[0][0]) % 2 === 0) {
+                    return null;
+                }
+                $lexer['state'] = '';
+                $at = $match[0][1] + strlen($match[0][0]);
+            } elseif ($lexer['state'] === 'd' || $lexer['state'] === '$') {
+                $end = $lexer['state'] === 'd' ? '"' : $lexer['tag'];
+                $found = strpos($line, $end, $at);
+                if ($found === false) {
+                    break;
+                }
+                $lexer['state'] = '';
+                $at = $found + strlen($end);
+            } else {
+                if (preg_match('~--|/\*|[\'"$:\\\\]|[A-Za-z_\x80-\xff][A-Za-z0-9_$\x80-\xff]*~', $line, $match, PREG_OFFSET_CAPTURE, $at) !== 1) {
+                    break;
+                }
+                [$token, $start] = $match[0];
+                $at = $start + strlen($token);
+
+                if ($token === '--') {
+                    return [$copies, true];
+                }
+                if ($token === '/*') {
+                    $commented = true;
+                    $lexer['state'] = 'c';
+                    $lexer['depth'] = 1;
+                } elseif ($token === "'") {
+                    $lexer['state'] = 'q';
+                } elseif ($token === '"') {
+                    $lexer['state'] = 'd';
+                } elseif ($token === '$') {
+                    if (preg_match('~\G(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$~', $line, $tag, 0, $at) === 1) {
+                        $lexer['state'] = '$';
+                        $lexer['tag'] = '$'.$tag[0];
+                        $at += strlen($tag[0]);
+                    }
+                } elseif ($token === ':') {
+                    if (($line[$at] ?? '') === ':') {
+                        $at++;
+                    } elseif (preg_match('~\G[A-Za-z0-9_\x80-\xff\'"]~', $line, $variable, 0, $at) === 1) {
+                        return null;
+                    }
+                } elseif ($token === '\\') {
+                    if (in_array($line[$at] ?? '', [';', ':'], true)) {
+                        $at++;
+                    } elseif (preg_match('~\G(?:connect|c|restrict|unrestrict)(?:[ \t]|$)~', $line, $command, 0, $at) === 1 && strpos($line, '\\', $at) === false) {
+                        return [$copies, $commented];
+                    } else {
+                        return null;
+                    }
+                } elseif (strtolower($token) === 'copy') {
+                    $copies++;
+                }
+            }
+        }
+
+        return [$copies, $commented];
     }
 
     private static function extensionFor(string $name): ?string
