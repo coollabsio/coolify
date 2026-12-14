@@ -59,6 +59,16 @@ test('Git sources still cannot reach metadata, loopback, or reserved targets', f
     'IPv4-mapped metadata IP' => ['http://[::ffff:169.254.169.254]/', []],
     'multicast' => ['http://224.0.0.1/', []],
     'hostname with one private and one metadata IP' => ['https://git.example.com/', ['10.0.0.5', '169.254.169.254']],
+    'Alibaba Cloud metadata IP in the CGNAT range' => ['http://100.100.100.200/latest', []],
+    'IPv4-mapped Alibaba Cloud metadata IP' => ['http://[::ffff:100.100.100.200]/latest', []],
+    'AWS IPv6 metadata address' => ['http://[fd00:ec2::254]/latest', []],
+    'AWS IPv6 credentials address' => ['http://[fd00:ec2::23]/v1/credentials', []],
+    'Google Cloud IPv6 metadata address' => ['http://[fd20:ce::254]/computeMetadata', []],
+    'Oracle Cloud IPv6 metadata address' => ['http://[fd00:c1::a9fe:a9fe]/opc/v2', []],
+    'Scaleway IPv6 metadata address' => ['http://[fd00:42::42]/conf', []],
+    'Akamai IPv6 metadata address' => ['http://[fd00:a9fe:a9fe::1]/v1/instance', []],
+    'Azure WireServer' => ['http://168.63.129.16/machine', []],
+    'hostname on a unique local metadata IP' => ['https://git.example.com/', ['fd00:ec2::254']],
 ]);
 
 test('other outbound URLs still block private networks by default', function () {
@@ -86,6 +96,8 @@ test('Git source URL validation follows the same private-network rules', functio
     expect(gitSourceUrlIsValid('https://10.20.30.40/api/v3'))->toBeTrue()
         ->and(gitSourceUrlIsValid('https://100.101.102.103/api/v4'))->toBeTrue()
         ->and(gitSourceUrlIsValid('http://169.254.169.254/latest'))->toBeFalse()
+        ->and(gitSourceUrlIsValid('http://100.100.100.200/latest'))->toBeFalse()
+        ->and(gitSourceUrlIsValid('http://[fd00:ec2::254]/latest'))->toBeFalse()
         ->and(gitSourceUrlIsValid('http://127.0.0.1/'))->toBeFalse()
         ->and(gitSourceUrlIsValid('http://localhost/'))->toBeFalse();
 

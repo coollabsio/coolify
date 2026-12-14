@@ -1,5 +1,6 @@
 <?php
 
+use App\Livewire\Project\Database\ImportForm;
 use App\Models\Application;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -256,4 +258,46 @@ test('backup upload chunks are refused when the received bytes pass the user quo
 
     expect(Storage::allFiles('chunks'))->toHaveCount(1)
         ->and(RateLimiter::attempts(UploadByteQuota::key($this->admin->id)))->toBe(UploadByteQuota::BYTES_PER_HOUR);
+});
+
+test('a staged backup upload is not offered to a database of another team with the same uuid', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $this->withHeader('Accept', 'application/json')->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]), [
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+        'dzuuid' => (string) Str::uuid(),
+        'dzchunkindex' => 0,
+        'dztotalchunkcount' => 1,
+        'dzTotalFilesize' => 10,
+        'dztotalfilesize' => 10,
+    ])->assertOk()->assertJsonStructure(['mime_type']);
+    $uuid = $this->database->uuid;
+    $this->database->forceDelete();
+
+    // The uuid is free again, so another team can get a database with it (for example through a server import).
+    $otherTeam = Team::factory()->create();
+    $otherAdmin = User::factory()->create();
+    $otherAdmin->teams()->attach($otherTeam, ['role' => 'admin']);
+    $otherServer = Server::factory()->create(['team_id' => $otherTeam->id, 'private_key_id' => $this->server->private_key_id]);
+    $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
+    $otherDatabase = StandalonePostgresql::create([
+        'uuid' => $uuid,
+        'name' => 'Other DB',
+        'postgres_user' => 'postgres',
+        'postgres_password' => 'password',
+        'postgres_db' => 'other',
+        'image' => 'postgres:15',
+        'status' => 'running',
+        'environment_id' => Project::factory()->create(['team_id' => $otherTeam->id])->environments()->first()->id,
+        'destination_id' => $otherDestination->id,
+        'destination_type' => $otherDestination->getMorphClass(),
+    ]);
+    $this->actingAs($otherAdmin);
+    session(['currentTeam' => $otherTeam]);
+
+    Livewire::test(ImportForm::class, ['resource' => $otherDatabase])
+        ->call('selectUploadedFile', 'backup.sql')
+        ->assertDispatched('error', 'The uploaded file was not found. Please upload it again.')
+        ->assertSet('fileSource', null);
 });

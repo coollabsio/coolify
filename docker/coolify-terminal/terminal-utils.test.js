@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import { WebSocket } from 'ws';
 import {
     MAX_TERMINAL_SESSION_TIMEOUT_SECONDS,
     TERMINAL_CLOSE_CODES,
     authenticateTerminalUpgrade,
+    TERMINAL_MAX_MESSAGE_BYTES,
     createTerminalUpgradeHandler,
+    createTerminalWebSocketServer,
     extractSshArgs,
     getTerminalAuthHeaders,
     extractTargetHost,
@@ -642,4 +646,56 @@ test('attach teardown fails closed if the PTY never exits', async (t) => {
     for (let i = 0; i < 5; i++) t.mock.timers.tick(500);
     assert.equal(await completion, false);
     assert.equal(session.isActive, true);
+});
+
+/**
+ * Starts the terminal WebSocket server on a random local port, accepts every upgrade, and returns
+ * the URL and the messages that reached the server.
+ */
+async function startTerminalWebSocketServer() {
+    const wss = createTerminalWebSocketServer();
+    const received = [];
+    wss.on('connection', (ws) => {
+        // The terminal server logs this error and ends the session; ws closes the socket with 1009.
+        ws.on('error', () => {});
+        ws.on('message', (message) => received.push(message.length));
+    });
+    const server = http.createServer();
+    server.on('upgrade', createTerminalUpgradeHandler({ wss, authenticate: async () => ({ authenticated: true }) }));
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    return {
+        url: `ws://127.0.0.1:${server.address().port}/terminal/ws`,
+        received,
+        close: () => new Promise((resolve) => { wss.close(); server.close(resolve); }),
+    };
+}
+
+test('the terminal WebSocket server closes a connection that sends a message larger than the limit', { timeout: 5000 }, async () => {
+    const terminal = await startTerminalWebSocketServer();
+    const client = new WebSocket(terminal.url);
+    await new Promise((resolve) => client.on('open', resolve));
+
+    client.send(JSON.stringify({ message: 'small' }));
+    client.send('x'.repeat(TERMINAL_MAX_MESSAGE_BYTES + 1));
+    const closeCode = await new Promise((resolve) => client.on('close', resolve));
+    await terminal.close();
+
+    assert.equal(closeCode, 1009);
+    assert.deepEqual(terminal.received, [JSON.stringify({ message: 'small' }).length]);
+});
+
+test('the terminal WebSocket server accepts a message at the limit', { timeout: 5000 }, async () => {
+    const terminal = await startTerminalWebSocketServer();
+    const client = new WebSocket(terminal.url);
+    await new Promise((resolve) => client.on('open', resolve));
+
+    client.send('x'.repeat(TERMINAL_MAX_MESSAGE_BYTES));
+    while (terminal.received.length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    client.close();
+    await terminal.close();
+
+    assert.deepEqual(terminal.received, [TERMINAL_MAX_MESSAGE_BYTES]);
 });

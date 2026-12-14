@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Service\DeleteService;
 use App\Livewire\Project\Service\Index;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -109,3 +110,40 @@ it('removes the container of a service part and reports success when the server 
     expect($model::find($this->{$part}->id))->toBeNull();
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "coolify.service.subUuid={$this->{$part}->uuid}"));
 })->with('service parts');
+
+it('removes the public port proxy when a public service database is deleted', function () {
+    markServerReachable($this->server);
+    $this->database->update(['is_public' => true, 'public_port' => 15432]);
+    fakeRemoteProcesses([]);
+
+    Livewire::test(Index::class, ['serviceApplication' => $this->database->fresh(), 'embedded' => true])
+        ->call('deleteDatabase', 'password')
+        ->assertDispatched('success', 'Database deleted.');
+
+    expect(ServiceDatabase::find($this->database->id))->toBeNull();
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker rm -f '\\''{$this->database->uuid}-proxy"));
+});
+
+it('removes the public port proxy when a public service database is converted to an application', function () {
+    markServerReachable($this->server);
+    $this->database->update(['is_public' => true, 'public_port' => 15432]);
+    fakeRemoteProcesses([]);
+
+    Livewire::test(Index::class, ['serviceApplication' => $this->database->fresh(), 'embedded' => true])
+        ->call('convertToApplication')
+        ->assertHasNoErrors();
+
+    expect(ServiceDatabase::find($this->database->id))->toBeNull()
+        ->and($this->service->applications()->where('name', 'postgres')->exists())->toBeTrue();
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker rm -f '\\''{$this->database->uuid}-proxy"));
+});
+
+it('removes the public port proxies of the databases when the whole service is deleted', function () {
+    markServerReachable($this->server);
+    $this->database->update(['is_public' => true, 'public_port' => 15432]);
+    fakeRemoteProcesses([]);
+
+    app(DeleteService::class)->cleanupRemote($this->service->fresh(), deleteVolumes: false, deleteConnectedNetworks: false, deleteConfigurations: false);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker rm -f '\\''{$this->database->uuid}-proxy"));
+});

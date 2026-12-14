@@ -11,6 +11,7 @@ use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use App\Notifications\ImageScan\NotificationText;
 use App\Traits\IncludesDeploymentCommitDetails;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class DeploymentFailed extends CustomEmailNotification
@@ -77,6 +78,11 @@ class DeploymentFailed extends CustomEmailNotification
         }
 
         return str_starts_with($headline, 'Deploy blocked') ? $headline : "Deploy blocked: {$headline}";
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->application;
     }
 
     public function via(object $notifiable): array

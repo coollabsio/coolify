@@ -119,7 +119,16 @@ class DeleteService
         // assignment would become "sudo container_ids=...", which sudo rejects.
         $script = containerIdsByOwnerScript('service', $service->uuid, $filters, legacyExtraFilters: $legacyFilters)
             .'; [ -z "$container_ids" ] || docker rm -f $container_ids';
-        instant_remote_process(['sh -c '.escapeshellarg($script)], $service->server);
+
+        // The public port proxy of a database is a separate container without the owner labels.
+        $databaseUuids = match (true) {
+            $subresource instanceof ServiceDatabase => [$subresource->uuid],
+            $subresource === null => $service->databases()->pluck('uuid')->all(),
+            default => [],
+        };
+        $proxyCommands = array_map(fn (string $uuid): string => dockerRemoveCommand("{$uuid}-proxy"), $databaseUuids);
+
+        instant_remote_process(['sh -c '.escapeshellarg($script), ...$proxyCommands], $service->server);
     }
 
     public function deleteLocal(Service $service): void

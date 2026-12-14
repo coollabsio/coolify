@@ -68,6 +68,9 @@ class OidcProvider extends AbstractProvider implements ProviderInterface
     {
         $config = $this->getConfig();
         $nonce = Str::random(40);
+
+        // Socialite keeps one state per session, so the values of an earlier attempt can never be used. Drop them.
+        $this->request->session()->forget(['oidc.nonce', 'oidc.code_verifier']);
         $this->putOidcFlowValue($this->nonceSessionKey($state), $nonce);
 
         $extra = ['nonce' => $nonce];

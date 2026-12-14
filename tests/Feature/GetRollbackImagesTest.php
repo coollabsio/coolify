@@ -134,6 +134,19 @@ describe('on a reachable server', function () {
         expect(GetRollbackImages::run($this->application)['current'])->toBe('bbbbbbb');
     });
 
+    it('does not list or allow the images of preview deployments', function () {
+        $uuid = $this->application->uuid;
+        fakeRollbackServer($this->application, [['name' => 'example-app', 'image' => "{$uuid}:bbbbbbb"]], [
+            "{$uuid}#pr-7-deadbeef#2026-10-03 10:00:00",
+            "{$uuid}#pr-7-deadbeef-build#2026-10-03 10:00:00",
+            "{$uuid}#bbbbbbb#2026-10-02 10:00:00",
+        ]);
+
+        expect(collect(GetRollbackImages::run($this->application)['images'])->pluck('tag')->all())->toBe(['bbbbbbb'])
+            ->and(GetRollbackImages::allowsRollbackTo($this->application, 'pr-7-deadbeef'))->toBeFalse()
+            ->and(GetRollbackImages::allowsRollbackTo($this->application, 'pr-7-deadbeef-build'))->toBeFalse();
+    });
+
     it('reports no current image when running containers use different tags', function () {
         $uuid = $this->application->uuid;
         fakeRollbackServer($this->application, [

@@ -887,3 +887,22 @@ test('rejects renaming a persistent storage to the name of another storage throu
 
     expect($second->refresh()->mount_path)->toBe('/moved');
 })->with(['application', 'database']);
+
+describe('storage responses for a read-only member', function () {
+    test('do not include the owning resource or the saved proxy configuration of its server', function (string $type) {
+        $this->server->forceFill(['proxy' => ['type' => 'TRAEFIK', 'last_saved_proxy_configuration' => 'CF_DNS_API_TOKEN=zzfix-dns-secret']])->save();
+        $resource = $type === 'applications' ? createTestApplication($this) : createTestDatabase($this);
+        foreach ([LocalPersistentVolume::class => ['name' => $resource->uuid.'-vol', 'mount_path' => '/data'], LocalFileVolume::class => ['fs_path' => '/tmp/app.conf', 'mount_path' => '/app.conf', 'content' => 'x', 'is_directory' => false]] as $model => $attributes) {
+            $model::create([...$attributes, 'resource_id' => $resource->id, 'resource_type' => $resource->getMorphClass()]);
+        }
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, ['role' => 'member']);
+        $token = $member->createToken('member-read', ['read'], null, $this->team->id)->plainTextToken;
+
+        $response = $this->withToken($token)->getJson("/api/v1/{$type}/{$resource->uuid}/storages")->assertOk();
+
+        expect($response->getContent())->not->toContain('zzfix-dns-secret')
+            ->and($response->json('file_storages.0'))->not->toHaveKey('resource')
+            ->and($response->json('persistent_storages.0'))->not->toHaveKey('resource');
+    })->with(['applications', 'databases']);
+});

@@ -102,24 +102,123 @@ class DatabaseBackupFileValidator
 
         $sql = self::withoutCopyData($sql);
 
-        // Token separator PostgreSQL treats as whitespace: real whitespace, a block comment
-        // (the lazy match can extend to the outer end of a nested comment), or a line
-        // comment. Comment forms also match inside string literals, which can only block
-        // more input, never less.
-        $sep = '(?:\s|/\*.*?\*/|--[^\r\n]*[\r\n])';
-
         // psql meta-commands that can run a shell command, anywhere on a line. Same rules as
         // the restore scan in DatabaseImportCommandBuilder::buildPostgresRestoreScanScript().
+        // The search for "program" after a \copy stops at the next \copy of the line, which is
+        // tried itself, so that a line of them is not read again from each one.
         // A regex error (for example the backtrack limit) returns false and blocks.
-        if (preg_match('~(?:^|[^\\\\])(?:\\\\\\\\)*\\\\(?:!|(?:o|out|gx?|w|write)[^\S\n][^\\\\\n]*\||copy[^\S\n].*program|(?:setenv|e|edit|ef|ev|i|ir|include|include_relative)(?:\s|$)|(?:[^nbv\s\\\\]|[nbv][^\s\\\\])[^\s\\\\]*[^\S\n][^\\\\\n]*`)~mi', $sql) !== 0) {
+        if (preg_match('~(?:^|[^\\\\])(?:\\\\\\\\)*\\\\(?:!|(?:o|out|gx?|w|write)[^\S\n][^\\\\\n]*\||copy[^\S\n](?:[^\\\\\np]++|p(?!rogram)|\\\\\\\\|\\\\(?!copy[^\S\n]))*+program|(?:setenv|e|edit|ef|ev|i|ir|include|include_relative)(?:\s|$)|(?:[^nbv\s\\\\]|[nbv][^\s\\\\])[^\s\\\\]*[^\S\n][^\\\\\n]*`)~mi', $sql) !== 0) {
             return true;
         }
 
-        // A TO/FROM PROGRAM token pair anywhere (dynamic SQL, DO blocks, function bodies),
-        // a server-side large-object import or export, or ALTER SYSTEM. Comments are no
-        // longer stripped first, because that cut inside string literals; a commented-out
-        // PROGRAM statement is now blocked too, which is the safer default.
-        return preg_match('~(?:from|to)'.$sep.'+program|lo_(?:import|export)'.$sep.'*\(|alter'.$sep.'+system'.$sep.'+(?:set|reset)~is', $sql) !== 0;
+        return self::containsPostgresqlProgramStatement($sql);
+    }
+
+    /**
+     * Finds a TO/FROM PROGRAM token pair anywhere (dynamic SQL, DO blocks, function bodies),
+     * a server-side large-object import or export, or ALTER SYSTEM:
+     *
+     *   (from|to) SEP+ program | lo_(import|export) SEP* "(" | alter SEP+ system SEP+ (set|reset)
+     *
+     * SEP is what PostgreSQL treats as whitespace between tokens: real whitespace, a block
+     * comment (it may end at any later comment end, which covers nested comments), or a line
+     * comment. Comments are not stripped first, because that cut inside string literals; a
+     * commented-out PROGRAM statement is blocked too, which is the safer default. Comment forms
+     * also match inside string literals, which can only block more input, never less.
+     *
+     * The input is read once, left to right, so the time is linear in its size. One regex with
+     * these rules read the rest of the input again from every keyword that a comment followed,
+     * which took quadratic time. All that the scan remembers is which tokens are still waited
+     * for inside a line comment and inside a block comment.
+     */
+    private static function containsPostgresqlProgramStatement(string $sql): bool
+    {
+        // The token that each keyword waits for, by the first letter of the keyword. A keyword
+        // only counts when whitespace and the token, or a comment, follow it.
+        $waitsFor = ['f' => 'program', 't' => 'program', 'l' => '(', 'a' => 'system'];
+        $keywords = '(?:from|to)(?=\s++program|\s*+(?:--|/\*))'
+            .'|lo_(?:import|export)(?=\s*+(?:\(|--|/\*))'
+            .'|alter(?=\s++system|\s*+(?:--|/\*))';
+        // After a keyword, comment end or line end: whitespace, then a comment start or a token.
+        $continuation = '(\s*+)(--|/\*|program|\(|system|set|reset)?';
+
+        $inLineComment = [];  // waited-for token => true, until the line ends
+        $inBlockComment = []; // waited-for token => first offset where a comment end closes the comment
+        $patterns = [];
+        $offset = 0;
+
+        while (true) {
+            // A comment end or a line end is only looked for while a token waits in such a comment.
+            $ends = ($inBlockComment === [] ? '' : '|\*/').($inLineComment === [] ? '' : '|[\r\n]');
+            $patterns[$ends] ??= '~(?:'.$keywords.$ends.')'.$continuation.'~i';
+            $found = preg_match($patterns[$ends], $sql, $match, PREG_OFFSET_CAPTURE, $offset);
+            if ($found !== 1) {
+                return $found === false;
+            }
+
+            // The tokens that are waited for after this event (waited-for token => true), and
+            // whether a separator came before.
+            [$event, $at] = $match[0];
+            $waiting = [];
+            $separated = true;
+            switch ($event[0]) {
+                case '*':
+                    foreach ($inBlockComment as $token => $from) {
+                        if ($from <= $at) {
+                            $waiting[$token] = true;
+                        }
+                    }
+                    break;
+                case "\r":
+                case "\n":
+                    $waiting = $inLineComment;
+                    $inLineComment = [];
+                    break;
+                default:
+                    $waiting[$waitsFor[strtolower($event[0])]] = true;
+                    $separated = false;
+            }
+
+            while (true) {
+                [$space, $offset] = $match[1];
+                $offset += strlen($space);
+                $next = strtolower($match[2][0] ?? '');
+
+                if ($space !== '') {
+                    $separated = true;
+
+                    // The whitespace ran past the line end that ends a line comment.
+                    if ($inLineComment !== [] && strpbrk($space, "\r\n") !== false) {
+                        $waiting += $inLineComment;
+                        $inLineComment = [];
+                    }
+                }
+
+                if ($next === '--') {
+                    $inLineComment += $waiting;
+                    break;
+                }
+                if ($next === '/*') {
+                    $inBlockComment += array_fill_keys(array_keys($waiting), $offset + 2);
+                    break;
+                }
+
+                $token = $next === 'reset' ? 'set' : $next;
+                if (! isset($waiting[$token]) || (! $separated && $token !== '(')) {
+                    break;
+                }
+                if ($token !== 'system') {
+                    return true;
+                }
+
+                // ALTER SYSTEM: SET or RESET has to follow.
+                $waiting = ['set' => true];
+                $separated = false;
+                if (preg_match('~\G'.$continuation.'~i', $sql, $match, PREG_OFFSET_CAPTURE, $offset + strlen($token)) !== 1) {
+                    return true;
+                }
+            }
+        }
     }
 
     /**

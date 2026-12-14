@@ -60,6 +60,11 @@ class StatusChanged extends CustomEmailNotification implements ThrottledNotifica
         $this->resource_url = base_url()."/project/{$this->project_uuid}/environment/{$this->environment_uuid}/{$type}/{$uuid}";
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->resource;
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('status_change');

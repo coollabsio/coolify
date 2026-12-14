@@ -1178,7 +1178,11 @@ it('keeps the link of a reused scan for a preview deployment', function () {
     ScanImage::shouldRun()->never();
     test()->queue->update(['pull_request_id' => 3]);
 
-    expect(deployGateReachesStart(deployGateJob(['pull_request_id' => 3])))->toBeTrue()
+    $job = deployGateJob(['pull_request_id' => 3]);
+    // The labels of the preview image, which the job reads before the gate.
+    $job->outputs = ['{{json .Config.Labels}}' => '{}', ...$job->outputs];
+
+    expect(deployGateReachesStart($job))->toBeTrue()
         ->and($scan->fresh()->deployment_queue_id)->toBe($previous->id);
 });
 

@@ -43,13 +43,17 @@ class StackForm extends Component
             'connectToDockerNetwork' => 'nullable',
         ];
 
-        // Add dynamic field rules
+        // Rules and locks of the extra fields come from the server; the browser can change $fields.
+        $templateRules = collect($this->service->extraFields())
+            ->flatMap(fn ($fields) => collect($fields))
+            ->filter(fn ($field) => filled(data_get($field, 'key')))
+            ->mapWithKeys(fn ($field) => [data_get($field, 'key') => data_get($field, 'rules', 'nullable')]);
+        $lockedKeys = $this->lockedFieldKeys();
         foreach ($this->fields ?? collect() as $key => $field) {
-            if (data_get($field, 'isLocked')) {
+            if ($lockedKeys->contains($key)) {
                 continue;
             }
-            $rules = data_get($field, 'rules', 'nullable');
-            $baseRules["fields.$key.value"] = $rules;
+            $baseRules["fields.$key.value"] = $templateRules->get($key, 'nullable');
         }
 
         return $baseRules;

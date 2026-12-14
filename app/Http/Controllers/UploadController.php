@@ -8,6 +8,7 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller as BaseController;
+use Illuminate\Support\Facades\Storage;
 use Pion\Laravel\ChunkUpload\Exceptions\UploadMissingFileException;
 use Pion\Laravel\ChunkUpload\Handler\HandlerFactory;
 use Pion\Laravel\ChunkUpload\Receiver\FileReceiver;
@@ -61,10 +62,8 @@ class UploadController extends BaseController
         $save = $receiver->receive();
 
         if ($save->isFinished()) {
-            // Use the original identifier from the route to maintain path consistency
-            // For ServiceDatabase: {name}-{service_uuid}
-            // For standalone databases: {uuid}
-            return $this->saveFile($save->getFile(), $databaseIdentifier);
+            // The team is in the path, because a uuid alone does not tell which team may restore the file.
+            return $this->saveFile($save->getFile(), "{$resource->team()->id}/{$resource->uuid}");
         }
 
         $handler = $save->handler();
@@ -86,9 +85,7 @@ class UploadController extends BaseController
         }
 
         $mime = str_replace('/', '-', $file->getMimeType());
-        $filePath = "upload/{$resourceIdentifier}";
-        $finalPath = storage_path('app/'.$filePath);
-        $file->move($finalPath, 'restore');
+        $file->move(Storage::path("upload/{$resourceIdentifier}"), 'restore');
 
         return response()->json([
             'mime_type' => $mime,

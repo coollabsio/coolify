@@ -610,7 +610,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -1058,7 +1057,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -1508,7 +1506,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -1956,7 +1953,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -2341,7 +2337,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -2712,7 +2707,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -3271,7 +3265,6 @@ paths:
                   description: 'Enable GPU support.'
                 gpu_driver:
                   type: string
-                  nullable: true
                   description: 'GPU driver name.'
                 gpu_count:
                   type: string
@@ -7629,13 +7622,13 @@ paths:
         -
           name: tag
           in: query
-          description: 'Tag name(s). Comma separated list is also accepted.'
+          description: 'Tag name(s). Comma separated list of at most 100 tags is also accepted.'
           schema:
             type: string
         -
           name: uuid
           in: query
-          description: 'Resource UUID(s). Comma separated list is also accepted.'
+          description: 'Resource UUID(s). Comma separated list of at most 100 UUIDs is also accepted.'
           schema:
             type: string
         -
@@ -12682,7 +12675,7 @@ paths:
       tags:
         - Servers
       summary: 'Update server proxy'
-      description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type needs a token with the `write` and `deploy` permissions.'
+      description: 'Update proxy redirect settings, exact labels generation, the Traefik certificate resolver, and optionally the proxy type for a team-owned server. Changing proxy_type, redirect_enabled, redirect_url, proxy_error_page, or traefik_certificate_resolver needs a token with the `write` and `deploy` permissions.'
       operationId: update-server-proxy
       parameters:
         -
@@ -12737,7 +12730,7 @@ paths:
         '400':
           $ref: '#/components/responses/400'
         '403':
-          description: 'The token needs the deploy permission to change the proxy type.'
+          description: 'The token needs the deploy permission to change the proxy type or a setting that Coolify applies on the server.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -14747,7 +14740,7 @@ paths:
                   description: 'Connect the service to the predefined docker network.'
                 docker_compose_raw:
                   type: string
-                  description: 'The base64 encoded Docker Compose content.'
+                  description: 'The base64 encoded Docker Compose content. New or changed inline content of a file mount (`content`) needs a token with the deploy permission.'
                 urls:
                   type: array
                   description: 'Array of URLs to be applied to containers of a service.'
@@ -18638,7 +18631,6 @@ components:
           type: boolean
         gpu_driver:
           type: string
-          nullable: true
         gpu_count:
           type: string
           nullable: true
@@ -19329,10 +19321,10 @@ components:
         two_factor_confirmed_at:
           type: string
           nullable: true
-          description: 'The date when the user two factor was confirmed.'
+          description: 'The date when the user two factor was confirmed. Only returned to team admins and owners.'
         force_password_reset:
           type: boolean
-          description: 'The flag to force the user to reset the password.'
+          description: 'The flag to force the user to reset the password. Only returned to team admins and owners.'
         marketing_emails:
           type: boolean
           description: 'The flag to receive marketing emails.'

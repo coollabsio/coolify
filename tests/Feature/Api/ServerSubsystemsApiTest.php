@@ -210,6 +210,23 @@ describe('Log drains API', function () {
         expect($this->server->settings->fresh()->logdrain_axiom_domain)->toBe('eu-central-1.aws.edge.axiom.co');
     });
 
+    test('PATCH does not enable a log drain whose stored settings are not valid', function () {
+        Queue::fake();
+        $this->server->settings->updateQuietly(['logdrain_cloudwatch_stream_prefix' => 'docker/${HOME}']);
+
+        $this->withHeaders(serverSubsystemsHeaders())
+            ->patchJson("/api/v1/servers/{$this->server->uuid}/log-drains", [
+                'is_logdrain_cloudwatch_enabled' => true,
+                'logdrain_cloudwatch_region' => 'us-east-1',
+                'logdrain_cloudwatch_group' => '/coolify/prod',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('logdrain_cloudwatch_stream_prefix');
+
+        expect($this->server->settings->fresh()->is_logdrain_cloudwatch_enabled)->toBeFalse();
+        StartLogDrain::assertNotPushed();
+    });
+
     test('PATCH saves log drain settings without connecting to a server that is not validated', function () {
         Queue::fake();
 

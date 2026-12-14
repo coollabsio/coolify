@@ -17,7 +17,7 @@ class CleanupDatabaseImportUploads extends Command
 
     /**
      * API uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore and uploads
-     * from the UI at upload/{database uuid}/restore. Starting an import copies the file to the server
+     * from the UI at upload/{team}/{database uuid}/restore (upload/{database uuid}/restore before). Starting an import copies the file to the server
      * and deletes it while it holds the import lock of the database, so an upload is only deleted while
      * this command holds that lock too.
      */
@@ -38,9 +38,18 @@ class CleanupDatabaseImportUploads extends Command
             $this->deleteIfEmpty($teamDirectory);
         }
 
-        foreach (Storage::directories('upload') as $uploadDirectory) {
-            if ($uploadDirectory !== 'upload/imports' && $this->lastModified($uploadDirectory) < $cutoff && $this->deleteUnlessImporting($uploadDirectory, basename($uploadDirectory))) {
-                $deleted++;
+        foreach (Storage::directories('upload') as $directory) {
+            if ($directory === 'upload/imports') {
+                continue;
+            }
+            $isTeamDirectory = ctype_digit(basename($directory));
+            foreach ($isTeamDirectory ? Storage::directories($directory) : [$directory] as $uploadDirectory) {
+                if ($this->lastModified($uploadDirectory) < $cutoff && $this->deleteUnlessImporting($uploadDirectory, basename($uploadDirectory))) {
+                    $deleted++;
+                }
+            }
+            if ($isTeamDirectory) {
+                $this->deleteIfEmpty($directory);
             }
         }
 

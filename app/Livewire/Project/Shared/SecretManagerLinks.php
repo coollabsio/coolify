@@ -53,7 +53,7 @@ class SecretManagerLinks extends Component
         }
     }
 
-    public function getSelectedTokenProperty(): ?IntegrationToken
+    protected function selectedToken(): ?IntegrationToken
     {
         if (blank($this->integration_token_uuid)) {
             return null;
@@ -73,7 +73,7 @@ class SecretManagerLinks extends Component
             'integration_token_uuid' => ['required', 'string'],
         ];
 
-        $token = $this->selectedToken;
+        $token = $this->selectedToken();
         if ($token !== null) {
             $rules += $this->secretManager()->settingsRules($token);
         }
@@ -90,7 +90,7 @@ class SecretManagerLinks extends Component
     {
         try {
             $this->authorize('update', $this->resource);
-            $token = $this->selectedToken;
+            $token = $this->selectedToken();
 
             if (! $token) {
                 return;
@@ -280,7 +280,7 @@ class SecretManagerLinks extends Component
     public function render(): View
     {
         return view('livewire.project.shared.secret-manager-links', [
-            'selectedToken' => $this->selectedToken,
+            'selectedToken' => $this->selectedToken(),
             'filteredKeys' => $this->filteredKeys,
             'invalidKeys' => array_flip(array_filter(
                 $this->keys,

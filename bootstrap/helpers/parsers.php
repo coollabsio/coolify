@@ -1724,13 +1724,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         'resourceable_type' => get_class($resource),
                         'resourceable_id' => $resource->id,
                     ], [
-                        'value' => generateEnvValue($command, $resource),
+                        'value' => generateEnvValue($command, $resource, forPreview: true),
                         'is_preview' => true,
                     ]);
                     // A public preview does not get the production secret; it gets its own value.
                     if ($isPublicPullRequest && ! $previewVariable->wasRecentlyCreated
                         && $previewVariable->value === $resource->environment_variables()->where('key', $key->value())->first()?->value) {
-                        $previewVariable->update(['value' => generateEnvValue($command, $resource)]);
+                        $previewVariable->update(['value' => generateEnvValue($command, $resource, forPreview: true)]);
                     }
                 } else {
                     $value = generateEnvValue($command, $resource);
@@ -2266,8 +2266,11 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                 'is_preview' => false,
                                 'is_required' => $isRequired,
                             ]);
-                            // Add the variable to the environment using the saved DB value
-                            $environment[$parsedKeyValue->value()] = $envVar?->value;
+                            // Add the variable to the environment using the saved DB value. A public preview gets
+                            // its values only from its .env, which leaves out the production values.
+                            if (! $isPublicPullRequest) {
+                                $environment[$parsedKeyValue->value()] = $envVar?->value;
+                            }
 
                             continue;
                         }

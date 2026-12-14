@@ -6,6 +6,8 @@ use App\Models\S3Storage;
 use App\Models\Server;
 use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -32,6 +34,12 @@ class FileDownloadStorageService
     /** A single S3 PUT accepts at most 5 GiB. */
     public const MAX_SIZE = 5 * 1024 * 1024 * 1024;
 
+    /** Uploads to S3 hold a queue worker, so each user may only have a few pending, on all pages together. */
+    public const MAX_PENDING_PER_USER = 3;
+
+    /** A lost job frees its slot after this long: twice the job timeout, to cover the wait in the queue. */
+    public const PENDING_TTL_SECONDS = 7400;
+
     public static function configuredStorage(): ?S3Storage
     {
         $storageId = instanceSettings()->file_download_s3_storage_id;
@@ -45,6 +53,46 @@ class FileDownloadStorageService
     public static function newObjectKey(): string
     {
         return self::PREFIX.Str::random(48);
+    }
+
+    /**
+     * Take one of the user's slots for a pending download, or return false
+     * when all are taken or the user started too many this hour. The slots
+     * are cache locks, because a count on the Livewire component starts at
+     * zero on every page. PrepareFileDownloadJob frees the slot when it ends.
+     */
+    public static function reserveDownload(int $userId, string $downloadId): bool
+    {
+        foreach (range(1, self::MAX_PENDING_PER_USER) as $slot) {
+            $lock = Cache::lock(self::pendingLockKey($userId, $slot), self::PENDING_TTL_SECONDS, $downloadId);
+            if (! $lock->get()) {
+                continue;
+            }
+            if (RateLimiter::attempt('file-browser-s3-download:'.$userId, 10, fn () => true, 3600)) {
+                return true;
+            }
+            $lock->release();
+
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * Only the download that took a slot can free it, so this is safe to
+     * call more than once and after the slot expired.
+     */
+    public static function releaseDownload(int $userId, string $downloadId): void
+    {
+        foreach (range(1, self::MAX_PENDING_PER_USER) as $slot) {
+            Cache::restoreLock(self::pendingLockKey($userId, $slot), $downloadId)->release();
+        }
+    }
+
+    private static function pendingLockKey(int $userId, int $slot): string
+    {
+        return "file-download-pending:{$userId}:{$slot}";
     }
 
     /**

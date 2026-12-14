@@ -110,7 +110,6 @@ class Source extends Component
                 'git_repository' => $this->gitRepository,
                 'git_branch' => $this->gitBranch,
                 'git_commit_sha' => $this->gitCommitSha,
-                'private_key_id' => $this->privateKeyId,
             ];
             if (gitKnownHostsLines($this->gitSshKnownHosts) !== gitKnownHostsLines($this->loadedGitSshKnownHosts)) {
                 $attributes['git_ssh_known_hosts'] = implode("\n", gitKnownHostsLines($this->gitSshKnownHosts)) ?: null;
@@ -127,7 +126,10 @@ class Source extends Component
             $this->application->refresh();
             $this->syncData(false);
         } else {
-            $this->gitRepository = $this->application->git_repository;
+            // The repository URL can hold credentials, so only users who can update the application get them.
+            $this->gitRepository = (auth()->user()?->can('update', $this->application) ?? false)
+                ? $this->application->git_repository
+                : (string) gitUrlWithoutCredentials($this->application->git_repository);
             $this->gitBranch = $this->application->git_branch;
             $this->gitCommitSha = $this->application->git_commit_sha;
             $this->privateKeyId = $this->application->private_key_id;
@@ -282,7 +284,7 @@ class Source extends Component
         }
 
         $this->privateKeys = PrivateKey::where('team_id', $this->application->team()->id)->get()->reject(function ($key) {
-            return $key->id == $this->privateKeyId;
+            return $key->id == $this->privateKeyId || Gate::denies('useAsDeployKey', $key);
         });
     }
 
@@ -316,7 +318,9 @@ class Source extends Component
             $this->authorize('update', $this->application);
             $this->authorize('useTeamCredentials', $this->application);
             $key = PrivateKey::where('team_id', $this->application->team()->id)->findOrFail($privateKeyId);
-            $this->privateKeyId = $key->id;
+            $this->authorize('useAsDeployKey', $key);
+            // Only this method changes the key: Save does not write it, so a page opened before a key change cannot put the old key back.
+            $this->application->private_key_id = $key->id;
             $this->syncData(true);
             $this->getPrivateKeys();
             $this->application->refresh();

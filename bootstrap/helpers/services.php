@@ -323,7 +323,20 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
             $escapedFileLocation = filesystemVolumeShellArgument($fileLocation);
             // A token with only the write permission can save a Compose file, so Coolify does not
             // write outside the resource directory here. A deployment or start writes those paths.
-            $isOutsideResourceDirectory = fn (): bool => $fileVolume->isOutsideResourceDirectory();
+            // A container can put a symbolic link into a directory that it mounts, so the path must
+            // also resolve inside the resource directory on the server.
+            $canWrite = function () use ($fileVolume, $fileLocation, $server): bool {
+                if ($fileVolume->isOutsideResourceDirectory()) {
+                    return false;
+                }
+                try {
+                    $fileVolume->assertRemotePathStaysInResourceDirectory($fileLocation, $server);
+                } catch (RuntimeException) {
+                    return false;
+                }
+
+                return true;
+            };
             $state = $states[$index];
             // A symbolic link to a directory, a special file, or a failed check: Coolify changes nothing.
             if ($state === 'other' || $state === 'unknown') {
@@ -344,7 +357,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 // A configured file must not lose its content because a directory is at its path.
                 // Docker leaves an empty directory when it starts before the file exists: replace it.
                 // A directory with files stays; the start or deployment shows a warning for it.
-                if (! $isOutsideResourceDirectory() && $state === 'empty-directory') {
+                if ($state === 'empty-directory' && $canWrite()) {
                     $fileVolume->saveStorageOnServer();
                 }
             } elseif ($isDir) {
@@ -354,7 +367,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 $fileVolume->save();
             } elseif ($state === 'missing' && ! $fileVolume->is_directory && $isInit && $content) {
                 // Does not exists (no dir or file), not flagged as directory, is init, has content
-                if ($isOutsideResourceDirectory()) {
+                if (! $canWrite()) {
                     continue;
                 }
                 $fileVolume->content = $content;
@@ -372,7 +385,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 $fileVolume->content = null;
                 $fileVolume->is_directory = true;
                 $fileVolume->save();
-                if (! $isOutsideResourceDirectory()) {
+                if ($canWrite()) {
                     instant_remote_process(["mkdir -p -- {$escapedFileLocation}"], $server);
                 }
             } elseif ($state === 'missing' && ! $fileVolume->is_directory && $isInit && is_null($content)) {
@@ -380,7 +393,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                 $fileVolume->content = null;
                 $fileVolume->is_directory = true;
                 $fileVolume->save();
-                if (! $isOutsideResourceDirectory()) {
+                if ($canWrite()) {
                     instant_remote_process(["mkdir -p -- {$escapedFileLocation}"], $server);
                 }
             }
@@ -709,6 +722,9 @@ function clone_service(Service $source, StandaloneDocker|SwarmDocker $destinatio
         'destination_type' => $destination->getMorphClass(),
         'server_id' => $destination->server_id,
     ]);
+    // replicate() copies the loaded relations of the source, such as its environment. The clone must check and
+    // resolve its shared variable references in its own environment and on its own server.
+    $newService->unsetRelations();
     $newService->save();
 
     foreach ($source->tags as $tag) {

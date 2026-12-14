@@ -107,7 +107,7 @@ class Index extends Component
         'humanName' => 'nullable',
         'description' => 'nullable',
         'excludeFromStatus' => 'required|boolean',
-        'publicPort' => 'nullable|integer|min:1|max:65535',
+        'publicPort' => 'nullable|required_if:isPublic,true|integer|min:1|max:65535',
         'publicPortTimeout' => 'nullable|integer|min:1',
         'isPublic' => 'required|boolean',
         'isLogDrainEnabled' => 'required|boolean',
@@ -123,6 +123,10 @@ class Index extends Component
     protected $validationAttributes = [
         'certificateResolverMode' => 'certificate resolver',
         'certificateResolverName' => 'certificate resolver name',
+    ];
+
+    protected $messages = [
+        'publicPort.required_if' => 'The Public Port is required when the database is public.',
     ];
 
     public function mount(
@@ -317,6 +321,11 @@ class Index extends Component
             $redirectParams = collect($this->parameters)
                 ->except('database_uuid')
                 ->all();
+
+            // The application has no public port, so the proxy of a public database must not keep forwarding to it.
+            if ($serviceDatabase->is_public) {
+                StopDatabaseProxy::run($serviceDatabase);
+            }
 
             $serviceApplication = DB::transaction(function () use ($service, $serviceDatabase) {
                 $serviceApplication = $service->applications()->create([
@@ -528,27 +537,6 @@ class Index extends Component
             $this->serviceApplication->save();
             $this->auditServiceSubResourceUpdate($this->serviceApplication, $changedFields);
             $this->dispatch('success', 'Settings saved.');
-        } catch (\Throwable $e) {
-            return handleError($e, $this);
-        }
-    }
-
-    public function instantSaveApplicationAdvanced()
-    {
-        try {
-            $this->authorize('update', $this->serviceApplication);
-            if (! $this->serviceApplication->service->destination->server->isLogDrainEnabled()) {
-                $this->isLogDrainEnabled = false;
-                $this->dispatch('error', 'Log drain is not enabled on the server. Please enable it first.');
-
-                return;
-            }
-            $this->validateCertificateResolver();
-            $this->syncApplicationData(true);
-            $changedFields = auditChangedFields($this->serviceApplication);
-            $this->serviceApplication->save();
-            $this->auditServiceSubResourceUpdate($this->serviceApplication, $changedFields);
-            $this->dispatch('success', 'You need to restart the service for the changes to take effect.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Project;
 use App\Models\Server;
 use Carbon\CarbonImmutable;
@@ -493,14 +494,17 @@ class Select extends Component
 
     public function setDatabaseImage(string $image)
     {
-        return redirect()->route('project.resource.create', [
+        $parameters = [
             'project_uuid' => $this->parameters['project_uuid'],
             'environment_uuid' => $this->parameters['environment_uuid'],
             'type' => $this->type,
             'destination' => $this->destination_uuid,
             'server_id' => $this->server_id,
             'database_image' => $image,
-        ]);
+        ];
+        ResourceCreate::rememberChosenCreation($parameters);
+
+        return redirect()->route('project.resource.create', $parameters);
     }
 
     public function whatToDoNext()
@@ -508,13 +512,16 @@ class Select extends Component
         if (isset(self::DATABASE_IMAGE_STEPS[$this->type])) {
             $this->current_step = self::DATABASE_IMAGE_STEPS[$this->type];
         } else {
-            return redirect()->route('project.resource.create', [
+            $parameters = [
                 'project_uuid' => $this->parameters['project_uuid'],
                 'environment_uuid' => $this->parameters['environment_uuid'],
                 'type' => $this->type,
                 'destination' => $this->destination_uuid,
                 'server_id' => $this->server_id,
-            ]);
+            ];
+            ResourceCreate::rememberChosenCreation($parameters);
+
+            return redirect()->route('project.resource.create', $parameters);
         }
     }
 
