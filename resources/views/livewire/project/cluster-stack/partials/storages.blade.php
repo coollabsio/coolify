@@ -1,12 +1,13 @@
 @php($statusTypes = ['ready' => 'success', 'missing' => 'error', 'not created' => 'neutral', 'unknown' => 'neutral'])
 
 <div class="flex flex-col gap-6">
-    <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] leading-5 text-amber-800 dark:border-warning/15 dark:bg-warning/[0.07] dark:text-amber-300/90">
-        The volumes of a stack come from its Compose file. Edit the Compose file to change them.
-    </div>
+    <x-callout type="info" title="Where to change volumes">
+        To add or remove a volume of one service, click <span class="font-medium">Manage storage</span> of that service. A later change of the Compose file keeps it.
+        Shared volumes come from the Compose file. Edit the Compose file to change them.
+    </x-callout>
     @foreach ($services as $service)
         <x-application.settings-section :id="'storage-service-'.$service['uuid']" :title="str($service['service'])->headline()" :flush="true"
-            helper="Volume mounts for this compose service. Compose-managed mounts are read-only in the dashboard."
+            helper="The volume mounts of this service. Add or remove them on its storage page."
             wire:key="cluster-stack-storage-{{ $service['uuid'] }}">
             <x-slot:actions>
                 <a class="button" {{ wireNavigate() }} href="{{ $service['storageHref'] }}">Manage storage</a>
