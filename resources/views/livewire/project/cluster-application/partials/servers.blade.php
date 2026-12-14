@@ -22,9 +22,6 @@
                     <div class="truncate">
                         <a href="{{ route('node.show', ['node_uuid' => $server->uuid]) }}" {{ wireNavigate() }}
                             class="{{ $linkClass }}">{{ $server->name }}</a>
-                        @if ($server->ip)
-                            <span class="font-mono text-xs text-neutral-500 dark:text-fg-dim">{{ $server->ip }}</span>
-                        @endif
                         @if ($serverReplicaCount > 1)
                             <span class="text-neutral-500 dark:text-fg-dim">· {{ $serverReplicaCount }} replicas</span>
                         @endif
@@ -97,9 +94,6 @@
                                         @if ($option['description'])
                                             {{ $option['description'] }}
                                         @else
-                                            @if ($option['ip'])
-                                                <span class="font-mono">{{ $option['ip'] }}</span> ·
-                                            @endif
                                             {{ $option['replicas'] === 0 ? 'No replica' : ($option['replicas'] === 1 ? '1 replica' : $option['replicas'].' replicas') }}
                                         @endif
                                     </span>
