@@ -3,7 +3,6 @@
 namespace App\Livewire\NodeCluster;
 
 use App\Actions\Node\CreateNodeCluster;
-use App\Actions\Node\FetchLatestSentinelRelease;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Rules\PrivateIpv4Cidr;
@@ -15,7 +14,7 @@ use Livewire\Component;
 
 /**
  * Cluster groups on the Servers page: one group per cluster with its servers (Node models),
- * servers without a cluster, and cluster creation. Sentinel upgrades run per cluster on its Servers page.
+ * servers without a cluster, and cluster creation.
  */
 class Index extends Component
 {
@@ -66,8 +65,7 @@ class Index extends Component
             ->orderBy('name')
             ->get();
         $unassignedNodes = Node::query()->where('team_id', $teamId)->whereNull('node_cluster_id')->orderBy('name')->get();
-        $sentinelRelease = FetchLatestSentinelRelease::run();
 
-        return view('livewire.node-cluster.index', compact('clusters', 'unassignedNodes', 'sentinelRelease'));
+        return view('livewire.node-cluster.index', compact('clusters', 'unassignedNodes'));
     }
 }

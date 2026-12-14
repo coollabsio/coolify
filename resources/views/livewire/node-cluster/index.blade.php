@@ -43,10 +43,6 @@
                                 @if ($cluster->hasNetworkStatus())
                                     <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
                                 @endif
-                                @if ($cluster->nodes->contains(fn ($node) => $node->is_usable && $node->needsSentinelUpgrade($sentinelRelease)))
-                                    <a href="{{ route('node-cluster.nodes', ['cluster_uuid' => $cluster->uuid]) }}" {{ wireNavigate() }}
-                                        class="text-[11px] text-neutral-500 underline hover:text-black dark:text-fg-faint dark:hover:text-fg">Sentinel upgrade available</a>
-                                @endif
                             </div>
                             <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
                                 {{ $cluster->nodes->count() }} {{ Str::plural('server', $cluster->nodes->count()) }}
