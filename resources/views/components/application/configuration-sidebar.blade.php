@@ -206,7 +206,8 @@
                 ->values())
             ->filter(fn ($items) => $items->isNotEmpty());
 
-        // In-page sections (cards) shown as sub-items under the active page
+        // In-page sections (cards) that the command palette can search. The sidebar shows them as
+        // sub-items under the active page, except for General, whose sections stay off the sidebar.
         $isComposeApp = $application->build_pack === 'dockercompose';
         $pageSections = [
             'project.application.configuration' => array_values(array_filter([
@@ -309,7 +310,7 @@
                                 </div>
                                 {{-- Sub-sections belong to the current page only; collapse them for
                                      every other item so the sidebar stays short. --}}
-                                @if ($menuItem['active'] && filled($sections))
+                                @if ($menuItem['active'] && $menuItem['route'] !== 'project.application.configuration' && filled($sections))
                                     <div class="nav-children flex flex-col gap-0.5 py-1"
                                         x-data="{ activeSection: '' }">
                                         @foreach ($sections as $section)

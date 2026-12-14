@@ -132,7 +132,8 @@
             'active' => $item['key'] === $activeKey,
         ])->values()->all();
 
-    // In-page sections (cards) shown as sub-items under the active page, like the v4 sidebar.
+    // In-page sections (cards) that the command palette can search. The sidebar shows them as
+    // sub-items under the active page, except for General, whose sections stay off the sidebar.
     $pageSections = [
         'general' => $workload->isDatabase()
             ? [
@@ -211,7 +212,7 @@
                     </a>
                     <x-starred-menu.toggle :menu="$starredMenu" :page="$sectionRoutes[$key]" :label="$menuItem['label']" />
                     </div>
-                    @if ($key === $section && filled($pageSections[$section] ?? null))
+                    @if ($key === $section && $key !== 'general' && filled($pageSections[$section] ?? null))
                         <div class="nav-children flex flex-col gap-0.5 py-1" x-data="{ activeSection: '' }">
                             @foreach ($pageSections[$section] as $pageSection)
                                 <button type="button" class="menu-subitem"
