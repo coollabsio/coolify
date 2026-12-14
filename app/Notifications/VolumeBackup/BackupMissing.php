@@ -7,6 +7,7 @@ use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Carbon;
 
@@ -26,6 +27,11 @@ class BackupMissing extends CustomEmailNotification
         $this->target = $backup->targetType().' '.$backup->targetName();
 
         $this->url = $backup->resourceUrl();
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->backup->targetResource();
     }
 
     public function via(object $notifiable): array

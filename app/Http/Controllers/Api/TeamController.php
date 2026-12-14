@@ -3,12 +3,26 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Team;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
 
 class TeamController extends Controller
 {
+    /**
+     * Return only the documented account fields. Team admins and owners also get the account security state, as on the members page.
+     */
+    private function serializeMembers(Team $team)
+    {
+        $visible = ['id', 'name', 'email', 'email_verified_at', 'created_at', 'updated_at', 'marketing_emails'];
+        if (auth()->user()->can('manageMembers', $team)) {
+            array_push($visible, 'two_factor_confirmed_at', 'force_password_reset');
+        }
+
+        return serializeApiResponse($team->members->setVisible($visible));
+    }
+
     private function removeSensitiveData($team)
     {
         $team->makeHidden([
@@ -173,16 +187,8 @@ class TeamController extends Controller
             return response()->json(['message' => 'Team not found.'], 404);
         }
         $this->authorize('view', $team);
-        $members = $team->members;
-        $members->makeHidden([
-            'pivot',
-            'email_change_code',
-            'email_change_code_expires_at',
-        ]);
 
-        return response()->json(
-            serializeApiResponse($members),
-        );
+        return response()->json($this->serializeMembers($team));
     }
 
     #[OA\Get(
@@ -371,14 +377,7 @@ class TeamController extends Controller
         if (is_null($team)) {
             return response()->json(['message' => 'Team not found.'], 404);
         }
-        $team->members->makeHidden([
-            'pivot',
-            'email_change_code',
-            'email_change_code_expires_at',
-        ]);
 
-        return response()->json(
-            serializeApiResponse($team->members),
-        );
+        return response()->json($this->serializeMembers($team));
     }
 }

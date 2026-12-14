@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Application;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
@@ -1630,10 +1631,13 @@ class GlobalSearch extends Component
                 'server_id' => $this->selectedServerId,
             ];
 
-            redirectRoute($this, 'project.resource.create', [
+            $parameters = [
                 'project_uuid' => $this->selectedProjectUuid,
                 'environment_uuid' => $this->selectedEnvironmentUuid,
-            ] + $queryParams);
+            ] + $queryParams;
+            ResourceCreate::rememberChosenCreation($parameters);
+
+            redirectRoute($this, 'project.resource.create', $parameters);
         }
     }
 

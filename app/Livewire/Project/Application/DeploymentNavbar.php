@@ -9,6 +9,7 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\Server;
 use App\Traits\AuditsApplicationSettings;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 class DeploymentNavbar extends Component
@@ -78,10 +79,22 @@ class DeploymentNavbar extends Component
         $server_id = $this->application_deployment_queue->server_id ?? $this->application->destination->server_id;
         $server = Server::where('team_id', $teamId)->find($server_id);
 
-        // First, mark the deployment as cancelled to prevent further processing
-        $this->application_deployment_queue->update([
-            'status' => ApplicationDeploymentStatus::CANCELLED_BY_USER->value,
-        ]);
+        // Only a queued or running deployment can be cancelled. A model update keeps the audit event and the GitHub sync.
+        $cancelled = DB::transaction(function (): bool {
+            $current = ApplicationDeploymentQueue::query()->whereKey($this->application_deployment_queue->getKey())->lockForUpdate()->first();
+            if (! in_array($current?->status, [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value], true)) {
+                return false;
+            }
+            $current->update(['status' => ApplicationDeploymentStatus::CANCELLED_BY_USER->value]);
+
+            return true;
+        });
+        $this->application_deployment_queue->refresh();
+        if (! $cancelled) {
+            $this->dispatch('info', 'This deployment already ended, so it was not cancelled.');
+
+            return;
+        }
         try {
             $this->application_deployment_queue->addLogEntry('Deployment cancelled by user.', 'stderr');
             CleanupCancelledDeployment::run($this->application_deployment_queue, $teamId);

@@ -50,6 +50,9 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
   - via: batch
     host: golden-server
+    script: 'docker exec goldendeploy000000000001 bash -c ''root=$(realpath /artifacts/goldendeploy000000000001) && dir=/artifacts/goldendeploy000000000001/static && while [ ! -e "$dir" ] && [ ! -L "$dir" ]; do dir=$(dirname "$dir"); done && real=$(realpath "$dir") && case "$real/" in "$root"/*) echo inside ;; *) echo outside ;; esac'''
+  - via: batch
+    host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001/static'"
   - via: batch
     host: golden-server
@@ -74,10 +77,10 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'docker pull '\\''nginx:alpine'\\'''"
   - via: batch
     host: golden-server
-    script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/goldendeploy000000000001/static/Dockerfile>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/Dockerfile > /dev/null'"
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/static/Dockerfile && echo '\\''<file /artifacts/goldendeploy000000000001/static/Dockerfile>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/Dockerfile > /dev/null'"
   - via: batch
     host: golden-server
-    script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/goldendeploy000000000001/static/nginx.conf>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/nginx.conf > /dev/null'"
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/static/nginx.conf && echo '\\''<file /artifacts/goldendeploy000000000001/static/nginx.conf>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/static/nginx.conf > /dev/null'"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'echo '\\''<file /artifacts/build.sh>'\\'' | base64 -d | tee /artifacts/build.sh > /dev/null'"

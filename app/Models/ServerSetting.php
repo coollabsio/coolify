@@ -298,6 +298,9 @@ class ServerSetting extends Model
         'logdrain_custom_config',
         'logdrain_custom_config_parser',
         'geoip_maxmind_license_key',
+        // The patch report is for team admins (ServerPolicy::viewSecurity).
+        'patch_check_result',
+        'patch_check_error',
     ];
 
     /** @var list<string>|null */

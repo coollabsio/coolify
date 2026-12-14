@@ -110,7 +110,7 @@ class StartKeydb
                     'labels' => defaultDatabaseLabels($this->database)->toArray(),
                     'healthcheck' => $this->database->healthCheckConfiguration([
                         'CMD', 'keydb-cli',
-                        ...(str_contains((string) $this->database->keydb_conf, 'requirepass') ? [] : ['--pass', $this->resolvedRedisPassword]),
+                        ...($this->configurationSetsRequirePass($this->database->keydb_conf) ? [] : ['--pass', $this->resolvedRedisPassword]),
                         ...$this->database->healthCheckPortArguments($this->database->keydb_conf),
                         'ping',
                     ]),
@@ -296,8 +296,7 @@ class StartKeydb
         $passwordArgument = $this->requirePassArgument();
 
         if ($hasKeydbConf) {
-            $confContent = $this->database->keydb_conf;
-            $hasRequirePass = str_contains($confContent, 'requirepass');
+            $hasRequirePass = $this->configurationSetsRequirePass($this->database->keydb_conf);
 
             if ($hasRequirePass) {
                 $command = "keydb-server $keydbConfPath";

@@ -4,6 +4,7 @@ use App\Http\Middleware\CheckForcePasswordReset;
 use App\Http\Middleware\DecideWhatToDoWithUser;
 use App\Livewire\Admin\Index as AdminIndex;
 use App\Livewire\ForcePasswordReset;
+use App\Livewire\Profile\Index as ProfileIndex;
 use App\Livewire\Team\AdminView;
 use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
@@ -106,6 +107,42 @@ test('records a forced password change without the password', function () {
         ->and($event->actor_id)->toBe($this->user->id)
         ->and(data_get($event->metadata, 'reason'))->toBe('forced_reset')
         ->and(accountAuditSerialized($event))->not->toContain($newPassword);
+});
+
+test('records a password change from the profile page with the team', function () {
+    $this->user->forceFill(['name' => 'Profile User', 'password' => Hash::make('old-password-value')])->saveQuietly();
+    $newPassword = 'profile-new-password-value';
+
+    Livewire::test(ProfileIndex::class)
+        ->set('current_password', 'old-password-value')
+        ->set('new_password', $newPassword)
+        ->set('new_password_confirmation', $newPassword)
+        ->call('resetPassword')
+        ->assertDispatched('success');
+
+    $event = accountAuditRow('ui.user.password_changed');
+
+    expect(Hash::check($newPassword, $this->user->fresh()->password))->toBeTrue()
+        ->and($event->team_id)->toBe($this->team->id)
+        ->and($event->actor_id)->toBe($this->user->id)
+        ->and(accountAuditSerialized($event))->not->toContain($newPassword);
+});
+
+test('records a password change through the password endpoint with the team', function () {
+    $this->user->forceFill(['password' => Hash::make('old-password-value')])->saveQuietly();
+    $newPassword = 'endpoint-new-password-value';
+
+    $this->put('/user/password', [
+        'current_password' => 'old-password-value',
+        'password' => $newPassword,
+        'password_confirmation' => $newPassword,
+    ])->assertSessionHasNoErrors();
+
+    $event = accountAuditRow('ui.user.password_changed');
+
+    expect(Hash::check($newPassword, $this->user->fresh()->password))->toBeTrue()
+        ->and($event->team_id)->toBe($this->team->id)
+        ->and($event->actor_id)->toBe($this->user->id);
 });
 
 test('does not record a forced password change when validation fails', function () {

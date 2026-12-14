@@ -96,6 +96,14 @@ class SettingsEmail extends Component
         $this->testEmailAddress = auth()->user()->email;
     }
 
+    /**
+     * Every action loads the current credentials again, so a user who lost the instance admin role must not run any.
+     */
+    public function hydrate(): void
+    {
+        $this->authorize('view', $this->settings);
+    }
+
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {

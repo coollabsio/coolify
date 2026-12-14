@@ -1,0 +1,95 @@
+operation: application.deploy
+calls:
+  - via: batch
+    host: golden-server
+    script: "docker network inspect 'coolify' -f '{{json .Containers}}' "
+  - via: batch
+    host: golden-server
+    script: "docker version --format '{{.Server.Version}}'"
+  - via: batch
+    host: golden-server
+    script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
+  - via: batch
+    host: golden-server
+    script: 'echo $HOME'
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /root/.docker/buildx'
+  - via: batch
+    host: golden-server
+    script: "test -f /root/.docker/config.json && echo 'OK' || echo 'NOK'"
+  - via: batch
+    host: golden-server
+    script: 'for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do if [ -f "$f" ]; then echo "$f"; break; fi; done'
+  - via: batch
+    host: golden-server
+    script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
+  - via: batch
+    host: golden-server
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001  --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /root/.ssh && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts > /dev/null && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.config>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.config > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -p 22 -o Port=22 -o LogLevel=ERROR\" git ls-remote -- '\\''https://github.com/coollabsio/coolify-examples'\\'' '\\''pull/7/head'\\'''"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'git clone --depth=1 -b '\\''main'\\'' -- '\\''https://github.com/coollabsio/coolify-examples'\\'' '\\''/artifacts/goldendeploy000000000001'\\'' && cd '\\''/artifacts/goldendeploy000000000001'\\'' && echo '\\''Fetching the commit.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR\" git fetch --depth=1 origin '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR -o IdentityFile=none -o IdentitiesOnly=yes\" git -c advice.detachedHead=false checkout '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' >/dev/null 2>&1 && cd '\\''/artifacts/goldendeploy000000000001'\\'' && if git lfs ls-files -n | grep -q .; then echo '\\''Downloading Git LFS objects.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR -o IdentityFile=none -o IdentitiesOnly=yes\" git lfs pull; fi'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /data/coolify/applications/goldencompose00000000001-pr-7'
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'cd /artifacts/goldendeploy000000000001 && git log -1 '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' --pretty=%B'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
+  - via: batch
+    host: golden-server
+    script: "git ls-remote -- 'https://github.com/coollabsio/coolify-examples'"
+  - via: batch
+    host: golden-server
+    script: |-
+      mkdir -m 700 /tmp/<checkout>
+      sh -c 'cd /tmp/<checkout> || exit 1; exec >&2 && export GIT_LFS_SKIP_SMUDGE=1 && git clone --quiet --depth=1 --recurse-submodules --shallow-submodules --no-checkout -b '\''main'\'' -- '\''https://github.com/coollabsio/coolify-examples'\'' '\''/tmp/<checkout>/checkout'\'' && cd '\''/tmp/<checkout>/checkout'\'' && git read-tree HEAD && git ls-files -s | while read -r mode object stage path; do if [ "$mode" = 160000 ]; then case '\''docker-compose.yaml'\'' in "$path"/*) git submodule update --init --recursive --depth=1 -- "$path" >/dev/null || exit 1 ;; esac; fi; done'
+      sh -c 'cd /tmp/<checkout>/checkout || exit 1; file='\''docker-compose.yaml'\''; while sub=$(git ls-tree -r HEAD | while read -r mode type object path; do if [ "$mode" = 160000 ]; then case "$file" in "$path"/*) echo "$path"; break ;; esac; fi; done) && [ -n "$sub" ]; do { cd "$sub" && [ -e .git ]; } || { echo "The Git submodule $sub is not checked out." >&2; exit 1; }; file="${file#"$sub"/}"; done; git ls-tree HEAD -- "$file" | { read -r mode type object path; case "$mode" in 100644|100755) ;; 120000) echo '\''The Docker Compose file is a symbolic link.'\'' >&2; exit 1 ;; *) echo '\''No such file'\'' >&2; exit 1 ;; esac; if [ "$(git cat-file -s "$object")" -gt 5242880 ]; then echo '\''__COOLIFY_COMPOSE_TOO_LARGE__'\''; else git cat-file blob "$object"; fi; }'
+  - via: batch
+    host: golden-server
+    script: 'rm -rf /tmp/<checkout>'
+  - via: batch
+    host: golden-server
+    script: "docker stop --time=30 'goldendeploy000000000001'"
+files:
+  'helper:/root/.ssh/coolify_git_goldendeploy000000000001.config': |
+    Host github.com ssh.github.com gitlab.com altssh.gitlab.com bitbucket.org altssh.bitbucket.org
+        StrictHostKeyChecking yes
+    Host *
+        StrictHostKeyChecking accept-new
+        UserKnownHostsFile /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts
+        HashKnownHosts no
+        Include ~/.ssh/config /etc/ssh/ssh_config
+  'helper:/root/.ssh/coolify_git_goldendeploy000000000001.known_hosts': |
+    github.com,ssh.github.com,[ssh.github.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    github.com,ssh.github.com,[ssh.github.com]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+    github.com,ssh.github.com,[ssh.github.com]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+    gitlab.com,[altssh.gitlab.com]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+    gitlab.com,[altssh.gitlab.com]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
+    gitlab.com,[altssh.gitlab.com]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9
+    bitbucket.org,[altssh.bitbucket.org]:443 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+    bitbucket.org,[altssh.bitbucket.org]:443 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+    bitbucket.org,[altssh.bitbucket.org]:443 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+http: []
+error: 'failed: ========================================'

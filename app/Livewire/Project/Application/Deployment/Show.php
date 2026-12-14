@@ -350,11 +350,38 @@ class Show extends Component
      */
     private function logRedactionSecrets(bool $resolveRemoteSecrets = true): array
     {
-        return EnvironmentVariable::logRedactionSecretsFor(
+        $secrets = EnvironmentVariable::logRedactionSecretsFor(
             $this->application,
             includePreview: (int) $this->application_deployment_queue->pull_request_id !== 0,
             resolveRemoteSecrets: $resolveRemoteSecrets,
         );
+        if (auth()->user()?->cannot('update', $this->application)) {
+            $secrets['known'] = array_values(array_merge($secrets['known'], $this->commandAndConfigurationValues()));
+        }
+
+        return $secrets;
+    }
+
+    /**
+     * The commands and configuration of the application (Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES), as the
+     * deployment writes them into commands and error messages: as stored, on one line, and escaped for `sh -c '...'`.
+     * Only users who can change the application may read them.
+     *
+     * @return list<string>
+     */
+    private function commandAndConfigurationValues(): array
+    {
+        return collect(Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES)
+            ->map(fn (string $attribute) => trim((string) $this->application->getAttribute($attribute)))
+            ->filter()
+            ->flatMap(function (string $value): array {
+                $oneLine = str_replace(["\r\n", "\r", "\n"], ' ', $value);
+
+                return [$value, $oneLine, str_replace("'", "'\\''", $oneLine)];
+            })
+            ->unique()
+            ->values()
+            ->all();
     }
 
     public function render()

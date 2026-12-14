@@ -149,7 +149,8 @@ class Show extends Component
         $this->problematicVariables = self::getProblematicVariablesForFrontend();
     }
 
-    public function getResourceProperty()
+    #[Computed]
+    public function resource()
     {
         return $this->env->resourceable ?? $this->env;
     }

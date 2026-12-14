@@ -138,7 +138,8 @@ class Show extends Component
             return 0;
         }
 
-        $this->environment->environment_variables()->whereNotIn('key', array_keys($variables))->delete();
+        // Delete each model, so the audit log records each deletion.
+        $variablesToDelete->each->delete();
 
         return $variablesToDelete->count();
     }

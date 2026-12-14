@@ -134,6 +134,7 @@ it('does not send a manifest conversion request to an unsafe saved source URL', 
         'action' => 'manifest',
         'github_app_id' => $app->id,
         'team_id' => $team->id,
+        'user_id' => $user->id,
     ], now()->addMinutes(10));
     Http::preventStrayRequests();
     Http::fake(['*' => Http::response([], 200)]);

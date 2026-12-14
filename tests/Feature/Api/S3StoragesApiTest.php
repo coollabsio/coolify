@@ -6,6 +6,7 @@ use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Models\Team;
 use App\Models\User;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -731,4 +732,19 @@ test('lists SFTP storages without a query per storage', function () {
     $listQueryCount();
 
     expect($listQueryCount())->toBe($queriesWithOneStorage);
+});
+
+test('rejects a storage endpoint whose host is not a plain host name', function () {
+    SafeWebhookUrl::resolveHostsUsing(fn (): array => ['93.184.216.34']);
+
+    try {
+        $this->withToken($this->bearerToken)
+            ->postJson('/api/v1/s3-storages', sftpStoragePayload(['type' => 'ftps', 'endpoint' => 'ftps://x%2ey.example.com:2121/backups']))
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['endpoint']);
+    } finally {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    }
+
+    $this->assertDatabaseCount('s3_storages', 0);
 });

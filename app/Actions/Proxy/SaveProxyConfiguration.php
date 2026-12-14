@@ -35,7 +35,8 @@ class SaveProxyConfiguration
 
         // Only create a backup if the configuration actually changed
         $old_hash = $server->proxy->get('last_saved_settings');
-        $config_changed = $old_hash && $old_hash !== $new_hash;
+        // The hash goes into shell commands, so only a hash that Coolify wrote is used (an import can store any text).
+        $config_changed = is_string($old_hash) && preg_match('/\A[0-9a-f]{8}/', $old_hash) === 1 && $old_hash !== $new_hash;
 
         // Update the saved settings hash and store full config as database backup
         $server->proxy->last_saved_settings = $new_hash;

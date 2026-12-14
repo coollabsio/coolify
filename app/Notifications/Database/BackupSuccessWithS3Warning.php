@@ -49,12 +49,32 @@ class BackupSuccessWithS3Warning extends CustomEmailNotification implements Thro
         return NotificationThrottle::FAILURE_REMINDER_INTERVAL_MINUTES;
     }
 
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->database instanceof Model ? $this->database : null;
+    }
+
+    public function mailAbility(): string
+    {
+        return 'viewSensitive';
+    }
+
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('backup_failure');
     }
 
     public function toMail(): MailMessage
+    {
+        return $this->mail(withOutput: true);
+    }
+
+    public function toMailWithoutOutput(object $notifiable): MailMessage
+    {
+        return $this->mail(withOutput: false);
+    }
+
+    private function mail(bool $withOutput): MailMessage
     {
         $mail = new MailMessage;
         $mail->subject("Coolify: Backup succeeded locally but the storage upload failed for {$this->database->name}");
@@ -63,8 +83,8 @@ class BackupSuccessWithS3Warning extends CustomEmailNotification implements Thro
             'database_name' => $this->database_name,
             'frequency' => $this->frequency,
             'trigger' => $this->trigger->label(),
-            's3_error' => $this->s3_error,
-            's3_storage_url' => $this->s3_storage_url,
+            's3_error' => $withOutput ? $this->s3_error : null,
+            's3_storage_url' => $withOutput ? $this->s3_storage_url : null,
         ]);
 
         return $mail;

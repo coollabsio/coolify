@@ -37,10 +37,13 @@ class Gitea extends Controller
                 return redirect()->route('source.all')->with('error', 'Invalid Gitea OAuth callback. Missing code or state.');
             }
 
-            // Validate the one-time, team-bound state (not a guessable source UUID) to stop forged callbacks from overwriting a source's tokens.
+            // Validate the one-time state (not a guessable source UUID) to stop forged callbacks from overwriting a source's tokens.
+            // It is bound to the team and to the user who started the authorization, so another user's state is not accepted.
             $payload = Cache::pull(GiteaSource::oauthStateCacheKey($state));
             $team_id = $request->user()?->currentTeam()?->id;
-            if (! is_array($payload) || is_null($team_id) || (int) data_get($payload, 'team_id') !== (int) $team_id) {
+            $user_id = data_get($payload, 'user_id');
+            if (! is_array($payload) || is_null($team_id) || (int) data_get($payload, 'team_id') !== (int) $team_id
+                || is_null($user_id) || (int) $user_id !== (int) $request->user()->id) {
                 return redirect()->route('source.all')->with('error', 'Invalid or expired Gitea OAuth state. Please start the authorization again.');
             }
 
@@ -126,11 +129,7 @@ class Gitea extends Controller
                 ], 401);
             }
 
-            $payload = $request->collect();
-            if (! $request->isJson()) {
-                $form_payload = data_get($payload, 'payload');
-                $payload = is_string($form_payload) ? json_decode($form_payload, true) : null;
-            }
+            $payload = $this->webhookBodyPayload($request);
 
             $repository_id = $this->webhookPayloadDatabaseId($payload, 'repository.id', required: true);
             $applications = Application::where('source_id', $gitea_app->id)
@@ -270,7 +269,7 @@ class Gitea extends Controller
                         }
 
                         if (! $this->isPreviewDeploymentRepositoryTrusted(
-                            data_get($payload, 'pull_request.head.repo.id'),
+                            $this->pullRequestHeadRepository($payload),
                             data_get($payload, 'pull_request.base.repo.id'),
                             data_get($payload, 'repository.id'),
                             $application->settings->is_pr_deployments_public_enabled,
@@ -314,7 +313,7 @@ class Gitea extends Controller
                         }
 
                         ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
-                            data_get($payload, 'pull_request.head.repo.id'),
+                            $this->pullRequestHeadRepository($payload),
                             data_get($payload, 'pull_request.base.repo.id'),
                         ));
 
@@ -372,8 +371,7 @@ class Gitea extends Controller
             $x_gitea_delivery = $request->header('X-Gitea-Delivery') ?? $request->header('X-Forgejo-Delivery');
             $x_gitea_event = Str::lower((string) ($request->header('X-Gitea-Event') ?? $request->header('X-Forgejo-Event')));
             $x_hub_signature_256 = Str::after((string) $request->header('X-Hub-Signature-256'), 'sha256=');
-            $content_type = $request->header('Content-Type');
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($x_gitea_event === 'ping') {
                 // Just pong
                 return response('pong');
@@ -382,10 +380,6 @@ class Gitea extends Controller
                 return response("Nothing to do. Event '$x_gitea_event' is not supported.");
             }
 
-            if ($content_type !== 'application/json') {
-                $form_payload = data_get($payload, 'payload');
-                $payload = is_string($form_payload) ? json_decode($form_payload, true) : null;
-            }
             if ($x_gitea_event === 'push') {
                 $branch = $this->webhookPushBranch(data_get($payload, 'ref'));
                 $full_name = data_get($payload, 'repository.full_name');
@@ -551,7 +545,7 @@ class Gitea extends Controller
                     if ($action === 'opened' || $action === 'synchronized' || $action === 'reopened') {
                         if ($application->isPRDeployable()) {
                             if (! $this->isPreviewDeploymentRepositoryTrusted(
-                                data_get($payload, 'pull_request.head.repo.id'),
+                                $this->pullRequestHeadRepository($payload),
                                 data_get($payload, 'pull_request.base.repo.id'),
                                 data_get($payload, 'repository.id'),
                                 $application->settings->is_pr_deployments_public_enabled,
@@ -590,7 +584,7 @@ class Gitea extends Controller
                                 }
                             }
                             ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
-                                data_get($payload, 'pull_request.head.repo.id'),
+                                $this->pullRequestHeadRepository($payload),
                                 data_get($payload, 'pull_request.base.repo.id'),
                             ));
 
@@ -655,6 +649,26 @@ class Gitea extends Controller
         } catch (Exception $e) {
             return handleError($e);
         }
+    }
+
+    /**
+     * The repository that holds the branch of a pull request, for the preview trust checks.
+     *
+     * An AGit pull request (a push to refs/for/<branch>, which needs only read access) has no branch. Gitea
+     * and Forgejo keep its commits in the base repository, so they report the base repository as the head
+     * repository, and refs/pull/<n>/head instead of a branch name as the head ref. Such a pull request is as
+     * untrusted as a fork: the ref stands in for the repository id, which never equals the base repository.
+     */
+    private function pullRequestHeadRepository(mixed $payload): mixed
+    {
+        $head_repository = data_get($payload, 'pull_request.head.repo.id');
+        $head_ref = data_get($payload, 'pull_request.head.ref');
+
+        if (is_scalar($head_repository) && is_string($head_ref) && str_starts_with(trim($head_ref), 'refs/pull/')) {
+            return trim($head_ref);
+        }
+
+        return $head_repository;
     }
 
     /**

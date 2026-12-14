@@ -1,0 +1,27 @@
+# Deploy an application that Nixpacks builds from a public Git repository. The [variables] of the nixpacks.toml
+# of the repository reach the build as build arguments with their values, not as environment variables of the
+# shell in the helper container that starts the Docker CLI.
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldennixpacks0000000001
+  name: golden-nixpacks
+  build_pack: nixpacks
+  git_repository: 'https://github.com/coollabsio/coolify-examples'
+  git_branch: main
+  ports_exposes: '3000'
+  domains: 'https://nixpacks.example.com'
+  environment_variables:
+    - { key: NODE_ENV, value: production, is_buildtime: true, is_runtime: true }
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+  - { match: 'nixpacks detect', stdout: node }
+  # The plan has the team variable NODE_ENV, a default of the provider, and PATH from the nixpacks.toml.
+  - { match: 'nixpacks plan', stdout: '{"providers": [], "variables": {"NODE_ENV": "production", "NIXPACKS_METADATA": "node", "PATH": "."}, "phases": {"setup": {"nixPkgs": ["nodejs_22"]}}, "start": {"cmd": "node server.js"}}' }

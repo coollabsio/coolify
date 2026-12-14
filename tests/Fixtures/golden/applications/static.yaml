@@ -19,6 +19,8 @@ server_replies:
   - { match: 'docker buildx version', stdout: available }
   - { match: 'echo $HOME', stdout: /root }
   - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+  # The Base Directory resolves to a folder inside the checkout.
+  - { match: 'echo inside', stdout: inside }
 variants:
   non-root:
     server: { user: ubuntu }
@@ -27,5 +29,16 @@ variants:
       - { match: 'docker buildx version', stdout: available }
       - { match: 'echo $HOME', stdout: /home/ubuntu }
       - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'echo inside', stdout: inside }
   cpu-limit:
     application: { limits_cpus: '2.5' }
+  # The repository made the Base Directory a symbolic link to a folder outside of the checkout: nothing is built
+  # from it, and nothing is copied from it.
+  base-directory-outside-repository:
+    application: { settings: { is_preserve_repository_enabled: true } }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'echo inside', stdout: outside }

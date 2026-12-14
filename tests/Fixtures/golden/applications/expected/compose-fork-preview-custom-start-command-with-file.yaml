@@ -1,0 +1,17 @@
+operation: application.deploy
+calls:
+  - via: batch
+    host: golden-server
+    script: "docker network inspect 'coolify' -f '{{json .Containers}}' "
+  - via: batch
+    host: golden-server
+    script: "docker version --format '{{.Server.Version}}'"
+  - via: batch
+    host: golden-server
+    script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
+  - via: batch
+    host: golden-server
+    script: "docker stop --time=30 'goldendeploy000000000001'"
+files: []
+http: []
+error: 'failed: ========================================'

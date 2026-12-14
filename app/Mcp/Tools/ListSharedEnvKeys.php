@@ -69,12 +69,9 @@ class ListSharedEnvKeys extends Tool
                 if (is_string($projectUuid) && $projectUuid !== '') {
                     $project = Project::where('team_id', $teamId)->where('uuid', $projectUuid)->first();
                     if ($project) {
-                        $environment = Environment::where('project_id', $project->id)
-                            ->with('project:id,uuid,team_id')
-                            ->where(function ($q) use ($uuid) {
-                                $q->where('uuid', $uuid)->orWhere('name', $uuid);
-                            })
-                            ->first();
+                        // UUID first: a user can name an environment after the UUID of another one.
+                        $environment = Environment::where('project_id', $project->id)->with('project:id,uuid,team_id')->where('uuid', $uuid)->first()
+                            ?? Environment::where('project_id', $project->id)->with('project:id,uuid,team_id')->where('name', $uuid)->first();
                     }
                 }
             }

@@ -290,12 +290,16 @@ it('does not let a member or another team change maintenance mode', function (st
     $this->actingAs(maintenanceUser($team, $who === 'member' ? 'member' : 'owner'));
     session(['currentTeam' => $team]);
 
-    Livewire::test(Maintenance::class, ['resource' => $service])
-        ->call('toggleMaintenance')
-        ->assertDispatched('error')
-        ->set('maintenancePage', '<h1>Hacked</h1>')
-        ->call('submit')
-        ->assertDispatched('error');
+    $component = Livewire::test(Maintenance::class, ['resource' => $service]);
+    if ($who === 'member') {
+        $component->call('toggleMaintenance')
+            ->assertDispatched('error')
+            ->set('maintenancePage', '<h1>Hacked</h1>')
+            ->call('submit')
+            ->assertDispatched('error');
+    } else {
+        $component->call('toggleMaintenance')->assertForbidden();
+    }
 
     $service->refresh();
     expect($service->is_maintenance_enabled)->toBeFalse()

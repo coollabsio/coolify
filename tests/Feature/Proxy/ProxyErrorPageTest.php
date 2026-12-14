@@ -281,12 +281,16 @@ it('does not let a member or another team change the custom error page', functio
     $this->actingAs(errorPageUser($team, $who === 'member' ? 'member' : 'owner'));
     session(['currentTeam' => $team]);
 
-    Livewire::test('server.proxy', ['server' => $server])
-        ->set('customErrorPage', '<h1>Hacked</h1>')
-        ->call('submit')
-        ->assertDispatched('error')
-        ->call('resetCustomErrorPage')
-        ->assertDispatched('error');
+    $component = Livewire::test('server.proxy', ['server' => $server]);
+    if ($who === 'member') {
+        $component->set('customErrorPage', '<h1>Hacked</h1>')
+            ->call('submit')
+            ->assertDispatched('error')
+            ->call('resetCustomErrorPage')
+            ->assertDispatched('error');
+    } else {
+        $component->set('customErrorPage', '<h1>Hacked</h1>')->assertForbidden();
+    }
 
     expect($server->fresh()->proxy_error_page)->toBe('<h1>Original</h1>');
     Process::assertNothingRan();

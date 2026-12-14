@@ -4,9 +4,11 @@ use App\Livewire\SwitchTeam;
 use App\Livewire\Team\Index;
 use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
+use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -25,6 +27,36 @@ function twoFactorTeamUser(Team $team, string $role = 'member', bool $twoFactorE
     $team->members()->attach($user->id, ['role' => $role]);
 
     return $user;
+}
+
+/**
+ * The personal team of the user, which does not require 2FA.
+ */
+function twoFactorPersonalTeam(User $user): Team
+{
+    $personalTeam = $user->teams()->where('personal_team', true)->firstOrFail();
+    $personalTeam->update(['show_boarding' => false]);
+
+    return $personalTeam->fresh();
+}
+
+/**
+ * Send one Livewire update as the browser does. Each call is [component name, method, changed properties,
+ * method parameters], and its snapshot is the one that the server rendered into the page.
+ */
+function twoFactorLivewireUpdate(object $test, string $page, array $calls): TestResponse
+{
+    preg_match_all('/wire:snapshot="([^"]+)"/', $page, $attributes);
+    $snapshots = collect($attributes[1])->map(fn (string $attribute) => html_entity_decode($attribute, ENT_QUOTES));
+
+    $components = collect($calls)->map(fn (array $call) => [
+        'snapshot' => $snapshots->firstOrFail(fn (string $snapshot) => data_get(json_decode($snapshot, true), 'memo.name') === $call[0]),
+        'updates' => (object) ($call[2] ?? []),
+        'calls' => [['path' => '', 'method' => $call[1], 'params' => $call[3] ?? []]],
+    ])->all();
+
+    // Livewire sends JSON but does not ask for a JSON response.
+    return $test->json('POST', '/livewire/update', ['components' => $components], ['X-Livewire' => 'true', 'Accept' => '*/*']);
 }
 
 test('a member without 2fa is sent to the setup page when the team requires 2fa', function () {
@@ -207,4 +239,96 @@ test('a member without 2fa who switches back to a team that requires 2fa is sent
 
     expect(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
     $this->get('/profile')->assertRedirect(route('two-factor.required'));
+});
+
+test('a member without 2fa cannot use the canvas of a team that requires 2fa from another team', function () {
+    $user = twoFactorTeamUser($this->team, 'admin');
+    Project::factory()->create(['team_id' => $this->team->id]);
+    $this->team->update(['is_two_factor_required' => true]);
+    $this->actingAs($user)->withSession(['currentTeam' => twoFactorPersonalTeam($user)]);
+
+    $this->getJson('/canvas/api/projects', ['X-Canvas-Team' => (string) $this->team->id])
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Your team requires two-factor authentication. Configure it to continue.');
+    $this->postJson('/canvas/api/projects', ['name' => 'created-without-2fa'], ['X-Canvas-Team' => (string) $this->team->id])
+        ->assertForbidden();
+
+    expect($this->team->projects()->where('name', 'created-without-2fa')->exists())->toBeFalse();
+});
+
+test('a member with 2fa can use the canvas of a team that requires 2fa from another team', function () {
+    $user = twoFactorTeamUser($this->team, 'admin', twoFactorEnabled: true);
+    $project = Project::factory()->create(['team_id' => $this->team->id]);
+    $this->team->update(['is_two_factor_required' => true]);
+    $this->actingAs($user)->withSession(['currentTeam' => twoFactorPersonalTeam($user)]);
+
+    $this->getJson('/canvas/api/projects', ['X-Canvas-Team' => (string) $this->team->id])
+        ->assertOk()
+        ->assertJsonPath('0.uuid', $project->uuid);
+});
+
+test('the canvas does not tell a user without 2fa that a team of others requires 2fa', function () {
+    $user = twoFactorTeamUser($this->team);
+    $foreignTeam = Team::factory()->create(['show_boarding' => false, 'is_two_factor_required' => true]);
+    $this->actingAs($user)->withSession(['currentTeam' => $this->team]);
+
+    $this->getJson('/canvas/api/projects', ['X-Canvas-Team' => (string) $foreignTeam->id])->assertUnauthorized();
+});
+
+test('a member without 2fa cannot switch to a team that requires 2fa and change it in the same livewire update', function () {
+    $user = twoFactorTeamUser($this->team, 'admin');
+    $this->team->update(['is_two_factor_required' => true]);
+    $this->actingAs($user)->withSession(['currentTeam' => twoFactorPersonalTeam($user)]);
+    $page = $this->get('/projects')->assertOk()->getContent();
+
+    twoFactorLivewireUpdate($this, $page, [
+        ['switch-team', 'switch_to', [], [$this->team->id]],
+        ['project.add-empty', 'submit', ['name' => 'created-without-2fa']],
+    ])->assertForbidden();
+
+    expect($this->team->projects()->exists())->toBeFalse()
+        ->and(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
+    $this->get('/projects')->assertRedirect(route('two-factor.required'));
+});
+
+test('a member without 2fa cannot change a team that requires 2fa from a page that stayed open', function () {
+    $user = twoFactorTeamUser($this->team, 'admin');
+    $project = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'before']);
+    $this->actingAs($user)->withSession(['currentTeam' => $this->team]);
+    $page = $this->get("/project/{$project->uuid}/edit")->assertOk()->getContent();
+    $this->team->update(['is_two_factor_required' => true]);
+    $this->post(route('two-factor.required.switch-team'), ['team_id' => twoFactorPersonalTeam($user)->id])
+        ->assertRedirect(route('dashboard'));
+
+    twoFactorLivewireUpdate($this, $page, [['project.edit', 'submit', ['name' => 'changed-without-2fa']]])
+        ->assertForbidden();
+
+    expect($project->fresh()->name)->toBe('before');
+});
+
+test('a member without 2fa cannot change the settings of a team that requires 2fa from a page that stayed open', function () {
+    $user = twoFactorTeamUser($this->team, 'admin');
+    $this->actingAs($user)->withSession(['currentTeam' => $this->team]);
+    $page = $this->get('/team')->assertOk()->getContent();
+    $this->team->update(['is_two_factor_required' => true]);
+    $this->post(route('two-factor.required.switch-team'), ['team_id' => twoFactorPersonalTeam($user)->id])
+        ->assertRedirect(route('dashboard'));
+
+    twoFactorLivewireUpdate($this, $page, [['team', 'submit', ['is_two_factor_required' => false]]])
+        ->assertForbidden();
+
+    expect($this->team->fresh()->is_two_factor_required)->toBeTrue();
+});
+
+test('a page that stayed open keeps working after a team switch when its team does not require 2fa', function () {
+    $user = twoFactorTeamUser($this->team, 'admin');
+    $project = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'before']);
+    $this->actingAs($user)->withSession(['currentTeam' => $this->team]);
+    $page = $this->get("/project/{$project->uuid}/edit")->assertOk()->getContent();
+    $this->withSession(['currentTeam' => twoFactorPersonalTeam($user)]);
+
+    twoFactorLivewireUpdate($this, $page, [['project.edit', 'submit', ['name' => 'after']]])
+        ->assertOk();
+
+    expect($project->fresh()->name)->toBe('after');
 });

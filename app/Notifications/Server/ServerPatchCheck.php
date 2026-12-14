@@ -8,6 +8,7 @@ use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Collection;
 
@@ -19,6 +20,19 @@ class ServerPatchCheck extends CustomEmailNotification
     {
         $this->onQueue('high');
         $this->serverUrl = base_url().'/server/'.$this->server->uuid.'/security/patches';
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->server;
+    }
+
+    /**
+     * The patch report is shown only to admins on the server security pages and in the API.
+     */
+    public function mailAbility(): string
+    {
+        return 'viewSecurity';
     }
 
     public function via(object $notifiable): array

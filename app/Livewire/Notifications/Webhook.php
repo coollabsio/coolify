@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Notifications;
 
+use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\Team;
 use App\Models\WebhookNotificationSettings;
@@ -13,7 +14,7 @@ use Livewire\Component;
 
 class Webhook extends Component
 {
-    use AuthorizesRequests, TogglesNotificationEvents;
+    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
 
     public Team $team;
 
@@ -215,8 +216,10 @@ class Webhook extends Component
         try {
             $this->authorize('sendTest', $this->settings);
 
-            $this->team->notify(new Test(channel: 'webhook'));
-            $this->dispatch('success', 'Test notification sent.');
+            $this->throttleTestNotification('webhook', function () {
+                $this->team->notify(new Test(channel: 'webhook'));
+                $this->dispatch('success', 'Test notification sent.');
+            });
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
