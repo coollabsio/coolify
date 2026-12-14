@@ -400,8 +400,15 @@ SH;
         } else {
             // Without pipefail a failing filter would feed an empty restore, so it ends the
             // input with an invalid statement and the client fails instead.
-            $preflight .= "command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'\n";
             $source = '{ stream | awk '.escapeshellarg(self::MYSQL_SYSTEM_DATABASE_FILTER)." || echo 'Coolify could not filter the system databases of the backup;'; }";
+            $accountChangePattern = escapeshellarg($this->mysqlAccountChangePattern());
+            $preflight .= <<<SH
+command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'
+if {$source} | LC_ALL=C grep -Eiq {$accountChangePattern}; then
+  fail 'Blocked restore: the backup changes users, passwords, or privileges outside the system databases. Turn on "Restore users and privileges" to restore them. Nothing was changed.'
+fi
+
+SH;
         }
 
         return $preflight.$clientSafety.$selectRootLogin.<<<SH
@@ -410,6 +417,25 @@ for pid in \$({$root} -N -e "SELECT id FROM information_schema.processlist WHERE
 {$root} -e "CREATE DATABASE IF NOT EXISTS \\`{$database}\\`;" || exit 1
 {$source} | {$binary} \$client_safety {$rootLogin} {$database}
 SH;
+    }
+
+    /**
+     * Matches SQL that the system database filter keeps but that still changes users,
+     * passwords or privileges: an account statement (GRANT, REVOKE, CREATE/ALTER/DROP/RENAME
+     * USER, SET PASSWORD) or a USE of a system database after other SQL on the same line,
+     * and a user or privilege table of the mysql database named with its schema. Keywords
+     * may be split by whitespace and comment markers, because MySQL runs the contents of
+     * versioned comments.
+     */
+    private function mysqlAccountChangePattern(): string
+    {
+        $sep = '([[:space:]]|/\\*[!m]?[0-9]*|\\*/|/\\*([^*]|\\*+[^*/])*\\*+/)';
+        $start = "(^|;){$sep}*";
+        $account = "{$start}(grant|revoke|(create({$sep}+or{$sep}+replace)?|alter|drop|rename){$sep}+user|set{$sep}+password)({$sep}|\$)";
+        $use = "{$start}use{$sep}+[`\"]?(mysql|sys|performance_schema|information_schema)([`\"]|{$sep}|;|\$)";
+        $table = "(^|[^a-z0-9_\$.])[`\"]?mysql[`\"]?{$sep}*\\.{$sep}*[`\"]?(user|global_priv|db|tables_priv|columns_priv|procs_priv|proxies_priv|roles_mapping|role_edges|default_roles|password_history|global_grants)([^a-z0-9_\$]|\$)";
+
+        return "{$account}|{$use}|{$table}";
     }
 
     /**
