@@ -174,7 +174,7 @@
             'Deployment Logs' => 'time-back',
             'Runtime Logs' => 'unordered-list',
             'Git Source' => 'sources',
-            'Scaling' => 'servers',
+            'Scaling' => 'layers',
             'Scheduled Tasks' => 'calendar',
             'Webhooks' => 'webhook',
             'Preview Deployments' => 'eye',
