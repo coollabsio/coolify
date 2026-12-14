@@ -168,13 +168,14 @@
                                         </x-modal-confirmation>
                                     </div>
                                 </div>
-                                @if (data_get($execution, 'message'))
+                                @php($executionMessage = $this->executionMessage($execution))
+                                @if ($executionMessage)
                                     <div class="px-4 pb-3">
                                         <pre @class([
                                             'max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5',
                                             'text-red-600 dark:text-red-400' => $executionStatus === 'failed',
                                             'text-neutral-500 dark:text-fg-faint' => $executionStatus !== 'failed',
-                                        ])>{{ data_get($execution, 'message') }}</pre>
+                                        ])>{{ $executionMessage }}</pre>
                                     </div>
                                 @endif
                             </div>

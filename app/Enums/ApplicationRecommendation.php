@@ -13,6 +13,7 @@ enum ApplicationRecommendation: string
 {
     case UseBuildSecrets = 'use-build-secrets';
     case UseRailpack = 'use-railpack';
+    case UseProxyRetry = 'use-proxy-retry';
 
     /**
      * Recommendations that apply to the application, are not done yet, and are not dismissed.
@@ -50,6 +51,7 @@ enum ApplicationRecommendation: string
         return match ($this) {
             self::UseBuildSecrets => 'Use build secrets',
             self::UseRailpack => 'Switch from Nixpacks to Railpack',
+            self::UseProxyRetry => 'Retry failed requests on another container',
         };
     }
 
@@ -64,6 +66,7 @@ enum ApplicationRecommendation: string
                 'With build secrets, the values are available only inside RUN instructions, as environment variables. A Dockerfile that uses them in FROM, COPY, WORKDIR, or other instructions gets empty values there.',
             ])->filter()->implode(' '),
             self::UseRailpack => config('deprecations.nixpacks').' Railpack reads RAILPACK_* variables and railpack.json, not NIXPACKS_* variables or nixpacks.toml. Check them before you redeploy.',
+            self::UseProxyRetry => 'The container labels of this application were made by an older version of Coolify. The current labels tell the proxy to send a request to another container when the connection fails, so a rolling update does not cause failed requests. The fix makes the labels again from the current settings. With Traefik, the next deployment stops the old container at once, without the stop grace period.',
         };
     }
 
@@ -74,7 +77,7 @@ enum ApplicationRecommendation: string
     {
         return match ($this) {
             self::UseBuildSecrets => filled($application->docker_registry_image_name) ? 'danger' : 'warning',
-            self::UseRailpack => 'warning',
+            self::UseRailpack, self::UseProxyRetry => 'warning',
         };
     }
 
@@ -86,6 +89,12 @@ enum ApplicationRecommendation: string
                 && ($application->environment_variables()->withoutBuildpackControlVariables()->where('is_buildtime', true)->exists()
                     || $application->environment_variables_preview()->withoutBuildpackControlVariables()->where('is_buildtime', true)->exists()),
             self::UseRailpack => $application->build_pack === 'nixpacks',
+            // Only read-only labels are made again by Coolify. Docker Compose applications use other labels.
+            self::UseProxyRetry => $application->build_pack !== 'dockercompose'
+                && filled($application->fqdn)
+                && filled($application->custom_labels)
+                && $application->settings?->is_container_label_readonly_enabled
+                && in_array($application->destination?->server?->proxyType(), [ProxyTypes::TRAEFIK->value, ProxyTypes::CADDY->value], true),
         };
     }
 
@@ -94,6 +103,8 @@ enum ApplicationRecommendation: string
         return match ($this) {
             self::UseBuildSecrets => (bool) $application->settings?->use_build_secrets,
             self::UseRailpack => $application->build_pack === 'railpack',
+            self::UseProxyRetry => str((string) base64_decode((string) $application->custom_labels))
+                ->contains(["traefik.http.middlewares.retry-{$application->uuid}.retry.attempts=", '_reverse_proxy.lb_try_duration=']),
         };
     }
 
@@ -107,6 +118,7 @@ enum ApplicationRecommendation: string
         return match ($this) {
             self::UseBuildSecrets => 'Turn on build secrets',
             self::UseRailpack => 'Switch to Railpack',
+            self::UseProxyRetry => 'Update labels',
         };
     }
 
@@ -115,6 +127,7 @@ enum ApplicationRecommendation: string
         return match ($this) {
             self::UseBuildSecrets => false,
             self::UseRailpack => true,
+            self::UseProxyRetry => false,
         };
     }
 
@@ -126,6 +139,7 @@ enum ApplicationRecommendation: string
         match ($this) {
             self::UseBuildSecrets => $application->settings->use_build_secrets = true,
             self::UseRailpack => $this->switchToRailpack($application),
+            self::UseProxyRetry => $application->custom_labels = base64_encode(implode("\n", generateLabelsApplication($application))),
         };
     }
 

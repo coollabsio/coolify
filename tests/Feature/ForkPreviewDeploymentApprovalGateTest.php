@@ -2,7 +2,6 @@
 
 use App\Enums\ApplicationDeploymentStatus;
 use App\Exceptions\DeploymentException;
-use App\Exceptions\PreviewApprovalRequiredException;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\ApplicationPullRequestUpdateJob;
 use App\Models\Application;
@@ -17,6 +16,7 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Notifications\Application\PreviewApprovalRequired;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -33,22 +33,33 @@ beforeEach(function () {
 });
 
 /**
- * @param  array<string, mixed>  $settings
+ * A queued deployment of pull request 7 on a reachable server. The server answers the commit check of the
+ * deployment with $checkedOutCommit.
+ *
  * @param  array<string, mixed>  $preview
+ * @param  array<string, mixed>  $settings
  * @return array{0: ApplicationDeploymentJob, 1: ApplicationPreview, 2: ApplicationDeploymentQueue, 3: Team}
  */
 function forkGateJob(array $preview, array $settings = [], string $checkedOutCommit = FORK_GATE_COMMIT): array
 {
     $team = Team::factory()->create();
     $team->emailNotificationSettings->update(['smtp_enabled' => true, 'deployment_failure_email_notifications' => true]);
+    $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => PrivateKey::factory()->create(['team_id' => $team->id])->id]);
+    $server->settings->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false]);
+    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
     $project = Project::factory()->create(['team_id' => $team->id]);
     $environment = Environment::factory()->create(['project_id' => $project->id]);
-    $application = Application::factory()->create(['environment_id' => $environment->id, 'build_pack' => 'dockercompose']);
+    $application = Application::factory()->create([
+        'environment_id' => $environment->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+        'build_pack' => 'dockercompose',
+    ]);
     $application->settings()->update($settings + [
         'is_preview_deployments_enabled' => true,
         'is_pr_deployments_public_enabled' => true,
+        'is_preserve_repository_enabled' => true,
     ]);
-    $application = $application->fresh();
 
     $previewModel = ApplicationPreview::create(['application_id' => $application->id, 'pull_request_id' => 7, 'pull_request_html_url' => 'https://github.com/acme/app/pull/7']);
     $previewModel->forceFill($preview)->save();
@@ -58,53 +69,66 @@ function forkGateJob(array $preview, array $settings = [], string $checkedOutCom
         'deployment_uuid' => 'fork-gate-deployment',
         'pull_request_id' => 7,
         'commit' => 'HEAD',
-        'status' => 'in_progress',
+        'status' => ApplicationDeploymentStatus::QUEUED->value,
+        'server_id' => $server->id,
+        'destination_id' => $destination->id,
     ]);
 
-    $job = new class($checkedOutCommit) extends ApplicationDeploymentJob
-    {
-        public int $remoteCommands = 0;
+    forkGateCommands()->exchangeArray([]);
+    fakeRemoteProcesses(['*' => function (PendingProcess $process) use ($checkedOutCommit) {
+        $script = remoteProcessScript($process);
+        forkGateCommands()->append($script);
 
-        /**
-         * Skips the production constructor, so the fixture never connects to a server.
-         */
-        public function __construct(public string $checkedOutCommit) {}
+        return Process::result(str_contains($script, 'rev-parse HEAD') ? $checkedOutCommit."\n" : '');
+    }]);
 
-        public function execute_remote_command(mixed ...$commands): void
-        {
-            $this->remoteCommands++;
-            (new ReflectionProperty(ApplicationDeploymentJob::class, 'saved_outputs'))->getValue($this)
-                ->put('checked_out_commit', str($this->checkedOutCommit."\n"));
-        }
-    };
-
-    foreach ([
-        'application' => $application,
-        'preview' => $previewModel,
-        'application_deployment_queue' => $queue,
-        'deployment_uuid' => 'fork-gate-deployment',
-        'pull_request_id' => 7,
-        'commit' => 'HEAD',
-        'basedir' => '/artifacts/fork-gate-deployment',
-        'saved_outputs' => collect(),
-    ] as $property => $value) {
-        (new ReflectionProperty(ApplicationDeploymentJob::class, $property))->setValue($job, $value);
-    }
-
-    return [$job, $previewModel, $queue, $team];
+    return [new ApplicationDeploymentJob($queue->id), $previewModel, $queue, $team];
 }
 
-function runForkGate(ApplicationDeploymentJob $job): void
+/**
+ * Runs the deployment. A deployment that passes the gate continues against the fake server and can fail later;
+ * the tests check only the gate, so that error is returned instead of thrown.
+ */
+function runForkGate(ApplicationDeploymentJob $job): ?Throwable
 {
-    (new ReflectionMethod(ApplicationDeploymentJob::class, 'ensureForkPreviewCommitIsApproved'))->invoke($job);
+    try {
+        $job->handle();
+    } catch (Throwable $e) {
+        return $e;
+    }
+
+    return null;
+}
+
+/**
+ * The scripts that the deployment sent to the server.
+ *
+ * @return ArrayObject<int, string>
+ */
+function forkGateCommands(): ArrayObject
+{
+    static $commands = new ArrayObject;
+
+    return $commands;
+}
+
+function forkGateCheckedTheCommit(): bool
+{
+    return collect(forkGateCommands()->getArrayCopy())->contains(fn (string $command) => str_contains($command, 'rev-parse HEAD'));
+}
+
+function forkGateWaitsForApproval(ApplicationDeploymentQueue $queue): bool
+{
+    return $queue->fresh()->status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value;
 }
 
 it('stops an unapproved fork commit, marks it as waiting, and notifies the team', function () {
     [$job, $preview, $queue, $team] = forkGateJob(['is_fork_pull_request' => true]);
 
-    expect(fn () => runForkGate($job))->toThrow(PreviewApprovalRequiredException::class);
+    expect(runForkGate($job))->toBeNull();
 
-    expect($preview->fresh()->pending_approval_commit)->toBe(FORK_GATE_COMMIT)
+    expect(forkGateWaitsForApproval($queue))->toBeTrue()
+        ->and($preview->fresh()->pending_approval_commit)->toBe(FORK_GATE_COMMIT)
         ->and($preview->fresh()->approvalStatus())->toBe('waiting_for_approval')
         ->and($queue->fresh()->commit)->toBe(FORK_GATE_COMMIT)
         ->and($queue->fresh()->finished_at)->not->toBeNull();
@@ -112,47 +136,53 @@ it('stops an unapproved fork commit, marks it as waiting, and notifies the team'
 });
 
 it('deploys the fork commit that an admin approved', function () {
-    [$job, $preview] = forkGateJob(['is_fork_pull_request' => true, 'approved_commit' => FORK_GATE_COMMIT]);
+    [$job, $preview, $queue] = forkGateJob(['is_fork_pull_request' => true, 'approved_commit' => FORK_GATE_COMMIT]);
 
     runForkGate($job);
 
-    expect($preview->fresh()->pending_approval_commit)->toBeNull();
-    Notification::assertNothingSent();
+    expect(forkGateWaitsForApproval($queue))->toBeFalse()
+        ->and($preview->fresh()->pending_approval_commit)->toBeNull();
+    Notification::assertNotSentTo($preview->application->team(), PreviewApprovalRequired::class);
 });
 
 it('needs a new approval when a push changes the commit after an approval', function () {
-    [$job, $preview] = forkGateJob(['is_fork_pull_request' => true, 'approved_commit' => FORK_GATE_OLD_COMMIT]);
+    [$job, $preview, $queue] = forkGateJob(['is_fork_pull_request' => true, 'approved_commit' => FORK_GATE_OLD_COMMIT]);
 
-    expect(fn () => runForkGate($job))->toThrow(PreviewApprovalRequiredException::class);
+    runForkGate($job);
 
-    expect($preview->fresh()->pending_approval_commit)->toBe(FORK_GATE_COMMIT)
+    expect(forkGateWaitsForApproval($queue))->toBeTrue()
+        ->and($preview->fresh()->pending_approval_commit)->toBe(FORK_GATE_COMMIT)
         ->and($preview->fresh()->approved_commit)->toBe(FORK_GATE_OLD_COMMIT);
 });
 
 it('needs an approval when the origin of the pull request is unknown', function () {
     [$job, $preview, $queue] = forkGateJob(['is_fork_pull_request' => null]);
 
-    expect(fn () => runForkGate($job))->toThrow(PreviewApprovalRequiredException::class);
+    runForkGate($job);
 
-    expect($preview->fresh()->pending_approval_commit)->toBe(FORK_GATE_COMMIT)
+    expect(forkGateWaitsForApproval($queue))->toBeTrue()
+        ->and($preview->fresh()->pending_approval_commit)->toBe(FORK_GATE_COMMIT)
         ->and($queue->fresh()->logs)->toContain('unknown origin');
 });
 
 it('does not check pull requests from the same repository', function () {
-    [$job, $preview] = forkGateJob(['is_fork_pull_request' => false]);
+    [$job, $preview, $queue] = forkGateJob(['is_fork_pull_request' => false]);
 
     runForkGate($job);
 
-    expect($job->remoteCommands)->toBe(0)
+    expect(forkGateCheckedTheCommit())->toBeFalse()
+        ->and(forkGateWaitsForApproval($queue))->toBeFalse()
         ->and($preview->fresh()->pending_approval_commit)->toBeNull();
 });
 
 it('deploys fork commits without approval when the admin turned the approval off', function () {
-    [$job, $preview] = forkGateJob(['is_fork_pull_request' => true], ['is_pr_deployments_public_approval_required' => false]);
+    [$job, $preview, $queue] = forkGateJob(['is_fork_pull_request' => true], ['is_pr_deployments_public_approval_required' => false]);
 
     runForkGate($job);
 
-    expect($preview->fresh()->pending_approval_commit)->toBeNull();
+    expect(forkGateCheckedTheCommit())->toBeTrue()
+        ->and(forkGateWaitsForApproval($queue))->toBeFalse()
+        ->and($preview->fresh()->pending_approval_commit)->toBeNull();
 });
 
 it('does not report a saved commit as waiting after the admin turned the approval off', function () {
@@ -187,20 +217,25 @@ it('logs the approval of the approved fork commit', function () {
 });
 
 it('still needs an approval for a fork preview when public previews are off', function () {
-    [$job] = forkGateJob(['is_fork_pull_request' => true], [
+    [$job, , $queue] = forkGateJob(['is_fork_pull_request' => true], [
         'is_pr_deployments_public_enabled' => false,
         'is_pr_deployments_public_approval_required' => false,
     ]);
 
-    expect(fn () => runForkGate($job))->toThrow(PreviewApprovalRequiredException::class);
+    runForkGate($job);
+
+    expect(forkGateWaitsForApproval($queue))->toBeTrue();
 });
 
 it('fails when the checked out commit cannot be read', function () {
-    [$job, $preview] = forkGateJob(['is_fork_pull_request' => true], [], 'fatal: not a git repository');
+    [$job, $preview, $queue] = forkGateJob(['is_fork_pull_request' => true], [], 'fatal: not a git repository');
 
-    expect(fn () => runForkGate($job))->toThrow(DeploymentException::class, 'cannot read the commit');
+    $error = runForkGate($job);
 
-    expect($preview->fresh()->pending_approval_commit)->toBeNull();
+    expect($error)->toBeInstanceOf(DeploymentException::class)
+        ->and($error->getMessage())->toContain('cannot read the commit')
+        ->and(forkGateWaitsForApproval($queue))->toBeFalse()
+        ->and($preview->fresh()->pending_approval_commit)->toBeNull();
 });
 
 it('requires approval by default for applications that already deploy public pull requests', function () {
@@ -225,56 +260,14 @@ it('skips the queued approval request when the commit is no longer pending at de
 });
 
 it('stops the worker at an unapproved fork commit without a build or a configuration copy', function () {
-    Process::fake();
-    $team = Team::factory()->create();
-    $team->emailNotificationSettings->update(['smtp_enabled' => true, 'deployment_failure_email_notifications' => true]);
-    $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => PrivateKey::factory()->create(['team_id' => $team->id])->id]);
-    $server->settings->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false]);
-    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
-    $project = Project::factory()->create(['team_id' => $team->id]);
-    $environment = Environment::factory()->create(['project_id' => $project->id]);
-    $application = Application::factory()->create([
-        'environment_id' => $environment->id,
-        'destination_id' => $destination->id,
-        'destination_type' => $destination->getMorphClass(),
-        'build_pack' => 'dockercompose',
-    ]);
-    $application->settings()->update(['is_preview_deployments_enabled' => true, 'is_preserve_repository_enabled' => true]);
-    ApplicationPreview::create(['application_id' => $application->id, 'pull_request_id' => 7, 'pull_request_html_url' => 'https://github.com/acme/app/pull/7'])
-        ->forceFill(['is_fork_pull_request' => true])->save();
-    $queue = ApplicationDeploymentQueue::create([
-        'application_id' => (string) $application->id,
-        'deployment_uuid' => 'fork-gate-handle',
-        'pull_request_id' => 7,
-        'commit' => 'HEAD',
-        'status' => ApplicationDeploymentStatus::QUEUED->value,
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-    ]);
+    [$job, , $queue, $team] = forkGateJob(['is_fork_pull_request' => true]);
 
-    $job = new class($queue->id) extends ApplicationDeploymentJob
-    {
-        /** @var array<int, string> */
-        public array $remoteCommands = [];
+    runForkGate($job);
 
-        public function execute_remote_command(...$commands)
-        {
-            $outputs = (new ReflectionProperty(ApplicationDeploymentJob::class, 'saved_outputs'))->getValue($this);
-            foreach ($commands as $command) {
-                $this->remoteCommands[] = $command['command'] ?? $command[0];
-                if (($command['save'] ?? null) === 'checked_out_commit') {
-                    $outputs->put('checked_out_commit', str(FORK_GATE_COMMIT."\n"));
-                }
-            }
-        }
-    };
-
-    $job->handle();
-
-    $commands = collect($job->remoteCommands);
+    $commands = collect(forkGateCommands()->getArrayCopy());
     expect($queue->fresh()->status)->toBe(ApplicationDeploymentStatus::CANCELLED_BY_USER->value)
         ->and($queue->fresh()->commit)->toBe(FORK_GATE_COMMIT)
-        ->and($commands->contains(fn (string $command) => str_contains($command, 'docker stop') && str_contains($command, 'fork-gate-handle')))->toBeTrue()
+        ->and($commands->contains(fn (string $command) => str_contains($command, 'docker stop') && str_contains($command, 'fork-gate-deployment')))->toBeTrue()
         ->and($commands->contains(fn (string $command) => str_contains($command, 'docker cp') || (str_contains($command, 'compose') && str_contains($command, ' build'))))->toBeFalse();
     Notification::assertSentTo($team, PreviewApprovalRequired::class);
 });

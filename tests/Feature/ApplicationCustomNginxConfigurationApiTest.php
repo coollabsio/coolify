@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -104,7 +104,7 @@ describe('PATCH /api/v1/applications/{uuid} custom_nginx_configuration', functio
             ]);
 
         $response->assertUnprocessable()
-            ->assertJsonPath('errors.custom_nginx_configuration', 'The custom_nginx_configuration should be base64 encoded.');
+            ->assertJsonPath('errors.custom_nginx_configuration', ['The custom_nginx_configuration should be base64 encoded.']);
     });
 
     test('can clear custom nginx configuration with null', function () {

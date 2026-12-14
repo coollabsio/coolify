@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\LoadBalancerStrategy;
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
@@ -382,6 +383,37 @@ test('an imported Compose app keeps the image overrides of its security updates'
     $this->importer->import($bundle, teamId: Team::factory()->create()->id);
 
     expect(Application::where('uuid', $applicationUuid)->firstOrFail()->docker_compose_image_overrides)->toBe($overrides);
+});
+
+test('an imported application keeps its replicas', function () {
+    $this->application->forceFill(['replicas' => 3])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    $applicationUuid = $this->application->uuid;
+    removeTransferSourceResources($this);
+
+    $this->importer->import($bundle, teamId: Team::factory()->create()->id);
+
+    expect(Application::where('uuid', $applicationUuid)->firstOrFail()->replicas)->toBe(3);
+});
+
+test('an imported application keeps its load balancer', function () {
+    $this->application->forceFill([
+        'load_balancer_strategy' => LoadBalancerStrategy::LeastConnections,
+        'is_sticky_session_enabled' => true,
+        'sticky_session_cookie_name' => 'app_replica',
+        'sticky_session_max_age' => 86400,
+    ])->saveQuietly();
+    $bundle = $this->exporter->export($this->server);
+    $applicationUuid = $this->application->uuid;
+    removeTransferSourceResources($this);
+
+    $this->importer->import($bundle, teamId: Team::factory()->create()->id);
+
+    $application = Application::where('uuid', $applicationUuid)->firstOrFail();
+    expect($application->load_balancer_strategy)->toBe(LoadBalancerStrategy::LeastConnections)
+        ->and($application->is_sticky_session_enabled)->toBeTrue()
+        ->and($application->sticky_session_cookie_name)->toBe('app_replica')
+        ->and($application->sticky_session_max_age)->toBe(86400);
 });
 
 test('a static application keeps the port that the user set after turning on static', function () {
@@ -785,6 +817,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         'human_name' => 'Whoami',
         'description' => 'demo nested app',
         'fqdn' => 'https://whoami.example.com',
+        'domain_endpoints' => ['https://whoami.example.com' => 'web'],
         'ports' => '80:80',
         'exposes' => '80',
         'image' => 'traefik/whoami:latest',
@@ -830,6 +863,8 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
             'mount_path' => '/app/config.json',
             'content' => '{"nested":true}',
             'is_directory' => false,
+            'pending_initialization' => true,
+            'compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
             'resource_type' => $serviceApp->getMorphClass(),
             'resource_id' => $serviceApp->id,
         ]);
@@ -1006,6 +1041,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
     $importedSvcApp = ServiceApplication::where('uuid', 'svc-app-whoami')->first();
     expect($importedSvcApp)->not->toBeNull()
         ->and($importedSvcApp->ports)->toBe('80:80')
+        ->and($importedSvcApp->domain_endpoints)->toBe(['https://whoami.example.com' => 'web'])
         ->and($importedSvcApp->exposes)->toBe('80')
         ->and((bool) $importedSvcApp->is_gzip_enabled)->toBeFalse()
         ->and((bool) $importedSvcApp->is_stripprefix_enabled)->toBeFalse()
@@ -1013,7 +1049,9 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($importedSvcApp->environment_variables()->where('key', 'WHOAMI_NAME')->first()?->value)->toBe('nested-secret')
         ->and($importedSvcApp->persistentStorages)->toHaveCount(1)
         ->and($importedSvcApp->fileStorages)->toHaveCount(1)
-        ->and($importedSvcApp->fileStorages->first()->content)->toBe('{"nested":true}');
+        ->and($importedSvcApp->fileStorages->first()->content)->toBe('{"nested":true}')
+        ->and($importedSvcApp->fileStorages->first()->pending_initialization)->toBeTrue()
+        ->and($importedSvcApp->fileStorages->first()->compose_status)->toBe(LocalFileVolume::COMPOSE_STATUS_DETACHED);
 
     $importedSvcDb = ServiceDatabase::where('uuid', 'svc-db-postgres')->first();
     expect($importedSvcDb)->not->toBeNull()
@@ -1328,7 +1366,7 @@ test('transfer keeps whether a volume is an existing Docker volume', function ()
 test('transfer keeps the link between an application volume and its sqlite database', function () {
     $sqlite = StandaloneSqlite::create([
         'name' => 'app-sqlite',
-        'image' => 'peakimages/sqlite:3.54.1-v0.3.0',
+        'image' => 'peakimages/sqlite:3.54.1-v0.4.0',
         'environment_id' => $this->environment->id,
         'destination_id' => $this->destination->id,
         'destination_type' => $this->destination->getMorphClass(),
@@ -2392,8 +2430,39 @@ it('imports password authenticated backup storage without a private key', functi
     ], $this->team->id, false);
 
     expect($storage->private_key_id)->toBeNull()
-        ->and((bool) $storage->is_usable)->toBeTrue()
+        ->and((bool) $storage->is_usable)->toBeFalse()
         ->and($storage->secret)->toBe('backup-password');
+});
+
+it('imports a backup storage as unusable until this instance tests its connection', function () {
+    $method = new ReflectionMethod(ServerTransferImporter::class, 'importS3Storage');
+    $storage = $method->invoke(new ServerTransferImporter, [
+        'region' => 'us-east-1',
+        'endpoint' => 'https://93.184.216.34',
+        'bucket' => 'backups',
+        'key' => 'key',
+        'secret' => 'secret',
+        'is_usable' => true,
+    ], $this->team->id, false);
+
+    expect((bool) $storage->is_usable)->toBeFalse();
+});
+
+it('rejects a bundle with a backup storage on a loopback endpoint', function () {
+    $bundle = $this->exporter->export($this->server);
+    removeTransferSourceResources($this);
+    $bundle['s3_storages'] = [[
+        'uuid' => 'loopback-storage',
+        'region' => 'us-east-1',
+        'endpoint' => 'http://127.0.0.1:9000',
+        'bucket' => 'backups',
+        'key' => 'key',
+        'secret' => 'secret',
+    ]];
+
+    expect(fn () => $this->importer->import($bundle, teamId: Team::factory()->create()->id))
+        ->toThrow(ValidationException::class);
+    expect(S3Storage::where('endpoint', 'http://127.0.0.1:9000')->exists())->toBeFalse();
 });
 
 it('moves the saved SFTP host key with the backup storage', function () {

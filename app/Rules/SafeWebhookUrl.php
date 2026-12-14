@@ -5,7 +5,10 @@ namespace App\Rules;
 use App\Models\InstanceSettings;
 use App\Services\Dns\DnsResolver;
 use Closure;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\UriComparator;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\Log;
@@ -201,6 +204,45 @@ class SafeWebhookUrl implements ValidationRule
         ];
 
         return $options;
+    }
+
+    /**
+     * Whether the instance admin or the caller trusts this host name. A trusted name may resolve to a private address.
+     *
+     * @param  array<int, string>  $trustedInternalHosts
+     */
+    public static function isTrustedHostname(string $host, array $trustedInternalHosts = []): bool
+    {
+        return (new self(trustedInternalHosts: $trustedInternalHosts))->isAllowedHostname(rtrim(strtolower($host), '.'));
+    }
+
+    /**
+     * Guzzle middleware that checks and pins the host of each request, for clients that build the request URL
+     * themselves, such as the AWS SDK. It turns off redirects.
+     *
+     * @param  array<int, string>  $trustedInternalHosts
+     * @return Closure(callable): Closure(RequestInterface, array<string, mixed>): PromiseInterface
+     */
+    public static function pinEachRequestMiddleware(array $trustedInternalHosts = []): Closure
+    {
+        return fn (callable $handler): Closure => function (RequestInterface $request, array $options) use ($handler, $trustedInternalHosts): PromiseInterface {
+            try {
+                $pin = self::httpClientOptions((string) $request->getUri(), $trustedInternalHosts);
+            } catch (\RuntimeException $exception) {
+                return Create::rejectionFor(new ConnectException(
+                    'Refused the request to '.self::redactedUrlForLog((string) $request->getUri()).': '.$exception->getMessage(),
+                    $request,
+                    $exception,
+                ));
+            }
+
+            $options['allow_redirects'] = false;
+            if (isset($pin['curl'])) {
+                $options['curl'] = array_replace($options['curl'] ?? [], $pin['curl']);
+            }
+
+            return $handler($request, $options);
+        };
     }
 
     /**
@@ -828,7 +870,7 @@ class SafeWebhookUrl implements ValidationRule
         Log::warning('Webhook URL points to blocked host', [
             'attribute' => $attribute,
             'host' => $host,
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'user_id' => auth()->id(),
         ]);
     }
@@ -839,7 +881,7 @@ class SafeWebhookUrl implements ValidationRule
             'attribute' => $attribute,
             'host' => $host,
             'resolved_ip' => $blockedIp,
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'user_id' => auth()->id(),
         ]);
     }

@@ -1,4 +1,7 @@
 <nav wire:poll.10000ms="checkStatus" class="w-full max-w-none">
+    @php
+        $stopProgress = \App\Support\StopProgress::of($service);
+    @endphp
     @teleport('#resource-star-slot-mobile')
         <livewire:star-toggle :resource="$service" :wire:key="'star-mobile-'.$service->getMorphClass().'-'.$service->uuid" />
     @endteleport
@@ -43,7 +46,7 @@
                         {{ $service->name }}
                     </h1>
                     <div class="relative flex w-full min-w-0 items-center gap-2">
-                        <x-status-summary :status="$displayStatus" :title="$selectedResource ? 'Resource status' : 'Service status'"
+                        <x-status-summary :stop-progress="$stopProgress" :status="$displayStatus" :title="$selectedResource ? 'Resource status' : 'Service status'"
                             :container-name="$selectedResource ? 'Container' : 'Containers'" />
                         <x-services.links :service="$service" compact />
                         @if ($isDeploymentProgress)

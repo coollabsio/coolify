@@ -7,6 +7,8 @@ use App\Services\ContainerStatusAggregator;
 use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ResourceStartActivity;
+use App\Support\ServiceEndpoint;
+use App\Support\ServiceEndpoints;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -22,6 +24,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -83,6 +86,8 @@ class Service extends BaseModel
     private ?string $listedStatus = null;
 
     protected $casts = [
+        'connect_to_docker_network' => 'boolean',
+        'is_container_label_escape_enabled' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'redact_all_env_values_in_logs' => 'boolean',
     ];
@@ -121,7 +126,7 @@ class Service extends BaseModel
         });
         static::saving(function ($service) {
             if ($service->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw);
             }
         });
     }
@@ -756,30 +761,6 @@ class Service extends BaseModel
                     }
                     $fields->put('Tolgee', $data->toArray());
                     break;
-                case $image->contains('logto'):
-                    $data = collect([]);
-                    $logto_endpoint = $this->environment_variables()->where('key', 'LOGTO_ENDPOINT')->first();
-                    $logto_admin_endpoint = $this->environment_variables()->where('key', 'LOGTO_ADMIN_ENDPOINT')->first();
-                    if ($logto_endpoint) {
-                        $data = $data->merge([
-                            'Endpoint' => [
-                                'key' => data_get($logto_endpoint, 'key'),
-                                'value' => data_get($logto_endpoint, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($logto_admin_endpoint) {
-                        $data = $data->merge([
-                            'Admin Endpoint' => [
-                                'key' => data_get($logto_admin_endpoint, 'key'),
-                                'value' => data_get($logto_admin_endpoint, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    $fields->put('Logto', $data->toArray());
-                    break;
                 case $image->contains('unleash-server'):
                     $data = collect([]);
                     $admin_password = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_UNLEASH')->first();
@@ -908,8 +889,6 @@ class Service extends BaseModel
                     $fields->put('Supabase', $data->toArray());
                 case $image->contains(['minio', 'pgsty/silo']):
                     $data = collect([]);
-                    $console_url = $this->environment_variables()->where('key', 'MINIO_BROWSER_REDIRECT_URL')->first();
-                    $s3_api_url = $this->environment_variables()->where('key', 'MINIO_SERVER_URL')->first();
                     $admin_user = $this->environment_variables()->where('key', 'SERVICE_USER_MINIO')->first();
                     if (is_null($admin_user)) {
                         $admin_user = $this->environment_variables()->where('key', 'MINIO_ROOT_USER')->first();
@@ -919,24 +898,6 @@ class Service extends BaseModel
                         $admin_password = $this->environment_variables()->where('key', 'MINIO_ROOT_PASSWORD')->first();
                     }
 
-                    if ($console_url) {
-                        $data = $data->merge([
-                            'Console URL' => [
-                                'key' => data_get($console_url, 'key'),
-                                'value' => data_get($console_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($s3_api_url) {
-                        $data = $data->merge([
-                            'S3 API URL' => [
-                                'key' => data_get($s3_api_url, 'key'),
-                                'value' => data_get($s3_api_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
                     if ($admin_user) {
                         $data = $data->merge([
                             'Admin User' => [
@@ -961,9 +922,6 @@ class Service extends BaseModel
                     break;
                 case $image->contains('garage'):
                     $data = collect([]);
-                    $s3_api_url = $this->environment_variables()->where('key', 'GARAGE_S3_API_URL')->first();
-                    $web_url = $this->environment_variables()->where('key', 'GARAGE_WEB_URL')->first();
-                    $admin_url = $this->environment_variables()->where('key', 'GARAGE_ADMIN_URL')->first();
                     $admin_token = $this->environment_variables()->where('key', 'GARAGE_ADMIN_TOKEN')->first();
                     if (is_null($admin_token)) {
                         $admin_token = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_GARAGE')->first();
@@ -978,33 +936,6 @@ class Service extends BaseModel
                         $metrics_token = $this->environment_variables()->where('key', 'SERVICE_PASSWORD_GARAGEMETRICS')->first();
                     }
 
-                    if ($s3_api_url) {
-                        $data = $data->merge([
-                            'S3 API URL' => [
-                                'key' => data_get($s3_api_url, 'key'),
-                                'value' => data_get($s3_api_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($web_url) {
-                        $data = $data->merge([
-                            'Web URL' => [
-                                'key' => data_get($web_url, 'key'),
-                                'value' => data_get($web_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
-                    if ($admin_url) {
-                        $data = $data->merge([
-                            'Admin URL' => [
-                                'key' => data_get($admin_url, 'key'),
-                                'value' => data_get($admin_url, 'value'),
-                                'rules' => 'required|url',
-                            ],
-                        ]);
-                    }
                     if ($admin_token) {
                         $data = $data->merge([
                             'Admin Token' => [
@@ -1689,6 +1620,24 @@ class Service extends BaseModel
         return $this->getRequiredPort() !== null;
     }
 
+    /**
+     * Environment variables that the Domains page writes for the endpoints of Garage, MinIO and Logto.
+     *
+     * @return list<string>
+     */
+    public function endpointVariableKeys(): array
+    {
+        return $this->applications
+            ->reject(fn (ServiceApplication $application): bool => ServiceEndpoints::for($application) === [])
+            ->flatMap(fn (ServiceApplication $application): array => array_map(
+                fn (ServiceEndpoint $endpoint): string => $endpoint->envKey,
+                $application->serviceEndpoints(),
+            ))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function applications()
     {
         return $this->hasMany(ServiceApplication::class);
@@ -1820,7 +1769,11 @@ class Service extends BaseModel
         }
     }
 
-    public function saveComposeConfigs()
+    /**
+     * @param  bool  $forStart  Also write pending mounts outside the resource directory. Only a start or a
+     *                          deployment writes them: a token that can only save the Compose file must not.
+     */
+    public function saveComposeConfigs(bool $forStart = false)
     {
         // Guard against null or empty docker_compose
         if (! $this->docker_compose) {
@@ -1830,7 +1783,7 @@ class Service extends BaseModel
         $workdir = $this->workdir();
         // Absolute paths and tee, no cd or scp: a non-root SSH user cannot enter /data/coolify on the Coolify host.
         // File content goes over SSH stdin: inline in the command, a compose over ~96 KB exceeds the argument limit.
-        instant_remote_process(["mkdir -p $workdir"], $this->server);
+        instant_remote_process([...closeDataDirectoryCommands($this->server), "mkdir -p $workdir"], $this->server);
         instant_remote_write_file($this->server, "$workdir/docker-compose.yml", $this->docker_compose);
         $environmentFile = "$workdir/".new_public_id().'.env.tmp';
 
@@ -1880,6 +1833,26 @@ class Service extends BaseModel
             $moves[] = 'mv '.escapeshellarg($serviceEnvironmentFile).' '.escapeshellarg("$workdir/".composeServiceEnvironmentFile($serviceName));
         }
         instant_remote_process($moves, $this->server);
+
+        /** Write new file mounts now, so `docker compose up` does not create directories in their place. */
+        foreach ($this->applications()->get()->concat($this->databases()->get()) as $resource) {
+            foreach ($resource->fileStorages()->where('pending_initialization', true)->get() as $fileStorage) {
+                if (! $forStart && $fileStorage->isOutsideResourceDirectory()) {
+                    continue;
+                }
+                $error = $fileStorage->initializeOnServer();
+                if ($error !== null) {
+                    Log::warning("Could not prepare storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+            /** From now on, the storage mounts the host path that Docker Compose resolves for this start. */
+            foreach ($resource->fileStorages()->get() as $fileStorage) {
+                $error = $fileStorage->pinComposeHostPath();
+                if ($error !== null) {
+                    Log::warning("Could not save the host path of storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+        }
     }
 
     /**
@@ -1905,6 +1878,31 @@ class Service extends BaseModel
     public function networks()
     {
         return getTopLevelNetworks($this);
+    }
+
+    /**
+     * The networks of this service that the proxy needs: the stack network and the external networks.
+     * Docker Compose creates the internal networks itself, with the project name as prefix.
+     *
+     * @return Collection<int, string>
+     */
+    public function proxyNetworks(): Collection
+    {
+        if ($this->networks()->isEmpty()) {
+            return collect();
+        }
+        try {
+            $topLevelNetworks = data_get(parseDockerComposeYaml($this->docker_compose_raw), 'networks', []);
+        } catch (\Exception) {
+            $topLevelNetworks = [];
+        }
+
+        return collect(is_array($topLevelNetworks) ? $topLevelNetworks : [])
+            ->filter(fn ($network) => is_array($network) && filter_var(data_get($network, 'external'), FILTER_VALIDATE_BOOLEAN))
+            ->map(fn ($network, $key) => (string) data_get($network, 'name', $key))
+            ->prepend($this->uuid)
+            ->unique()
+            ->values();
     }
 
     protected function isDeployable(): Attribute

@@ -85,6 +85,26 @@ function base_configuration_dir(): string
 {
     return '/data/coolify';
 }
+
+/**
+ * Closes the Coolify data directory of a server to other users, as install.sh does on the Coolify host. Coolify writes
+ * secrets (compose files, .env files, backups) under it with the default umask (0644). The mode is not recursive,
+ * so the files and bind mount sources in it keep their modes. A failure (read-only or root-squashed mount) does not stop
+ * the caller: the next command that creates a directory in it reports a real problem. A server with a non-root SSH user gets no change: the
+ * sudo parser already closes each directory that Coolify creates there. Coolify runs every command on such a server
+ * with sudo (backup downloads too), so a directory that root closed before a change of the SSH user stays usable.
+ *
+ * @return list<string>
+ */
+function closeDataDirectoryCommands(Server $server): array
+{
+    if ($server->isNonRoot()) {
+        return [];
+    }
+    $directory = base_configuration_dir();
+
+    return ["mkdir -p {$directory} && chmod 700 {$directory} || true"];
+}
 function application_configuration_dir(): string
 {
     return base_configuration_dir().'/applications';
@@ -212,15 +232,8 @@ function rawComposeBindMkdirCommand(string $source): ?string
         throw new Exception('Invalid volume source: path is empty.');
     }
 
-    $isSimpleEnvVar = preg_match('/^\$\{[a-zA-Z_][a-zA-Z0-9_]*\}$/', $source) === 1;
-    $isEnvVarWithPath = preg_match('/^\$\{[a-zA-Z_][a-zA-Z0-9_]*\}(?:\/[\w.\-]+)*\/?$/', $source) === 1;
-    if ($isSimpleEnvVar || $isEnvVarWithPath) {
-        return null;
-    }
-
-    if (preg_match('/^\$\{([a-zA-Z_][a-zA-Z0-9_]*):-(.*)\}$/', $source, $matches) === 1) {
-        validateShellSafePath($matches[2], 'volume source');
-
+    validateComposeBindSource($source);
+    if (str_contains($source, '$')) {
         return null;
     }
 
@@ -440,15 +453,21 @@ function confinePathToBase(string $baseDirectory, string $path, string $context 
  *
  * @throws Exception
  */
-function normalizeUnixPath(string $path): string
+function normalizeUnixPath(string $path, bool $allowLiteralBindCharacters = false): string
 {
-    validateShellSafePath($path, 'path');
+    if ($allowLiteralBindCharacters) {
+        if (preg_match('/[\x00-\x1F\x7F`|&;<>]|\$\(/', $path)) {
+            throw new Exception('Invalid path: unsafe resolved bind source.');
+        }
+    } else {
+        validateShellSafePath($path, 'path');
+    }
 
     if (str_contains($path, "\0")) {
         throw new Exception('Invalid path: contains null byte.');
     }
 
-    if (str_contains($path, '\\')) {
+    if (! $allowLiteralBindCharacters && str_contains($path, '\\')) {
         throw new Exception('Invalid path: backslash directory separators are not allowed.');
     }
 
@@ -2088,13 +2107,50 @@ function getTopLevelNetworks(Service|Application $resource): Collection
 
     return collect();
 }
+/**
+ * A Compose expression source (`${VAR:-./data}`, `${VAR}/data`) is a host path only when it contains `/`.
+ * `${VAR}` and `${VAR:-name}` stay named volumes.
+ */
 function sourceIsLocal(Stringable $source)
 {
+    if ($source->startsWith('$')) {
+        return $source->contains('/');
+    }
     if ($source->startsWith('./') || $source->startsWith('/') || $source->startsWith('~') || $source->startsWith('..') || $source->startsWith('~/') || $source->startsWith('../')) {
         return true;
     }
 
     return false;
+}
+
+/**
+ * Decide the type of a short-syntax volume source for a resource.
+ *
+ * Before Compose expressions were kept, `${VAR}/data` became the named volume `{uuid}_var-data`.
+ * Keep that volume when it already exists so existing data stays mounted.
+ */
+function composeShortSyntaxIsBind(Stringable $source, Model $resource, string $uuid): bool
+{
+    if (! sourceIsLocal($source)) {
+        return false;
+    }
+    $savedName = composeShortVolumeSavedName($source, $uuid);
+
+    return $savedName === null || ! $resource->persistentStorages()->where('name', $savedName)->exists();
+}
+
+/**
+ * Return the source text used to name a short-syntax named volume.
+ *
+ * `${VAR:-db}` was named from its default (`db`), and `${VAR:-}` from `${VAR}`. Keep these names.
+ */
+function composeNamedVolumeSource(Stringable $source): Stringable
+{
+    if (preg_match('/^\$\{([A-Za-z_][A-Za-z0-9_]*):-([^{}]*)\}$/', $source->value(), $matches) === 1) {
+        return str($matches[2] !== '' ? $matches[2] : '${'.$matches[1].'}');
+    }
+
+    return $source;
 }
 
 /**
@@ -2107,6 +2163,23 @@ function sourceIsLocal(Stringable $source)
  */
 function replaceLocalSource(Stringable $source, Stringable $replacedWith): Stringable
 {
+    if ($source->startsWith('${')) {
+        $value = $source->value();
+        $depth = 0;
+        $end = null;
+        for ($i = 0; $i < strlen($value); $i++) {
+            if ($value[$i] === '$' && ($value[$i + 1] ?? '') === '{') {
+                $depth++;
+                $i++;
+            } elseif ($value[$i] === '}' && --$depth === 0) {
+                $end = $i;
+                break;
+            }
+        }
+        if ($end !== null && preg_match('/^([A-Za-z_][A-Za-z0-9_]*)(:-|-|:\+|\+)(.+)$/s', substr($value, 2, $end - 2), $matches) === 1) {
+            return str('${'.$matches[1].$matches[2].replaceLocalSource(str($matches[3]), $replacedWith)->value().'}'.substr($value, $end + 1));
+        }
+    }
     $path = $source->value();
     if (! in_array('..', explode('/', $path), true)) {
         return legacyReplaceLocalSource($source, $replacedWith);
@@ -2160,6 +2233,86 @@ function legacyReplaceLocalSource(Stringable $source, Stringable $replacedWith):
     }
 
     return $source;
+}
+
+/**
+ * The saved file storage of a Compose bind. Sibling binds can mount different host paths to the same
+ * container path, so the storage must match the host path too. A storage of a source with `${VAR:-default}`
+ * can keep the path that an older version saved from the value of VAR or the default (keepSavedComposeBindSource()),
+ * and an older storage can keep the path with a preview suffix. A long-form `type: bind` source needs no local-path prefix.
+ */
+function findLocalFileVolumeConfig(
+    Application|ServiceApplication|ServiceDatabase $resource,
+    Stringable $source,
+    Stringable $target,
+    ?string $volume = null,
+    bool $isLongFormBind = false,
+): ?LocalFileVolume {
+    if ($resource instanceof Application) {
+        $mainDirectory = str(base_configuration_dir()."/applications/{$resource->uuid}");
+    } else {
+        $service = $resource->service;
+        if (! $service) {
+            return null;
+        }
+
+        $baseDirectory = (int) $service->compose_parsing_version >= 4 ? 'services' : 'applications';
+        $mainDirectory = str(base_configuration_dir()."/{$baseDirectory}/{$service->uuid}");
+    }
+
+    $sources = [$source];
+    if ($volume !== null && str_contains($volume, '${')) {
+        try {
+            $defaultSource = str(resolveComposeVolumeSourceVariables(parseDockerVolumeString($volume)['source']->value()));
+            if ($defaultSource->value() !== $source->value()) {
+                $sources[] = $defaultSource;
+            }
+        } catch (Exception) {
+        }
+    }
+    if ($source->contains('${')) {
+        // Older versions saved the path that the value of the variable, or else its default, gave (both volume forms).
+        $variables = composeVolumeSourceVariables($resource instanceof Application ? $resource : $service);
+        $sources[] = str(resolveComposeVolumeSourceVariables($source->value(), $variables));
+        $sources[] = str(resolveComposeVolumeSourceVariables($source->value()));
+    }
+
+    $storages = $resource->fileStorages()->where('mount_path', $target->value())->get();
+    foreach ($sources as $candidate) {
+        if (! $isLongFormBind && ! sourceIsLocal($candidate)) {
+            continue;
+        }
+        $found = $storages->first(function (LocalFileVolume $storage) use ($candidate, $mainDirectory): bool {
+            $expectedSource = resolveComposeBindSource($candidate, $mainDirectory, $storage->fs_path)->value();
+
+            return $storage->fs_path === $expectedSource
+                || preg_match('/^'.preg_quote($expectedSource, '/').'-pr-\d+$/', $storage->fs_path) === 1;
+        });
+        if ($found) {
+            return $found;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Finds the file storage of a mount whose host path changed in the Compose file, so the storage keeps its
+ * content at the new path. It takes a storage only when it is the one storage at the mount path that no
+ * volume of the Compose file uses, so a sibling mount never takes the storage of another mount.
+ */
+function findRenamedComposeFileStorage(
+    Application|ServiceApplication|ServiceDatabase $resource,
+    Application|Service $composeResource,
+    Stringable $target,
+): ?LocalFileVolume {
+    $unusedStorages = $resource->fileStorages()
+        ->where('mount_path', $target->value())
+        ->where('is_host_file', false)
+        ->get()
+        ->reject(fn (LocalFileVolume $storage): bool => $storage->isUsedInCompose($composeResource));
+
+    return $unusedStorages->count() === 1 ? $unusedStorages->first() : null;
 }
 
 /**
@@ -3317,10 +3470,13 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         $target = null;
                         $content = null;
                         $isDirectory = false;
+                        $mode = null;
                         if (is_string($volume)) {
-                            $source = str($volume)->before(':');
-                            $target = str($volume)->after(':')->beforeLast(':');
-                            if ($source->startsWith('./') || $source->startsWith('/') || $source->startsWith('~')) {
+                            $parsed = parseDockerVolumeString($volume);
+                            $source = $parsed['source'];
+                            $target = $parsed['target'];
+                            $mode = $parsed['mode'];
+                            if (composeShortSyntaxIsBind($source, $savedService, $savedService->service->uuid)) {
                                 $type = str('bind');
                                 // By default, we cannot determine if the bind is a directory or not, so we set it to directory
                                 $isDirectory = true;
@@ -3330,7 +3486,11 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         } elseif (is_array($volume)) {
                             $type = data_get_str($volume, 'type');
                             $source = data_get_str($volume, 'source');
+                            if ($source->isNotEmpty()) {
+                                validateComposeBindSource($source->value());
+                            }
                             $target = data_get_str($volume, 'target');
+                            validateShellSafePath($target->value(), 'volume target');
                             $content = data_get($volume, 'content');
                             $isDirectory = (bool) data_get($volume, 'isDirectory', null) || (bool) data_get($volume, 'is_directory', null);
                             validateComposeContentVolumeSource($volume);
@@ -3386,10 +3546,8 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                             $slugWithoutUuid = Str::slug($source, '-');
                             $name = "{$savedService->service->uuid}_{$slugWithoutUuid}";
                             if (is_string($volume)) {
-                                $source = str($volume)->before(':');
-                                $target = str($volume)->after(':')->beforeLast(':');
                                 $source = $name;
-                                $volume = "$source:$target";
+                                $volume = "$source:$target".($mode ? ":$mode" : '');
                             } elseif (is_array($volume)) {
                                 data_set($volume, 'source', $name);
                             }
@@ -3969,10 +4127,17 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         if (is_string($volume)) {
                             $volume = str($volume);
                             if ($volume->contains(':') && ! $volume->startsWith('/')) {
-                                $name = $volume->before(':');
-                                $mount = $volume->after(':');
-                                if ($name->startsWith('.') || $name->startsWith('~')) {
+                                $parsedVolume = parseDockerVolumeString($volume->value());
+                                $name = $parsedVolume['source'];
+                                $mount = $parsedVolume['target'];
+                                if ($parsedVolume['mode']) {
+                                    $mount .= ':'.$parsedVolume['mode'];
+                                }
+                                if ($name->startsWith('.') || $name->startsWith('~') || ($name->startsWith('$') && $name->contains('/'))) {
                                     $dir = base_configuration_dir().'/applications/'.$resource->uuid;
+                                    if ($name->startsWith('$')) {
+                                        $name = replaceLocalSource($name, str($dir));
+                                    }
                                     if ($name->startsWith('.')) {
                                         $name = $name->replaceFirst('.', $dir);
                                     }
@@ -4018,8 +4183,12 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                                 }
                             } else {
                                 if ($volume->startsWith('/')) {
-                                    $name = $volume->before(':');
-                                    $mount = $volume->after(':');
+                                    $parsedVolume = parseDockerVolumeString($volume->value());
+                                    $name = $parsedVolume['source'];
+                                    $mount = $parsedVolume['target'];
+                                    if ($parsedVolume['mode']) {
+                                        $mount .= ':'.$parsedVolume['mode'];
+                                    }
                                     if ($pull_request_id !== 0) {
                                         $name = addPreviewDeploymentSuffix($name, $pull_request_id);
                                     }
@@ -4029,6 +4198,12 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         } elseif (is_array($volume)) {
                             $source = data_get($volume, 'source');
                             $target = data_get($volume, 'target');
+                            if (is_string($source)) {
+                                validateComposeBindSource($source);
+                            }
+                            if (is_string($target)) {
+                                validateShellSafePath($target, 'volume target');
+                            }
                             $read_only = data_get($volume, 'read_only');
                             if ($source && $target) {
                                 if ((str($source)->startsWith('.') || str($source)->startsWith('~'))) {
@@ -4089,10 +4264,17 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         if (is_string($volume)) {
                             $volume = str($volume);
                             if ($volume->contains(':') && ! $volume->startsWith('/')) {
-                                $name = $volume->before(':');
-                                $mount = $volume->after(':');
-                                if ($name->startsWith('.') || $name->startsWith('~')) {
+                                $parsedVolume = parseDockerVolumeString($volume->value());
+                                $name = $parsedVolume['source'];
+                                $mount = $parsedVolume['target'];
+                                if ($parsedVolume['mode']) {
+                                    $mount .= ':'.$parsedVolume['mode'];
+                                }
+                                if ($name->startsWith('.') || $name->startsWith('~') || ($name->startsWith('$') && $name->contains('/'))) {
                                     $dir = base_configuration_dir().'/applications/'.$resource->uuid;
+                                    if ($name->startsWith('$')) {
+                                        $name = replaceLocalSource($name, str($dir));
+                                    }
                                     if ($name->startsWith('.')) {
                                         $name = $name->replaceFirst('.', $dir);
                                     }
@@ -4142,8 +4324,12 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                                 }
                             } else {
                                 if ($volume->startsWith('/')) {
-                                    $name = $volume->before(':');
-                                    $mount = $volume->after(':');
+                                    $parsedVolume = parseDockerVolumeString($volume->value());
+                                    $name = $parsedVolume['source'];
+                                    $mount = $parsedVolume['target'];
+                                    if ($parsedVolume['mode']) {
+                                        $mount .= ':'.$parsedVolume['mode'];
+                                    }
                                     if ($pull_request_id !== 0) {
                                         $name = addPreviewDeploymentSuffix($name, $pull_request_id);
                                     }
@@ -4153,6 +4339,12 @@ function parseDockerComposeFile(Service|Application $resource, bool $isNew = fal
                         } elseif (is_array($volume)) {
                             $source = data_get($volume, 'source');
                             $target = data_get($volume, 'target');
+                            if (is_string($source)) {
+                                validateComposeBindSource($source);
+                            }
+                            if (is_string($target)) {
+                                validateShellSafePath($target, 'volume target');
+                            }
                             $read_only = data_get($volume, 'read_only');
                             if ($source && $target) {
                                 $uuid = $resource->uuid;
@@ -4984,6 +5176,8 @@ function defaultNginxConfiguration(string $type = 'static'): string
     if ($type === 'spa') {
         return <<<'NGINX'
 server {
+    absolute_redirect off;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
@@ -5008,10 +5202,12 @@ NGINX;
     } else {
         return <<<'NGINX'
 server {
+    absolute_redirect off;
+
     location / {
         root /usr/share/nginx/html;
         index index.html index.htm;
-        try_files $uri $uri.html $uri/index.html $uri/index.htm $uri/ =404;
+        try_files $uri $uri.html $uri/ =404;
     }
 
     # Handle 404 errors
@@ -5522,12 +5718,14 @@ function formatContainerStatus(string $status): string
  * Used by modal-confirmation.blade.php to determine if password step should be shown,
  * and by verifyPasswordConfirmation() to enforce the same rule on the server.
  *
+ * @param  bool  $honorTwoStepSetting  False for account security actions (2FA): the instance setting does not
+ *                                     skip their password, as the password.confirm middleware does not
  * @return bool True if password confirmation should be skipped
  */
-function shouldSkipPasswordConfirmation(): bool
+function shouldSkipPasswordConfirmation(bool $honorTwoStepSetting = true): bool
 {
     // Skip if two-step confirmation is globally disabled
-    if (data_get(InstanceSettings::get(), 'disable_two_step_confirmation')) {
+    if ($honorTwoStepSetting && data_get(InstanceSettings::get(), 'disable_two_step_confirmation')) {
         return true;
     }
 
@@ -5557,12 +5755,13 @@ function hasRecentPasswordConfirmation(): bool
  *
  * @param  mixed  $password  The password to verify (may be array if skipped by frontend)
  * @param  Component|null  $component  Optional Livewire component to add errors to
+ * @param  bool  $honorTwoStepSetting  See shouldSkipPasswordConfirmation()
  * @return bool True if verification passed (or skipped), false if password is incorrect
  */
-function verifyPasswordConfirmation(mixed $password, ?Component $component = null): bool
+function verifyPasswordConfirmation(mixed $password, ?Component $component = null, bool $honorTwoStepSetting = true): bool
 {
     // Skip if password confirmation should be skipped
-    if (shouldSkipPasswordConfirmation()) {
+    if (shouldSkipPasswordConfirmation($honorTwoStepSetting)) {
         return true;
     }
 
@@ -5776,6 +5975,9 @@ function dockerComposeBareReferenceDefault(string $dockerCompose, string $key): 
         }
         if (str_contains($split['operator'], '?')) {
             return null;
+        }
+        if (str_contains($split['operator'], '+')) {
+            continue;
         }
         $defaults[$split['default']] = true;
     }
@@ -6066,7 +6268,7 @@ function redactLockedValuesInGeneratedCompose(string|array|Collection|null $comp
 
     $values = EnvironmentVariable::logRedactionSecretsFor($resource, includePreview: true, resolveRemoteSecrets: false)['locked'];
 
-    preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $resource->docker_compose_raw, $matches, PREG_SET_ORDER);
+    preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, (string) EnvironmentVariable::composeReferenceText($resource->docker_compose_raw), $matches, PREG_SET_ORDER);
     $references = collect($matches)->filter(fn (array $match): bool => in_array($match[1], SHARED_VARIABLE_TYPES, true));
     $teamId = $resource->team()?->id;
     if ($references->isNotEmpty() && $teamId !== null) {

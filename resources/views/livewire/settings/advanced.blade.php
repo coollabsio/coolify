@@ -9,7 +9,7 @@
                  listboxes (API, MCP, telemetry, …) update the snapshot on the server
                  immediately; without wire:target they briefly flash this bar. --}}
             <x-unsaved-bar action="submit"
-                targets="custom_dns_servers,allowed_ips,webhook_allowed_internal_hosts,webhook_allow_localhost,domain_connect_private_key,image_cdn_url" />
+                targets="custom_dns_servers,allowed_ips,trusted_proxies,webhook_allowed_internal_hosts,webhook_allow_localhost,domain_connect_private_key,image_cdn_url" />
 
             <x-application.settings-section id="access-section" title="Access and API">
                 <div class="grid gap-4 lg:grid-cols-2">
@@ -63,6 +63,11 @@
                             <x-forms.input id="allowed_ips" label="Allowed IPs"
                                 helper="Applies to the REST API and the MCP endpoint. Comma-separated IPs or CIDR ranges. Empty or 0.0.0.0 allows all sources."
                                 placeholder="192.168.1.100, 10.0.0.0/8" />
+                        </div>
+                        <div class="lg:col-span-2">
+                            <x-forms.input id="trusted_proxies" label="Trusted proxies"
+                                helper="Reverse proxies whose X-Forwarded-For header gives the client IP for Allowed IPs, login rate limits, and audit logs. Comma-separated IPs, CIDR ranges, or container names. Empty trusts every proxy on the Docker networks of Coolify and on this host. Set it to coolify-proxy (and your other proxies) so that other containers cannot set their client IP."
+                                placeholder="coolify-proxy, 172.18.0.1" />
                         </div>
                     </div>
                     @if ($is_api_enabled && (empty($allowed_ips) || in_array('0.0.0.0', array_map('trim', explode(',', $allowed_ips ?? '')))))

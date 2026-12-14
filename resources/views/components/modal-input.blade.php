@@ -19,6 +19,12 @@
     'fixedHeight' => false,
 ])
 
+@php
+    // A name, not aria-labelledby: a random title id changes when Livewire renders the page again, and the
+    // dialog then keeps the old id and loses its name.
+    $dialogName = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) $title), ENT_QUOTES)));
+@endphp
+
 <div x-data="{ modalOpen: @if ($wireOpen) $wire.entangle(@js($wireOpen)) @else false @endif }"
     @if ($closeEvent) x-init="$watch('modalOpen', value => { if (!value) { $wire.dispatch(@js($closeEvent)) } })" @endif
     :class="{ 'z-40': modalOpen }" @keydown.window.escape="modalOpen=false"
@@ -47,8 +53,10 @@
                 x-transition:enter-end="opacity-100" x-transition:leave="transition-opacity ease-in duration-150"
                 x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
                 class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-            <div @if ($closeOutside) @click.self="modalOpen=false" @endif class="relative flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4">
+            {{-- Close only when the press also started on the backdrop: a text selection that ends outside the dialog fires its click here. --}}
+            <div @if ($closeOutside) x-data="{ backdropPressed: false }" @mousedown="backdropPressed = $event.target === $el" @click.self="if (backdropPressed) modalOpen = false" @endif class="relative flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4">
                 <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    role="dialog" aria-modal="true" aria-label="{{ $dialogName }}"
                     x-transition:enter="transition ease-out duration-200"
                     x-transition:enter-start="opacity-0 scale-95"
                     x-transition:enter-end="opacity-100 scale-100"
@@ -74,7 +82,7 @@
                                 {{ $headerActions }}
                             </div>
                         @endisset
-                        <button type="button" @click="modalOpen=false"
+                        <button type="button" @click="modalOpen=false" aria-label="Close"
                             class="order-2 sm:order-none flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
                             <x-reicon name="x" class="size-4" />
                         </button>

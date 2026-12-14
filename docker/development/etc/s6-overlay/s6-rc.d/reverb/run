@@ -19,4 +19,6 @@ if php -r 'exit(function_exists("uv_loop_new") || class_exists("EvLoop", false) 
 fi
 
 echo "   INFO  Reverb is starting..."
-exec php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}
+# Run as www-data like production. A root process creates root-owned files (daily logs, SSH keys) that PHP-FPM cannot write.
+export HOME=/home/www-data
+exec s6-setuidgid www-data php artisan reverb:start --host=0.0.0.0 --port=${PUSHER_BACKEND_PORT:-6001}

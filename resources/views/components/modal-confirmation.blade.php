@@ -19,6 +19,8 @@
     'confirmationLabel' => 'Please confirm the execution of the actions by entering the Name below',
     'shortConfirmationLabel' => 'Name',
     'confirmWithPassword' => true,
+    // Ask for the password also when the instance turns off two-step confirmation (account security actions).
+    'alwaysConfirmPassword' => false,
     'step1ButtonText' => 'Continue',
     'step2ButtonText' => 'Continue',
     'step3ButtonText' => 'Confirm',
@@ -37,8 +39,12 @@
     use Illuminate\View\ComponentSlot;
     // Global setting to disable ALL two-step confirmation (text + password)
     $disableTwoStepConfirmation = data_get(InstanceSettings::get(), 'disable_two_step_confirmation');
+    // A name, not aria-labelledby: a random title id changes when Livewire renders the page again, and the
+    // dialog then keeps the old id and loses its name.
+    $dialogName = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) $title), ENT_QUOTES)));
+    $confirmationTextId = 'confirmation-text-'.new_public_id();
     // Skip ONLY the password step (disabled globally, OAuth users, users without a password, or recently confirmed)
-    $skipPasswordConfirmation = shouldSkipPasswordConfirmation();
+    $skipPasswordConfirmation = shouldSkipPasswordConfirmation(! $alwaysConfirmPassword);
     if ($temporaryDisableTwoStepConfirmation) {
         $disableTwoStepConfirmation = false;
         // Password confirmation requirement is not affected by temporary two-step disable
@@ -227,6 +233,7 @@
                 x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0">
             </div>
             <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                role="dialog" aria-modal="true" aria-label="{{ $dialogName }}"
                 x-transition:enter="transition ease-out duration-200"
                 x-transition:enter-start="opacity-0 scale-95"
                 x-transition:enter-end="opacity-100 scale-100"
@@ -237,7 +244,7 @@
                 style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                 <header class="flex-nowrap!">
                     <h3 class="min-w-0 flex-1 truncate">{{ $title }}</h3>
-                    <button type="button" @click="modalOpen = false; resetModal()"
+                    <button type="button" @click="modalOpen = false; resetModal()" aria-label="Close"
                         class="flex size-7 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
                         <x-reicon name="x" class="size-4" />
                     </button>
@@ -303,17 +310,17 @@
                                     <p class="mb-2 text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">{{ $confirmationLabel }}</p>
                                     <div class="relative mb-2" x-data="{ decodedText: confirmationText }">
                                         <div class="relative">
-                                            <input type="text" x-model="decodedText" readonly class="input">
+                                            <input type="text" x-model="decodedText" readonly class="input" aria-label="Text to type">
                                             <x-copy-button resolve="decodedText"
                                                 class="absolute top-1/2 right-2 -translate-y-1/2" />
                                         </div>
                                     </div>
 
-                                    <label for="userConfirmationText"
+                                    <label for="{{ $confirmationTextId }}"
                                         class="mt-4 mb-1.5 block text-[12px] font-medium text-neutral-700 dark:text-fg-dim">
                                         {{ $shortConfirmationLabel }}
                                     </label>
-                                    <input type="text" x-model="userConfirmationText" class="input w-full">
+                                    <input type="text" id="{{ $confirmationTextId }}" x-model="userConfirmationText" class="input w-full">
                                 </div>
                             @endif
                         @endif

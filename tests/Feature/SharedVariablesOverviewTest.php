@@ -48,8 +48,9 @@ function overviewEnv(Application $application, string $key, string $value): void
 }
 
 test('the overview counts variables per scope and the resources that use each one', function () {
-    overviewShared(['key' => 'API_TOKEN', 'type' => 'team', 'team_id' => $this->team->id]);
+    // Created against the key order: variables with the same number of resources are listed by key, not by row order.
     overviewShared(['key' => 'DB_URL', 'type' => 'project', 'team_id' => $this->team->id, 'project_id' => $this->project->id]);
+    overviewShared(['key' => 'API_TOKEN', 'type' => 'team', 'team_id' => $this->team->id]);
     overviewShared(['key' => 'REGION', 'type' => 'server', 'team_id' => $this->team->id, 'server_id' => $this->server->id]);
     overviewEnv($this->application, 'TOKEN', '{{team.API_TOKEN}}');
     overviewEnv($this->application, 'DATABASE', 'postgres://{{ project.DB_URL }}');

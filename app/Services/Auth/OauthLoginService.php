@@ -132,14 +132,16 @@ class OauthLoginService
 
                 $user = User::whereEmail($email)->first();
 
-                // Linking to an existing account needs a verified email. A new account
-                // follows the registration settings, like password registration, which
-                // does not verify the email either. Password-less users from before OAuth
-                // identities existed (OAuth matched by email only) link their first
-                // identity without a verification claim. This check runs before the
-                // linked-account check, so an unverified email cannot reveal one.
+                // Linking to an existing account always needs a verified email.
+                // Password-less users from before OAuth identities existed (OAuth
+                // matched by email only) link their first identity without a
+                // verification claim. A new account needs a verified email unless
+                // the provider setting allows unverified emails. This check runs
+                // before the linked-account check, so an unverified email cannot
+                // reveal one.
                 $isPreUpgradeOauthUser = $user?->created_before_oauth_identities === true && ! $user->hasPassword();
-                if ($user && ! $isPreUpgradeOauthUser && ! $this->hasVerifiedEmail($provider, $rawClaims, $email)) {
+                $needsVerifiedEmail = $user ? ! $isPreUpgradeOauthUser : $oauthSetting->require_email_verified !== false;
+                if ($needsVerifiedEmail && ! $this->hasVerifiedEmail($provider, $rawClaims, $email)) {
                     throw new OauthLoginException('OAuth provider did not verify the email address', 'auth.failed.oauth_email_unverified');
                 }
 

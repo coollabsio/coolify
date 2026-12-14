@@ -5,6 +5,7 @@ namespace App\Services\ProjectConfig\Adapters;
 use App\Actions\Application\LookupGitAppRepository;
 use App\Jobs\DeleteResourceJob;
 use App\Models\Application;
+use App\Models\ApplicationSetting;
 use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -155,6 +156,11 @@ class ApplicationAdapter implements ResourceAdapter
             Field::managed('post_deployment_command_container', 'deployment.post_command_container'),
             Field::managed('preview_url_template', 'preview.url_template', '{{pr_id}}.{{domain}}'),
             Field::managed('swarm_replicas', 'swarm.replicas', 1, 'integer'),
+            Field::managed('replicas', 'scaling.replicas', 1, 'integer'),
+            Field::managed('load_balancer_strategy', 'scaling.load_balancer.strategy', 'round_robin'),
+            Field::managed('is_sticky_session_enabled', 'scaling.load_balancer.sticky_session.enabled', false, 'boolean'),
+            Field::managed('sticky_session_cookie_name', 'scaling.load_balancer.sticky_session.cookie_name', 'lb'),
+            Field::managed('sticky_session_max_age', 'scaling.load_balancer.sticky_session.max_age', null, 'integer'),
             Field::managed('swarm_placement_constraints', 'swarm.placement_constraints', format: FieldValues::BASE64),
             Field::managed('is_http_basic_auth_enabled', 'basic_auth.enabled', false, 'boolean'),
             Field::managed('http_basic_auth_username', 'basic_auth.username'),
@@ -247,6 +253,20 @@ class ApplicationAdapter implements ResourceAdapter
         ];
     }
 
+    /**
+     * The Compose file owns the volumes and file mounts of a Docker Compose application, like for a service.
+     *
+     * @return list<ChildRecords>
+     */
+    private function childrenFor(?string $buildPack): array
+    {
+        if ($buildPack !== 'dockercompose') {
+            return $this->children();
+        }
+
+        return array_values(array_filter($this->children(), fn (ChildRecords $child) => ! $child instanceof PersistentStorages && ! $child instanceof FileStorages));
+    }
+
     public function childTables(): array
     {
         $maps = [];
@@ -305,7 +325,7 @@ class ApplicationAdapter implements ResourceAdapter
         return (bool) $application->custom_healthcheck_found && ! ($entry['health_check']['enabled'] ?? false);
     }
 
-    public function canonical(string $key, array $desired): array
+    public function canonical(string $key, array $desired, ?Model $current = null): array
     {
         $desired['name'] ??= $key;
         if (isset($desired['domains'])) {
@@ -363,7 +383,7 @@ class ApplicationAdapter implements ResourceAdapter
             $result['domains'] = $domains;
         }
 
-        foreach ($this->children() as $child) {
+        foreach ($this->childrenFor($resource->build_pack) as $child) {
             $value = $child->read($resource);
             if ($value !== null) {
                 $result[$child->key()] = $value;
@@ -454,6 +474,10 @@ class ApplicationAdapter implements ResourceAdapter
             $errors[] = new ConfigError("{$base}.{$path}", $messages[0]);
         }
 
+        if ($validator->errors()->isEmpty()) {
+            $errors = [...$errors, ...$this->scalingErrors($base, $desired, $columns, $server, $current)];
+        }
+
         if ($domains !== []) {
             $existing = $current ?? $this->find($ctx->environment, $key);
             $conflicts = checkIfDomainIsAlreadyUsedViaAPI(array_map(FieldValues::normalizeDomain(...), $domains), (string) $ctx->teamId, $existing?->uuid);
@@ -466,12 +490,52 @@ class ApplicationAdapter implements ResourceAdapter
     }
 
     /**
+     * The checks of the Scaling page: replicas need one server without host ports, and a new load balancer
+     * strategy needs a proxy that supports it.
+     *
+     * @param  array{applications: array<string, mixed>, application_settings: array<string, mixed>}  $columns
+     * @return list<ConfigError>
+     */
+    private function scalingErrors(string $base, array $desired, array $columns, ?Server $server, ?Model $current): array
+    {
+        // Raw attributes: the setters of these models save related records.
+        $candidate = (new Application)->setRawAttributes($columns['applications']);
+        $candidate->setRelation('settings', (new ApplicationSetting)->setRawAttributes($columns[self::SETTINGS]));
+        $candidate->setRelation('destination', $server ? $this->destination($server, $desired['destination'] ?? null) : null);
+
+        $errors = [];
+        if ($candidate->replicas > 1) {
+            $reason = filled($desired['additional_servers'] ?? null)
+                ? 'Replicas run on one server. Remove the additional servers to use replicas.'
+                : $candidate->replicasUnavailableReason();
+            if ($reason !== null) {
+                $errors[] = new ConfigError("{$base}.scaling.replicas", $reason);
+            }
+        }
+        $strategy = $candidate->load_balancer_strategy;
+        if ($strategy !== null && $strategy !== $current?->load_balancer_strategy && ($reason = $candidate->loadBalancer()->strategyUnavailableReason($strategy))) {
+            $errors[] = new ConfigError("{$base}.scaling.load_balancer.strategy", $reason);
+        }
+
+        return $errors;
+    }
+
+    /**
      * @return list<ConfigError>
      */
     private function validateChildren(string $base, array $desired, ApplyContext $ctx): array
     {
         $errors = SecretManager::errors($base, $desired['secret_manager'] ?? null, $ctx->teamId);
         $errors = [...$errors, ...SecretManager::referenceErrors($base, $desired['secret_manager'] ?? null, $desired['env'] ?? null)];
+        if (($desired['build']['pack'] ?? null) !== 'dockercompose') {
+            $errors = [...$errors, ...EnvironmentVariables::containerErrors($base, $desired['env'] ?? null, null)];
+        } else {
+            foreach (['storages', 'files'] as $key) {
+                if (filled($desired[$key] ?? null)) {
+                    $errors[] = new ConfigError("{$base}.{$key}", 'Declare the volumes and file mounts of a Docker Compose application in its Compose file.');
+                }
+            }
+        }
         $volumes = ($desired['build']['pack'] ?? null) === 'dockercompose' ? null : array_map('strval', array_keys((array) ($desired['storages'] ?? [])));
         $errors = [...$errors, ...StorageBackups::errors($base, $desired['storage_backups'] ?? null, $ctx->teamId, $volumes)];
         foreach (array_values((array) ($desired['additional_servers'] ?? [])) as $index => $entry) {
@@ -546,7 +610,7 @@ class ApplicationAdapter implements ResourceAdapter
         if ($managesBackups) {
             (new StorageBackups)->prune($application, $desired['storage_backups']);
         }
-        foreach ($this->children() as $child) {
+        foreach ($this->childrenFor($desired['build']['pack'] ?? null) as $child) {
             if ($child instanceof StorageBackups && ! $managesBackups) {
                 continue;
             }

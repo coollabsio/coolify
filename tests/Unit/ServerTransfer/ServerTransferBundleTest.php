@@ -150,3 +150,61 @@ test('validate accepts valid compose domains', function () {
 
     expect(ServerTransferBundle::validate($bundle)['errors'])->toBe([]);
 });
+
+test('validate rejects certificate names that are not host names', function () {
+    $bundle = bundleTestMinimalBundle();
+    $bundle['ssl_certificates'] = [
+        ['common_name' => 'a$b', 'subject_alternative_names' => ['DNS:control-name']],
+        ['common_name' => 'database', 'subject_alternative_names' => ["DNS:abc\ndef"]],
+        ['common_name' => 'database', 'subject_alternative_names' => 'DNS:abc'],
+        ['common_name' => 'db production', 'is_ca_certificate' => false, 'subject_alternative_names' => []],
+    ];
+
+    $errors = ServerTransferBundle::validate($bundle)['errors'];
+
+    expect($errors)->toHaveCount(4)
+        ->and($errors[0])->toContain('ssl_certificates.0.common_name')
+        ->and($errors[1])->toContain('ssl_certificates.1.subject_alternative_names.0')
+        ->and($errors[2])->toContain('ssl_certificates.2.subject_alternative_names')
+        ->and($errors[3])->toContain('ssl_certificates.3.common_name');
+});
+
+test('validate accepts the certificate names that Coolify exports', function () {
+    $bundle = bundleTestMinimalBundle();
+    $bundle['ssl_certificates'] = [
+        ['common_name' => 'Coolify CA Certificate', 'is_ca_certificate' => true, 'subject_alternative_names' => null],
+        ['common_name' => 'k8s0wsc8kg4w8ckks4ss0wcc', 'subject_alternative_names' => ['DNS:k8s0wsc8kg4w8ckks4ss0wcc', 'IP:10.0.0.5']],
+        ['common_name' => null],
+    ];
+
+    expect(ServerTransferBundle::validate($bundle)['errors'])->toBe([]);
+});
+
+test('validate rejects backup storages with a local or private endpoint or an invalid bucket', function (array $storage, string $field) {
+    $bundle = bundleTestMinimalBundle();
+    $bundle['s3_storages'] = [$storage];
+
+    $result = ServerTransferBundle::validate($bundle);
+
+    expect($result['valid'])->toBeFalse()
+        ->and(implode(' ', $result['errors']))->toContain('s3_storages.0: ')
+        ->and(implode(' ', $result['errors']))->toContain($field);
+})->with([
+    'loopback S3' => [['endpoint' => 'http://127.0.0.1:9000', 'bucket' => 'backups'], 'endpoint'],
+    'private S3' => [['endpoint' => 'http://10.0.0.5:9000', 'bucket' => 'backups'], 'endpoint'],
+    'localhost name' => [['endpoint' => 'http://localhost:9000', 'bucket' => 'backups'], 'endpoint'],
+    'missing endpoint' => [['bucket' => 'backups'], 'endpoint'],
+    'invalid bucket' => [['endpoint' => 'https://93.184.216.34', 'bucket' => '../backups'], 'bucket'],
+    'loopback SFTP' => [['type' => 'sftp', 'endpoint' => 'sftp://127.0.0.1:22/backups'], 'endpoint'],
+    'wrong scheme' => [['type' => 'sftp', 'endpoint' => 'http://93.184.216.34/backups'], 'endpoint'],
+]);
+
+test('validate accepts backup storages with a public endpoint', function () {
+    $bundle = bundleTestMinimalBundle();
+    $bundle['s3_storages'] = [
+        ['endpoint' => 'https://93.184.216.34', 'bucket' => 'backups'],
+        ['type' => 'sftp', 'endpoint' => 'sftp://93.184.216.34:2222/backups', 'bucket' => '/backups'],
+    ];
+
+    expect(ServerTransferBundle::validate($bundle)['errors'])->toBe([]);
+});

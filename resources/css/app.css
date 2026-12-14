@@ -3676,6 +3676,15 @@ input[type="search"]::-webkit-search-results-decoration {
     display: none;
 }
 
+/* Persistent storage file and directory mounts: Source | Destination | Status | Actions */
+.file-mounts-table-grid {
+    grid-template-columns: minmax(10rem, 1.4fr) minmax(8rem, 1fr) minmax(7rem, 0.8fr) 4.5rem;
+}
+
+.file-mounts-table-grid-with-pr {
+    grid-template-columns: minmax(9rem, 1.3fr) minmax(8rem, 1fr) 8.5rem minmax(7rem, 0.8fr) 4.5rem;
+}
+
 /* External Compose volumes (read-only): Volume | Docker volume | Mount path | Service */
 .external-volumes-table-grid {
     grid-template-columns: minmax(8rem, 1fr) minmax(9rem, 1.2fr) minmax(8rem, 1fr) minmax(6rem, 0.8fr);
@@ -3697,14 +3706,16 @@ input[type="search"]::-webkit-search-results-decoration {
 .data-table-row.volumes-table-grid .input,
 .data-table-row.volumes-table-grid-with-pr .input,
 .data-table-row.volumes-table-grid .listbox-trigger,
-.data-table-row.volumes-table-grid-with-pr .listbox-trigger {
+.data-table-row.volumes-table-grid-with-pr .listbox-trigger,
+.data-table-row.file-mounts-table-grid-with-pr .listbox-trigger {
     min-height: 2rem;
     height: 2rem;
     font-size: 12px;
 }
 
 .data-table-row.volumes-table-grid .listbox-trigger,
-.data-table-row.volumes-table-grid-with-pr .listbox-trigger {
+.data-table-row.volumes-table-grid-with-pr .listbox-trigger,
+.data-table-row.file-mounts-table-grid-with-pr .listbox-trigger {
     padding-inline: 0.5rem;
 }
 
@@ -3713,14 +3724,18 @@ input[type="search"]::-webkit-search-results-decoration {
     .data-table-header.volumes-table-grid,
     .data-table-header.volumes-table-grid-with-pr,
     .data-table-header.volumes-table-grid-readonly,
-    .data-table-header.external-volumes-table-grid {
+    .data-table-header.external-volumes-table-grid,
+    .data-table-header.file-mounts-table-grid,
+    .data-table-header.file-mounts-table-grid-with-pr {
         display: none;
     }
 
     .data-table-row.volumes-table-grid,
     .data-table-row.volumes-table-grid-with-pr,
     .data-table-row.volumes-table-grid-readonly,
-    .data-table-row.external-volumes-table-grid {
+    .data-table-row.external-volumes-table-grid,
+    .data-table-row.file-mounts-table-grid,
+    .data-table-row.file-mounts-table-grid-with-pr {
         display: flex;
         flex-direction: column;
         align-items: stretch;
@@ -3729,7 +3744,8 @@ input[type="search"]::-webkit-search-results-decoration {
         min-height: 0;
     }
 
-    .data-table-row.volumes-table-grid-with-pr > .volumes-col-pr {
+    .data-table-row.volumes-table-grid-with-pr > .volumes-col-pr,
+    .data-table-row.file-mounts-table-grid-with-pr > .volumes-col-pr {
         display: flex;
         flex-direction: column;
         gap: 0.25rem;
@@ -3785,7 +3801,8 @@ input[type="search"]::-webkit-search-results-decoration {
     .data-table-row.volumes-table-grid .input,
     .data-table-row.volumes-table-grid-with-pr .input,
     .data-table-row.volumes-table-grid .listbox-trigger,
-    .data-table-row.volumes-table-grid-with-pr .listbox-trigger {
+    .data-table-row.volumes-table-grid-with-pr .listbox-trigger,
+    .data-table-row.file-mounts-table-grid-with-pr .listbox-trigger {
         min-height: 2.25rem;
         height: 2.25rem;
         font-size: 13px;
@@ -3983,6 +4000,81 @@ input[type="search"]::-webkit-search-results-decoration {
     }
 
     .image-scan-secondary {
+        display: none;
+    }
+}
+
+.backups-fleet-grid {
+    grid-template-columns: minmax(12rem, 1.6fr) minmax(7rem, 0.9fr) 8rem 7.5rem 5.5rem 5.5rem 7rem;
+}
+
+@media (max-width: 1023px) {
+    .backups-fleet-grid {
+        grid-template-columns: minmax(10rem, 1.5fr) 8rem 7.5rem 7rem;
+    }
+
+    .backups-fleet-grid > .backups-fleet-secondary {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .backups-fleet-grid {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 0.375rem;
+    }
+
+    .backups-fleet-grid > .backups-fleet-tertiary {
+        display: none;
+    }
+}
+
+.usage-fleet-grid {
+    grid-template-columns: minmax(12rem, 1.6fr) repeat(3, minmax(8rem, 1fr)) 7rem 7.5rem;
+}
+
+@media (max-width: 1023px) {
+    .usage-fleet-grid {
+        grid-template-columns: minmax(10rem, 1.4fr) repeat(3, minmax(6.5rem, 1fr)) 6rem;
+    }
+
+    .usage-fleet-grid > .usage-fleet-secondary {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .usage-fleet-grid {
+        grid-template-columns: minmax(0, 1fr) repeat(3, minmax(4.5rem, auto));
+        row-gap: 0.375rem;
+    }
+
+    .usage-fleet-grid > .usage-fleet-tertiary {
+        display: none;
+    }
+}
+
+.security-fleet-grid {
+    grid-template-columns: 6.5rem minmax(14rem, 2fr) minmax(8rem, 1fr) 6rem 7.5rem;
+}
+
+@media (max-width: 1023px) {
+    .security-fleet-grid {
+        grid-template-columns: 6.5rem minmax(10rem, 1.6fr) minmax(7rem, 1fr) 7rem;
+    }
+
+    .security-fleet-grid > .security-fleet-secondary {
+        display: none;
+    }
+}
+
+@media (max-width: 600px) {
+    .security-fleet-grid {
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 0.375rem;
+    }
+
+    .security-fleet-grid > .security-fleet-tertiary {
         display: none;
     }
 }
@@ -6995,6 +7087,20 @@ html.dark.is-scrolled:not([data-nav-style="floating"]) .app-topbar > div:not(.ap
 @media (min-width: 1024px) {
     html:not([data-nav-style="floating"]) .app-main.app-main-full:has(:is([data-ec-root], .cv-root)) {
         padding-top: 0;
+    }
+
+    /* The dashboard canvas is the only canvas page with an in-flow element
+       (its tab strip) above the canvas. Main has no top padding here, so
+       move the strip below the fixed top bar (3rem) to keep it clickable. */
+    html:not([data-nav-style="floating"]) .app-main-full .dashboard-canvas-tabs {
+        margin-top: 3rem;
+    }
+
+    /* Floating navigation: main also drops its left margin for the canvas,
+       so keep the strip below the top bar and beside the floating sidebar. */
+    html[data-nav-style="floating"] .app-main-full .dashboard-canvas-tabs {
+        margin-top: var(--floating-top);
+        margin-left: calc(var(--sidebar-w, 14rem) + var(--floating-gap) * 2);
     }
 
     /* The deploy canvas Steps panel starts below the top bar, and its canvas

@@ -2,6 +2,7 @@
 
 use App\Jobs\DatabaseBackupJob;
 use App\Livewire\Project\Database\BackupEdit;
+use App\Livewire\Project\Database\BackupNowButton;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -183,10 +184,7 @@ it('stays on the backups page after queuing a database backup with unusable S3 s
     ]);
     $backup->database->update(['status' => 'running:healthy']);
 
-    Livewire::test(BackupEdit::class, [
-        'backup' => $backup->fresh(),
-        'availableS3Storages' => $this->team->s3s,
-    ])
+    Livewire::test(BackupNowButton::class, ['backup' => $backup->fresh()])
         ->call('backupNow')
         ->assertNoRedirect();
 
@@ -243,10 +241,7 @@ it('queues instance database backup without redirecting when project context is 
         'timeout' => 3600,
     ]);
 
-    Livewire::test(BackupEdit::class, [
-        'backup' => $backup->fresh(),
-        'availableS3Storages' => collect(),
-    ])
+    Livewire::test(BackupNowButton::class, ['backup' => $backup->fresh()])
         ->call('backupNow')
         ->assertDispatched('success', 'Backup queued. It will be available in a few minutes.')
         ->assertNoRedirect()
@@ -464,7 +459,7 @@ it('saves selected S3 storage immediately when it changes', function () {
 });
 
 it('subscribes to database status broadcasts so Backup Now can refresh without a full page reload', function () {
-    $component = app(BackupEdit::class);
+    $component = app(BackupNowButton::class);
     $method = new ReflectionMethod($component, 'getListeners');
     $method->setAccessible(true);
     $listeners = (array) $method->invoke($component);
@@ -482,11 +477,7 @@ it('enables Back up now after refresh when the database becomes running', functi
     $database = $backup->database;
     $database->update(['status' => 'exited:unhealthy']);
 
-    $component = Livewire::test(BackupEdit::class, [
-        'backup' => $backup->fresh(),
-        'availableS3Storages' => $this->team->s3s,
-        'status' => 'exited:unhealthy',
-    ])
+    $component = Livewire::test(BackupNowButton::class, ['backup' => $backup->fresh()])
         ->assertSee('Back up now')
         ->assertSet('status', 'exited:unhealthy');
 
@@ -508,11 +499,7 @@ it('disables Back up now after refresh when the database stops', function () {
     $database = $backup->database;
     $database->update(['status' => 'running:healthy']);
 
-    $component = Livewire::test(BackupEdit::class, [
-        'backup' => $backup->fresh(),
-        'availableS3Storages' => $this->team->s3s,
-        'status' => 'running:healthy',
-    ])
+    $component = Livewire::test(BackupNowButton::class, ['backup' => $backup->fresh()])
         ->assertSee('Back up now')
         ->assertSet('status', 'running:healthy');
 
@@ -547,10 +534,7 @@ it('denies Back up now for team members', function () {
     $backup->database->update(['status' => 'running:healthy']);
     $this->user->teams()->updateExistingPivot($this->team->id, ['role' => 'member']);
 
-    Livewire::test(BackupEdit::class, [
-        'backup' => $backup->fresh(),
-        'availableS3Storages' => $this->team->s3s,
-    ])
+    Livewire::test(BackupNowButton::class, ['backup' => $backup->fresh()])
         ->call('backupNow')
         ->assertNoRedirect();
 

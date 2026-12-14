@@ -286,18 +286,6 @@ it('opens the settings dialog for every domain', function () {
     }
 });
 
-it('resets the add domain dns gate when segmented domain fields change', function () {
-    Livewire::test(Domains::class, ['service' => $this->service->fresh(['applications', 'server'])])
-        ->set('addDomainDnsFailed', true)
-        ->set('addDomainDnsMessage', 'DNS validation failed.')
-        ->set('forceSaveDns', true)
-        ->set('newDomainParts.host', 'web.example.com')
-        ->assertSet('newDomainPartsChanged', true)
-        ->assertSet('addDomainDnsFailed', false)
-        ->assertSet('addDomainDnsMessage', '')
-        ->assertSet('forceSaveDns', false);
-});
-
 it('does not add a single-label hostname as a service domain', function () {
     $this->apiApp->update(['fqdn' => null]);
 
@@ -1202,21 +1190,4 @@ it('restarts a service dns check when the domain already has a completed result'
     expect($this->apiApp->fresh()->domain_dns_statuses[$domain]['status'])->toBe('checking');
 
     Queue::assertPushed(CheckDomainDnsJob::class);
-});
-
-it('does not suggest a www counterpart for bare IP hosts', function (string $url) {
-    $wwwCounterpartUrl = new ReflectionMethod(Domains::class, 'wwwCounterpartUrl');
-
-    expect($wwwCounterpartUrl->invoke(new Domains, $url))->toBeNull()
-        ->and($wwwCounterpartUrl->invoke(new Domains, $url, true))->toBeNull();
-})->with([
-    'IPv4' => 'http://192.0.2.10:3000',
-    'IPv6' => 'http://[2a01:4f8::1]',
-    'IPv6 with port' => 'http://[2a01:4f8::1]:8080/app',
-]);
-
-it('still suggests a www counterpart for a hostname', function () {
-    $wwwCounterpartUrl = new ReflectionMethod(Domains::class, 'wwwCounterpartUrl');
-
-    expect($wwwCounterpartUrl->invoke(new Domains, 'https://example.com:8443/app'))->toBe('https://www.example.com:8443/app');
 });

@@ -28,11 +28,10 @@ class EnsurePullRequestPreview
                 'pull_request_id' => $pullRequest->number,
                 'pull_request_html_url' => $pullRequest->htmlUrl ?? '',
             ];
+            $preview = ApplicationPreview::create($attributes);
             if ($application->build_pack === 'dockercompose') {
-                $preview = ApplicationPreview::create($attributes + ['docker_compose_domains' => $application->docker_compose_domains]);
                 $preview->generate_preview_fqdn_compose();
             } else {
-                $preview = ApplicationPreview::create($attributes);
                 $preview->generate_preview_fqdn();
             }
         }

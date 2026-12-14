@@ -89,7 +89,7 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
 
             $orphanedCount = 0;
             foreach ($prContainers as $container) {
-                if ($this->isOrphanedContainer($container)) {
+                if ($this->isOrphanedContainer($container, $server)) {
                     $this->removeContainer($container, $server);
                     $orphanedCount++;
                 }
@@ -149,17 +149,17 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
     /**
      * Id of the application that owns the container (see resolveContainerApplicationId()).
      */
-    private function extractApplicationId($container): ?int
+    private function extractApplicationId($container, Server $server): ?int
     {
-        return resolveContainerApplicationId(collect(), (string) data_get($container, 'Labels', ''));
+        return resolveContainerApplicationId($server, collect(), (string) data_get($container, 'Labels', ''));
     }
 
     /**
      * Check if a container is orphaned (no corresponding ApplicationPreview record).
      */
-    private function isOrphanedContainer($container): bool
+    private function isOrphanedContainer($container, Server $server): bool
     {
-        $applicationId = $this->extractApplicationId($container);
+        $applicationId = $this->extractApplicationId($container, $server);
         $pullRequestId = $this->extractPullRequestId($container);
 
         if ($applicationId === null || $pullRequestId === null) {
@@ -193,7 +193,7 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
             return;
         }
 
-        $applicationId = $this->extractApplicationId($container);
+        $applicationId = $this->extractApplicationId($container, $server);
         $pullRequestId = $this->extractPullRequestId($container);
 
         Log::info('CleanupOrphanedPreviewContainersJob - Removing orphaned container', [

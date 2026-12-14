@@ -60,8 +60,8 @@
     @can('update', $private_key)
         <div x-cloak x-show="askPassword && !revealed" class="flex items-end gap-2">
             <div class="flex-1">
-                <label class="text-[13px] font-medium">Enter your password to reveal the private key</label>
-                <input type="password" class="w-full input" x-model="password" autocomplete="current-password"
+                <label for="{{ $this->getId() }}-reveal-password" class="text-[13px] font-medium">Enter your password to reveal the private key</label>
+                <input id="{{ $this->getId() }}-reveal-password" type="password" class="w-full input" x-model="password" autocomplete="current-password"
                     x-on:keydown.enter.prevent="reveal()" placeholder="Enter your password">
             </div>
             <x-forms.button type="button" x-on:click="reveal()" x-bind:disabled="!password || revealing">

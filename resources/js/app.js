@@ -1,3 +1,4 @@
+import { uploadInChunks } from './chunked-upload.js';
 import { copyTextToClipboard } from './clipboard.js';
 import { initializeCopyButtonComponent } from './copy-button.js';
 import { initializeNumberStepperComponent } from './number-stepper.js';
@@ -9,7 +10,6 @@ import './traffic-table.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
-import { dismissSecurityCallout, securityCallout } from './security-callout.js';
 import { initializeStarredMenu, starredMenuCommands } from './starred-menu.js';
 import { vulnerabilitySearchItem } from './vulnerability-search.js';
 
@@ -33,6 +33,9 @@ if (document.readyState === 'loading') {
 }
 document.addEventListener('livewire:navigated', loadCanvases);
 
+// Used by the upload drop zones (database import, static archive) for chunked uploads to Coolify.
+window.uploadInChunks = uploadInChunks;
+
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;
 
@@ -40,8 +43,6 @@ window.parseModalSubmitAction = parseSubmitAction;
 window.vulnerabilitySearchItem = vulnerabilitySearchItem;
 
 // Used by the dashboard security callout (dashboard.blade.php).
-window.securityCallout = securityCallout;
-window.dismissSecurityCallout = dismissSecurityCallout;
 
 // Used by the log viewers to copy logs that a Livewire call still loads.
 window.copyTextToClipboard = copyTextToClipboard;

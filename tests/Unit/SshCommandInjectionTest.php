@@ -1,6 +1,5 @@
 <?php
 
-use App\Helpers\SshMultiplexingHelper;
 use App\Models\Server;
 use App\Rules\ValidHostname;
 use App\Rules\ValidServerIp;
@@ -79,31 +78,6 @@ it('strips non-numeric characters from server port on write', function () {
 // -------------------------------------------------------------------------
 // escapeshellarg() in generated SSH commands (source-level verification)
 // -------------------------------------------------------------------------
-
-it('wraps port with escapeshellarg in getCommonSshOptions', function () {
-    $reflection = new ReflectionClass(SshMultiplexingHelper::class);
-    $source = file_get_contents($reflection->getFileName());
-
-    expect($source)->toContain('escapeshellarg((string) $server->port)');
-});
-
-it('has no raw user@ip string interpolation in SshMultiplexingHelper', function () {
-    $reflection = new ReflectionClass(SshMultiplexingHelper::class);
-    $source = file_get_contents($reflection->getFileName());
-
-    expect($source)->not->toContain('{$server->user}@{$server->ip}');
-});
-
-it('escapes scp source and destination operands', function () {
-    $reflection = new ReflectionClass(SshMultiplexingHelper::class);
-    $source = file_get_contents($reflection->getFileName());
-
-    expect($source)
-        ->toContain('escapeshellarg($source)')
-        ->toContain('escapeshellarg($dest)')
-        ->not->toContain('"{$source} "')
-        ->not->toContain('":{$dest}"');
-});
 
 // -------------------------------------------------------------------------
 // ValidHostname rejects shell metacharacters

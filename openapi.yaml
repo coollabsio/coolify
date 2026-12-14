@@ -570,6 +570,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -1032,6 +1053,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -1496,6 +1538,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -1955,6 +2018,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -2374,6 +2458,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -2759,6 +2864,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -3357,6 +3483,27 @@ paths:
                 custom_labels:
                   type: string
                   description: 'Custom labels.'
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 20
+                  description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+                load_balancer_strategy:
+                  type: string
+                  enum: [round_robin, least_connections, least_time, client_ip]
+                  description: 'How the proxy picks a replica for a request. Not used by the dockercompose build pack.'
+                is_sticky_session_enabled:
+                  type: boolean
+                  description: 'Keep a visitor on one replica with a cookie.'
+                sticky_session_cookie_name:
+                  type: string
+                  description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+                sticky_session_max_age:
+                  type: integer
+                  nullable: true
+                  minimum: 60
+                  maximum: 31536000
+                  description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
                 custom_docker_run_options:
                   type: string
                   description: 'Custom docker run options.'
@@ -4054,6 +4201,8 @@ paths:
           $ref: '#/components/responses/400'
         '404':
           $ref: '#/components/responses/404'
+        '429':
+          description: 'Deployment queue is full.'
       security:
         -
           bearerAuth: []
@@ -4128,6 +4277,8 @@ paths:
           $ref: '#/components/responses/400'
         '404':
           $ref: '#/components/responses/404'
+        '429':
+          description: 'Deployment queue is full.'
       security:
         -
           bearerAuth: []
@@ -8113,12 +8264,12 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: "User doesn't have permission to cancel this deployment."
+          description: 'The token has no deploy permission, or the user has no access to the application. A deployment of another team returns 404.'
           content:
             application/json:
               schema:
                 properties:
-                  message: { type: string, example: 'You do not have permission to cancel this deployment.' }
+                  message: { type: string, example: 'Missing required permissions: deploy' }
                 type: object
         '404':
           $ref: '#/components/responses/404'
@@ -8189,7 +8340,7 @@ paths:
             application/json:
               schema:
                 properties:
-                  deployments: { type: array, items: { properties: { message: { type: string }, resource_uuid: { type: string }, deployment_uuid: { type: string } }, type: object } }
+                  deployments: { type: array, items: { properties: { message: { type: string }, resource_uuid: { type: string }, deployment_uuid: { type: string, description: 'Application deployment. Poll it with GET /deployments/{uuid}.' }, activity_id: { type: integer, description: 'Service start. Poll it with GET /services/{uuid}/activities/{activity_id}.', example: 1234 } }, type: object } }
                 type: object
         '401':
           $ref: '#/components/responses/401'
@@ -8708,7 +8859,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'No write access to the application.'
+          description: 'No write access to the application, or other resources use the hostname and the token has no write access on the whole team.'
         '404':
           $ref: '#/components/responses/404'
         '409':
@@ -8789,7 +8940,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'No write access to the service.'
+          description: 'No write access to the service, or other resources use the hostname and the token has no write access on the whole team.'
         '404':
           $ref: '#/components/responses/404'
         '409':
@@ -8840,7 +8991,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'No write access to the application.'
+          description: 'No write access to the application. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -8885,7 +9036,7 @@ paths:
         '401':
           $ref: '#/components/responses/401'
         '403':
-          description: 'No write access to the service.'
+          description: 'No write access to the service. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced.'
         '404':
           $ref: '#/components/responses/404'
         '422':
@@ -18385,6 +18536,76 @@ paths:
       security:
         -
           bearerAuth: []
+  /teams/current/members:
+    get:
+      tags:
+        - Teams
+      summary: 'Authenticated Team Members'
+      description: 'Deprecated alias of GET /team/members. Get members of the team bound to the API token.'
+      operationId: get-current-team-members-deprecated
+      responses:
+        '200':
+          description: 'Members of the team bound to the API token.'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/401'
+        '400':
+          $ref: '#/components/responses/400'
+      deprecated: true
+      security:
+        -
+          bearerAuth: []
+  /auth/oidc/token:
+    post:
+      tags:
+        - Authentication
+      summary: 'Exchange OIDC token'
+      description: 'Exchange an OIDC ID token of a CI provider (for example GitHub Actions or GitLab CI) for a short-lived API token of a matching trusted publisher. No API token is needed.'
+      operationId: exchange-oidc-token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - token
+              properties:
+                token:
+                  description: 'The OIDC ID token (JWT) of the CI job.'
+                  type: string
+                  maxLength: 16384
+              type: object
+      responses:
+        '200':
+          description: 'A short-lived API token.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, example: Bearer }
+                  expires_in: { type: integer, example: 900 }
+                type: object
+        '401':
+          description: 'No trusted publisher accepts the token.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string, example: 'No trusted publisher matches this token.' }
+                type: object
+        '403':
+          description: 'The API is disabled or the IP address is not allowed.'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          description: 'Too many requests.'
+      security: []
   '/applications/{uuid}/storages/{storage_uuid}/backups':
     get:
       tags:
@@ -19270,6 +19491,11 @@ components:
         name:
           type: string
         description:
+          type:
+            - string
+            - 'null'
+        config_key:
+          description: 'Key of the database in the coolify.json file of its environment. Null when coolify.json does not manage the database.'
           type:
             - string
             - 'null'
@@ -20643,6 +20869,27 @@ components:
           type: string
           nullable: true
           description: 'Docker compose custom build command.'
+        replicas:
+          type: integer
+          description: 'Number of containers on one server. Not used by the dockercompose build pack.'
+        load_balancer_strategy:
+          type: string
+          enum:
+            - round_robin
+            - least_connections
+            - least_time
+            - client_ip
+          description: 'How the proxy picks a replica for a request.'
+        is_sticky_session_enabled:
+          type: boolean
+          description: 'Keep a visitor on one replica with a cookie.'
+        sticky_session_cookie_name:
+          type: string
+          description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'
+        sticky_session_max_age:
+          type: integer
+          nullable: true
+          description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
         swarm_replicas:
           type: integer
           nullable: true
@@ -21030,6 +21277,22 @@ components:
         fingerprint:
           type: string
           description: 'The fingerprint of the private key.'
+        key_type:
+          type: string
+          nullable: true
+          enum:
+            - ed25519
+            - ecdsa
+            - rsa
+            - dsa
+          description: 'The type of the key. Null when the key cannot be loaded.'
+        key_bits:
+          type: integer
+          nullable: true
+          description: 'The size of the key in bits. Null when the key cannot be loaded.'
+        is_weak:
+          type: boolean
+          description: 'True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys.'
         is_git_related:
           type: boolean
         team_id:
@@ -21610,6 +21873,7 @@ components:
           description: 'The user email.'
         email_verified_at:
           type: string
+          nullable: true
           description: 'The date when the user email was verified.'
         created_at:
           type: string
@@ -21619,6 +21883,7 @@ components:
           description: 'The date when the user was updated.'
         two_factor_confirmed_at:
           type: string
+          nullable: true
           description: 'The date when the user two factor was confirmed.'
         force_password_reset:
           type: boolean
@@ -21928,6 +22193,9 @@ tags:
   -
     name: Teams
     description: Teams
+  -
+    name: Authentication
+    description: Authentication
   -
     name: Vulnerabilities
     description: Vulnerabilities

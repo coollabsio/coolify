@@ -133,3 +133,15 @@ test('member cannot create a docker network on the owning team server after swit
 
     expect(StandaloneDocker::where('network', 'customer-network')->exists())->toBeFalse();
 });
+
+test('discovered network names are encoded as JavaScript strings in the add destination button', function () {
+    $server = Server::factory()->create(['team_id' => $this->team->id]);
+    $server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    $name = "net');alert(1);('";
+
+    Livewire::test(Destinations::class, ['server_uuid' => $server->uuid])
+        ->set('networks', collect([['Name' => $name]]))
+        ->assertSeeHtml('wire:click="add('.e(Js::from($name)).')"')
+        ->assertDontSeeHtml("add('net&#039;)")
+        ->assertDontSeeHtml("add('net')");
+});

@@ -45,26 +45,33 @@ it('ignores forwarded headers from a public IPv6 peer for the allowed IPs', func
     apiIpCheckFromPeer($peer, ['X-Forwarded-For' => '2001:db8::50'])->assertForbidden();
 })->with(['2001:db8:ffff::7', '::ffff:198.51.100.7']);
 
-it('uses the forwarded client from a local reverse proxy for the allowed IPs', function (string $peer, string $client) {
+it('ignores forwarded headers from a private peer that is not on a network of the container', function (array $candidates, string $client) {
+    $peer = collect($candidates)->first(fn (string $ip) => ! ipMatch($ip, localNetworkSubnets()));
+    expect($peer)->not->toBeNull();
+
+    apiIpCheckFromPeer($peer, ['X-Forwarded-For' => $client])->assertForbidden();
+})->with([
+    'LAN' => [['192.168.254.9', '10.123.45.67', '172.31.254.9'], '203.0.113.50'],
+    'IPv6 unique local' => [['fd12:3456:789a::2', 'fdff:1::2'], '2001:db8::50'],
+    'IPv4-mapped private' => [['::ffff:192.168.254.9', '::ffff:10.123.45.67'], '203.0.113.50'],
+]);
+
+it('uses the forwarded client from a reverse proxy on a network of the container for the allowed IPs', function (string $peer, string $client) {
     apiIpCheckFromPeer($peer, ['X-Forwarded-For' => $client])->assertOk();
     apiIpCheckFromPeer($peer, ['X-Forwarded-For' => '198.51.100.7'])->assertForbidden();
 })->with([
-    'Docker network' => ['10.0.1.5', '203.0.113.50'],
-    'Docker bridge' => ['172.18.0.2', '203.0.113.50'],
     'loopback' => ['127.0.0.1', '203.0.113.50'],
     'IPv6 loopback' => ['::1', '2001:db8::50'],
-    'IPv6 unique local' => ['fd00::2', '2001:db8::50'],
-    'IPv6 link local' => ['fe80::2', '2001:db8::50'],
-    'IPv4-mapped private' => ['::ffff:10.0.1.5', '203.0.113.50'],
+    'IPv4-mapped loopback' => ['::ffff:127.0.0.1', '203.0.113.50'],
 ]);
 
 it('uses the Cloudflare client IP behind a local reverse proxy only when the proxy received the request from Cloudflare', function () {
-    apiIpCheckFromPeer('10.0.1.5', [
+    apiIpCheckFromPeer('127.0.0.1', [
         'X-Forwarded-For' => '203.0.113.50, 162.158.79.140',
         'CF-Connecting-IP' => '203.0.113.50',
     ])->assertOk();
 
-    apiIpCheckFromPeer('10.0.1.5', [
+    apiIpCheckFromPeer('127.0.0.1', [
         'X-Forwarded-For' => '104.16.0.1, 198.51.100.7',
         'CF-Connecting-IP' => '203.0.113.50',
     ])->assertForbidden();
@@ -87,8 +94,8 @@ it('keys the API rate limit by the public peer, not by forwarded headers', funct
     $push('198.51.100.7', ['X-Forwarded-For' => '203.0.113.2', 'CF-Connecting-IP' => '203.0.113.2'])->assertUnauthorized();
     $push('198.51.100.7', ['X-Forwarded-For' => '104.16.0.1', 'CF-Connecting-IP' => '203.0.113.3'])->assertStatus(429);
 
-    $push('10.0.1.5', ['X-Forwarded-For' => '203.0.113.10'])->assertUnauthorized();
-    $push('10.0.1.5', ['X-Forwarded-For' => '203.0.113.20'])->assertUnauthorized();
+    $push('127.0.0.1', ['X-Forwarded-For' => '203.0.113.10'])->assertUnauthorized();
+    $push('127.0.0.1', ['X-Forwarded-For' => '203.0.113.20'])->assertUnauthorized();
 });
 
 it('ignores X-Forwarded-For from a public peer on cloud', function () {

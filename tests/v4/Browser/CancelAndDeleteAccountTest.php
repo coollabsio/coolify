@@ -73,7 +73,7 @@ it('cancels, deletes the account, and lands on login without a follow-up request
     $page->click('button:visible:has-text("Cancel Immediately")')
         ->click('label:has-text("Delete my account.")')
         ->click('button:visible:has-text("Continue")')
-        ->fill('[x-model="userConfirmationText"]:visible', "Paying User's Team")
+        ->fill('[x-model="userConfirmationText"]:visible', 'Paying User Team')
         ->click('button:visible:has-text("Permanently Cancel")')
         ->fill('[x-model="password"]:visible', 'password');
 

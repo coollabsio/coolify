@@ -1,0 +1,94 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      echo 'Creating directories.'
+      sudo mkdir -p /data/coolify/databases/goldenmongodb00000000001 && sudo find /data/coolify/databases/goldenmongodb00000000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldenmongodb00000000001
+      echo 'Directories created successfully.'
+      sudo rm -rf /data/coolify/databases/goldenmongodb00000000001/ssl
+      sudo mkdir -p /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d && sudo find /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js>' | sudo base64 -d | sudo tee /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js > /dev/null
+      sudo chmod 755 /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d
+      sudo chmod 644 /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml>' | sudo base64 -d | sudo tee /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldenmongodb00000000001/README.md>' | sudo tee /data/coolify/databases/goldenmongodb00000000001/README.md > /dev/null
+      echo 'Pulling mongo:8.0 image.'
+      sudo DOCKER_CONTEXT=default DOCKER_CONFIG="$(sudo find "$HOME/.docker/config.json" -maxdepth 0 -exec dirname {} \; 2>/dev/null)" docker compose -f /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml pull
+      sudo docker stop --time=30 goldenmongodb00000000001 2>/dev/null || sudo true
+      sudo docker rm -f goldenmongodb00000000001 2>/dev/null || sudo true
+      sudo docker compose -f /data/coolify/databases/goldenmongodb00000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "sudo docker container inspect 'goldenmongodb00000000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/README.md': |
+    Resource name: golden-mongodb
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/docker-compose.yml': |
+    services:
+        goldenmongodb00000000001:
+            image: 'mongo:8.0'
+            command: mongod
+            container_name: goldenmongodb00000000001
+            environment:
+                - MONGO_INITDB_ROOT_USERNAME=root
+                - MONGO_INITDB_ROOT_PASSWORD=fixture-mongo-password
+                - MONGO_INITDB_DATABASE=golden
+                - COOLIFY_RESOURCE_UUID=goldenmongodb00000000001
+                - COOLIFY_CONTAINER_NAME=goldenmongodb00000000001
+                - COOLIFY_APP_NAME=golden-mongodb
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldenmongodb00000000001
+                - coolify.resourceName=golden-mongodb
+                - coolify.serviceName=golden-mongodb
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-mongodb
+            healthcheck:
+                test:
+                    - CMD-SHELL
+                    - "if command -v mongosh >/dev/null 2>&1; then 'mongosh' '--quiet' '--host' 'goldenmongodb00000000001' '--eval' 'quit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'; else 'mongo' '--quiet' '--host' 'goldenmongodb00000000001' '--eval' 'quit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'; fi"
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'mongodb-configdb-goldenmongodb00000000001:/data/configdb'
+                - 'mongodb-db-goldenmongodb00000000001:/data/db'
+                -
+                    type: bind
+                    source: /data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d
+                    target: /docker-entrypoint-initdb.d
+                    read_only: true
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        mongodb-configdb-goldenmongodb00000000001:
+            name: mongodb-configdb-goldenmongodb00000000001
+            external: false
+        mongodb-db-goldenmongodb00000000001:
+            name: mongodb-db-goldenmongodb00000000001
+            external: false
+  'golden-server:/data/coolify/databases/goldenmongodb00000000001/docker-entrypoint-initdb.d/01-default-database.js': 'db = db.getSiblingDB("golden");db.createCollection(''init_collection'');db.createUser({user: "root", pwd: "fixture-mongo-password", roles: [{role:"readWrite",db:"golden"}]});'
+http: []
+error: null

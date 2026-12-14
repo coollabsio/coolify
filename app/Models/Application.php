@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
+use App\Enums\LoadBalancerStrategy;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Rules\ValidIpAllowlist;
 use App\Services\Access\AccessResolver;
+use App\Services\ApplicationLoadBalancer;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
@@ -18,6 +20,7 @@ use App\Services\DeployTriggers\GitAccess;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\StaticSiteArchive;
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -38,10 +41,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -122,6 +127,11 @@ use Symfony\Component\Yaml\Yaml;
         'docker_compose_domains' => ['type' => 'string', 'nullable' => true, 'description' => 'Docker compose domains.'],
         'docker_compose_custom_start_command' => ['type' => 'string', 'nullable' => true, 'description' => 'Docker compose custom start command.'],
         'docker_compose_custom_build_command' => ['type' => 'string', 'nullable' => true, 'description' => 'Docker compose custom build command.'],
+        'replicas' => ['type' => 'integer', 'description' => 'Number of containers on one server. Not used by the dockercompose build pack.'],
+        'load_balancer_strategy' => ['type' => 'string', 'enum' => ['round_robin', 'least_connections', 'least_time', 'client_ip'], 'description' => 'How the proxy picks a replica for a request.'],
+        'is_sticky_session_enabled' => ['type' => 'boolean', 'description' => 'Keep a visitor on one replica with a cookie.'],
+        'sticky_session_cookie_name' => ['type' => 'string', 'description' => 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter.'],
+        'sticky_session_max_age' => ['type' => 'integer', 'nullable' => true, 'description' => 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'],
         'swarm_replicas' => ['type' => 'integer', 'nullable' => true, 'description' => 'Swarm replicas. Only used for swarm deployments.'],
         'swarm_placement_constraints' => ['type' => 'string', 'nullable' => true, 'description' => 'Swarm placement constraints. Only used for swarm deployments.'],
         'custom_docker_run_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Custom docker run options.'],
@@ -156,6 +166,14 @@ class Application extends BaseModel
      * A build or install command that selects one workspace package (spec §2.1).
      */
     private const WORKSPACE_SELECTOR_PATTERN = '~--filter[=\s]|\bpnpm\b[^;&|\n]*\s-F\s|--workspace[=\s]|\bnpm\b[^;&|\n]*\s-w\s|\byarn\s+workspace\s|\bnx\s+(?:build|run|serve)\s|\b(?:cargo|uv)\b[^;&|\n]*\s(?:-p|--package)[=\s]|\bgo\s+build\b.*\s\./[^\s/]+/|gradlew?\s+:[^\s]|\bmvn\b.*\s-pl\s~m';
+
+    public const MAX_REPLICAS = 20;
+
+    public const STICKY_SESSION_COOKIE_NAME_PATTERN = '/^[a-z][a-z0-9_-]{0,63}$/';
+
+    public const MIN_STICKY_SESSION_MAX_AGE = 60;
+
+    public const MAX_STICKY_SESSION_MAX_AGE = 365 * 24 * 60 * 60;
 
     /** @use HasFactory<ApplicationFactory> */
     use Auditable, ClearsGlobalSearchCache, HasComposeVolumeWarnings, HasConfiguration, HasFactory, HasImageScans, HasMaintenancePage, HasMetrics, HasNoindexDomains, HasSafeStringAttribute, HasSecretManager, HasStars, ReleasesManagedDnsRecords, ScopedByAccessGrants, SoftDeletes;
@@ -255,6 +273,11 @@ class Application extends BaseModel
         'domain_dns_statuses',
         'docker_compose_custom_start_command',
         'docker_compose_custom_build_command',
+        'replicas',
+        'load_balancer_strategy',
+        'is_sticky_session_enabled',
+        'sticky_session_cookie_name',
+        'sticky_session_max_age',
         'swarm_replicas',
         'swarm_placement_constraints',
         'watch_paths',
@@ -341,6 +364,7 @@ class Application extends BaseModel
     protected function casts(): array
     {
         return [
+            'is_http_basic_auth_enabled' => 'boolean',
             'http_basic_auth_password' => 'encrypted',
             'git_https_password' => 'encrypted',
             'http_basic_auth_hash_algorithm' => HttpBasicAuthHashAlgorithm::class,
@@ -353,6 +377,10 @@ class Application extends BaseModel
             'domain_dns_statuses' => 'array',
             'domain_port_overrides' => 'array',
             'docker_compose_image_overrides' => 'array',
+            'replicas' => 'integer',
+            'load_balancer_strategy' => LoadBalancerStrategy::class,
+            'is_sticky_session_enabled' => 'boolean',
+            'sticky_session_max_age' => 'integer',
             'restart_count' => 'integer',
             'max_restart_count' => 'integer',
             'restart_limit_reached' => 'boolean',
@@ -387,7 +415,7 @@ class Application extends BaseModel
                 $application->trigger_set = null;
             }
             if ($application->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
             $payload = [];
             if ($application->isDirty('fqdn')) {
@@ -784,6 +812,60 @@ class Application extends BaseModel
     }
 
     /**
+     * The URLs that the proxy routes to the application: the hosts of manually managed labels,
+     * or else the stored domains.
+     *
+     * @return array<int, string>
+     */
+    public function publicUrls(): array
+    {
+        return $this->proxyLabelUrls() ?? str($this->fqdn)->explode(',')->map(fn (string $url) => trim($url))->filter()->values()->all();
+    }
+
+    /**
+     * The URLs that the custom container labels route (Traefik `Host(...)` rules and Caddy site
+     * addresses), when the user edits the labels. Null when the labels come from the domains, or when
+     * no host can be read from them (for example `Host(`${DOMAIN}`)`), so the stored domains apply.
+     *
+     * @return array<int, string>|null
+     */
+    public function proxyLabelUrls(): ?array
+    {
+        $labels = $this->maintenanceProxyLabels();
+        if ($labels === null) {
+            return null;
+        }
+
+        $hosts = [];
+        foreach ($this->maintenanceTraefikRoutersFromLabels($labels) as $router) {
+            preg_match_all('/(?<![A-Za-z])Host\(([^)]*)\)/i', $router['rule'], $hostArguments);
+            foreach ($hostArguments[1] as $arguments) {
+                preg_match_all('/[`"\']([^`"\']+)[`"\']/', $arguments, $matches);
+                foreach ($matches[1] as $host) {
+                    $hosts[strtolower(trim($host))][] = $router['tls'] !== null ? 'https' : 'http';
+                }
+            }
+        }
+        foreach ($this->maintenanceCaddySitesFromLabels($labels) as $site) {
+            foreach (preg_split('/[\s,]+/', $site['address'], -1, PREG_SPLIT_NO_EMPTY) as $address) {
+                $isHttp = str_starts_with($address, 'http://') || str_ends_with($address, ':80');
+                $host = parse_url(preg_match('#^https?://#', $address) ? $address : "https://{$address}", PHP_URL_HOST);
+                if (is_string($host)) {
+                    $hosts[strtolower($host)][] = $isHttp ? 'http' : 'https';
+                }
+            }
+        }
+
+        $urls = collect($hosts)
+            ->filter(fn (array $schemes, string $host) => preg_match('/^[a-z0-9*][a-z0-9.*-]*$/', $host) === 1)
+            ->map(fn (array $schemes, string $host) => (in_array('https', $schemes, true) ? 'https' : 'http')."://{$host}")
+            ->values()
+            ->all();
+
+        return $urls === [] ? null : $urls;
+    }
+
+    /**
      * The custom container labels that a preview container also gets. Proxy labels are left out,
      * because they route the domains of the main application. Previews get their own proxy labels.
      *
@@ -845,6 +927,48 @@ class Application extends BaseModel
         return null;
     }
 
+    public function runsReplicas(): bool
+    {
+        return $this->replicas > 1 && $this->replicasUnavailableReason() === null;
+    }
+
+    public function statusContainerName(): string
+    {
+        return $this->runsReplicas() ? "Replicas ({$this->replicas})" : 'Container';
+    }
+
+    public function loadBalancer(): ApplicationLoadBalancer
+    {
+        return new ApplicationLoadBalancer($this);
+    }
+
+    /**
+     * The reason why this application cannot run more than one replica, or null if it can.
+     */
+    public function replicasUnavailableReason(): ?string
+    {
+        if ($this->build_pack === 'dockercompose') {
+            return 'Set deploy.replicas for a service in the Compose file.';
+        }
+        if ($this->destination?->server?->isSwarm()) {
+            return 'Set the replicas of a Swarm server on the Swarm page.';
+        }
+        if ($this->additional_servers()->exists()) {
+            return 'Replicas run on one server. Remove the additional servers to use replicas.';
+        }
+        if (count($this->ports_mappings_array) > 0) {
+            return 'Only one container can publish a host port. Remove the port mappings to use replicas.';
+        }
+        if ($this->settings?->is_consistent_container_name_enabled) {
+            return 'Replicas cannot share one container name. Turn off the consistent container name to use replicas.';
+        }
+        if (str($this->custom_docker_run_options)->contains('--ip')) {
+            return 'Replicas cannot share one IP address. Remove the custom IP address to use replicas.';
+        }
+
+        return null;
+    }
+
     /**
      * The reason why this application cannot deploy to additional servers, or null if it can.
      * When a server is given, also check that the server can route the application like the primary server.
@@ -856,6 +980,9 @@ class Application extends BaseModel
         }
         if ($this->persistentStorages()->exists()) {
             return 'Applications with persistent storage cannot use multiple servers because volumes are not shared between servers.';
+        }
+        if ($this->replicas > 1) {
+            return 'Replicas run on one server. Set the replicas to 1 to use multiple servers.';
         }
         if ($server) {
             return $this->proxyMismatchReason($server);
@@ -964,12 +1091,12 @@ class Application extends BaseModel
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function type()
@@ -988,6 +1115,9 @@ class Application extends BaseModel
     {
         return Attribute::make(
             get: function () {
+                if (! $this->git_based()) {
+                    return null;
+                }
                 $base_dir = $this->base_directory ?? '/';
                 if (! is_null($this->source?->html_url) && ! is_null($this->git_repository) && ! is_null($this->git_branch)) {
                     if ($this->source instanceof GiteaApp) {
@@ -1017,6 +1147,9 @@ class Application extends BaseModel
     {
         return Attribute::make(
             get: function () {
+                if (! $this->git_based()) {
+                    return null;
+                }
                 if (! is_null($this->source?->html_url) && ! is_null($this->git_repository) && ! is_null($this->git_branch)) {
                     return "{$this->sourceRepositoryUrl()}/settings/hooks";
                 }
@@ -1034,6 +1167,9 @@ class Application extends BaseModel
     {
         return Attribute::make(
             get: function () {
+                if (! $this->git_based()) {
+                    return null;
+                }
                 if (! is_null($this->source?->html_url) && ! is_null($this->git_repository) && ! is_null($this->git_branch)) {
                     if ($this->source instanceof GiteaApp) {
                         return "{$this->sourceRepositoryUrl()}/commits/branch/{$this->git_branch}";
@@ -1064,8 +1200,19 @@ class Application extends BaseModel
         return $repository;
     }
 
-    public function gitCommitLink($link): ?string
+    /**
+     * Web URL of a commit. Null for a value that is not a commit SHA, for example `HEAD` (a deployment that
+     * did not resolve the branch head) or the image tag of a Docker image application.
+     */
+    public function gitCommitLink(?string $link): ?string
     {
+        if (! $this->git_based()) {
+            return null;
+        }
+
+        if (preg_match('/^[0-9a-f]{4,64}$/i', (string) $link) !== 1) {
+            return null;
+        }
         if (! is_null(data_get($this, 'source.html_url')) && ! is_null(data_get($this, 'git_repository')) && ! is_null(data_get($this, 'git_branch'))) {
             if (str($this->source->html_url)->contains('bitbucket')) {
                 return "{$this->sourceRepositoryUrl()}/commits/{$link}";
@@ -1384,25 +1531,88 @@ class Application extends BaseModel
      * Another application of the team that builds and pushes an image with the same Docker image name.
      * Both push the same tags (the commit SHA, `latest`, `pr-<id>-<commit>`), so one application can run the image of the other.
      * The Docker image tag does not keep them apart: it is pushed in addition, and rollbacks read the commit SHA tag.
+     * It checks every application of the team, also the ones that the actor cannot see, and compares the repositories
+     * that the names resolve to (`acme/shop` and `docker.io/acme/shop` are the same).
      */
     public function otherApplicationBuildingSameImage(): ?Application
+    {
+        $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
+        $teamId = $this->team()?->id;
+        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true) || $teamId === null) {
+            return null;
+        }
+        $repository = self::registryRepository($this->docker_registry_image_name);
+
+        return app(AccessResolver::class)->withoutVisibilityScope(fn () => Application::query()
+            ->whereRelation('environment.project', 'team_id', $teamId)
+            ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
+            ->whereNotNull('docker_registry_image_name')
+            ->whereNotIn('build_pack', $buildPacksWithoutPushedImage)
+            ->get()
+            ->first(fn (Application $application) => self::registryRepository($application->docker_registry_image_name) === $repository));
+    }
+
+    /**
+     * The repository that an image name resolves to: Docker Hub names get the `docker.io` registry and the
+     * `library/` namespace. Names are compared without case.
+     */
+    public static function registryRepository(string $imageName): string
+    {
+        $name = strtolower(trim($imageName));
+        $firstPart = str($name)->before('/')->value();
+        $hasRegistry = str_contains($name, '/') && (str_contains($firstPart, '.') || str_contains($firstPart, ':') || $firstPart === 'localhost');
+        $registry = $hasRegistry ? $firstPart : 'docker.io';
+        $path = $hasRegistry ? str($name)->after('/')->value() : $name;
+        if (in_array($registry, ['index.docker.io', 'registry-1.docker.io', 'registry.hub.docker.com'], true)) {
+            $registry = 'docker.io';
+        }
+        if ($registry === 'docker.io' && ! str_contains($path, '/')) {
+            $path = "library/{$path}";
+        }
+
+        return "{$registry}/{$path}";
+    }
+
+    /**
+     * Another application of the team that uses the same Docker image name, and that $user cannot change.
+     * A build pushes the image with the registry login of the server that builds it, so a user who sets this name
+     * could replace the image that the other application runs. Docker image applications count too, because they pull it.
+     * It compares with every application of the team, also with those outside the access grants of the user.
+     */
+    public function applicationUsingSameImageOutsideAccess(User $user): ?Application
     {
         $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
         if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true)) {
             return null;
         }
+        $teamId = $this->team()?->id;
+        if ($teamId === null) {
+            return null;
+        }
+        $repository = self::registryRepository($this->docker_registry_image_name);
 
-        return Application::query()
-            ->whereRelation('environment.project.team', 'id', $this->team()->id)
+        return app(AccessResolver::class)->withoutVisibilityScope(fn () => Application::query()
+            ->whereRelation('environment.project', 'team_id', $teamId)
             ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
-            ->where('docker_registry_image_name', $this->docker_registry_image_name)
-            ->whereNotIn('build_pack', $buildPacksWithoutPushedImage)
-            ->first();
+            ->whereNotNull('docker_registry_image_name')
+            ->where('build_pack', '!=', 'dockercompose')
+            ->get()
+            ->filter(fn (Application $other) => self::registryRepository($other->docker_registry_image_name) === $repository)
+            ->first(fn (Application $other) => ! $user->can('update', $other)));
+    }
+
+    public function imageOutsideAccessMessage(): string
+    {
+        return "An application that you cannot change uses the Docker image {$this->docker_registry_image_name}. Set a different Docker image name.";
     }
 
     public function sharedImageNameMessage(Application $otherApplication): string
     {
-        return "The application {$otherApplication->name} also builds the Docker image {$this->docker_registry_image_name}. "
+        $owner = Gate::allows('view', $otherApplication)
+            ? "The application {$otherApplication->name}"
+            : 'Another application of this team';
+
+        return "{$owner} also builds the Docker image {$this->docker_registry_image_name}. "
             .'Coolify tags each build with the commit SHA (latest for a Dockerfile set in Coolify, pr-<id>-<commit> for previews) and pushes the Docker image tag only in addition. '
             .'A different Docker image tag does not keep the images apart, so one application can run the image of the other. '
             ."Set a different Docker image name for each application in the General settings, for example {$this->docker_registry_image_name}-staging.";
@@ -1626,7 +1836,7 @@ class Application extends BaseModel
 
     public function get_last_successful_deployment(array $columns = ['*'])
     {
-        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderBy('created_at', 'desc')->first($columns);
+        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderByDesc('created_at')->orderByDesc('id')->first($columns);
     }
 
     public function hasDeploymentsInLastDays(int $days = 7): bool
@@ -1897,6 +2107,27 @@ class Application extends BaseModel
         return app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($previousSnapshot, $this), $this->deploymentConfigurationSnapshot());
     }
 
+    /**
+     * The commit (or Docker image tag) that a restart deploys: the one of the last successful deployment,
+     * so a restart keeps a rollback and does not deploy newer commits of the branch. Null when the
+     * source changed since that deployment, or when it is unknown, so the restart uses the settings.
+     */
+    public function restartCommit(): ?string
+    {
+        $commit = $this->get_last_successful_deployment(['commit'])?->commit;
+        if (blank($commit) || $commit === 'HEAD') {
+            return null;
+        }
+
+        $diff = $this->pendingDeploymentConfigurationDiff();
+        $sourceChanged = $diff->isLegacyFallback() || collect($diff->changes())->contains(
+            fn (array $change): bool => $change['section'] === 'source'
+                || in_array($change['key'], ['runtime.docker_registry_image_name', 'runtime.docker_registry_image_tag'], true)
+        );
+
+        return $sourceChanged ? null : $commit;
+    }
+
     public function hasPendingDeploymentConfigurationChanges(): bool
     {
         return $this->pendingDeploymentConfigurationDiff()->isChanged();
@@ -1931,7 +2162,8 @@ class Application extends BaseModel
             ->where('pull_request_id', $deployment->pull_request_id ?? 0)
             ->where('id', '!=', $deployment->id)
             ->whereNotNull('configuration_snapshot')
-            ->latest()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->first();
 
         $deployment->update([
@@ -2044,7 +2276,11 @@ class Application extends BaseModel
         return application_configuration_dir()."/{$this->uuid}";
     }
 
-    public function setGitImportSettings(string $deployment_uuid, string $git_clone_command, bool $public = false, ?string $commit = null, ?string $gitSshCommand = null, ?string $git_ssh_command = null, ?string $gitConfigOptions = null, ?string $baseDir = null, bool $onlyCheckout = false)
+    /**
+     * @param  string|null  $untrustedSshCommand  For an untrusted source: the SSH command without a key, for the steps that read the
+     *                                            checked-out content (checkout, submodules, Git LFS). Only the fetch from origin uses the key.
+     */
+    public function setGitImportSettings(string $deployment_uuid, string $git_clone_command, bool $public = false, ?string $commit = null, ?string $gitSshCommand = null, ?string $git_ssh_command = null, ?string $gitConfigOptions = null, ?string $baseDir = null, bool $onlyCheckout = false, ?string $untrustedSshCommand = null)
     {
         // The folder the repository was cloned into; a checkout on the server passes its own folder.
         $baseDir ??= $this->generateBaseDir($deployment_uuid);
@@ -2058,6 +2294,7 @@ class Application extends BaseModel
                 ? $resolvedGitSshCommand
                 : 'GIT_SSH_COMMAND="'.$resolvedGitSshCommand.'"')
             : 'GIT_SSH_COMMAND="'.gitSshCommand($deployment_uuid).'"';
+        $contentSshCommand = $untrustedSshCommand === null ? $sshCommand : 'GIT_SSH_COMMAND="'.$untrustedSshCommand.'"';
 
         $git_clone_command = $this->gitLfsSkipSmudgePrefix($onlyCheckout).$git_clone_command;
 
@@ -2073,7 +2310,7 @@ class Application extends BaseModel
             // so fetch the tip of each branch and let the checkout expand it. When the
             // commit is not a branch tip, fetch the full history of the branches.
             if ($isShallowCloneEnabled) {
-                $checkoutCommand = "{$gitCommand} -c advice.detachedHead=false checkout {$escapedCommit} >/dev/null 2>&1";
+                $checkoutCommand = ($untrustedSshCommand === null ? '' : "{$contentSshCommand} ")."{$gitCommand} -c advice.detachedHead=false checkout {$escapedCommit} >/dev/null 2>&1";
                 if (preg_match('/\A[0-9a-fA-F]{7,39}\z/', $commitToUse) === 1) {
                     $branchesRefspec = escapeshellarg('+refs/heads/*:refs/remotes/origin/*');
                     $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && echo 'Fetching the commit.' && {$sshCommand} {$gitCommand} fetch --depth=1 origin {$branchesRefspec} && ({$checkoutCommand} || (echo 'The commit is not a branch tip. Fetching the full history.' && {$sshCommand} {$gitCommand} fetch --unshallow origin {$branchesRefspec} && {$checkoutCommand}))";
@@ -2082,12 +2319,13 @@ class Application extends BaseModel
                 }
             } else {
                 // A commit that no branch contains (a fork pull request commit) is fetched by its SHA.
-                $checkoutCommand = "{$gitCommand} -c advice.detachedHead=false checkout {$escapedCommit} >/dev/null 2>&1";
+                $checkoutCommand = ($untrustedSshCommand === null ? '' : "{$contentSshCommand} ")."{$gitCommand} -c advice.detachedHead=false checkout {$escapedCommit} >/dev/null 2>&1";
                 $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && ({$checkoutCommand} || ({$sshCommand} {$gitCommand} fetch origin {$escapedCommit} && {$checkoutCommand}))";
             }
         }
         // A checkout that only reads files (the Compose file) needs neither submodules nor LFS objects.
-        if ($this->settings->is_git_submodules_enabled && ! $onlyCheckout) {
+        // An untrusted source updates its submodules after the checkout of the pull request (buildGitCheckoutCommand()).
+        if ($this->settings->is_git_submodules_enabled && ! $onlyCheckout && $untrustedSshCommand === null) {
             // Check if .gitmodules file exists before running submodule commands
             $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && if [ -f .gitmodules ]; then";
             if ($public) {
@@ -2095,12 +2333,12 @@ class Application extends BaseModel
             }
             // Add shallow submodules flag if shallow clone is enabled
             $submoduleFlags = $isShallowCloneEnabled ? '--depth=1' : '';
-            $git_clone_command = "{$git_clone_command} echo 'Updating submodules.' && {$gitCommand} submodule sync && {$sshCommand} {$gitCommand} submodule update --init --recursive {$submoduleFlags}; fi";
+            $git_clone_command = "{$git_clone_command} echo 'Updating submodules.' && {$gitCommand} submodule sync && {$contentSshCommand} {$gitCommand} submodule update --init --recursive {$submoduleFlags}; fi";
         }
         // `git lfs pull` opens an SSH session even without LFS files, which can hang on hosts
         // without LFS over SSH (Azure DevOps). `git lfs ls-files` is offline.
         if ($this->settings->is_git_lfs_enabled && ! $onlyCheckout) {
-            $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && if {$gitCommand} lfs ls-files -n | grep -q .; then echo 'Downloading Git LFS objects.' && {$sshCommand} {$gitCommand} lfs pull; fi";
+            $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && if {$gitCommand} lfs ls-files -n | grep -q .; then echo 'Downloading Git LFS objects.' && {$contentSshCommand} {$gitCommand} lfs pull; fi";
         }
 
         return $git_clone_command;
@@ -2483,6 +2721,29 @@ class Application extends BaseModel
             ->implode(' ');
     }
 
+    /**
+     * `git -c` options that send a credential only to one repository: its path with and without `.git`, which also
+     * covers its Git LFS endpoint (`<path>.git/info/lfs`). Git matches `http.<url>` by whole path segments, so
+     * submodules and LFS URLs of other repositories on the same host get no credential.
+     */
+    private function gitRepositoryCredentialOptions(string $repositoryUrl, string $username, string $password): string
+    {
+        $path = Str::replaceEnd('.git', '', rtrim($repositoryUrl, '/'));
+        $header = 'Authorization: Basic '.base64_encode("{$username}:{$password}");
+
+        return collect([$path, "{$path}.git"])
+            ->map(fn (string $url): string => '-c '.escapeshellarg("http.{$url}.extraHeader={$header}"))
+            ->implode(' ');
+    }
+
+    /**
+     * The SSH command of an untrusted source for the steps that read its content: it sends no key.
+     */
+    private function gitSshCommandWithoutKey(string $deploymentUuid): string
+    {
+        return gitSshCommand($deploymentUuid).' -o IdentityFile=none -o IdentitiesOnly=yes';
+    }
+
     private function gitHttpsCredentialOrigin(): ?string
     {
         $url = parse_url((string) $this->git_repository);
@@ -2594,7 +2855,12 @@ class Application extends BaseModel
         return $this->git_branch;
     }
 
-    public function generateGitImportCommands(string $deployment_uuid, int $pull_request_id = 0, ?string $git_type = null, bool $exec_in_docker = true, bool $only_checkout = false, ?string $custom_base_dir = null, ?string $commit = null)
+    /**
+     * @param  bool  $untrusted_source  The pull request comes from a fork (or Coolify does not know where its branch is). Its
+     *                                  content then gets the credential only for the repository of the application: an HTTPS
+     *                                  credential is sent only to the repository path, and an SSH key is used only to fetch.
+     */
+    public function generateGitImportCommands(string $deployment_uuid, int $pull_request_id = 0, ?string $git_type = null, bool $exec_in_docker = true, bool $only_checkout = false, ?string $custom_base_dir = null, ?string $commit = null, bool $untrusted_source = false)
     {
         $this->ensureGitSourceExists();
         $commit = $commit ?: ($this->git_commit_sha ?: 'HEAD');
@@ -2602,6 +2868,7 @@ class Application extends BaseModel
         ['repository' => $customRepository, 'port' => $customPort] = $this->customRepository();
         $baseDir = $custom_base_dir ?? $this->generateBaseDir($deployment_uuid);
         $customSshKeyLocation = "/root/.ssh/id_rsa_coolify_{$deployment_uuid}";
+        $untrustedSshCommand = $untrusted_source ? $this->gitSshCommandWithoutKey($deployment_uuid) : null;
 
         // Escape shell arguments for safety to prevent command injection
         $escapedBranch = escapeshellarg($branch);
@@ -2614,7 +2881,8 @@ class Application extends BaseModel
         $depthFlag = $isShallowCloneEnabled ? ' --depth=1' : '';
 
         $submoduleFlags = '';
-        if ($this->settings->is_git_submodules_enabled) {
+        // An untrusted source fetches its submodules after the checkout of its own commit.
+        if ($this->settings->is_git_submodules_enabled && ! $untrusted_source) {
             $submoduleFlags = ' --recurse-submodules';
             if ($isShallowCloneEnabled) {
                 $submoduleFlags .= ' --shallow-submodules';
@@ -2643,7 +2911,7 @@ class Application extends BaseModel
                     $fullRepoUrl = "{$this->source->html_url}/{$customRepository}";
                     $escapedRepoUrl = escapeshellarg("{$this->source->html_url}/{$customRepository}");
                     $git_clone_command = "{$git_clone_command} {$escapedRepoUrl} {$escapedBaseDir}";
-                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, baseDir: $baseDir, onlyCheckout: $only_checkout);
+                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
                     if ($exec_in_docker) {
                         $commands->push($this->gitCommand(executeInDocker($deployment_uuid, $git_clone_command)));
                     } else {
@@ -2653,26 +2921,23 @@ class Application extends BaseModel
                     $github_access_token = generateGithubInstallationToken($this->source);
                     $encodedToken = rawurlencode($github_access_token);
 
-                    $gitConfigOption = $this->gitTokenUrlRewriteOptions(
-                        tokenBaseUrl: "{$source_html_url_scheme}://x-access-token:{$encodedToken}@{$source_html_url_host}/",
-                        httpsBaseUrl: "{$source_html_url_scheme}://{$source_html_url_host}/",
-                        sshHost: $source_html_url_host,
-                        sshUser: $this->source->custom_user,
-                    );
+                    $untrustedCloneUrl = "{$source_html_url_scheme}://{$source_html_url_host}/{$customRepository}.git";
+                    $gitConfigOption = $untrusted_source
+                        ? $this->gitRepositoryCredentialOptions($untrustedCloneUrl, 'x-access-token', $github_access_token)
+                        : $this->gitTokenUrlRewriteOptions(
+                            tokenBaseUrl: "{$source_html_url_scheme}://x-access-token:{$encodedToken}@{$source_html_url_host}/",
+                            httpsBaseUrl: "{$source_html_url_scheme}://{$source_html_url_host}/",
+                            sshHost: $source_html_url_host,
+                            sshUser: $this->source->custom_user,
+                        );
                     $git_clone_command = str_replace('git clone', "git {$gitConfigOption} clone", $git_clone_command);
 
-                    if ($exec_in_docker) {
-                        $repoUrl = "$source_html_url_scheme://x-access-token:$encodedToken@$source_html_url_host/{$customRepository}.git";
-                        $escapedRepoUrl = escapeshellarg($repoUrl);
-                        $git_clone_command = "{$git_clone_command} {$escapedRepoUrl} {$escapedBaseDir}";
-                        $fullRepoUrl = $repoUrl;
-                    } else {
-                        $repoUrl = "$source_html_url_scheme://x-access-token:$encodedToken@$source_html_url_host/{$customRepository}";
-                        $escapedRepoUrl = escapeshellarg($repoUrl);
-                        $git_clone_command = "{$git_clone_command} {$escapedRepoUrl} {$escapedBaseDir}";
-                        $fullRepoUrl = $repoUrl;
-                    }
-                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: false, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout);
+                    $fullRepoUrl = "$source_html_url_scheme://x-access-token:$encodedToken@$source_html_url_host/{$customRepository}".($exec_in_docker ? '.git' : '');
+                    // The origin URL of an untrusted clone has no token, so relative submodule URLs do not get it.
+                    // fullRepoUrl keeps it: the deployment uses it only for ls-remote of the repository itself.
+                    $escapedRepoUrl = escapeshellarg($untrusted_source ? $untrustedCloneUrl : $fullRepoUrl);
+                    $git_clone_command = "{$git_clone_command} {$escapedRepoUrl} {$escapedBaseDir}";
+                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: false, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
                     if ($exec_in_docker) {
                         $commands->push($this->gitCommand(executeInDocker($deployment_uuid, $git_clone_command)));
                     } else {
@@ -2682,9 +2947,11 @@ class Application extends BaseModel
                 if ($pull_request_id !== 0) {
                     $branch = "pull/{$pull_request_id}/head:$pr_branch_name";
 
-                    $git_checkout_command = $this->buildGitCheckoutCommand($pr_checkout_target, gitSshCommand($deployment_uuid), $gitConfigOption ?? null);
+                    $git_checkout_command = $this->buildGitCheckoutCommand($pr_checkout_target, gitSshCommand($deployment_uuid), $gitConfigOption ?? null, untrustedSshCommand: $untrustedSshCommand);
                     $escapedPrBranch = escapeshellarg($branch);
-                    $git_pr_command = "{$this->gitLfsSkipSmudgePrefix($only_checkout)}cd {$escapedBaseDir} && git fetch origin {$escapedPrBranch} && $git_checkout_command";
+                    // The origin URL of an untrusted clone has no token, so its fetch needs the credential options.
+                    $gitFetch = $untrusted_source && isset($gitConfigOption) ? "git {$gitConfigOption} fetch" : 'git fetch';
+                    $git_pr_command = "{$this->gitLfsSkipSmudgePrefix($only_checkout)}cd {$escapedBaseDir} && {$gitFetch} origin {$escapedPrBranch} && $git_checkout_command";
                     if ($exec_in_docker) {
                         $commands->push($this->gitCommand(executeInDocker($deployment_uuid, $git_pr_command)));
                     } else {
@@ -2711,19 +2978,23 @@ class Application extends BaseModel
                     $pathPrefix = rtrim($url['path'] ?? '', '/');
                     $source_html_url_host = $this->urlHostWithPort($url ?: []);
 
-                    $gitConfigOption = $this->gitTokenUrlRewriteOptions(
-                        tokenBaseUrl: "{$source_html_url_scheme}://oauth2:{$encodedToken}@{$source_html_url_host}{$pathPrefix}/",
-                        httpsBaseUrl: "{$source_html_url_scheme}://{$source_html_url_host}{$pathPrefix}/",
-                        sshHost: $url['host'] ?? '',
-                        sshUser: $oauthSource->custom_user,
-                    );
+                    $untrustedCloneUrl = "{$source_html_url_scheme}://{$source_html_url_host}{$pathPrefix}/{$customRepository}.git";
+                    $gitConfigOption = $untrusted_source
+                        ? $this->gitRepositoryCredentialOptions($untrustedCloneUrl, 'oauth2', $token)
+                        : $this->gitTokenUrlRewriteOptions(
+                            tokenBaseUrl: "{$source_html_url_scheme}://oauth2:{$encodedToken}@{$source_html_url_host}{$pathPrefix}/",
+                            httpsBaseUrl: "{$source_html_url_scheme}://{$source_html_url_host}{$pathPrefix}/",
+                            sshHost: $url['host'] ?? '',
+                            sshUser: $oauthSource->custom_user,
+                        );
                     $git_clone_command = str_replace('git clone', "git {$gitConfigOption} clone", $git_clone_command);
 
                     $repoUrl = "{$source_html_url_scheme}://oauth2:{$encodedToken}@{$source_html_url_host}{$pathPrefix}/{$customRepository}.git";
-                    $escapedRepoUrl = escapeshellarg($repoUrl);
                     $fullRepoUrl = $repoUrl;
+                    // The origin URL of an untrusted clone has no token, so relative submodule URLs do not get it.
+                    $escapedRepoUrl = escapeshellarg($untrusted_source ? $untrustedCloneUrl : $repoUrl);
                     $git_clone_command_base = "{$git_clone_command} {$escapedRepoUrl} {$escapedBaseDir}";
-                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command_base, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout);
+                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command_base, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
 
                     if ($pull_request_id !== 0) {
                         $branch = "{$pullRequestRef}:{$pr_branch_name}";
@@ -2732,7 +3003,7 @@ class Application extends BaseModel
                         } else {
                             $commands->push("echo 'Checking out {$branch}'");
                         }
-                        $git_checkout_command = $this->buildGitCheckoutCommand($pr_checkout_target, gitSshCommand($deployment_uuid), $gitConfigOption);
+                        $git_checkout_command = $this->buildGitCheckoutCommand($pr_checkout_target, gitSshCommand($deployment_uuid), $gitConfigOption, untrustedSshCommand: $untrustedSshCommand);
                         $escapedPrBranch = escapeshellarg($branch);
                         $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && git {$gitConfigOption} fetch origin {$escapedPrBranch} && {$git_checkout_command}";
                     }
@@ -2761,7 +3032,7 @@ class Application extends BaseModel
                     $gitlabSshCommand = gitSshCommand($deployment_uuid, $gitlabPort, $customSshKeyLocation);
                     $gitlabGitSshCommand = "GIT_SSH_COMMAND=\"{$gitlabSshCommand}\"";
                     $git_clone_command_base = "{$gitlabGitSshCommand} {$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
-                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command_base, commit: $commit, gitSshCommand: $gitlabSshCommand, baseDir: $baseDir, onlyCheckout: $only_checkout);
+                    $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command_base, commit: $commit, gitSshCommand: $gitlabSshCommand, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
                     $commands = $this->gitSshKeySetupCommands($deployment_uuid, $private_key, $exec_in_docker);
 
                     if ($pull_request_id !== 0) {
@@ -2771,7 +3042,7 @@ class Application extends BaseModel
                         } else {
                             $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                         }
-                        $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$gitlabGitSshCommand} git fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $gitlabSshCommand);
+                        $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$gitlabGitSshCommand} git fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $gitlabSshCommand, untrustedSshCommand: $untrustedSshCommand);
                     }
 
                     if ($exec_in_docker) {
@@ -2791,7 +3062,7 @@ class Application extends BaseModel
                 $fullRepoUrl = $customRepository;
                 $escapedCustomRepository = escapeshellarg($customRepository);
                 $git_clone_command = "{$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
-                $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, baseDir: $baseDir, onlyCheckout: $only_checkout);
+                $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
 
                 if ($exec_in_docker) {
                     $commands->push($this->gitCommand(executeInDocker($deployment_uuid, $git_clone_command)));
@@ -2818,7 +3089,7 @@ class Application extends BaseModel
             $deployKeySshCommand = gitSshCommand($deployment_uuid, $customPort, $customSshKeyLocation);
             $deployKeyGitSshCommand = "GIT_SSH_COMMAND=\"{$deployKeySshCommand}\"";
             $git_clone_command_base = "{$deployKeyGitSshCommand} {$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
-            $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command_base, commit: $commit, gitSshCommand: $deployKeySshCommand, baseDir: $baseDir, onlyCheckout: $only_checkout);
+            $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command_base, commit: $commit, gitSshCommand: $deployKeySshCommand, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
             $commands = $this->gitSshKeySetupCommands($deployment_uuid, $private_key, $exec_in_docker);
             if ($pull_request_id !== 0) {
                 if ($git_type === 'gitlab') {
@@ -2828,7 +3099,7 @@ class Application extends BaseModel
                     } else {
                         $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                     }
-                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$deployKeyGitSshCommand} git fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $deployKeySshCommand);
+                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$deployKeyGitSshCommand} git fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $deployKeySshCommand, untrustedSshCommand: $untrustedSshCommand);
                 } elseif ($git_type === 'github' || $git_type === 'gitea') {
                     $branch = "pull/{$pull_request_id}/head:$pr_branch_name";
                     if ($exec_in_docker) {
@@ -2836,14 +3107,14 @@ class Application extends BaseModel
                     } else {
                         $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                     }
-                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$deployKeyGitSshCommand} git fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $deployKeySshCommand);
+                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$deployKeyGitSshCommand} git fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $deployKeySshCommand, untrustedSshCommand: $untrustedSshCommand);
                 } elseif ($git_type === 'bitbucket') {
                     if ($exec_in_docker) {
                         $commands->push($this->gitCommand(executeInDocker($deployment_uuid, "echo 'Checking out $branch'")));
                     } else {
                         $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                     }
-                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$deployKeyGitSshCommand} ".$this->buildGitCheckoutCommand($commit, $deployKeySshCommand);
+                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && {$deployKeyGitSshCommand} ".$this->buildGitCheckoutCommand($commit, $deployKeySshCommand, untrustedSshCommand: $untrustedSshCommand);
                 }
             }
 
@@ -2864,10 +3135,20 @@ class Application extends BaseModel
             $fullRepoUrl = $customRepository;
             $escapedCustomRepository = escapeshellarg($customRepository);
             $gitConfigOption = $this->gitHttpsCredentialConfigOption();
+            if ($untrusted_source && preg_match('#\Ahttps?://#i', $customRepository) === 1) {
+                // The credential moves out of the URL, which git saves as origin, to a header for the repository only.
+                $url = parse_url($customRepository) ?: [];
+                [$username, $password] = $this->usesGitHttpsCredential()
+                    ? [$this->git_https_username ?? '', $this->git_https_password]
+                    : [$url['user'] ?? '', $url['pass'] ?? ''];
+                $cloneUrl = (string) Url::fromString($customRepository)->withUserInfo('');
+                $escapedCustomRepository = escapeshellarg($cloneUrl);
+                $gitConfigOption = filled($username) || filled($password) ? $this->gitRepositoryCredentialOptions($cloneUrl, $username, $password) : null;
+            }
             $gitCommand = $gitConfigOption ? "git {$gitConfigOption}" : 'git';
             $git_clone_command = str_replace('git clone', "{$gitCommand} clone", $git_clone_command);
             $git_clone_command = "{$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
-            $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout);
+            $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);
             $otherSshCommand = gitSshCommand($deployment_uuid, $customPort, '/root/.ssh/id_rsa', identitiesOnly: false);
 
             if ($pull_request_id !== 0) {
@@ -2878,7 +3159,7 @@ class Application extends BaseModel
                     } else {
                         $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                     }
-                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && GIT_SSH_COMMAND=\"{$otherSshCommand}\" {$gitCommand} fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $otherSshCommand, $gitConfigOption);
+                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && GIT_SSH_COMMAND=\"{$otherSshCommand}\" {$gitCommand} fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $otherSshCommand, $gitConfigOption, untrustedSshCommand: $untrustedSshCommand);
                 } elseif ($git_type === 'github' || $git_type === 'gitea') {
                     $branch = "pull/{$pull_request_id}/head:$pr_branch_name";
                     if ($exec_in_docker) {
@@ -2886,14 +3167,14 @@ class Application extends BaseModel
                     } else {
                         $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                     }
-                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && GIT_SSH_COMMAND=\"{$otherSshCommand}\" {$gitCommand} fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $otherSshCommand, $gitConfigOption);
+                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && GIT_SSH_COMMAND=\"{$otherSshCommand}\" {$gitCommand} fetch origin $branch && ".$this->buildGitCheckoutCommand($pr_checkout_target, $otherSshCommand, $gitConfigOption, untrustedSshCommand: $untrustedSshCommand);
                 } elseif ($git_type === 'bitbucket') {
                     if ($exec_in_docker) {
                         $commands->push($this->gitCommand(executeInDocker($deployment_uuid, "echo 'Checking out $branch'")));
                     } else {
                         $commands->push($this->gitCommand("echo 'Checking out $branch'"));
                     }
-                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && GIT_SSH_COMMAND=\"{$otherSshCommand}\" ".$this->buildGitCheckoutCommand($commit, $otherSshCommand, $gitConfigOption);
+                    $git_clone_command = "{$git_clone_command} && cd {$escapedBaseDir} && GIT_SSH_COMMAND=\"{$otherSshCommand}\" ".$this->buildGitCheckoutCommand($commit, $otherSshCommand, $gitConfigOption, untrustedSshCommand: $untrustedSshCommand);
                 }
             }
 
@@ -2930,8 +3211,8 @@ class Application extends BaseModel
                     $type = null;
                     $source = null;
                     if (is_string($volume)) {
-                        $source = str($volume)->before(':');
-                        if ($source->startsWith('./') || $source->startsWith('/') || $source->startsWith('~')) {
+                        $source = parseDockerVolumeString($volume)['source'];
+                        if (sourceIsLocal($source)) {
                             $type = str('bind');
                         }
                     } elseif (is_array($volume)) {
@@ -2956,17 +3237,7 @@ class Application extends BaseModel
                     }
                 }
             }
-            $labels = collect(data_get($service, 'labels', []));
-            if (! $labels->contains('coolify.managed')) {
-                $labels->push('coolify.managed=true');
-            }
-            if (! $labels->contains('coolify.applicationUuid='.$this->uuid)) {
-                $labels->push('coolify.applicationUuid='.$this->uuid);
-            }
-            if (! $labels->contains('coolify.type')) {
-                $labels->push('coolify.type=application');
-            }
-            data_set($service, 'labels', $labels->toArray());
+            data_set($service, 'labels', $this->withRawComposeManagementLabels((array) (data_get($service, 'labels') ?? [])));
 
             return $service;
         });
@@ -2974,6 +3245,32 @@ class Application extends BaseModel
         $this->docker_compose_raw = Yaml::dump($yaml, 10, 2);
 
         instant_remote_process($commands, $this->destination->server, false);
+    }
+
+    /**
+     * Adds the Coolify management labels to the labels of a raw Compose service. Compose accepts a
+     * `key: value` map or a `key=value` list, and the result keeps the form of the input.
+     *
+     * @param  array<int|string, mixed>  $labels
+     * @return array<int|string, mixed>
+     */
+    private function withRawComposeManagementLabels(array $labels): array
+    {
+        $managementLabels = [
+            'coolify.managed' => 'true',
+            'coolify.applicationUuid' => $this->uuid,
+            'coolify.type' => 'application',
+        ];
+
+        if (! array_is_list($labels)) {
+            return array_merge($labels, $managementLabels);
+        }
+
+        $userLabels = array_filter($labels, fn ($label) => ! is_string($label)
+            || ! array_key_exists(str($label)->before('=')->trim()->value(), $managementLabels));
+        $addedLabels = collect($managementLabels)->map(fn ($value, $key) => "{$key}={$value}")->values()->all();
+
+        return [...array_values($userLabels), ...$addedLabels];
     }
 
     /**
@@ -3246,14 +3543,14 @@ class Application extends BaseModel
 
         return collect([
             // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another user of the server
-            // cannot plant the folder or a symbolic link at the path before the clone.
-            "mkdir /tmp/{$uuid}",
-            "cd /tmp/{$uuid}",
+            // cannot plant the folder or a symbolic link at the path before the clone. Mode 700 keeps the clone
+            // private to root. The sudo parser runs mkdir as root, so each `cd` into the folder is inside a
+            // `sh -c` script that also runs as root.
+            "mkdir -m 700 /tmp/{$uuid}",
             // One sh -c line: the non-root sudo parser would turn `&& if ...; then` into invalid `&& sudo if`.
             // The submodule step runs in the same script, because a deploy key is removed when the script exits.
-            'sh -c '.escapeshellarg($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}"),
-            "cd {$checkoutDir}",
-            'sh -c '.escapeshellarg($readComposeFile),
+            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; ".($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}")),
+            'sh -c '.escapeshellarg("cd {$checkoutDir} || exit 1; {$readComposeFile}"),
         ]);
     }
 
@@ -3347,6 +3644,14 @@ class Application extends BaseModel
         if ($composeFileContent) {
             try {
                 validateDockerComposeForInjection($composeFileContent);
+                // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $this->docker_compose_location = $initialDockerComposeLocation;
+                $this->base_directory = $initialBaseDirectory;
+                $this->save();
+
+                throw new DeploymentException(e("Coolify did not load the Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}). {$e->getMessage()}"));
             } catch (\Exception $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;
@@ -3355,15 +3660,8 @@ class Application extends BaseModel
                 throw new DeploymentException(e("The Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}) is not safe to use, so Coolify did not load it. {$e->getMessage()}"));
             }
 
-            $this->docker_compose_raw = $composeFileContent;
-            $this->save();
-            $parsedServices = $this->parse();
-            if ($this->docker_compose_domains) {
-                $this->reconcileDockerComposeDomains($parsedServices);
-            }
-
             return [
-                'parsedServices' => $parsedServices,
+                'parsedServices' => $this->saveLoadedComposeFile($composeFileContent),
                 'initialDockerComposeLocation' => $this->docker_compose_location,
             ];
         } else {
@@ -3374,6 +3672,22 @@ class Application extends BaseModel
 
             throw new RuntimeException("Docker Compose file at $workdir$composeFile (branch: {$this->git_branch}) is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.");
         }
+    }
+
+    /**
+     * Saves a Compose file that was read from the repository and validated, parses it, and drops the domains
+     * of services that are no longer in it.
+     */
+    public function saveLoadedComposeFile(string $composeFileContent): mixed
+    {
+        $this->docker_compose_raw = $composeFileContent;
+        $this->save();
+        $parsedServices = $this->parse();
+        if ($this->docker_compose_domains) {
+            $this->reconcileDockerComposeDomains($parsedServices);
+        }
+
+        return $parsedServices;
     }
 
     private function reconcileDockerComposeDomains(mixed $parsedServices): void
@@ -3430,11 +3744,19 @@ class Application extends BaseModel
         );
     }
 
-    protected function buildGitCheckoutCommand(string $target, string $gitSshCommand, ?string $gitConfigOptions = null): string
+    /**
+     * @param  string|null  $untrustedSshCommand  For an untrusted source: the SSH command without a key, used instead of
+     *                                            $gitSshCommand also for the checkout, which downloads Git LFS objects.
+     */
+    protected function buildGitCheckoutCommand(string $target, string $gitSshCommand, ?string $gitConfigOptions = null, ?string $untrustedSshCommand = null): string
     {
         $escapedTarget = escapeshellarg($target);
         $gitCommand = $gitConfigOptions ? "git {$gitConfigOptions}" : 'git';
         $command = "{$gitCommand} checkout {$escapedTarget}";
+        if ($untrustedSshCommand !== null) {
+            $gitSshCommand = $untrustedSshCommand;
+            $command = "GIT_SSH_COMMAND=\"{$gitSshCommand}\" {$command}";
+        }
 
         if ($this->settings->is_git_submodules_enabled) {
             $command .= " && GIT_SSH_COMMAND=\"{$gitSshCommand}\" {$gitCommand} submodule update --init --recursive";
@@ -3673,12 +3995,13 @@ class Application extends BaseModel
         }
 
         if ($hasHealthcheck && ($this->isHealthcheckDisabled() || $isInit)) {
-            $options = dockerfileHealthcheckOptions($healthcheckCommand);
-
-            $this->health_check_interval = $options['interval'] ?? $this->health_check_interval;
-            $this->health_check_timeout = $options['timeout'] ?? $this->health_check_timeout;
-            $this->health_check_start_period = $options['start_period'] ?? $this->health_check_start_period;
-            $this->health_check_retries = $options['retries'] ?? $this->health_check_retries;
+            // Set only the options that the HEALTHCHECK has, so the others keep their value. A new application
+            // has no health check values loaded yet, and copying those would write null over the column defaults.
+            foreach (dockerfileHealthcheckOptions($healthcheckCommand) as $option => $value) {
+                if ($value !== null) {
+                    $this->{"health_check_{$option}"} = $value;
+                }
+            }
             $this->custom_healthcheck_found = true;
             $this->save();
         }
@@ -3771,7 +4094,7 @@ class Application extends BaseModel
             'config.build_pack' => 'required|string',
             'config.base_directory' => 'required|string',
             'config.publish_directory' => 'required|string',
-            'config.ports_exposes' => 'nullable|string',
+            'config.ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
             'config.settings.is_static' => 'required|boolean',
         ]);
         if ($deepValidator->fails()) {

@@ -56,7 +56,7 @@ function imageScanningPage(): Testable
 function fakeScannerPreparation(array $overrides = []): void
 {
     $outputs = array_merge([
-        'prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 0",
+        'prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 0",
         'db-update' => 'coolify-scan-exit db-update 0',
         'disk' => "coolify-scan-exit disk-db 0 1000\ncoolify-scan-exit disk-sboms 0 234",
         'db-status' => "coolify-scan-exit db-status 0 90\ncoolify-scan-payload\n".json_encode(['built' => '2026-10-25T08:15:00Z', 'valid' => true]),
@@ -421,7 +421,28 @@ describe('prepare image scanner job', function () {
         $lock->release();
 
         Process::assertNothingRan();
-        expect(Cache::get(PrepareImageScannerJob::stateCacheKey($this->server)))->toBe('pulling');
+        expect(Cache::has(PrepareImageScannerJob::stateCacheKey($this->server)))->toBeFalse();
+        Event::assertNotDispatched(ImageScanUpdated::class);
+    });
+
+    it('tells that a scan kept the server busy when the last attempt cannot get the scan lock', function () {
+        fakeScannerPreparation();
+        Cache::put(PrepareImageScannerJob::stateCacheKey($this->server), 'pulling');
+        $lock = ScanImage::serverLock($this->server);
+        $lock->get();
+
+        $job = new PrepareImageScannerJob($this->server);
+        $queueJob = Mockery::mock(Job::class);
+        $queueJob->shouldReceive('attempts')->andReturn($job->tries);
+        $queueJob->shouldNotReceive('release');
+        $job->setJob($queueJob);
+        $job->handle();
+        $lock->release();
+
+        Process::assertNothingRan();
+        expect(Cache::get(PrepareImageScannerJob::stateCacheKey($this->server)))->toBe('failed')
+            ->and(Cache::get(PrepareImageScannerJob::failedStepCacheKey($this->server)))->toBe('busy');
+        imageScanningPage()->assertSee('A scan used the server the whole time.')->assertDontSee('could not pull');
     });
 
     it('is unique per server', function () {
@@ -446,7 +467,7 @@ describe('prepare image scanner job', function () {
             }
 
             return Process::result(output: str_contains(remoteProcessScript($process), 'docker pull')
-                ? "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 0"
+                ? "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 0"
                 : '');
         });
 
@@ -466,7 +487,7 @@ describe('prepare image scanner job', function () {
     });
 
     it('marks a failed storage setup and stops before the database update', function () {
-        fakeScannerPreparation(['prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit pull-init 0\ncoolify-scan-exit db-volume 1"]);
+        fakeScannerPreparation(['prepare' => "coolify-scan-exit pull-syft 0\ncoolify-scan-exit pull-grype 0\ncoolify-scan-exit pull-regctl 0\ncoolify-scan-exit db-volume 1"]);
 
         (new PrepareImageScannerJob($this->server))->handle();
 
@@ -570,12 +591,16 @@ describe('create server image scanning choice', function () {
     });
 
     it('turns scanning on for a server created by a provider flow', function () {
+        Process::fake();
         Http::fake([
             'https://api.hetzner.cloud/v1/ssh_keys' => Http::response(['ssh_key' => ['id' => 42, 'fingerprint' => 'ff:ff']], 201),
             'https://api.hetzner.cloud/v1/ssh_keys*' => Http::response(['ssh_keys' => []], 200),
             'https://api.hetzner.cloud/v1/servers' => Http::response([
                 'server' => ['id' => 777, 'status' => 'running', 'public_net' => ['ipv4' => ['ip' => '203.0.113.30']]],
             ], 201),
+            'https://api.hetzner.cloud/v1/servers/777' => Http::response([
+                'server' => ['id' => 777, 'status' => 'running', 'public_net' => ['ipv4' => ['ip' => '203.0.113.30']]],
+            ]),
         ]);
         $token = CloudProviderToken::create(['team_id' => $this->team->id, 'provider' => 'hetzner', 'token' => 'test-hetzner-token', 'name' => 'Test token']);
 

@@ -135,28 +135,33 @@ class ServerCanvas
     /**
      * Latest CPU, memory and root disk usage in percent from Sentinel, cached briefly so that
      * canvas refreshes do not run a command on the server each time. Null values: no data.
+     * CPU and memory use the last minute. Sentinel stores disk usage only every 5 minutes
+     * (STORAGE_REFRESH_RATE_SECONDS), so disk uses the last sample of the last 10 minutes.
      *
      * @return array{cpu: ?float, memory: ?float, disk: ?float}
      */
     public function usage(Server $server): array
     {
         return Cache::remember("server-canvas-usage:{$server->id}", 30, function () use ($server) {
-            $latest = function (callable $read): ?float {
+            $minutes = 10;
+            $latest = function (callable $read, int $maxAgeMinutes): ?float {
                 try {
-                    $value = data_get(last($read() ?: [null]), 1);
+                    [$time, $value] = last($read() ?: [[null, null]]);
 
-                    return is_numeric($value) ? round((float) $value, 1) : null;
+                    return is_numeric($value) && $time >= now()->subMinutes($maxAgeMinutes)->getTimestampMs()
+                        ? round((float) $value, 1)
+                        : null;
                 } catch (\Throwable) {
                     return null;
                 }
             };
 
-            $server->prefetchMetrics(['cpu', 'memory', 'disk'], 1);
+            $server->prefetchMetrics(['cpu', 'memory', 'disk'], $minutes);
 
             return [
-                'cpu' => $latest(fn () => $server->getCpuMetrics(1)),
-                'memory' => $latest(fn () => $server->getMemoryMetrics(1)),
-                'disk' => $latest(fn () => $server->getDiskMetrics(1)),
+                'cpu' => $latest(fn () => $server->getCpuMetrics($minutes), 1),
+                'memory' => $latest(fn () => $server->getMemoryMetrics($minutes), 1),
+                'disk' => $latest(fn () => $server->getDiskMetrics($minutes), $minutes),
             ];
         });
     }

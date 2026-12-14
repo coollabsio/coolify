@@ -188,8 +188,9 @@ class BackupExecutions extends Component
             ->get()->keyBy('id');
 
         $serviceTeamId = $this->service->team()?->id;
+        $messageSecrets = null;
 
-        return $rows->map(function (object $row) use ($databaseExecutions, $volumeExecutions, $serviceTeamId): array {
+        return $rows->map(function (object $row) use ($databaseExecutions, $volumeExecutions, $serviceTeamId, &$messageSecrets): array {
             $isDatabase = $row->type === 'database';
             $execution = $isDatabase ? $databaseExecutions->get($row->id) : $volumeExecutions->get($row->id);
             $schedule = $isDatabase ? $execution->scheduledDatabaseBackup : $execution->scheduledVolumeBackup;
@@ -210,7 +211,9 @@ class BackupExecutions extends Component
                 'started_at' => $execution->created_at,
                 'finished_at' => $execution->finished_at ?? $execution->updated_at,
                 'size' => $execution->size,
-                'message' => $execution->message,
+                'message' => $isDatabase
+                    ? $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->service))
+                    : $execution->message,
                 'filename' => $execution->filename,
                 'download_url' => $execution->status === 'success' && $execution->isDownloadable()
                     ? route($isDatabase ? 'download.backup' : 'download.volume-backup', $execution->id)

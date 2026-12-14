@@ -8,6 +8,7 @@ use App\Actions\Database\StopDatabase;
 use App\Actions\Docker\GetContainersStatus;
 use App\Events\ServiceStatusChanged;
 use App\Support\ResourceStartActivity;
+use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -137,10 +138,12 @@ class Heading extends Component
     public function stop()
     {
         try {
-            $this->authorize('manage', $this->database);
+            $this->authorize('deploy', $this->database);
 
             $this->dispatch('info', 'Gracefully stopping database.');
+            StopProgress::start($this->database, StopDatabase::STOP_TIMEOUT_SECONDS);
             StopDatabase::dispatch($this->database, false, $this->docker_cleanup);
+            $this->dispatch('resourceStopStarted');
             $this->auditDatabaseAction('ui.database.stopped');
         } catch (\Exception $e) {
             $this->dispatch('error', $e->getMessage());
@@ -150,7 +153,7 @@ class Heading extends Component
     public function restart()
     {
         try {
-            $this->authorize('manage', $this->database);
+            $this->authorize('deploy', $this->database);
 
             $activity = RestartDatabase::run($this->database);
             if (is_string($activity)) {
@@ -171,7 +174,7 @@ class Heading extends Component
     public function start()
     {
         try {
-            $this->authorize('manage', $this->database);
+            $this->authorize('deploy', $this->database);
 
             $activity = StartDatabase::run($this->database);
             if (is_string($activity)) {

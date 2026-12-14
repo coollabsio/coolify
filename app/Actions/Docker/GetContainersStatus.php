@@ -138,6 +138,7 @@ class GetContainersStatus implements ShouldBeUnique
 
         // Owners of preview containers outside this server's applications, in one query.
         $foreignApplicationIdsByUuid = containerApplicationIdsByUuid(
+            $this->server,
             $this->applications,
             $this->containers
                 ->map(fn ($container) => format_docker_labels_to_json(data_get($container, $this->server->isSwarm() ? 'Spec.Labels' : 'Config.Labels') ?? []))
@@ -164,7 +165,7 @@ class GetContainersStatus implements ShouldBeUnique
             if ($isApplicationContainer) {
                 $pullRequestId = data_get($labels, 'coolify.pullRequestId');
                 if ($pullRequestId) {
-                    $applicationId = resolveContainerApplicationId($this->applications, $flatLabels, $foreignApplicationIdsByUuid);
+                    $applicationId = resolveContainerApplicationId($this->server, $this->applications, $flatLabels, $foreignApplicationIdsByUuid);
                     $preview = $applicationId
                         ? ApplicationPreview::where('application_id', $applicationId)->where('pull_request_id', $pullRequestId)->first()
                         : null;
@@ -208,6 +209,7 @@ class GetContainersStatus implements ShouldBeUnique
                                 ?? data_get($labels, 'com.docker.stack.namespace');
                         }
                         if ($containerName) {
+                            $containerName = composeContainerStatusKey($containerName, data_get($labels, 'com.docker.compose.container-number'));
                             $this->applicationContainerStatuses->get($applicationId)->put($containerName, $containerStatus);
                         }
 
@@ -326,7 +328,7 @@ class GetContainersStatus implements ShouldBeUnique
                 }
             }
             if ($isServiceContainer) {
-                if (! $parentService) {
+                if (! $parentService || ! $serviceSubResource) {
                     continue;
                 }
                 $serviceLabelId = $parentService->id;

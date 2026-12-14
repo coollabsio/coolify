@@ -43,6 +43,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'uuid', type: 'string'),
                 new OA\Property(property: 'name', type: 'string'),
                 new OA\Property(property: 'description', type: 'string', nullable: true),
+                new OA\Property(property: 'config_key', type: 'string', nullable: true, description: 'Key of the database in the coolify.json file of its environment. Null when coolify.json does not manage the database.'),
                 new OA\Property(property: 'database_type', type: 'string', enum: ['standalone-postgresql', 'standalone-redis', 'standalone-mongodb', 'standalone-mysql', 'standalone-mariadb', 'standalone-keydb', 'standalone-dragonfly', 'standalone-clickhouse', 'standalone-influxdb', 'standalone-sqlite']),
                 new OA\Property(property: 'image', type: 'string'),
                 new OA\Property(property: 'status', type: 'string', description: 'Container status and health, for example running:healthy or exited:unhealthy.'),

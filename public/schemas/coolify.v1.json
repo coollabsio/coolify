@@ -716,6 +716,54 @@
                         }
                     }
                 },
+                "scaling": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "replicas": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        },
+                        "load_balancer": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "strategy": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "sticky_session": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "enabled": {
+                                            "type": [
+                                                "boolean",
+                                                "null"
+                                            ]
+                                        },
+                                        "cookie_name": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "max_age": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "scheduled_tasks": {
                     "type": "object",
                     "additionalProperties": {
@@ -763,7 +811,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -785,7 +857,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1380,7 +1476,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -1402,7 +1522,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1429,6 +1573,9 @@
                                     "string",
                                     "null"
                                 ]
+                            },
+                            "domain_endpoints": {
+                                "type": "object"
                             },
                             "domain_port_overrides": {
                                 "type": "object"
@@ -1983,7 +2130,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -2005,7 +2176,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2500,7 +2695,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -2522,7 +2741,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3017,7 +3260,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -3039,7 +3306,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3522,7 +3813,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -3544,7 +3859,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -4021,7 +4360,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -4043,7 +4406,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -4514,7 +4901,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -4536,7 +4947,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -4995,7 +5430,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -5017,7 +5476,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -5494,7 +5977,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -5516,7 +6023,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -5951,7 +6482,31 @@
                                     "type": "string"
                                 },
                                 "settings": {
-                                    "type": "object"
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "project": {
+                                            "type": "string"
+                                        },
+                                        "config": {
+                                            "type": "string"
+                                        },
+                                        "project_id": {
+                                            "type": "string"
+                                        },
+                                        "environment": {
+                                            "type": "string"
+                                        },
+                                        "secret_path": {
+                                            "type": "string"
+                                        },
+                                        "mount": {
+                                            "type": "string"
+                                        },
+                                        "path": {
+                                            "type": "string"
+                                        }
+                                    }
                                 }
                             }
                         },
@@ -5973,7 +6528,31 @@
                                         "type": "string"
                                     },
                                     "settings": {
-                                        "type": "object"
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "project": {
+                                                "type": "string"
+                                            },
+                                            "config": {
+                                                "type": "string"
+                                            },
+                                            "project_id": {
+                                                "type": "string"
+                                            },
+                                            "environment": {
+                                                "type": "string"
+                                            },
+                                            "secret_path": {
+                                                "type": "string"
+                                            },
+                                            "mount": {
+                                                "type": "string"
+                                            },
+                                            "path": {
+                                                "type": "string"
+                                            }
+                                        }
                                     }
                                 }
                             }

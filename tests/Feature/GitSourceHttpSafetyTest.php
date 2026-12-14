@@ -39,6 +39,8 @@ it('uses the same guard and bearer header for GitLab requests', function () {
 });
 
 it('follows a same-host redirect for a renamed GitHub repository', function () {
+    // The MockHandler is the transport, so no request leaves the test.
+    Http::allowStrayRequests();
     $transport = new MockHandler([
         new Response(301, ['Location' => 'https://api.github.com/repositories/2126244']),
         new Response(200, ['Content-Type' => 'application/json'], json_encode(['full_name' => 'twbs/bootstrap'])),
@@ -53,6 +55,8 @@ it('follows a same-host redirect for a renamed GitHub repository', function () {
 });
 
 it('keeps the request method when GitHub redirects a POST request', function () {
+    // The MockHandler is the transport, so no request leaves the test.
+    Http::allowStrayRequests();
     $transport = new MockHandler([
         new Response(301, ['Location' => 'https://api.github.com/repositories/2126244/dispatches']),
         new Response(204),
@@ -66,6 +70,8 @@ it('keeps the request method when GitHub redirects a POST request', function () 
 });
 
 it('refuses a Git source redirect to another host, scheme or port', function (string $location) {
+    // The MockHandler is the transport, so no request leaves the test.
+    Http::allowStrayRequests();
     $transport = new MockHandler([
         new Response(301, ['Location' => $location]),
         new Response(200),
@@ -82,6 +88,8 @@ it('refuses a Git source redirect to another host, scheme or port', function (st
 ]);
 
 it('stops after five Git source redirects', function () {
+    // The MockHandler is the transport, so no request leaves the test.
+    Http::allowStrayRequests();
     $transport = new MockHandler(array_fill(0, 7, new Response(301, ['Location' => 'https://api.github.com/loop'])));
 
     expect(fn () => Http::GitHub('https://api.github.com', 'secret')->setHandler($transport)->get('loop'))

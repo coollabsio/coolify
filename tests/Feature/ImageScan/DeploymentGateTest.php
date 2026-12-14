@@ -420,7 +420,7 @@ it('blocks the deploy when the image has a problem that attackers are using', fu
         ->and($queue->status)->toBe(ApplicationDeploymentStatus::FAILED->value)
         ->and($queue->scan_gate_result['blocked'])->toBeTrue()
         ->and($queue->scan_gate_result['count'])->toBe(1)
-        ->and($queue->scan_gate_result['action'] ?? null)->toBe(['sentence' => 'Upgrade openssl to 3.0.15 or later, then redeploy.', 'button' => false])
+        ->and($queue->scan_gate_result['action'] ?? null)->toEqual(['sentence' => 'Upgrade openssl to 3.0.15 or later, then redeploy.', 'button' => false])
         ->and(deployGateLogs())->toContain(DEPLOY_GATE_HEADLINE)
         ->toContain('CVE-2026-1234  Critical  openssl 3.0.13  used by attackers')
         ->and(collect($job->commands)->contains(fn (string $command) => str_contains($command, ' up ')))->toBeFalse();
@@ -670,6 +670,14 @@ function deployGateScanWithServerLock(): void
     });
 }
 
+/**
+ * A deployment with 30 minutes for the lock wait after the time that the gate keeps for its own scan.
+ */
+function deployGateLockWaitJob(): DeploymentGateTestJob
+{
+    return deployGateJob(['timeout' => ScanImage::gateScanReserveSeconds(test()->server) + 1800]);
+}
+
 it('waits for a background scan that holds the server lock longer than one lock wait', function () {
     deployGatePolicy(onScanError: 'block');
     deployGateScanWithServerLock();
@@ -683,7 +691,7 @@ it('waits for a background scan that holds the server lock longer than one lock 
         }
     });
 
-    expect(deployGateReachesStart(deployGateJob()))->toBeTrue()
+    expect(deployGateReachesStart(deployGateLockWaitJob()))->toBeTrue()
         ->and(test()->queue->fresh()->scan_gate_result)->toMatchArray(['blocked' => false, 'error' => null])
         ->and(deployGateLogs())->toContain('Another image scan is running on main-server.');
 });
@@ -694,7 +702,7 @@ it('stops waiting for the server lock before the deployment times out', function
     expect(ScanImage::serverLock($this->server)->get())->toBeTrue();
     $startedAt = now();
     Sleep::fake(syncWithCarbon: true);
-    $job = deployGateJob();
+    $job = deployGateLockWaitJob();
 
     expect(deployGateBlocked($job)->getMessage())->toBe('Deploy blocked: '.ImageScanErrorCode::LockBusy->message(['server' => 'main-server']))
         ->and((int) $startedAt->diffInSeconds(now()))->toBeLessThanOrEqual($job->timeout - ScanImage::gateScanReserveSeconds($this->server) + 1);
@@ -712,7 +720,7 @@ it('stops waiting for the server lock when the deployment is cancelled', functio
         }
     });
 
-    expect(deployGateBlocked(deployGateJob())->getCode())->toBe(69420)
+    expect(deployGateBlocked(deployGateLockWaitJob())->getCode())->toBe(69420)
         ->and(test()->queue->fresh()->scan_gate_result)->toBeNull();
 });
 
@@ -1647,6 +1655,7 @@ describe('Compose images set with a variable', function () {
             'app' => ['image' => '${APP_IMAGE:-ghcr.io/example/app:1.0}'],
             'db' => ['image' => '${DB_IMAGE:-mariadb:13}'],
             'cache' => ['image' => 'redis:${CACHE_VERSION}'],
+            'zammad' => ['image' => '${IMAGE_REPO:-ghcr.io/zammad/zammad}:${VERSION:-7.2.2-0000}'],
         ]], 10);
     });
 
@@ -1672,6 +1681,7 @@ describe('Compose images set with a variable', function () {
             'ghcr.io/example/app:2.0@sha256:'.str_repeat('a', 64),
             'mariadb:13',
             'redis:7',
+            'ghcr.io/zammad/zammad:7.2.2-0000',
         ]);
     });
 
@@ -1691,7 +1701,7 @@ describe('Compose images set with a variable', function () {
         deployGatePolicy();
         deployGateVariable('CACHE_VERSION', '7');
         $scanned = [];
-        ScanImage::shouldRun()->times(3)
+        ScanImage::shouldRun()->times(4)
             ->withArgs(function ($server, $resource, $ref) use (&$scanned) {
                 $scanned[] = $ref;
 
@@ -1703,8 +1713,8 @@ describe('Compose images set with a variable', function () {
         deployGateImageScan($job)->checkComposeGate();
 
         $services = Yaml::parse((new ReflectionProperty(ApplicationDeploymentJob::class, 'generated_docker_compose'))->getValue($job))['services'];
-        expect($scanned)->toBe(['ghcr.io/example/app:1.0', 'mariadb:13', 'redis:7'])
-            ->and(collect($services)->pluck('pull_policy')->all())->toBe(['never', 'never', 'never'])
+        expect($scanned)->toBe(['ghcr.io/example/app:1.0', 'mariadb:13', 'redis:7', 'ghcr.io/zammad/zammad:7.2.2-0000'])
+            ->and(collect($services)->pluck('pull_policy')->all())->toBe(['never', 'never', 'never', 'never'])
             ->and($services['app']['image'])->toBe('${APP_IMAGE:-ghcr.io/example/app:1.0}')
             ->and(test()->queue->fresh()->scan_gate_result)->toMatchArray(['blocked' => false]);
     });
@@ -1724,6 +1734,6 @@ describe('Compose images set with a variable', function () {
         $this->application->update(['docker_compose' => $this->variableCompose]);
 
         expect(ResourceScans::composeServiceNames($this->application->fresh()))
-            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db']);
+            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db', 'ghcr.io/zammad/zammad' => 'zammad']);
     });
 });

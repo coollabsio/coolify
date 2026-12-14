@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\User\RevokeUserTeamTokens;
 use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
@@ -52,6 +53,7 @@ class UserAllowSsoLink extends Command
             'created_by_invitation' => false,
         ])->save();
         $user->deleteAllSessions();
+        RevokeUserTeamTokens::forUser($user, 'sso_link_allowed');
 
         auditLog('cli.user.sso_link_allowed', [
             'resource' => 'user',

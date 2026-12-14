@@ -20,7 +20,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     config(['app.maintenance.driver' => 'file']);
     Storage::fake('ssh-keys');
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->owner = User::factory()->create();

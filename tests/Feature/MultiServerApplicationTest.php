@@ -36,7 +36,7 @@ beforeEach(function () {
     Notification::fake();
     config()->set('cache.default', 'array');
 
-    InstanceSettings::unguarded(fn () => InstanceSettings::query()->create(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->create(['id' => 0, 'is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->team->emailNotificationSettings->update([
@@ -620,7 +620,7 @@ describe('adding a volume to an application with additional servers', function (
     test('connecting a SQLite database rejects the volume', function () {
         $sqlite = StandaloneSqlite::create([
             'name' => 'app-sqlite',
-            'image' => 'peakimages/sqlite:3.54.1-v0.3.0',
+            'image' => 'peakimages/sqlite:3.54.1-v0.4.0',
             'environment_id' => $this->application->environment_id,
             'destination_id' => $this->mainDestination->id,
             'destination_type' => $this->mainDestination->getMorphClass(),

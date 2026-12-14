@@ -19,6 +19,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
+use App\Models\LocalFileVolume;
 use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
@@ -168,6 +169,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private bool $restart_only;
 
+    /** The deployment is a restart, also for build packs that run a regular deployment for it. */
+    private bool $is_restart = false;
+
     private ?string $docker_compose_build_fingerprint = null;
 
     private ?string $dockerImage = null;
@@ -203,6 +207,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private string $container_name;
 
     private ?string $currently_running_container_name = null;
+
+    private ?int $replicas = null;
 
     /**
      * Containers that ran before the rolling update started its new container. Only these are
@@ -367,6 +373,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->force_rebuild = true;
         }
         $this->restart_only = $this->application_deployment_queue->restart_only;
+        $this->is_restart = $this->restart_only;
         // These build packs need the cloned repository to start, so a restart runs a regular deployment.
         // The deployment skips the build when the image for the commit exists.
         $this->restart_only = $this->restart_only && ! in_array($this->application->build_pack, ['dockerimage', 'dockerfile', 'dockercompose'], true) && ! $this->application->is_archive_source;
@@ -931,7 +938,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             return $this->dockerImagePreviewTag;
         }
 
-        if ($this->rollback && str($this->commit)->isNotEmpty()) {
+        // A restart reuses the tag of the running deployment, so it keeps a rollback.
+        if (($this->rollback || $this->is_restart) && str($this->commit)->isNotEmpty() && $this->commit !== 'HEAD') {
             return $this->commit;
         }
 
@@ -970,13 +978,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $this->prepare_builder_image();
         $this->check_git_if_build_needed();
         $this->clone_repository();
+        // Before cleanup_git(): the includes of the Compose file are read from the Git objects of the checkout.
+        $this->loadComposeFileForDeployment();
         $this->generate_image_names();
         $this->cleanup_git();
         $this->validateDeploymentEnvironmentVariableKeys(buildsImage: true);
 
         $this->generate_build_env_variables();
 
-        $this->loadComposeFileForDeployment();
         $this->imageScan()->forgetStaleComposeImageOverrides();
         $buildEnvironment = null;
         if ($this->application->settings->is_raw_compose_deployment_enabled) {
@@ -1048,7 +1057,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 'hidden' => true,
                 'ignore_errors' => true,
             ], [
-                "docker network connect {$networkId} coolify-proxy >/dev/null 2>&1 || true",
+                dockerProxyNetworkConnectCommand($networkId),
                 'hidden' => true,
                 'ignore_errors' => true,
             ]);
@@ -1485,9 +1494,15 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      * The Docker Compose project of this deployment. Each preview has its own project, so Docker
      * Compose does not treat the containers of the application and of the other previews as orphans
      * of the deployed preview, and networks that the Compose file declares are not shared between them.
+     * Replicas with a custom container name prefix use the prefix, because Docker Compose names them after the project.
      */
     private function composeProjectName(): string
     {
+        $prefix = $this->application->settings->custom_container_name_prefix;
+        if ($this->replicas() > 1 && filled($prefix)) {
+            return $prefix;
+        }
+
         return addPreviewDeploymentSuffix($this->application->uuid, $this->pull_request_id);
     }
 
@@ -1520,12 +1535,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Starts the Compose containers. Content files are written first, because `docker compose up`
-     * creates a missing bind source as an empty directory.
+     * Starts the Compose containers. write_deployment_configurations() writes the content files before
+     * `docker compose up`, because `docker compose up` creates a missing bind source as an empty directory.
      */
     private function start_docker_compose_services(): void
     {
-        $this->write_missing_content_files();
         $this->remove_containers_with_removed_volumes();
 
         $server_workdir = $this->configuration_dir;
@@ -1538,7 +1552,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     "{$server_workdir}/.env"
                 );
 
-                $this->write_deployment_configurations();
+                $this->write_deployment_configurations(initializeStorage: true);
 
                 try {
                     $this->execute_remote_command(
@@ -1552,7 +1566,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     throw $e;
                 }
             } else {
-                $this->write_deployment_configurations();
+                $this->write_deployment_configurations(initializeStorage: true);
                 $this->docker_compose_location = '/docker-compose.yaml';
 
                 $command = "{$this->coolify_variables} docker compose";
@@ -1574,7 +1588,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     "{$workdir_path}/.env"
                 );
 
-                $this->write_deployment_configurations();
+                $this->write_deployment_configurations(initializeStorage: true);
                 if ($this->preserveRepository) {
                     $start_in_workdir = "cd {$server_workdir} && {$start_command}";
                     if ($this->server->isNonRoot()) {
@@ -1596,7 +1610,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     // Always use .env file
                     $command .= " --env-file {$server_workdir}/.env";
                     $command .= " --project-name {$this->composeProjectName()} --project-directory {$server_workdir} -f {$server_workdir}{$this->docker_compose_location} up -d";
-                    $this->write_deployment_configurations();
+                    $this->write_deployment_configurations(initializeStorage: true);
 
                     $this->execute_remote_command(
                         ['command' => $command, 'hidden' => false, 'type' => 'stdout', 'command_hidden' => true],
@@ -1605,10 +1619,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     // Always use .env file
                     $command .= " --env-file {$this->workdir}/.env";
                     $command .= " --project-name {$this->composeProjectName()} --project-directory {$this->workdir} -f {$this->workdir}{$this->docker_compose_location} up -d";
+                    $this->write_deployment_configurations(initializeStorage: true);
                     $this->execute_remote_command(
                         [executeInDocker($this->deployment_uuid, $this->withoutHelperBuildSecretEnvironment($command)), 'hidden' => false, 'type' => 'stdout', 'command_hidden' => true],
                     );
-                    $this->write_deployment_configurations();
                 }
             }
         }
@@ -1630,9 +1644,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      * The queued ServerStorageSaveJob writes new content files, but it can run after the containers
      * start. Preserve-repository deployments write all file storages in write_deployment_configurations().
      * Each deployment writes the missing files on its own server before the containers start, so
-     * additional servers also get them.
+     * additional servers also get them. For the Docker Compose build pack, the Compose configuration of
+     * this deployment resolves the paths, so it must be on the server first.
      */
-    private function write_missing_content_files(): void
+    private function write_missing_content_files(?string $composeFile = null, ?string $projectDirectory = null, ?string $envFile = null): void
     {
         if ($this->preserveRepository) {
             return;
@@ -1644,6 +1659,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             function (string $message, string $type): void {
                 $this->application_deployment_queue->addLogEntry($message, $type);
             },
+            $composeFile,
+            $projectDirectory,
+            $envFile,
         );
     }
 
@@ -1975,7 +1993,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
     }
 
-    private function write_deployment_configurations()
+    private function write_deployment_configurations(bool $initializeStorage = false)
     {
         if ($this->preserveRepository) {
             if ($this->use_build_server) {
@@ -1992,15 +2010,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 );
                 $this->copyRepositoryFilesToPreviewMounts();
             }
-            foreach ($this->application->fileStorages as $fileStorage) {
-                if (! $fileStorage->is_host_file && ! $fileStorage->is_based_on_git && ! $fileStorage->is_directory) {
-                    $fileStorage->forPullRequest($this->previewFileStoragePullRequestId())->saveStorageOnServer($this->mainServer);
-                }
-            }
             if ($this->use_build_server) {
                 $this->server = $this->build_server;
             }
         }
+        $composeFileName = null;
         if (isset($this->generated_docker_compose)) {
             if ($this->use_build_server) {
                 $this->server = $this->mainServer;
@@ -2032,10 +2046,124 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     "echo '{$readme}' | tee $mainDir/README.md > /dev/null",
                 ]
             );
+            if ($initializeStorage && $this->application->build_pack === 'dockercompose') {
+                $projectDirectory = ! $this->preserveRepository && ! $this->application->settings->is_raw_compose_deployment_enabled
+                    ? $this->workdir
+                    : $this->application->workdir();
+                $envFile = $this->application->workdir().'/.env';
+                $this->inspectComposeRepositoryFiles($composeFileName, $projectDirectory, $envFile);
+                $this->write_missing_content_files($composeFileName, $projectDirectory, $envFile);
+                foreach ($this->application->fileStorages()->get() as $fileStorage) {
+                    if ($fileStorage->is_host_file || (! $fileStorage->pending_initialization && $this->pull_request_id === 0 && (! $this->preserveRepository || $fileStorage->is_based_on_git || $fileStorage->is_directory))) {
+                        continue;
+                    }
+                    $error = $fileStorage->forPullRequest($this->previewFileStoragePullRequestId())->initializeOnServer(
+                        $composeFileName,
+                        $projectDirectory,
+                        $envFile,
+                        $this->mainServer,
+                        onlyWhenMissing: $this->pull_request_id !== 0 && ! $this->preserveRepository,
+                    );
+                    if ($error !== null) {
+                        $this->logStorageWarning($fileStorage, $error);
+                    }
+                }
+                if ($this->pull_request_id === 0 && ! $this->application->settings->is_raw_compose_deployment_enabled) {
+                    foreach ($this->application->fileStorages()->get() as $fileStorage) {
+                        $error = $fileStorage->pinComposeHostPath($composeFileName, $projectDirectory, $envFile, $this->mainServer);
+                        if ($error !== null) {
+                            $this->logStorageWarning($fileStorage, $error);
+                        }
+                    }
+                }
+            }
             if ($this->use_build_server) {
                 $this->server = $this->build_server;
             }
         }
+        if ($this->preserveRepository && ! $initializeStorage) {
+            $this->restoreFileStoragesAfterRepositoryCopy($composeFileName);
+        }
+    }
+
+    /**
+     * The repository copy can replace file storages with repository files. Before `up`, the storage
+     * initialization writes them. After it, this writes their content again. It runs after the generated
+     * Compose file is written, because the copy can also replace the Compose file that resolves the paths.
+     */
+    private function restoreFileStoragesAfterRepositoryCopy(?string $composeFileName): void
+    {
+        $workdir = $this->application->workdir();
+        foreach ($this->application->fileStorages()->get() as $fileStorage) {
+            if ($fileStorage->is_host_file || $fileStorage->is_based_on_git || $fileStorage->is_directory) {
+                continue;
+            }
+            try {
+                $fileStorage->forPullRequest($this->previewFileStoragePullRequestId())
+                    ->saveStorageOnServer($this->mainServer, $composeFileName, $workdir, $workdir.'/.env');
+            } catch (Throwable $e) {
+                $this->logStorageWarning($fileStorage, $e->getMessage());
+            }
+        }
+    }
+
+    private function inspectComposeRepositoryFiles(string $composeFileName, string $projectDirectory, string $envFile): void
+    {
+        if (! $this->preserveRepository) {
+            return;
+        }
+
+        foreach ($this->application->fileStorages()->get() as $fileStorage) {
+            if ($fileStorage->is_host_file) {
+                continue;
+            }
+            try {
+                $path = $fileStorage->resolvedStoragePath($this->application->workdir(), $this->mainServer, $composeFileName, $projectDirectory, $envFile);
+            } catch (Throwable $e) {
+                $this->logStorageWarning($fileStorage, $e->getMessage());
+
+                continue;
+            }
+            $base = $this->application->workdir();
+            if (! str_starts_with($path, $base.'/')) {
+                continue;
+            }
+            $repositoryPath = $this->workdir.substr($path, strlen($base));
+            $saveName = 'file_stat_'.$fileStorage->id;
+            if ($this->use_build_server) {
+                $this->server = $this->build_server;
+            }
+            $this->execute_remote_command(
+                [executeInDocker($this->deployment_uuid, "stat -c '%F' -- ".escapeshellarg($repositoryPath)), 'hidden' => true, 'ignore_errors' => true, 'save' => $saveName]
+            );
+            if ($this->use_build_server) {
+                $this->server = $this->mainServer;
+            }
+            if (! $this->saved_outputs->has($saveName)) {
+                continue;
+            }
+            $type = $this->trimmedSavedOutput($saveName)->value();
+            if ($type === 'directory' && ! $fileStorage->is_directory) {
+                $fileStorage->is_directory = true;
+                $fileStorage->content = null;
+            } elseif ($type === 'regular file' && $fileStorage->is_directory) {
+                $fileStorage->is_directory = false;
+                $fileStorage->is_based_on_git = true;
+            } else {
+                continue;
+            }
+            /** The repository copy already put the Git file or directory at this path; do not delete or write it. */
+            $fileStorage->pending_initialization = false;
+            $fileStorage->save();
+        }
+    }
+
+    /**
+     * Storage errors do not stop the deployment; Docker Compose still starts the containers.
+     */
+    private function logStorageWarning(LocalFileVolume $fileStorage, string $error): void
+    {
+        $this->application_deployment_queue->addLogEntry("Warning: Could not prepare storage for {$fileStorage->mount_path}: {$error}", 'stderr');
     }
 
     private function push_to_docker_registry()
@@ -2429,25 +2557,29 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Reads the Compose file from the repository again. A preview reads the file of its pull request when it can
-     * (usesPullRequestComposeFile()), otherwise the file of the base branch. If the file is not safe to use, the
-     * deployment stops here with a visible log line, before a command uses the file.
+     * Reads the Compose file from the checkout of this deployment, so the repository is not cloned a second time.
+     * A preview uses the file of its pull request only when it can (usesPullRequestComposeFile()); otherwise its
+     * checkout has the pull request, and the file of the base branch is cloned again. If the file is not safe to
+     * use, the deployment stops here with a visible log line, before a command uses the file.
      */
     private function loadComposeFileForDeployment(): void
     {
+        if ($this->pull_request_id === 0) {
+            $this->application->saveLoadedComposeFile($this->readComposeFileFromCheckout("branch: {$this->application->git_branch}"));
+
+            return;
+        }
         if ($this->usesPullRequestComposeFile()) {
             $this->loadPullRequestComposeFile();
 
             return;
         }
-        if ($this->pull_request_id !== 0) {
-            $reason = match (true) {
-                (bool) $this->application->settings->is_raw_compose_deployment_enabled => 'raw Compose deployments are on',
-                $this->application->settings->hasPublicPrDeployments() => 'public PR deployments are on, and a pull request from a fork could add host mounts to it',
-                default => 'Coolify does not know that the branch of the pull request is in this repository. A pull request from a fork could add host mounts to it',
-            };
-            $this->application_deployment_queue->addLogEntry("This preview uses the Docker Compose file of the {$this->application->git_branch} branch, because {$reason}.");
-        }
+        $reason = match (true) {
+            (bool) $this->application->settings->is_raw_compose_deployment_enabled => 'raw Compose deployments are on',
+            $this->application->settings->hasPublicPrDeployments() => 'public PR deployments are on, and a pull request from a fork could add host mounts to it',
+            default => 'Coolify does not know that the branch of the pull request is in this repository. A pull request from a fork could add host mounts to it',
+        };
+        $this->application_deployment_queue->addLogEntry("This preview uses the Docker Compose file of the {$this->application->git_branch} branch, because {$reason}.");
 
         try {
             $this->application->loadComposeFile(isInit: false);
@@ -2472,24 +2604,44 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Reads the Compose file from the checkout of the pull request. The file is used only by this deployment:
-     * it is set on the model of the job and marked as unchanged, so a save keeps the file of the base branch,
-     * and the parser does not write the Compose fields, variables, or file storages of the application.
+     * Uses the Compose file of the pull request only for this deployment: it is set on the model of the job and
+     * marked as unchanged, so a save keeps the file of the base branch, and the parser does not write the
+     * Compose fields, variables, or file storages of the application.
      *
      * @throws DeploymentException
      */
     private function loadPullRequestComposeFile(): void
     {
+        $compose = $this->readComposeFileFromCheckout("pull request #{$this->pull_request_id}");
+
+        $this->application->docker_compose_raw = $compose;
+        $this->application->syncOriginalAttribute('docker_compose_raw');
+        $this->application->usesPullRequestComposeFile = true;
+        $displayPath = rtrim((string) $this->application->base_directory, '/').$this->docker_compose_location;
+        $this->application_deployment_queue->addLogEntry("Using the Docker Compose file at {$displayPath} of pull request #{$this->pull_request_id}.");
+    }
+
+    /**
+     * Reads the Compose file from the checkout of this deployment, resolves its includes, and validates it as
+     * Application::loadComposeFile() does. Only regular files inside the repository are read. It must run
+     * before cleanup_git(), because the includes are read from the Git objects.
+     *
+     * @param  string  $source  The branch or pull request of the checkout, for the log
+     *
+     * @throws DeploymentException
+     */
+    private function readComposeFileFromCheckout(string $source): string
+    {
         $displayPath = rtrim((string) $this->application->base_directory, '/').$this->docker_compose_location;
         $this->execute_remote_command([
-            executeInDocker($this->deployment_uuid, self::pullRequestComposeFileReadCommand("{$this->workdir}{$this->docker_compose_location}", $this->basedir)),
+            executeInDocker($this->deployment_uuid, self::checkoutComposeFileReadCommand("{$this->workdir}{$this->docker_compose_location}", $this->basedir)),
             'hidden' => true,
-            'save' => 'pull_request_compose_file',
+            'save' => 'checkout_compose_file',
         ]);
-        $compose = trim((string) $this->saved_outputs->get('pull_request_compose_file'));
+        $compose = trim((string) $this->saved_outputs->get('checkout_compose_file'));
 
         $problem = match ($compose) {
-            '' => 'is empty. Check that the file in the pull request has content.',
+            '' => 'is empty. Check that the file in the repository has content and that your changes are committed and pushed.',
             '__COOLIFY_COMPOSE_NOT_FOUND__' => 'does not exist. Check if you used the right extension (.yaml or .yml) in the compose file name.',
             '__COOLIFY_COMPOSE_SYMLINK__' => 'is a symbolic link. Coolify reads only regular files from the repository. Commit the file itself instead of a link to it.',
             '__COOLIFY_COMPOSE_TOO_LARGE__' => 'exceeds the 5 MiB size limit.',
@@ -2510,21 +2662,21 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 $problem = "is not safe to use, so Coolify did not load it. {$e->getMessage()}";
             }
         }
+        if ($problem === null) {
+            try {
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this->application, $this->application->docker_compose_raw, $compose, denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $problem = "was not loaded. {$e->getMessage()}";
+            }
+        }
         if ($problem !== null) {
-            $this->stopComposeDeployment("the Docker Compose file at {$displayPath} (pull request #{$this->pull_request_id}) {$problem}");
+            $this->stopComposeDeployment("the Docker Compose file at {$displayPath} ({$source}) {$problem}");
         }
 
-        $this->application->docker_compose_raw = $compose;
-        $this->application->syncOriginalAttribute('docker_compose_raw');
-        $this->application->usesPullRequestComposeFile = true;
-        $this->application_deployment_queue->addLogEntry("Using the Docker Compose file at {$displayPath} of pull request #{$this->pull_request_id}.");
+        return $compose;
     }
 
-    /**
-     * Prints the content of a regular file inside the repository, or a marker when the file is missing, a
-     * symbolic link (also through a linked directory), or larger than the size limit.
-     */
-    private static function pullRequestComposeFileReadCommand(string $path, string $repositoryRoot): string
+    private static function checkoutComposeFileReadCommand(string $path, string $repositoryRoot): string
     {
         return implode(' ', [
             'file='.escapeshellarg($path).'; root='.escapeshellarg(rtrim($repositoryRoot, '/')).';',
@@ -2714,8 +2866,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     $envs->push("PORT={$ports[0]}");
                 }
             }
-            // Add HOST if not exists
-            if ($this->application->environment_variables->where('key', 'HOST')->isEmpty()) {
+            // Add HOST if not exists. Not for Docker Compose: like PORT, the .env file goes to every service.
+            if ($this->build_pack !== 'dockercompose' && $this->application->environment_variables->where('key', 'HOST')->isEmpty()) {
                 $envs->push('HOST=0.0.0.0');
             }
         } else {
@@ -2766,8 +2918,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     $envs->push("PORT={$ports[0]}");
                 }
             }
-            // Add HOST if not exists
-            if ($this->deployedPreviewVariables()->where('key', 'HOST')->isEmpty() && ! $envs->contains(fn (string $env) => str_starts_with($env, 'HOST='))) {
+            // Add HOST if not exists. Not for Docker Compose: like PORT, the .env file goes to every service.
+            if ($this->build_pack !== 'dockercompose' && $this->deployedPreviewVariables()->where('key', 'HOST')->isEmpty() && ! $envs->contains(fn (string $env) => str_starts_with($env, 'HOST='))) {
                 $envs->push('HOST=0.0.0.0');
             }
         }
@@ -2872,6 +3024,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
         // Generate runtime environment variables locally
         $environment_variables = $this->generate_runtime_environment_variables();
+        $mainComposeEnvFile = "{$this->configuration_dir}/.env-main";
 
         // Each .env write first removes the file: with "Preserve repository", `docker cp` can copy a symlink
         // from the repository to this name. Coolify writes a regular file instead of the link target.
@@ -2902,6 +3055,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                             "touch $this->configuration_dir/.env",
                         ]
                     );
+                    if ($this->build_pack === 'dockercompose' && $this->pull_request_id === 0) {
+                        $this->execute_remote_command(["rm -f -- {$mainComposeEnvFile} && touch -- {$mainComposeEnvFile}"]);
+                    }
                     $this->server = $this->build_server;
                 } else {
                     $this->execute_remote_command(
@@ -2913,6 +3069,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                             "touch $this->configuration_dir/.env",
                         ]
                     );
+                    if ($this->build_pack === 'dockercompose' && $this->pull_request_id === 0) {
+                        $this->execute_remote_command(["rm -f -- {$mainComposeEnvFile} && touch -- {$mainComposeEnvFile}"]);
+                    }
                 }
             } else {
                 // For non-Docker Compose deployments, clean up any existing .env files
@@ -2976,6 +3135,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     'skip_command_log' => true,
                 ]
             );
+            if ($this->build_pack === 'dockercompose' && $this->pull_request_id === 0) {
+                $this->execute_remote_command(["rm -f -- {$mainComposeEnvFile} && cp -- {$this->configuration_dir}/.env {$mainComposeEnvFile}"]);
+            }
             $this->server = $this->build_server;
         } else {
             $this->execute_remote_command(
@@ -2988,6 +3150,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     'skip_command_log' => true,
                 ]
             );
+            if ($this->build_pack === 'dockercompose' && $this->pull_request_id === 0) {
+                $this->execute_remote_command(["rm -f -- {$mainComposeEnvFile} && cp -- {$this->configuration_dir}/.env {$mainComposeEnvFile}"]);
+            }
         }
 
         return $environment_variables;
@@ -3686,6 +3851,30 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         return [$nixpacks_php_fallback_path, $nixpacks_php_root_dir];
     }
 
+    private function replicas(): int
+    {
+        return $this->replicas ??= $this->application->replicas > 1 && $this->pull_request_id === 0 && $this->application->replicasUnavailableReason() === null
+            ? $this->application->replicas
+            : 1;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function newContainerNames(): array
+    {
+        if ($this->replicas() === 1) {
+            return [$this->container_name];
+        }
+
+        return array_map(fn (int $number): string => "{$this->composeProjectName()}-{$this->replicaServiceName()}-{$number}", range(1, $this->replicas()));
+    }
+
+    private function replicaServiceName(): string
+    {
+        return Str::after($this->container_name, "{$this->composeProjectName()}-");
+    }
+
     private function rolling_update()
     {
         $this->imageScan()->applyStartPin();
@@ -3735,8 +3924,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         ->all();
                     $this->start_by_compose_file();
                     $this->health_check();
-                    $this->wait_for_proxy_to_route_new_container();
-                    $this->stop_running_container();
+                    $stopImmediately = $this->wait_for_proxy_to_route_new_container();
+                    $this->stop_running_container(stopImmediately: $stopImmediately);
                     $this->application_deployment_queue->addLogEntry('Rolling update completed.');
                 }
             }
@@ -3775,41 +3964,70 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     /**
      * The proxy adds the new container some seconds after it is healthy. Stopping the old
      * container before that sends requests to a closed port (502), see #8627.
+     *
+     * Returns true when the old containers must stop without the grace period. Traefik drops a
+     * router that two containers define differently until the old container exits. This is done
+     * only once, on the first deploy that adds the retry labels. Caddy merges the labels of both
+     * containers, so it keeps routing and needs no immediate stop.
      */
-    private function wait_for_proxy_to_route_new_container(): void
+    private function wait_for_proxy_to_route_new_container(): bool
     {
-        $seconds = $this->application->settings->rollingUpdateDrainSeconds();
-        if ($seconds === 0 || ! $this->newVersionIsHealthy()) {
-            return;
+        if (! $this->newVersionIsHealthy()) {
+            return false;
         }
         $oldContainerNames = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id)
-            ->filter(fn ($container) => data_get($container, 'State') === 'running' && data_get($container, 'Names') !== $this->container_name)
+            ->filter(fn ($container) => data_get($container, 'State') === 'running' && ! in_array(data_get($container, 'Names'), $this->newContainerNames(), true))
             ->pluck('Names');
         if ($oldContainerNames->isEmpty()) {
-            return;
+            return false;
         }
-        if ($this->proxyLabelsChanged($oldContainerNames)) {
-            // The proxy drops a route that two containers define differently until the old one stops.
+        $proxyLabels = $this->proxyLabelsOf($oldContainerNames);
+        if ($proxyLabels->unique()->count() > 1) {
+            $newContainerHasRetry = $this->hasTraefikRetryLabel($proxyLabels->first());
+            $oldContainersHaveRetry = $proxyLabels->skip(1)->contains(fn (array $labels) => $this->hasTraefikRetryLabel($labels));
+            if ($newContainerHasRetry && ! $oldContainersHaveRetry) {
+                $this->application_deployment_queue->addLogEntry('The proxy labels changed to retry failed connections, so the old containers stop now, without waiting and without the grace period.');
+
+                return true;
+            }
             $this->application_deployment_queue->addLogEntry('The proxy labels changed, so the old containers stop without waiting.');
 
-            return;
+            return false;
         }
-        $this->application_deployment_queue->addLogEntry("Waiting {$seconds} seconds for the proxy to send traffic to the new container.");
+        $seconds = $this->application->settings->rollingUpdateDrainSeconds();
+        if ($seconds === 0) {
+            return false;
+        }
+        $target = $this->replicas() > 1 ? 'new replicas' : 'new container';
+        $this->application_deployment_queue->addLogEntry("Waiting {$seconds} seconds for the proxy to send traffic to the {$target}.");
         Sleep::for($seconds)->seconds();
+
+        return false;
     }
 
-    private function proxyLabelsChanged(Collection $oldContainerNames): bool
+    /**
+     * The proxy labels of the new container (first) and of the old containers.
+     *
+     * @return Collection<int, array<string, string>>
+     */
+    private function proxyLabelsOf(Collection $oldContainerNames): Collection
     {
-        $containerNames = $oldContainerNames->prepend($this->container_name)->map(fn (string $name) => escapeshellarg($name))->implode(' ');
+        $containerNames = $oldContainerNames->prepend($this->newContainerNames()[0])->map(fn (string $name) => escapeshellarg($name))->implode(' ');
         $output = instant_remote_process(["docker inspect --format '{{json .Config.Labels}}' {$containerNames}"], $this->server, false);
 
         return collect(preg_split('/\R/', trim((string) $output)))
             ->map(fn (string $labels) => collect(json_decode($labels, true) ?: [])
                 ->filter(fn ($value, string $key) => str_starts_with($key, 'traefik.') || str_starts_with($key, 'caddy'))
                 ->sortKeys()
-                ->all())
-            ->unique()
-            ->count() > 1;
+                ->all());
+    }
+
+    /**
+     * @param  array<string, string>  $labels
+     */
+    private function hasTraefikRetryLabel(array $labels): bool
+    {
+        return collect($labels)->keys()->contains(fn (string $key) => str_starts_with($key, 'traefik.http.middlewares.retry-') && str_ends_with($key, '.retry.attempts'));
     }
 
     private function health_check()
@@ -3839,9 +4057,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     $this->application_deployment_queue->addLogEntry("Using the custom healthcheck from the {$source}.");
                 }
                 if ($this->container_name) {
-                    $escapedContainerName = escapeshellarg($this->container_name);
+                    $pendingContainers = $this->newContainerNames();
+                    $replicas = count($pendingContainers);
+                    $escapedContainerName = escapeshellarg($pendingContainers[0]);
                     $counter = 1;
-                    $this->application_deployment_queue->addLogEntry('Waiting for healthcheck to pass on the new container.');
+                    $this->application_deployment_queue->addLogEntry($replicas > 1 ? "Waiting for healthcheck to pass on the {$replicas} new replicas." : 'Waiting for healthcheck to pass on the new container.');
                     if ($this->full_healthcheck_url) {
                         $healthcheckLabel = $this->application->health_check_type === 'cmd' ? 'Healthcheck command' : 'Healthcheck URL';
                         $this->application_deployment_queue->addLogEntry("{$healthcheckLabel} (inside the container): {$this->full_healthcheck_url}");
@@ -3867,7 +4087,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                                 'append' => false,
                             ],
                         );
-                        $this->application_deployment_queue->addLogEntry("Attempt {$counter} of {$this->application->health_check_retries} | Healthcheck status: {$this->saved_outputs->get('health_check')}");
+                        $replica = 'Replica '.($replicas - count($pendingContainers) + 1)." of {$replicas}";
+                        $attempt = "Attempt {$counter} of {$this->application->health_check_retries} | Healthcheck status: {$this->saved_outputs->get('health_check')}";
+                        $this->application_deployment_queue->addLogEntry($replicas > 1 ? "{$replica} | {$attempt}" : $attempt);
                         $health_check_logs = data_get(collect(json_decode($this->saved_outputs->get('health_check_logs')))->last(), 'Output', '(no logs)');
                         if (empty($health_check_logs)) {
                             $health_check_logs = '(no logs)';
@@ -3878,15 +4100,22 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
 
                         $healthCheckStatus = $this->trimmedSavedOutput('health_check')->replace('"', '')->value();
+                        if ($healthCheckStatus === 'healthy' && count($pendingContainers) > 1) {
+                            array_shift($pendingContainers);
+                            $escapedContainerName = escapeshellarg($pendingContainers[0]);
+                            $counter = 1;
+
+                            continue;
+                        }
                         if ($healthCheckStatus === 'healthy') {
                             $this->markNewVersionHealthy(true);
                             $this->application->update(['status' => 'running']);
-                            $this->application_deployment_queue->addLogEntry('New container is healthy.');
+                            $this->application_deployment_queue->addLogEntry($replicas > 1 ? "All {$replicas} replicas are healthy." : 'New container is healthy.');
                             break;
                         } elseif ($healthCheckStatus === 'unhealthy') {
                             $this->markNewVersionHealthy(false);
-                            $this->application_deployment_queue->addLogEntry('New container is unhealthy.', type: 'error');
-                            $this->query_logs();
+                            $this->application_deployment_queue->addLogEntry($replicas > 1 ? "{$replica} is unhealthy." : 'New container is unhealthy.', type: 'error');
+                            $this->query_logs($pendingContainers[0]);
                             break;
                         }
                         $counter++;
@@ -3897,7 +4126,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
                     }
                     if ($this->trimmedSavedOutput('health_check')->replace('"', '')->value() === 'starting') {
-                        $this->query_logs();
+                        $this->query_logs($pendingContainers[0]);
                     }
                 }
             }
@@ -3924,9 +4153,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         return Cache::has("deployment-new-version-healthy:{$this->deployment_uuid}");
     }
 
-    private function query_logs()
+    private function query_logs(string $containerName)
     {
-        $escapedContainerName = escapeshellarg($this->container_name);
+        $escapedContainerName = escapeshellarg($containerName);
         $this->application_deployment_queue->addLogEntry('----------------------------------------');
         $this->application_deployment_queue->addLogEntry('Container logs:');
         $this->execute_remote_command(
@@ -3996,30 +4225,34 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         if ($this->use_build_server) {
             $this->server = $this->mainServer;
-            $this->execute_remote_command(
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
             $this->server = $this->build_server;
-            $this->execute_remote_command(
-                [
-                    'command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}"),
-                ],
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ['command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}")],
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
         } else {
-            $this->execute_remote_command(
-                [
-                    'command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}"),
-                ],
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ['command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}")],
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
         }
+    }
+
+    /**
+     * @return list<array{command: string, hidden: bool}>
+     */
+    private function closeDataDirectory(): array
+    {
+        return array_map(
+            fn (string $command): array => ['command' => $command, 'hidden' => true],
+            closeDataDirectoryCommands($this->server),
+        );
     }
 
     /**
@@ -4230,6 +4463,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         return $queued;
     }
 
+    /**
+     * The domains of the main application, as the proxy routes them (see Application::publicUrls()).
+     */
+    private function productionFqdn(): ?string
+    {
+        return implode(',', $this->application->publicUrls()) ?: null;
+    }
+
     private function set_coolify_variables()
     {
         $this->coolify_variables = '';
@@ -4239,7 +4480,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->coolify_variables .= 'SOURCE_COMMIT='.escapeShellValue($this->commit).' ';
         }
         if ($this->pull_request_id === 0) {
-            $fqdn = $this->application->fqdn;
+            $fqdn = $this->productionFqdn();
         } else {
             $fqdn = $this->preview->fqdn;
         }
@@ -4707,7 +4948,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             deployment_uuid: $this->deployment_uuid,
             pull_request_id: $this->pull_request_id,
             git_type: $this->git_type,
-            commit: $this->commit
+            commit: $this->commit,
+            // Only the webhooks and the pull request list know that a branch is in the repository; every other preview is untrusted.
+            untrusted_source: $this->pull_request_id !== 0 && $this->preview?->is_same_repository !== true,
         );
 
         return $commands;
@@ -4763,7 +5006,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $isPreview = $this->pull_request_id !== 0;
         foreach ($this->application->fileStorages()->get() as $fileStorage) {
             $storage = $fileStorage->forPullRequest($this->previewFileStoragePullRequestId());
-            if ($isPreview && ! $storage->isForPullRequest()) {
+            if ($fileStorage->is_detached_from_compose || ($isPreview && ! $storage->isForPullRequest())) {
                 continue;
             }
             $path = $fileStorage->fs_path;
@@ -5376,7 +5619,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 WORKDIR /usr/share/nginx/html/
 LABEL coolify.deploymentId={$this->deployment_uuid}
 COPY --from={$this->build_image_name} /app{$publishDir} .
-COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
 
         if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
             $nginx_config = base64_encode($this->application->custom_nginx_configuration);
@@ -5468,13 +5712,13 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
             }
             if ($this->application->environment_variables->where('key', 'COOLIFY_FQDN')->isEmpty()) {
                 if ((int) $this->application->compose_parsing_version >= 3) {
-                    $coolify_envs->put('COOLIFY_URL', $this->application->fqdn);
+                    $coolify_envs->put('COOLIFY_URL', $this->productionFqdn());
                 } else {
-                    $coolify_envs->put('COOLIFY_FQDN', $this->application->fqdn);
+                    $coolify_envs->put('COOLIFY_FQDN', $this->productionFqdn());
                 }
             }
             if ($this->application->environment_variables->where('key', 'COOLIFY_URL')->isEmpty()) {
-                $url = $this->hostsFromFqdn($this->application->fqdn);
+                $url = $this->hostsFromFqdn($this->productionFqdn());
                 if ((int) $this->application->compose_parsing_version >= 3) {
                     $coolify_envs->put('COOLIFY_FQDN', $url);
                 } else {
@@ -5732,6 +5976,15 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
             }
         } else {
             $docker_compose['services'][$this->container_name]['labels'] = $labels;
+            if ($this->replicas() > 1) {
+                unset($docker_compose['services'][$this->container_name]['container_name']);
+                $docker_compose['services'][$this->container_name]['deploy']['replicas'] = $this->replicas();
+                if ($loadBalancerNotice = $this->application->loadBalancer()->fallbackNotice()) {
+                    $this->application_deployment_queue->addLogEntry($loadBalancerNotice);
+                }
+            } elseif ($this->pull_request_id === 0 && $this->application->replicas > 1) {
+                $this->application_deployment_queue->addLogEntry("Starting one container instead of {$this->application->replicas} replicas. {$this->application->replicasUnavailableReason()}");
+            }
         }
         if ($this->mainServer->isLogDrainEnabled() && $this->application->isLogDrainEnabled()) {
             $docker_compose['services'][$this->container_name]['logging'] = generate_log_drain_configuration($this->mainServer);
@@ -5815,6 +6068,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
                     $docker_compose['services'][$this->container_name] = array_merge_recursive($docker_compose['services'][$this->container_name], $custom_compose);
                 }
             }
+        }
+
+        if ($this->replicas() > 1) {
+            $docker_compose['services'][$this->replicaServiceName()] = Arr::pull($docker_compose['services'], $this->container_name);
         }
 
         $this->docker_compose = Yaml::dump($docker_compose, 10);
@@ -6031,6 +6288,19 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         return $image->value;
     }
 
+    /**
+     * The stock nginx.conf has `worker_processes auto`, which starts one worker per host CPU, not per
+     * container CPU limit. Each worker reserves Linux AIO events, so many static sites on a large host
+     * use up fs.aio-max-nr. Use the CPU limit of the application (rounded up), or 2 without a limit.
+     */
+    private function staticNginxWorkerProcessesStep(): string
+    {
+        $cpuLimit = (float) $this->application->limits_cpus;
+        $workers = $cpuLimit > 0 ? (int) ceil($cpuLimit) : 2;
+
+        return "RUN sed -i 's/^worker_processes.*/worker_processes {$workers};/' /etc/nginx/nginx.conf";
+    }
+
     private function pull_latest_image(string $image): void
     {
         $image = StaticImageTypes::from($image)->value;
@@ -6058,7 +6328,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         RUN rm -f /usr/share/nginx/html/Dockerfile
         RUN rm -f /usr/share/nginx/html/docker-compose.yaml
         RUN rm -f /usr/share/nginx/html/.env
-        COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+        COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
         if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
             $nginx_config = base64_encode($this->application->custom_nginx_configuration);
         } else {
@@ -6122,11 +6393,15 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
     {
         // Add Coolify related variables to the build args/secrets
         if (! $this->dockerSecretsSupported) {
-            // Traditional build args approach - generate COOLIFY_ variables locally
+            // Traditional build args approach - generate COOLIFY_ variables locally.
+            // The build environment variables can contain them already, so each key is added once.
             $coolify_envs = $this->generate_coolify_env_variables(forBuildTime: true);
             $coolify_envs->each(function ($value, $key) {
                 $key = $this->validatedBuildtimeEnvironmentVariableKey((string) $key, 'the Coolify build environment');
-                $this->build_args->push('--build-arg '.escapeshellarg($key));
+                $buildArg = '--build-arg '.escapeshellarg($key);
+                if (! $this->build_args->contains($buildArg)) {
+                    $this->build_args->push($buildArg);
+                }
             });
         }
 
@@ -6258,7 +6533,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
 WORKDIR /usr/share/nginx/html/
 LABEL coolify.deploymentId={$this->deployment_uuid}
 COPY --from=$this->build_image_name /app{$publishDir} .
-COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
+COPY ./nginx.conf /etc/nginx/conf.d/default.conf
+".$this->staticNginxWorkerProcessesStep());
             if (str($this->application->custom_nginx_configuration)->isNotEmpty()) {
                 $nginx_config = base64_encode($this->application->custom_nginx_configuration);
             } else {
@@ -6443,10 +6719,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         $this->application_deployment_queue->addLogEntry('Building docker image completed.');
     }
 
-    private function graceful_shutdown_container(string $containerName, bool $skipRemove = false)
+    private function graceful_shutdown_container(string $containerName, bool $skipRemove = false, ?int $timeout = null)
     {
         try {
-            $timeout = $this->application->settings->deploymentStopGracePeriodSeconds();
+            $timeout ??= $this->application->settings->deploymentStopGracePeriodSeconds();
 
             if ($skipRemove) {
                 // The helper container (started with --rm) must also stop when the deployment was cancelled.
@@ -6494,20 +6770,21 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
             ->delay(now()->addMinutes(5));
     }
 
-    private function stop_running_container(bool $force = false)
+    private function stop_running_container(bool $force = false, bool $stopImmediately = false)
     {
         try {
             $this->application_deployment_queue->addLogEntry('Removing old containers.');
             if ($this->newVersionIsHealthy() || $force) {
+                $timeout = $stopImmediately ? 0 : null;
                 if ($this->application->settings->is_consistent_container_name_enabled) {
                     $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
-                    $this->containerNamesToRemove($containers)->each(function (string $containerName) {
-                        $this->graceful_shutdown_container($containerName);
+                    $this->containerNamesToRemove($containers)->each(function (string $containerName) use ($timeout) {
+                        $this->graceful_shutdown_container($containerName, timeout: $timeout);
                     });
                 } else {
                     $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
-                    $this->oldGeneratedContainerNames($containers)->each(function (string $containerName) {
-                        $this->graceful_shutdown_container($containerName);
+                    $this->oldGeneratedContainerNames($containers)->each(function (string $containerName) use ($timeout) {
+                        $this->graceful_shutdown_container($containerName, timeout: $timeout);
                     });
                 }
             } else {
@@ -6518,7 +6795,9 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
                 }
                 $this->application_deployment_queue->addLogEntry('New container is not healthy, rolling back to the old container.');
                 $this->failDeployment();
-                $this->graceful_shutdown_container($this->container_name);
+                foreach ($this->newContainerNames() as $containerName) {
+                    $this->graceful_shutdown_container($containerName);
+                }
             }
         } catch (Exception $e) {
             // If new version is healthy, this is just cleanup - don't fail the deployment
@@ -6545,7 +6824,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
     {
         $names = $containers->pluck('Names')->filter();
         if ($this->pull_request_id === 0) {
-            $names = $names->reject(fn (string $name) => $name === $this->container_name || $name === addPreviewDeploymentSuffix($this->container_name, $this->pull_request_id));
+            $names = $names->reject(fn (string $name) => in_array($name, $this->newContainerNames(), true) || $name === addPreviewDeploymentSuffix($this->container_name, $this->pull_request_id));
         }
         if ($this->containerNamesBeforeRollingUpdate !== null) {
             $names = $names->filter(fn (string $name) => in_array($name, $this->containerNamesBeforeRollingUpdate, true));
@@ -6601,7 +6880,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
                     );
                 }
             }
-            $this->application_deployment_queue->addLogEntry('New container started.');
+            $this->application_deployment_queue->addLogEntry($this->replicas() > 1 ? "{$this->replicas()} new replicas started." : 'New container started.');
         } catch (Exception $e) {
             throw new DeploymentException("Failed to start container: {$e->getMessage()}", $e->getCode(), $e);
         }
@@ -7537,6 +7816,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
      */
     private function resolveCommandContainer(Collection $containers, ?string $specifiedContainerName, string $commandType): ?array
     {
+        $containers = oneContainerPerComposeService($containers);
+
         if ($containers->count() === 0) {
             return null;
         }
@@ -7556,10 +7837,9 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
         }
 
         // Multi-container: match by specified name prefix
-        $prefix = $specifiedContainerName.'-'.$this->application->uuid;
         foreach ($containers as $container) {
             $containerName = data_get($container, 'Names');
-            if (str_starts_with($containerName, $prefix)) {
+            if (containerNameMatchesComposeService($containerName, $specifiedContainerName, $this->application->uuid)) {
                 return $container;
             }
         }
@@ -7988,7 +8268,9 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf");
                     $this->application_deployment_queue->addLogEntry('Deployment failed after the new version became healthy. Keeping the new version of your application running.', 'stderr');
                 } else {
                     $this->application_deployment_queue->addLogEntry('Deployment failed. Removing the new version of your application.', 'stderr');
-                    $this->removeContainerWithTimeout($this->container_name);
+                    foreach ($this->newContainerNames() as $containerName) {
+                        $this->removeContainerWithTimeout($containerName);
+                    }
                 }
             }
         }

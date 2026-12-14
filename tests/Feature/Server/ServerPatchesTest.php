@@ -24,6 +24,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -115,6 +116,34 @@ describe('patch check job', function () {
 
         runPatchesTestJob($this->server);
         Notification::assertSentToTimes($this->team, ServerPatchCheck::class, 2);
+    });
+
+    it('does not report security updates that the automatic security updates install', function () {
+        $this->server->settings->forceFill(['is_auto_security_updates_enabled' => true])->saveQuietly();
+        Process::fake(['*' => Process::result(output: 'CONFIGURED=yes')]);
+        CheckUpdates::shouldRun()->andReturn([...patchesTestResult(1), 'security_updates' => 1]);
+
+        runPatchesTestJob($this->server);
+
+        Notification::assertNothingSent();
+    });
+
+    it('reports all updates when other updates are pending next to the automatic security updates', function () {
+        $this->server->settings->forceFill(['is_auto_security_updates_enabled' => true])->saveQuietly();
+        Process::fake(['*' => Process::result(output: 'CONFIGURED=yes')]);
+        CheckUpdates::shouldRun()->andReturn([...patchesTestResult(2), 'security_updates' => 1]);
+
+        runPatchesTestJob($this->server);
+
+        Notification::assertSentTo($this->team, ServerPatchCheck::class, fn (ServerPatchCheck $notification) => $notification->patchData['total_updates'] === 2);
+    });
+
+    it('reports security updates when the automatic security updates are off', function () {
+        CheckUpdates::shouldRun()->andReturn([...patchesTestResult(1), 'security_updates' => 1]);
+
+        runPatchesTestJob($this->server);
+
+        Notification::assertSentTo($this->team, ServerPatchCheck::class);
     });
 
     it('saves an error for a manual check of a server that is not functional', function () {
@@ -503,6 +532,86 @@ describe('automatic security updates', function () {
     });
 });
 
+describe('automatic updates log', function () {
+    beforeEach(function () {
+        $this->actingAs($this->admin);
+        session(['currentTeam' => $this->team]);
+        $this->server->settings->forceFill(['patch_check_result' => patchesTestResult(0), 'patch_checked_at' => now()])->saveQuietly();
+    });
+
+    it('loads the log of the server package manager for an admin', function () {
+        Process::fake(['*' => Process::result(output: "== Timers ==\napt-daily-upgrade.timer\n")]);
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertSet('automaticUpdatesLog', "== Timers ==\napt-daily-upgrade.timer");
+
+        Process::assertRan(fn ($process) => str_contains((string) $process->input, ConfigureAutomaticSecurityUpdates::logCommand('apt')));
+    });
+
+    it('shows a message when the server returns no log output', function () {
+        Process::fake(['*' => Process::result(output: '')]);
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertNotDispatched('error')
+            ->assertSet('automaticUpdatesLog', 'The server returned no log output.');
+    });
+
+    it('shows the SSH error and no log when the connection fails', function () {
+        Process::fake(['*' => Process::result(errorOutput: 'Permission denied (publickey).', exitCode: 255)]);
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error', 'Permission denied (publickey).')
+            ->assertSet('automaticUpdatesLog', null);
+    });
+
+    it('does not connect when the package manager is not supported', function () {
+        $this->server->settings->forceFill(['patch_check_result' => [...patchesTestResult(0), 'package_manager' => 'pacman']])->saveQuietly();
+        Process::fake();
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error')
+            ->assertSet('automaticUpdatesLog', null);
+
+        Process::assertNothingRan();
+    });
+
+    it('does not connect to a server that another instance manages', function () {
+        $component = Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid]);
+        $this->server->forceFill(['server_metadata' => ['transfer' => ['status' => 'transferred']]])->saveQuietly();
+        Process::fake();
+
+        $component->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error')
+            ->assertSet('automaticUpdatesLog', null);
+
+        Process::assertNothingRan();
+    });
+
+    it('does not load the log for a member of the server team after the session switches to a team the user owns', function () {
+        $user = User::factory()->create();
+        $this->team->members()->attach($user, ['role' => 'admin']);
+        $otherTeam = Team::factory()->create();
+        $user->teams()->attach($otherTeam, ['role' => 'owner']);
+        $this->actingAs($user);
+        $component = Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid]);
+
+        $user->teams()->updateExistingPivot($this->team->id, ['role' => 'member']);
+        $user->unsetRelation('teams');
+        session(['currentTeam' => $otherTeam]);
+        Process::fake();
+
+        $component->call('loadAutomaticUpdatesLog')
+            ->assertDispatched('error')
+            ->assertSet('automaticUpdatesLog', null);
+
+        Process::assertNothingRan();
+    });
+});
+
 function autoUpdateRun(array $overrides = []): array
 {
     return ['started_at' => '2026-10-29 03:00:01', 'failed' => false, 'packages' => ['openssl'], 'errors' => [], 'reboot_required' => true, ...$overrides];
@@ -516,6 +625,7 @@ function runAutoUpdateCheckJob(Server $server): void
 describe('automatic security updates run check', function () {
     beforeEach(function () {
         Notification::fake();
+        Queue::fake([ServerPatchCheckJob::class]);
         $this->team->discordNotificationSettings()->update(['discord_enabled' => true, 'discord_webhook_url' => 'https://discord.example/webhook']);
         $this->server->settings->forceFill([
             'patch_check_result' => patchesTestResult(0),
@@ -561,6 +671,24 @@ describe('automatic security updates run check', function () {
                 'packages' => ['openssl', 'libssl3'],
                 'reboot_required' => true,
             ]);
+    });
+
+    it('refreshes the package list without a notification after a new run that updated packages', function () {
+        CheckAutomaticSecurityUpdatesRun::shouldRun()->twice()->andReturn(autoUpdateRun());
+
+        runAutoUpdateCheckJob($this->server);
+        runAutoUpdateCheckJob($this->server);
+
+        Queue::assertPushed(ServerPatchCheckJob::class, 1);
+        Queue::assertPushed(ServerPatchCheckJob::class, fn (ServerPatchCheckJob $job) => $job->server->is($this->server) && $job->manual);
+    });
+
+    it('does not refresh the package list after a run that updated nothing', function () {
+        CheckAutomaticSecurityUpdatesRun::shouldRun()->andReturn(autoUpdateRun(['packages' => [], 'failed' => true, 'errors' => ['Installing the upgrades failed!']]));
+
+        runAutoUpdateCheckJob($this->server);
+
+        Queue::assertNotPushed(ServerPatchCheckJob::class);
     });
 
     it('saves a run without updates but sends nothing', function () {

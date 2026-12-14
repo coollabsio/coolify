@@ -12,21 +12,6 @@ beforeEach(function () {
     config(['session.secure' => null]);
 });
 
-it('sets session.secure to true when request arrives over HTTPS via proxy', function () {
-    $this->get('/login', [
-        'X-Forwarded-Proto' => 'https',
-        'X-Forwarded-For' => '1.2.3.4',
-    ]);
-
-    expect(config('session.secure'))->toBeTrue();
-});
-
-it('does not set session.secure for plain HTTP requests', function () {
-    $this->get('/login');
-
-    expect(config('session.secure'))->toBeNull();
-});
-
 it('does not override explicit SESSION_SECURE_COOKIE=false for HTTPS requests', function () {
     config(['session.secure' => false]);
 

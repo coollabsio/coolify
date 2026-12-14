@@ -19,9 +19,9 @@ use App\Models\GithubApp;
 use App\Models\GithubRunnerConfig;
 use App\Models\GithubRunnerExecution;
 use App\Models\PrivateKey;
+use App\Models\User;
 use App\Services\DeployTriggers\PushContext;
 use App\Services\DeployTriggers\PushTriggerRouter;
-use App\Models\User;
 use App\Services\GithubRunner\GithubRunnerApi;
 use App\Services\GithubRunner\GithubRunnerContainer;
 use App\Services\ServerTransfer\TransferFinishChecklist;
@@ -106,7 +106,6 @@ class Github extends Controller
             if ($x_github_event === 'push') {
                 $this->beginConfigPush(null, $full_name, $branch, $commit, fn (string $secret): bool => hash_equals(hash_hmac('sha256', $request->getContent(), $secret), $x_hub_signature_256));
             }
-            $failure_key = $this->manualWebhookFailureRateLimitKey($request, 'github', $full_name, $matched_branch);
             // A redelivery of the same signed payload is one guess.
             $failure_attempt = $this->manualWebhookSignedPayloadAttempt($request, $x_hub_signature_256);
             $applications = Application::query();
@@ -115,7 +114,7 @@ class Github extends Controller
             }
             $applications = $this->manualWebhookApplications($applications, $full_name);
             if ($applications->isEmpty()) {
-                return $this->unauthenticatedManualWebhookResponse($failure_key, $failure_attempt);
+                return $this->unauthenticatedManualWebhookResponse();
             }
             $applicationsByServer = $applications->groupBy(function ($app) {
                 return $app->destination->server_id;
@@ -135,6 +134,14 @@ class Github extends Controller
 
                         continue;
                     }
+                    // A locked application is refused before its secret is compared, so
+                    // the response does not tell a guesser whether the guess was right.
+                    $failure_key = $this->manualWebhookFailureKey($request, 'github', $application, $webhook_secret);
+                    if ($this->hasTooManyManualWebhookFailures($failure_key)) {
+                        $return_payloads->push($this->lockedManualWebhookPayload($failure_key));
+
+                        continue;
+                    }
                     $hmac = hash_hmac('sha256', $request->getContent(), $webhook_secret);
                     if (! hash_equals($x_hub_signature_256, $hmac)) {
                         auditLogWebhookFailure('github', 'invalid_signature', [
@@ -143,7 +150,7 @@ class Github extends Controller
                             'repository' => $full_name ?? null,
                             'mode' => 'manual',
                         ]);
-                        $return_payloads->push($this->unauthenticatedManualWebhookFailurePayload());
+                        $return_payloads->push($this->failedManualWebhookPayload($failure_key));
 
                         continue;
                     }
@@ -272,7 +279,7 @@ class Github extends Controller
 
             ($triggers ?? null)?->dispatch();
 
-            return $this->manualWebhookResponse($return_payloads, $failure_key, $failure_attempt);
+            return $this->manualWebhookResponse($return_payloads, $failure_attempt);
         } catch (InvalidWebhookPayloadException $e) {
             return response($e->getMessage());
         } catch (Exception $e) {

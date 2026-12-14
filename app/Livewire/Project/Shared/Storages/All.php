@@ -61,7 +61,8 @@ class All extends Component
         $this->canUpdate = (bool) auth()->user()?->can('update', $this->resource);
         $this->supportsPreviewSuffix = $this->resource instanceof Application
             && $this->resource->git_based()
-            && filled($this->resource->git_repository);
+            && filled($this->resource->git_repository)
+            && ! ($this->resource->build_pack === 'dockercompose' && (int) $this->resource->compose_parsing_version < 3);
         $this->showActionsColumn = $this->canUpdate;
         $this->showBackupAction = $this->resource instanceof Application
             || $this->resource instanceof ServiceApplication
@@ -186,13 +187,8 @@ class All extends Component
             "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
         ]);
 
+        // The PR suffix is a Coolify setting, so it can change also on a volume that is read-only here.
         $storage = $this->findStorageOrFail($storageId);
-        if ($storage->shouldBeReadOnlyInUI()) {
-            $this->dispatch('error', 'This volume is read-only.');
-
-            return;
-        }
-
         $storage->is_preview_suffix_enabled = (bool) $this->forms[$storageId]['isPreviewSuffixEnabled'];
         $changedFields = auditChangedFields($storage);
         $storage->save();
@@ -214,7 +210,7 @@ class All extends Component
         }
 
         $storageId = (int) explode('.', $key)[0];
-        if ($storageId > 0 && isset($this->forms[$storageId]) && ! $this->forms[$storageId]['isReadOnly']) {
+        if ($storageId > 0 && isset($this->forms[$storageId]) && $this->canUpdate) {
             $this->instantSave($storageId);
         }
     }
@@ -431,13 +427,11 @@ class All extends Component
     {
         $this->validate([
             "forms.{$storageId}.name" => ValidationPatterns::volumeNameRules(),
-            "forms.{$storageId}.mountPath" => ['required', 'string', 'regex:'.ValidationPatterns::DIRECTORY_PATH_PATTERN],
+            "forms.{$storageId}.mountPath" => ['required', ...ValidationPatterns::volumeMountPathRules()],
             "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
         ], array_merge(
             ValidationPatterns::volumeNameMessages(),
-            [
-                "forms.{$storageId}.mountPath.regex" => 'Mount path must start with / and only contain safe path characters.',
-            ]
+            ValidationPatterns::volumeMountPathMessages("forms.{$storageId}.mountPath")
         ), [
             "forms.{$storageId}.name" => 'name',
             "forms.{$storageId}.mountPath" => 'mount',

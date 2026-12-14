@@ -43,14 +43,14 @@ function knownHostsTestCheckGitJob(Application $stored, ApplicationDeploymentQue
     };
     $application = new class extends Application
     {
-        public function generateGitImportCommands(string $deployment_uuid, int $pull_request_id = 0, ?string $git_type = null, bool $exec_in_docker = true, bool $only_checkout = false, ?string $custom_base_dir = null, ?string $commit = null)
+        public function generateGitImportCommands(string $deployment_uuid, int $pull_request_id = 0, ?string $git_type = null, bool $exec_in_docker = true, bool $only_checkout = false, ?string $custom_base_dir = null, ?string $commit = null, bool $untrusted_source = false)
         {
             return ['commands' => collect(), 'branch' => 'main', 'fullRepoUrl' => 'git@example.com:repo'];
         }
     };
     $application->setRawAttributes($stored->getAttributes(), true);
     $application->exists = true;
-    $application->setRelation('settings', (object) ['include_source_commit_in_build' => false, 'use_build_secrets' => false]);
+    $application->setRelation('settings', (object) ['include_source_commit_in_build' => false, 'use_build_secrets' => false, 'is_container_label_readonly_enabled' => true]);
     $application->setRelation('private_key', null);
     foreach (['application' => $application, 'application_deployment_queue' => $queue, 'deployment_uuid' => 'test', 'pull_request_id' => 0, 'commit' => 'HEAD', 'rollback' => false, 'git_type' => 'other', 'branch' => 'main', 'saved_outputs' => collect()] as $name => $value) {
         (new ReflectionProperty(ApplicationDeploymentJob::class, $name))->setValue($job, $value);

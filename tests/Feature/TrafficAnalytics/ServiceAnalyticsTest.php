@@ -106,18 +106,21 @@ beforeEach(function () {
 it('renders the service analytics page with the disabled state', function () {
     $stack = makeServiceAnalyticsStack($this->team, false, 'Umami');
 
-    $this->get(serviceAnalyticsRoute($stack))
+    $response = $this->get(serviceAnalyticsRoute($stack))
         ->assertOk()
-        ->assertSee('Traffic analytics is not enabled')
-        ->assertDontSee('__lazyLoad', escape: false);
+        ->assertSee('Traffic analytics is not enabled');
+
+    // The layout lazy-loads its create modals before <main>; the analytics page itself must not.
+    expect(Str::after($response->getContent(), '<main'))->not->toContain('__lazyLoad');
 });
 
 it('lazy loads the service analytics page when traffic analytics is enabled', function () {
     $stack = makeServiceAnalyticsStack($this->team, true, 'Umami');
 
-    $this->get(serviceAnalyticsRoute($stack))
-        ->assertOk()
-        ->assertSee('__lazyLoad', escape: false);
+    $response = $this->get(serviceAnalyticsRoute($stack))->assertOk();
+
+    // The layout lazy-loads its create modals before <main>, so check only the page content.
+    expect(Str::after($response->getContent(), '<main'))->toContain('__lazyLoad');
 });
 
 it('merges the traffic of every service application key', function () {

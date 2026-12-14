@@ -472,7 +472,7 @@
                                         x-on:click="downloadLogs(); open = false">
                                         <span class="flex-1 text-left">Download visible logs</span>
                                     </button>
-                                    @can('update', $application)
+                                    @if ($this->canDownloadAllLogs())
                                         <button type="button" role="menuitem" x-on:click="
                                             downloadingAllLogs = true;
                                             $wire.downloadAllLogs().then(logs => {
@@ -503,7 +503,7 @@
                                                 Downloading...
                                             </span>
                                         </button>
-                                    @endcan
+                                    @endif
                                 </div>
                             </x-table.dropdown>
                             </div>

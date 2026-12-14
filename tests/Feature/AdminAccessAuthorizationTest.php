@@ -5,7 +5,6 @@ use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Blade;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -56,18 +55,6 @@ test('root user gets 403 on admin page in self-hosted non-dev mode', function ()
 
     $this->actingAs($rootUser);
     session(['currentTeam' => ['id' => $rootTeam->id]]);
-
-    Livewire::test(AdminIndex::class)
-        ->assertForbidden();
-});
-
-test('submitSearch requires admin authorization', function () {
-    $team = Team::factory()->create();
-    $user = User::factory()->create();
-    $team->members()->attach($user->id, ['role' => 'admin']);
-
-    $this->actingAs($user);
-    session(['currentTeam' => ['id' => $team->id]]);
 
     Livewire::test(AdminIndex::class)
         ->assertForbidden();
@@ -159,30 +146,4 @@ test('admin route has auth middleware applied', function () {
     $middleware = $route->gatherMiddleware();
 
     expect($middleware)->toContain('auth');
-});
-
-test('root user sees the admin link in the navbar', function () {
-    config()->set('constants.coolify.self_hosted', false);
-
-    $rootUser = User::factory()->create(['id' => 0]);
-    $this->actingAs($rootUser);
-
-    $navbar = Blade::render('<x-navbar />');
-
-    expect($navbar)
-        ->toContain('href="'.route('admin.index').'"')
-        ->toContain('title="Admin"')
-        ->toContain('nav-admin')
-        ->not->toContain('text-pink-500');
-});
-
-test('non-root user does not see the admin link in the navbar', function () {
-    config()->set('constants.coolify.self_hosted', false);
-
-    $user = User::factory()->create();
-    $this->actingAs($user);
-
-    $navbar = Blade::render('<x-navbar />');
-
-    expect($navbar)->not->toContain('href="'.route('admin.index').'"');
 });

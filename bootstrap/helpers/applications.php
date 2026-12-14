@@ -2,6 +2,7 @@
 
 use App\Actions\Shared\CloneVolumeDataWithSourceStopped;
 use App\Enums\ApplicationDeploymentStatus;
+use App\Enums\BuildPackTypes;
 use App\Enums\CancelPreviousDeployments;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\CancelSupersededDeploymentJob;
@@ -29,6 +30,9 @@ function queue_application_deployment(Application $application, string $deployme
 {
     if ($is_webhook && (int) $pull_request_id === 0 && ! $rollback && app(ConfigPushRouter::class)->hold($application)) {
         return ['status' => 'skipped', 'message' => 'The deployment waits until coolify.json of this push is applied.', 'deployment_uuid' => null];
+    }
+    if ($restart_only && blank($commit) && (int) $pull_request_id === 0) {
+        $commit = $application->restartCommit();
     }
     $commit = $commit ?: ($application->git_commit_sha ?: 'HEAD');
     $commit = validateGitRef($commit, 'deployment commit');
@@ -595,7 +599,8 @@ function clone_application(Application $source, $destination, array $overrides =
     $applicationSettings = $source->settings;
     $url = $overrides['fqdn'] ?? $source->fqdn;
 
-    if ($server->proxyType() !== 'NONE' && $applicationSettings->is_container_label_readonly_enabled === true) {
+    // A Docker Compose application routes through the domains of its services, not through fqdn.
+    if ($server->proxyType() !== 'NONE' && $applicationSettings->is_container_label_readonly_enabled === true && $source->build_pack !== BuildPackTypes::DOCKERCOMPOSE->value) {
         $url = generateUrl(server: $server, random: $uuid);
     }
 

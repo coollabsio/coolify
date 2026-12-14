@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\GitlabApp;
 use App\Models\OauthSetting;
 use App\Models\ServerSetting;
+use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Collection;
@@ -25,7 +26,7 @@ class ReencryptWithAppKey extends Command
     protected $description = 'Re-encrypt stored secrets with the current APP_KEY after a key rotation (old keys in APP_PREVIOUS_KEYS)';
 
     /**
-     * Columns that model accessors encrypt instead of an encrypted cast.
+     * Columns that model accessors or packages (Fortify two-factor login) encrypt instead of an encrypted cast.
      * A guard test fails when a model encrypts data in a way this command does not know.
      *
      * @var array<class-string<Model>, list<string>>
@@ -33,6 +34,7 @@ class ReencryptWithAppKey extends Command
     public const ACCESSOR_ENCRYPTED_COLUMNS = [
         GitlabApp::class => ['webhook_token'],
         OauthSetting::class => ['client_secret'],
+        User::class => ['two_factor_secret', 'two_factor_recovery_codes'],
     ];
 
     private Encrypter $currentKeyOnly;

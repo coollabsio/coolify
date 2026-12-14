@@ -68,7 +68,7 @@ test('repeated unauthenticated api requests record one audit event per source ip
     }
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.21'])->getJson('/api/v1/projects')->assertUnauthorized();
 
-    expect(AuditEvent::query()->where('event', 'api.auth.unauthenticated')->pluck('ip_address')->all())
+    expect(AuditEvent::query()->where('event', 'api.auth.unauthenticated')->orderBy('id')->pluck('ip_address')->all())
         ->toBe(['203.0.113.20', '203.0.113.21']);
 });
 

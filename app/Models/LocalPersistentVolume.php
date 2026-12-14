@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Str;
+use Illuminate\Support\Stringable;
 
 class LocalPersistentVolume extends BaseModel
 {
@@ -40,6 +41,19 @@ class LocalPersistentVolume extends BaseModel
         'is_preview_suffix_enabled' => 'boolean',
         'ignores_compose_driver_options' => 'boolean',
     ];
+
+    /**
+     * Whether another volume of the same resource uses this name (unique index on name, resource_id, resource_type).
+     */
+    public function hasDuplicateName(): bool
+    {
+        return static::query()
+            ->where('name', $this->name)
+            ->where('resource_id', $this->resource_id)
+            ->where('resource_type', $this->resource_type)
+            ->when($this->exists, fn ($query) => $query->whereKeyNot($this->getKey()))
+            ->exists();
+    }
 
     public function resource()
     {
@@ -250,15 +264,31 @@ class LocalPersistentVolume extends BaseModel
 
             foreach ($services as $service) {
                 foreach (data_get($service, 'volumes', []) as $volume) {
-                    // A source that resolves to a host path is a bind, so it is not this volume.
-                    $parsedVolume = is_array($volume) ? $volume : parseDockerVolumeString($volume, str_contains($volume, '${')
-                        ? $volumeSourceVariables ??= composeVolumeSourceVariables($resource instanceof Application ? $resource : $resource->service)
-                        : null);
+                    $parsedVolume = is_array($volume) ? $volume : parseDockerVolumeString($volume);
                     $source = data_get($parsedVolume, 'source');
+                    // An old volume of a host path that its variable now gives is replaced (see replacedComposeHostPath()).
+                    if (is_string($volume) && $this->replacesComposeHostPath($source)) {
+                        continue;
+                    }
+                    if (is_string($volume) && $source) {
+                        $source = composeNamedVolumeSource(str($source));
+                    }
+                    if (is_string($volume) && $source) {
+                        $source = composeNamedVolumeSource(str($source));
+                    }
                     $target = data_get($parsedVolume, 'target');
-                    if ($source && isComposeExternalVolume($topLevelVolumes->get((string) $source))) {
-                        // The parsers use an external volume as written. A storage entry with the generated
-                        // name is an old entry that the user can delete (see replacedExternalComposeVolume()).
+                    $target = is_null($target) ? null : composeVolumeMountPath((string) $target, $resource instanceof Application ? $resource : $resource->service);
+                    $declaration = $source ? $topLevelVolumes->get((string) $source) : null;
+                    if (isComposeExternalVolume($declaration)) {
+                        // The parsers use an external volume as written and give it an external entry with the
+                        // Docker volume name (see saveComposeExternalVolumeStorage()). A storage entry with the
+                        // generated name is an old entry that the user can delete (see replacedExternalComposeVolume()).
+                        $dockerName = composeExternalVolumeDockerName((string) $source, $declaration);
+                        if ($this->is_external && $target && str($target)->start('/')->value() === $this->mount_path
+                            && ($dockerName === $this->name || isComposeVolumeNameWithVariables($dockerName))) {
+                            return true;
+                        }
+
                         continue;
                     }
                     $resourceUuid = $resource instanceof Application ? $resource->uuid : data_get($resource, 'service.uuid');
@@ -317,10 +347,10 @@ class LocalPersistentVolume extends BaseModel
 
             foreach ($services as $service) {
                 foreach (data_get($service, 'volumes', []) as $volume) {
-                    if (! is_string($volume) || composeShortVolumeSavedName($volume, $parent->uuid) !== $this->name) {
+                    if (! is_string($volume)) {
                         continue;
                     }
-                    $hostPath = composeShortVolumeVariableHostPath($volume, composeVolumeSourceVariables($parent));
+                    $hostPath = $this->replacesComposeHostPath(parseDockerVolumeString($volume)['source']);
                     if ($hostPath !== null) {
                         return $hostPath;
                     }
@@ -331,6 +361,20 @@ class LocalPersistentVolume extends BaseModel
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * The host path that the variable of a short-syntax source now gives, when this storage entry is the old volume of that source.
+     */
+    private function replacesComposeHostPath(Stringable $source): ?string
+    {
+        $resource = $this->resource;
+        $parent = $resource instanceof Application ? $resource : $resource?->service;
+        if (! $parent || composeShortVolumeSavedName($source, $parent->uuid) !== $this->name) {
+            return null;
+        }
+
+        return composeShortVolumeVariableHostPath($source, composeVolumeSourceVariables($parent));
     }
 
     /**
@@ -461,12 +505,12 @@ class LocalPersistentVolume extends BaseModel
             foreach ($volumes as $volume) {
                 // Volume can be string like "host:container:ro" or "host:container"
                 if (is_string($volume)) {
-                    $parts = explode(':', $volume);
+                    $parsedVolume = parseDockerVolumeString($volume);
 
                     // Check if this volume matches our mount_path
-                    if (count($parts) >= 2) {
-                        $containerPath = $parts[1];
-                        $options = $parts[2] ?? null;
+                    if ($parsedVolume['source'] !== null) {
+                        $containerPath = composeVolumeMountPath($parsedVolume['target']?->value(), $actualService);
+                        $options = $parsedVolume['mode']?->value();
 
                         // Match based on mount_path
                         // Remove leading slash from mount_path if present for comparison
@@ -480,6 +524,7 @@ class LocalPersistentVolume extends BaseModel
                 } elseif (is_array($volume)) {
                     // Long-form syntax: { type: bind/volume, source: ..., target: ..., read_only: true }
                     $containerPath = data_get($volume, 'target');
+                    $containerPath = is_string($containerPath) ? composeVolumeMountPath($containerPath, $actualService) : $containerPath;
                     $readOnly = data_get($volume, 'read_only', false);
 
                     // Match based on mount_path

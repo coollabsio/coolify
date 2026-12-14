@@ -86,7 +86,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="volumeModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="volumeModalOpen" x-trap.inert.noscroll="volumeModalOpen"
+                                    <div x-show="volumeModalOpen" x-trap.inert.noscroll="volumeModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-volume-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -95,7 +95,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add volume mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-volume-mount-title">Add volume mount</h3>
                                             <button @click="volumeModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -186,7 +186,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="fileModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="fileModalOpen" x-trap.inert.noscroll="fileModalOpen"
+                                    <div x-show="fileModalOpen" x-trap.inert.noscroll="fileModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-file-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -195,7 +195,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add file mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-file-mount-title">Add file mount</h3>
                                             <button @click="fileModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -271,7 +271,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="hostFileModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="hostFileModalOpen" x-trap.inert.noscroll="hostFileModalOpen"
+                                    <div x-show="hostFileModalOpen" x-trap.inert.noscroll="hostFileModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-host-file-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -280,7 +280,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add host file mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-host-file-mount-title">Add host file mount</h3>
                                             <button @click="hostFileModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -335,7 +335,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="directoryModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="directoryModalOpen" x-trap.inert.noscroll="directoryModalOpen"
+                                    <div x-show="directoryModalOpen" x-trap.inert.noscroll="directoryModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-directory-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -344,7 +344,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add directory mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-directory-mount-title">Add directory mount</h3>
                                             <button @click="directoryModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -392,24 +392,7 @@
                     @endcan
                 @endif
                 @if ($hasVolumes || $hasFiles || $hasDirectories)
-                    <div
-                        class="inline-flex items-center gap-0.5 rounded-lg bg-neutral-100 p-1 dark:bg-white/[0.04]">
-                        <button type="button" wire:click="setActiveTab('volumes')"
-                            @disabled(!$hasVolumes)
-                            @class([$tabButtonBase, $activeTab === 'volumes' ? $tabButtonActive : $tabButtonInactive])>
-                            Volumes ({{ $this->volumeCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('files')"
-                            @disabled(!$hasFiles)
-                            @class([$tabButtonBase, $activeTab === 'files' ? $tabButtonActive : $tabButtonInactive])>
-                            Files ({{ $this->fileCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('directories')"
-                            @disabled(!$hasDirectories)
-                            @class([$tabButtonBase, $activeTab === 'directories' ? $tabButtonActive : $tabButtonInactive])>
-                            Directories ({{ $this->directoryCount }})
-                        </button>
-                    </div>
+                    @include('livewire.project.service.partials.storage-tabs')
                 @endif
             </x-slot:actions>
 
@@ -417,38 +400,12 @@
             <x-empty size="sm" title="No persistent storage"
                 description="Add a volume, file, or directory mount to preserve data between deployments."
                 icon-name="storages" />
-        @elseif ($activeTab === 'volumes')
-            @if ($hasVolumes)
-                <livewire:project.shared.storages.all wire:key="volumes-{{ $resource->id }}"
-                    :resource="$resource" />
-            @else
-                <x-empty size="sm" title="No volumes configured"
-                    description="Switch tabs or add a volume mount." icon-name="storages" />
-            @endif
-        @elseif ($activeTab === 'files')
-            <div class="flex flex-col gap-4 p-4">
-                @if ($hasFiles)
-                    @foreach ($this->files as $fs)
-                        <livewire:project.service.file-storage :fileStorage="$fs"
-                            wire:key="file-{{ $fs->id }}" />
-                    @endforeach
-                @else
-                    <x-empty size="sm" title="No file mounts configured"
-                        description="Switch tabs or add a file mount." icon-name="file" />
-                @endif
-            </div>
         @else
-            <div class="flex flex-col gap-4 p-4">
-                @if ($hasDirectories)
-                    @foreach ($this->directories as $fs)
-                        <livewire:project.service.file-storage :fileStorage="$fs"
-                            wire:key="directory-{{ $fs->id }}" />
-                    @endforeach
-                @else
-                    <x-empty size="sm" title="No directory mounts configured"
-                        description="Switch tabs or add a directory mount." icon-name="folder" />
-                @endif
-            </div>
+            @include('livewire.project.service.partials.storage-tab-panes', [
+                'volumesKey' => 'volumes-' . $resource->id,
+                'emptyVolumesDescription' => 'Switch tabs or add a volume mount.',
+                'emptyMountsDescription' => 'Switch tabs or add a mount.',
+            ])
         @endif
         </x-application.settings-section>
     @else
@@ -458,24 +415,7 @@
             helper="Volume mounts for this compose service. Compose-managed mounts are read-only in the dashboard.">
             <x-slot:actions>
                 @if ($hasVolumes || $hasFiles || $hasDirectories)
-                    <div
-                        class="inline-flex items-center gap-0.5 rounded-lg bg-neutral-100 p-1 dark:bg-white/[0.04]">
-                        <button type="button" wire:click="setActiveTab('volumes')"
-                            @disabled(!$hasVolumes)
-                            @class([$tabButtonBase, $activeTab === 'volumes' ? $tabButtonActive : $tabButtonInactive])>
-                            Volumes ({{ $this->volumeCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('files')"
-                            @disabled(!$hasFiles)
-                            @class([$tabButtonBase, $activeTab === 'files' ? $tabButtonActive : $tabButtonInactive])>
-                            Files ({{ $this->fileCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('directories')"
-                            @disabled(!$hasDirectories)
-                            @class([$tabButtonBase, $activeTab === 'directories' ? $tabButtonActive : $tabButtonInactive])>
-                            Directories ({{ $this->directoryCount }})
-                        </button>
-                    </div>
+                    @include('livewire.project.service.partials.storage-tabs')
                 @endif
             </x-slot:actions>
 
@@ -483,39 +423,12 @@
                 <x-empty size="sm" title="No storage found"
                     description="No volumes, files, or directories are defined for this service."
                     icon-name="storages" />
-            @elseif ($activeTab === 'volumes')
-                @if ($hasVolumes)
-                    <livewire:project.shared.storages.all
-                        wire:key="svc-volumes-{{ $resource->id }}"
-                        :resource="$resource" />
-                @else
-                    <x-empty size="sm" title="No volumes configured"
-                        description="This service has no volume mounts." icon-name="storages" />
-                @endif
-            @elseif ($activeTab === 'files')
-                <div class="flex flex-col gap-4 p-4">
-                    @if ($hasFiles)
-                        @foreach ($this->files as $fs)
-                            <livewire:project.service.file-storage :fileStorage="$fs"
-                                wire:key="file-{{ $fs->id }}" />
-                        @endforeach
-                    @else
-                        <x-empty size="sm" title="No file mounts configured"
-                            description="This service has no file mounts." icon-name="file" />
-                    @endif
-                </div>
             @else
-                <div class="flex flex-col gap-4 p-4">
-                    @if ($hasDirectories)
-                        @foreach ($this->directories as $fs)
-                            <livewire:project.service.file-storage :fileStorage="$fs"
-                                wire:key="directory-{{ $fs->id }}" />
-                        @endforeach
-                    @else
-                        <x-empty size="sm" title="No directory mounts configured"
-                            description="This service has no directory mounts." icon-name="folder" />
-                    @endif
-                </div>
+                @include('livewire.project.service.partials.storage-tab-panes', [
+                    'volumesKey' => 'svc-volumes-' . $resource->id,
+                    'emptyVolumesDescription' => 'This service has no volume mounts.',
+                    'emptyMountsDescription' => 'This service has no mounts of this type.',
+                ])
             @endif
         </x-application.settings-section>
     @endif

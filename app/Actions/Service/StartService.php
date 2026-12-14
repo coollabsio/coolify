@@ -37,7 +37,7 @@ class StartService
         // Compose recreates the containers, so a status check can find them stopped for a moment.
         $service->applications()->get()->concat($service->databases()->get())
             ->each(fn (ServiceApplication|ServiceDatabase $part) => NotifyResourceStoppedJob::expectStop($part));
-        $service->saveComposeConfigs();
+        $service->saveComposeConfigs(forStart: true);
         $service->isConfigurationChanged(save: true);
         $service->applications()->get()->each->resetRestartLimit();
         $workdir = $service->workdir();
@@ -86,7 +86,7 @@ class StartService
         } else {
             $commands[] = "{$compose} up -d --remove-orphans --force-recreate --build < /dev/null";
         }
-        $commands[] = "docker network connect $service->uuid coolify-proxy >/dev/null 2>&1 || true";
+        $commands[] = dockerProxyNetworkConnectCommand($service->uuid);
         $commands = array_merge($commands, $this->logDrainNetworkConnectCommands($service));
         if ($service->is_maintenance_enabled) {
             // Domains can change with the compose file, so the maintenance routes follow them.

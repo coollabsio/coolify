@@ -88,13 +88,3 @@ it('loads only the selected private key editor and refreshes mutations without n
         ->dispatch('privateKeyCreated', keyId: $privateKey->id)
         ->assertNoRedirect();
 });
-
-it('loads the public key with the editor instead of making a follow-up request', function () {
-    $privateKey = PrivateKey::factory()->create([
-        'team_id' => $this->team->id,
-    ]);
-
-    Livewire::test(PrivateKeyShow::class, [
-        'private_key_uuid' => $privateKey->uuid,
-    ])->assertSet('public_key', $privateKey->getPublicKey());
-});

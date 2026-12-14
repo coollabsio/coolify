@@ -3,6 +3,7 @@
 use App\Actions\Shared\MigrateResourceToDestination;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
+use App\Enums\LoadBalancerStrategy;
 use App\Enums\RedirectTypes;
 use App\Enums\StaticImageTypes;
 use App\Models\Application;
@@ -85,6 +86,13 @@ function apiPaginate(EloquentBuilder|QueryBuilder|Relation $query, Request $requ
 function apiWhereContains(EloquentBuilder $query, string $column, string $value): EloquentBuilder
 {
     return $query->whereRaw("LOWER({$column}) LIKE ? ESCAPE '\\'", ['%'.addcslashes(mb_strtolower($value), '%_\\').'%']);
+}
+
+function environmentVariableExistsResponse(): JsonResponse
+{
+    return response()->json([
+        'message' => 'Environment variable already exists. Use PATCH request to update it.',
+    ], 409);
 }
 
 function serializeApiResponse($data)
@@ -385,9 +393,14 @@ function sharedDataApplications(?Application $application = null): array
         'install_command' => ValidationPatterns::shellSafeCommandRules(),
         'build_command' => ValidationPatterns::shellSafeCommandRules(),
         'start_command' => ValidationPatterns::shellSafeCommandRules(),
-        'ports_exposes' => 'string|regex:/^(\d+)(,\d+)*$/',
+        'ports_exposes' => ValidationPatterns::exposedPortsRules(),
         'ports_mappings' => ValidationPatterns::portMappingRules(),
         'custom_network_aliases' => 'string|nullable',
+        'replicas' => 'integer|min:1|max:'.Application::MAX_REPLICAS,
+        'load_balancer_strategy' => Rule::enum(LoadBalancerStrategy::class),
+        'is_sticky_session_enabled' => 'boolean',
+        'sticky_session_cookie_name' => ['string', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN],
+        'sticky_session_max_age' => 'integer|nullable|min:'.Application::MIN_STICKY_SESSION_MAX_AGE.'|max:'.Application::MAX_STICKY_SESSION_MAX_AGE,
         'base_directory' => ValidationPatterns::directoryPathRules(),
         'publish_directory' => ValidationPatterns::directoryPathRules(),
         'health_check_enabled' => 'boolean',
@@ -412,8 +425,8 @@ function sharedDataApplications(?Application $application = null): array
         'limits_memory_swap' => 'string',
         'limits_memory_swappiness' => 'numeric',
         'limits_memory_reservation' => 'string',
-        'limits_cpus' => 'string',
-        'limits_cpuset' => 'string|nullable',
+        'limits_cpus' => ValidationPatterns::cpuLimitRules(),
+        'limits_cpuset' => ['nullable', ...ValidationPatterns::cpusetRules()],
         'limits_cpu_shares' => 'numeric',
         'custom_labels' => 'string|nullable',
         'custom_docker_run_options' => ValidationPatterns::shellSafeCommandRules(2000),

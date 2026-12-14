@@ -80,7 +80,7 @@ class CloneVolumeDataWithSourceStopped
         return match (true) {
             $source instanceof Application => 'deploy',
             $source instanceof Service => 'stop',
-            default => 'manage',
+            default => 'deploy',
         };
     }
 

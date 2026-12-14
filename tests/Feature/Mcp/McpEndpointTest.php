@@ -148,7 +148,7 @@ test('MCP endpoint checks the allow-list against the client IP behind Cloudflare
     Once::flush();
     $token = $this->user->createToken('mcp-read', ['read'])->plainTextToken;
 
-    test()->withServerVariables(['REMOTE_ADDR' => '10.0.1.5'])
+    test()->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
         ->withHeaders(['X-Forwarded-For' => '172.71.194.182', 'CF-Connecting-IP' => '160.79.104.10']);
 
     mcpListTools($token)->assertOk();
@@ -159,7 +159,7 @@ test('MCP endpoint ignores a CF-Connecting-IP header that does not come from Clo
     Once::flush();
     $token = $this->user->createToken('mcp-read', ['read'])->plainTextToken;
 
-    test()->withServerVariables(['REMOTE_ADDR' => '10.0.1.5'])
+    test()->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
         ->withHeaders(['X-Forwarded-For' => '198.51.100.7', 'CF-Connecting-IP' => '160.79.104.10']);
 
     mcpListTools($token)

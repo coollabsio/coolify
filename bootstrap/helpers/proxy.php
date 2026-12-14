@@ -356,6 +356,18 @@ function dockerProxyNetworkEnsureCommand(string $network): string
     return 'sh -c '.escapeShellValue($script);
 }
 
+/**
+ * Connects coolify-proxy to $network without making it the default gateway of the proxy.
+ * Docker picks the gateway by name when priorities are equal, and a gateway change breaks the open
+ * connections of the proxy. Docker < 28 has no --gw-priority, so the second command connects without it.
+ */
+function dockerProxyNetworkConnectCommand(string $network): string
+{
+    $safe = escapeshellarg($network);
+
+    return "docker network connect --gw-priority -1 {$safe} coolify-proxy >/dev/null 2>&1 || docker network connect {$safe} coolify-proxy >/dev/null 2>&1 || true";
+}
+
 function collectProxyDockerNetworksByServer(Server $server)
 {
     if (! $server->isFunctional()) {
@@ -388,9 +400,9 @@ function collectDockerNetworksByServer(Server $server)
     // Service networks
     foreach ($server->services()->get() as $service) {
         if ($service->isRunning()) {
-            $networks->push($service->networks());
+            $networks->push($service->proxyNetworks());
         }
-        $allNetworks->push($service->networks());
+        $allNetworks->push($service->proxyNetworks());
     }
     // Docker compose based apps
     $docker_compose_apps = $server->dockerComposeBasedApplications();
@@ -435,6 +447,12 @@ function collectDockerNetworksByServer(Server $server)
         'allNetworks' => $allNetworks,
     ];
 }
+
+/**
+ * On a standalone server, connects coolify-proxy to every network of the Coolify-managed containers.
+ * A network with the label coolify.proxy.connect=false, or a network that cannot be inspected, is skipped,
+ * so the proxy stays out of internal networks.
+ */
 function connectProxyToNetworks(Server $server)
 {
     if ($server->isSwarm()) {
@@ -444,7 +462,7 @@ function connectProxyToNetworks(Server $server)
 
             return [
                 dockerNetworkEnsureCommand($network, overlay: true, quietCreate: true),
-                "docker network connect {$safe} coolify-proxy >/dev/null 2>&1 || true",
+                dockerProxyNetworkConnectCommand($network),
                 "echo 'Successfully connected coolify-proxy to {$safe} network.'",
             ];
         });
@@ -457,9 +475,10 @@ function connectProxyToNetworks(Server $server)
         '    if [ -z "$network" ] || [ "$network" = "bridge" ] || [ "$network" = "host" ] || [ "$network" = "none" ] || [ "$network" = "default" ]; then',
         '        continue',
         '    fi',
-        '    if docker network inspect "$network" >/dev/null 2>&1; then',
-        '        docker network connect "$network" coolify-proxy >/dev/null 2>&1 || true',
-        '    fi',
+        // One inspection checks that the network exists and reads its label. A failed inspection prints nothing, so it skips the network.
+        // A one-line case keeps parseCommandsByLineForSudo from adding sudo before a pattern.
+        '    case "$(docker network inspect --format \'connect={{index .Labels "coolify.proxy.connect"}}\' "$network" 2>/dev/null)" in connect=false) continue ;; connect=*) ;; *) continue ;; esac',
+        '    docker network connect --gw-priority -1 "$network" coolify-proxy >/dev/null 2>&1 || docker network connect "$network" coolify-proxy >/dev/null 2>&1 || true',
         'done',
     ]);
 }

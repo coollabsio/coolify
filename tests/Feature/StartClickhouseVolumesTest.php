@@ -28,7 +28,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Server::flushIdentityMap();
-    InstanceSettings::forceCreate(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     config(['app.maintenance.store' => 'array', 'constants.ssh.mux_enabled' => false]);
     Process::fake();
     Queue::fake();

@@ -1,6 +1,5 @@
 ---
 type: added
+version: 4.8.0-rc.1
 ---
-Optional `Authorization Header` for webhook notifications
-
-- Coolify sends the value in the `Authorization` header of each webhook request, for example a bearer token
+Optional `Authorization Header` for webhook notifications, for example a bearer token

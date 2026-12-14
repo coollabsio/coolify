@@ -76,7 +76,7 @@ test('switching the build pack to railpack on the General page closes the Railpa
         'base_directory' => '/',
         'ports_exposes' => '3000',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     Livewire::test(General::class, ['application' => $application])

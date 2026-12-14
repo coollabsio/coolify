@@ -1703,6 +1703,10 @@ class ServerTransferImporter
                     'chmod' => $chmod,
                     'is_based_on_git' => (bool) data_get($storage, 'is_based_on_git', false),
                     'is_preview_suffix_enabled' => (bool) data_get($storage, 'is_preview_suffix_enabled', false),
+                    'pending_initialization' => (bool) data_get($storage, 'pending_initialization', false),
+                    'compose_status' => in_array(data_get($storage, 'compose_status'), [LocalFileVolume::COMPOSE_STATUS_ACTIVE, LocalFileVolume::COMPOSE_STATUS_DETACHED], true)
+                        ? data_get($storage, 'compose_status')
+                        : null,
                     'resource_type' => $resource->getMorphClass(),
                     'resource_id' => $resource->id,
                 ]);
@@ -2078,7 +2082,8 @@ class ServerTransferImporter
                 ? $this->privateKeyMap[(string) data_get($payload, 'private_key_uuid')]->id
                 : null,
             'skip_tls_verification' => (bool) data_get($payload, 'skip_tls_verification', false),
-            'is_usable' => (bool) data_get($payload, 'is_usable', true),
+            // The connection test of the transfer checklist makes the storage usable on this instance.
+            'is_usable' => false,
         ]);
         $storage->uuid = $uuid;
         $storage->save();

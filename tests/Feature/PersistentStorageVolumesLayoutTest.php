@@ -124,6 +124,18 @@ it('creates named volumes without a host path in swarm mode', function () {
         ->host_path->toBeNull();
 });
 
+it('rejects a new volume with the name of an existing volume of the resource', function () {
+    [$application] = createApplicationWithVolume();
+
+    Livewire::test(Storage::class, ['resource' => $application])
+        ->set('name', 'data')
+        ->set('mount_path', '/data2')
+        ->call('submitPersistentVolume')
+        ->assertHasErrors(['name']);
+
+    expect($application->persistentStorages()->count())->toBe(1);
+});
+
 it('uses a resource based default name for new volumes', function () {
     [$application] = createApplicationWithVolume(['name' => 'Storage App']);
 
@@ -264,6 +276,20 @@ it('shows PR deployment suffix only for git-based applications', function () {
     ]);
 
     Livewire::test(All::class, ['resource' => $nonGitComposeApp])
+        ->assertSet('supportsPreviewSuffix', false);
+
+    [$composeApp] = createApplicationWithVolume(['build_pack' => 'dockercompose']);
+    $composeApp->forceFill(['compose_parsing_version' => '5'])->save();
+
+    Livewire::test(All::class, ['resource' => $composeApp])
+        ->assertSet('supportsPreviewSuffix', true);
+});
+
+it('hides PR deployment suffix for legacy compose parser versions that ignore it', function () {
+    [$legacyComposeApp] = createApplicationWithVolume(['build_pack' => 'dockercompose']);
+    $legacyComposeApp->forceFill(['compose_parsing_version' => '2'])->save();
+
+    Livewire::test(All::class, ['resource' => $legacyComposeApp])
         ->assertSet('supportsPreviewSuffix', false);
 });
 

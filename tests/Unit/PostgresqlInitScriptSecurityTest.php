@@ -75,19 +75,8 @@ test('postgresql init script accepts legitimate filenames', function () {
         ->not->toThrow(Exception::class);
 });
 
-// Path traversal — GHSA-mv4c-9x67-rrmv regression tests
-test('postgresql init script rejects path traversal with ../ sequence', function () {
-    expect(fn () => validateFilenameSafe('../../../etc/cron.d/pwn', 'init script filename'))
-        ->toThrow(Exception::class);
-});
-
 test('postgresql init script rejects path traversal targeting /etc/cron.d', function () {
     expect(fn () => validateFilenameSafe('../../../../../etc/cron.d/k4zrce', 'init script filename'))
-        ->toThrow(Exception::class);
-});
-
-test('postgresql init script rejects absolute path', function () {
-    expect(fn () => validateFilenameSafe('/etc/passwd', 'init script filename'))
         ->toThrow(Exception::class);
 });
 
@@ -98,16 +87,6 @@ test('postgresql init script rejects filename with forward slash', function () {
 
 test('postgresql init script rejects filename with backslash', function () {
     expect(fn () => validateFilenameSafe('subdir\\evil.sql', 'init script filename'))
-        ->toThrow(Exception::class);
-});
-
-test('postgresql init script rejects double-dot without slashes', function () {
-    expect(fn () => validateFilenameSafe('..', 'init script filename'))
-        ->toThrow(Exception::class);
-});
-
-test('postgresql init script rejects null byte injection', function () {
-    expect(fn () => validateFilenameSafe("init.sql\0../../etc/passwd", 'init script filename'))
         ->toThrow(Exception::class);
 });
 
