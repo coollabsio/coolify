@@ -14,9 +14,10 @@ use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Adds or removes a volume of a service of a stack through its Compose file, so the file stays
- * the only definition of the stack. Only a stack without Git: a stack from Git changes its file
- * in the repository. The save is the same as a save of the Compose file by the user.
+ * Adds, changes, or removes a volume or a file (a `content:` mount) of a service of a stack
+ * through its Compose file, so the file stays the only definition of the stack. Only a stack
+ * without Git: a stack from Git changes its file in the repository. The save is the same as a
+ * save of the Compose file by the user.
  */
 class EditStackServiceVolumes
 {
@@ -49,7 +50,7 @@ class EditStackServiceVolumes
         $volumes[$source] = null;
         $yaml['volumes'] = $volumes;
 
-        SyncNodeStackCompose::make()->edit($stack, Yaml::dump($yaml, 10, 2), $user);
+        self::save($stack, $yaml, $user);
     }
 
     /**
@@ -91,11 +92,107 @@ class EditStackServiceVolumes
         return DB::transaction(function () use ($stack, $service, $volume, $user, $yaml, $removedSources): string {
             $outcome = RemoveNodeVolume::run($volume, $service);
             if ($removedSources !== []) {
-                SyncNodeStackCompose::make()->edit($stack, Yaml::dump($yaml, 10, 2), $user);
+                self::save($stack, $yaml, $user);
             }
 
             return $outcome;
         });
+    }
+
+    /**
+     * The files of the service in the Compose file, also of a stack from Git.
+     *
+     * @return list<array{path: string, content: string}>
+     */
+    public static function files(NodeWorkload $service): array
+    {
+        $stack = $service->stack;
+        if ($stack === null || $service->stack_service === null || blank($stack->compose_raw)) {
+            return [];
+        }
+        try {
+            $yaml = NodeStackCompose::parse((string) $stack->compose_raw);
+        } catch (RuntimeException) {
+            return [];
+        }
+        $files = [];
+        foreach (NodeStackCompose::mounts(is_array($yaml['services'][$service->stack_service] ?? null) ? $yaml['services'][$service->stack_service] : []) as $mount) {
+            if ($mount['kind'] === 'content') {
+                $files[] = ['path' => (string) CreateNodeVolume::normalizeMountPath($mount['target']), 'content' => (string) $mount['content']];
+            }
+        }
+
+        return $files;
+    }
+
+    /**
+     * Adds a file, or changes the file at $previousPath when it is set.
+     *
+     * @throws ValidationException `path` or `content`.
+     * @throws RuntimeException When the stack has a Git source, or the Compose file cannot be applied.
+     */
+    public static function saveFile(NodeWorkload $service, ?string $previousPath, string $path, string $content, User $user): void
+    {
+        [$stack, $yaml, $serviceName] = self::load($service);
+        $path = trim($path);
+        if (! UpdateNodeWorkloadFiles::validPath($path)) {
+            throw ValidationException::withMessages(['path' => "The path {$path} is invalid. Use an absolute path to a file without .., //, a comma, or a trailing /, and not below /proc, /sys, /dev, or /run/secrets."]);
+        }
+        if (strlen($content) > UpdateNodeWorkloadFiles::MAX_FILE_BYTES || str_contains($content, "\0")) {
+            throw ValidationException::withMessages(['content' => 'The content can have at most 1 MiB and no null byte.']);
+        }
+        $entries = (array) ($yaml['services'][$serviceName]['volumes'] ?? []);
+        $index = null;
+        foreach ($entries as $position => $entry) {
+            $mount = NodeStackCompose::mounts(['volumes' => [$entry]])[0] ?? null;
+            $target = $mount === null ? null : CreateNodeVolume::normalizeMountPath($mount['target']);
+            if ($previousPath !== null && $mount !== null && $mount['kind'] === 'content' && $target === $previousPath) {
+                $index = $position;
+            } elseif ($target === $path) {
+                throw ValidationException::withMessages(['path' => "The service already mounts {$path}."]);
+            }
+        }
+        if ($previousPath !== null && $index === null) {
+            throw new RuntimeException("The Compose file has no file {$previousPath} for this service anymore. Reload the page.");
+        }
+        $entry = ['type' => 'bind', 'source' => './'.(trim(Str::slug(str_replace('/', '-', $path)), '-') ?: 'file'), 'target' => $path, 'content' => $content];
+        if ($index === null) {
+            $entries[] = $entry;
+        } else {
+            $entries[$index] = [...$entries[$index], 'target' => $path, 'content' => $content];
+        }
+        $yaml['services'][$serviceName]['volumes'] = array_values($entries);
+
+        self::save($stack, $yaml, $user);
+    }
+
+    /**
+     * @throws RuntimeException When the stack has a Git source, or the Compose file cannot be applied.
+     */
+    public static function removeFile(NodeWorkload $service, string $path, User $user): void
+    {
+        [$stack, $yaml, $serviceName] = self::load($service);
+        $entries = array_values(array_filter(
+            (array) ($yaml['services'][$serviceName]['volumes'] ?? []),
+            function (mixed $entry) use ($path): bool {
+                $mount = NodeStackCompose::mounts(['volumes' => [$entry]])[0] ?? null;
+
+                return ! ($mount !== null && $mount['kind'] === 'content' && CreateNodeVolume::normalizeMountPath($mount['target']) === $path);
+            },
+        ));
+        if ($entries === []) {
+            unset($yaml['services'][$serviceName]['volumes']);
+        } else {
+            $yaml['services'][$serviceName]['volumes'] = $entries;
+        }
+
+        self::save($stack, $yaml, $user);
+    }
+
+    /** @param array<string, mixed> $yaml */
+    private static function save(NodeStack $stack, array $yaml, User $user): void
+    {
+        SyncNodeStackCompose::make()->edit($stack, Yaml::dump($yaml, 10, 2, Yaml::DUMP_MULTI_LINE_LITERAL_BLOCK), $user);
     }
 
     /**

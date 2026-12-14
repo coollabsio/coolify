@@ -915,7 +915,7 @@ class Show extends Component
             // More than one replica, also on one server: a volume has one writer.
             'multipleServers' => $this->workload->nodes->count() > 1,
             'stackFromGit' => $this->workload->node_stack_id !== null && $this->workload->stack?->hasGitSource(),
-            'fileMountCount' => count($this->workload->file_mounts ?? []),
+            'fileMountCount' => count($this->workload->file_mounts ?? []) + count(EditStackServiceVolumes::files($this->workload)),
             'backupsUrl' => route('project.cluster-application.backups', $routeParameters),
         ];
     }
