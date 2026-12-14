@@ -9,14 +9,11 @@
         <div class="grid gap-4 sm:grid-cols-2">
             <x-forms.input id="cpuLimit" type="number" min="0.01" max="1024" step="0.01"
                 label="CPU limit (cores)" canGate="update" :canResource="$workload"
-                helper="Maximum CPU capacity that Podman can use." />
+                helper="The most CPU the application can use, for example 0.5 for half a core." />
             <x-forms.input id="cpuReservation" type="number" min="0.01" max="1024" step="0.01"
                 label="CPU reservation (cores)" canGate="update" :canResource="$workload"
-                helper="Capacity reserved for placement. Podman uses it as relative CPU weight." />
+                helper="Cores that Coolify keeps free for this application when it picks a server. When the server is busy, an application with more reserved cores also gets a bigger share of the CPU." />
         </div>
-        <p class="text-xs text-neutral-500 dark:text-fg-dim">
-            There is no separate CPU weight setting. The CPU weight (CPU shares) is the CPU reservation × 1024, so 1 reserved core gives the default weight of 1024. Without a reservation, the container gets the default weight.
-        </p>
     </x-application.settings-section>
 
     <x-application.settings-section id="cluster-application-memory-limits" title="Memory"
