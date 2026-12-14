@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Enums\NodeDatabaseType;
 use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Application;
 use App\Models\CloudInitScript;
@@ -10,6 +11,7 @@ use App\Models\Environment;
 use App\Models\GithubApp;
 use App\Models\IntegrationToken;
 use App\Models\Node;
+use App\Models\NodeCluster;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
@@ -66,6 +68,16 @@ class GlobalSearch extends Component
     public $availableEnvironments = [];
 
     public $selectedServerId = null;
+
+    /**
+     * The clusters and cluster servers that the selected type can run on, listed with the Docker servers.
+     *
+     * @var list<array{kind: string, uuid: string, name: string, description: string}>
+     */
+    public $availableClusterTargets = [];
+
+    /** @var array{cluster?: string, server?: string}|null The chosen cluster or cluster server, instead of a Docker server. */
+    public $selectedClusterTarget = null;
 
     public $selectedDestinationUuid = null;
 
@@ -1528,6 +1540,7 @@ class GlobalSearch extends Component
 
         // Reset selections
         $this->selectedServerId = null;
+        $this->selectedClusterTarget = null;
         $this->selectedDestinationUuid = null;
         $this->selectedProjectUuid = null;
         $this->selectedEnvironmentUuid = null;
@@ -1548,12 +1561,57 @@ class GlobalSearch extends Component
             'name' => $s->name,
             'description' => $s->description,
         ])->toArray();
+        $this->availableClusterTargets = $this->clusterTargets();
         $this->loadingServers = false;
 
-        // Auto-select if only one server
-        if (count($this->availableServers) === 1) {
+        // Auto-select if only one server, and no cluster can be chosen instead
+        if (count($this->availableServers) === 1 && $this->availableClusterTargets === []) {
             $this->selectServer($this->availableServers[0]['id']);
         }
+    }
+
+    /**
+     * The clusters and their servers for the selected type, like the target step of the New Resource page:
+     * only types that run on clusters, servers where the user may place resources, on a ready network.
+     *
+     * @return list<array{kind: string, uuid: string, name: string, description: string}>
+     */
+    private function clusterTargets(): array
+    {
+        $type = (string) $this->selectedResourceType;
+        $runsOnClusters = in_array($type, ['docker-image', 'public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key', 'dockerfile'], true)
+            || NodeDatabaseType::tryFrom($type) !== null || str_starts_with($type, 'one-click-service-');
+        if (! nodesEnabled() || ! $runsOnClusters) {
+            return [];
+        }
+        $targets = [];
+        $clusters = NodeCluster::query()->where('team_id', currentTeam()->id)->orderBy('name')
+            ->with(['nodes' => fn ($query) => $query->where('is_usable', true)->whereIn('role', ['worker', 'controller-worker'])->onDeployableClusterNetwork()->orderBy('name')])
+            ->get();
+        foreach ($clusters as $cluster) {
+            $nodes = $cluster->nodes->filter(fn (Node $node): bool => Gate::allows('placeResource', $node));
+            if ($nodes->isEmpty()) {
+                continue;
+            }
+            $targets[] = ['kind' => 'cluster', 'uuid' => $cluster->uuid, 'name' => $cluster->name, 'description' => 'Cluster · Coolify picks the server'];
+            foreach ($nodes as $node) {
+                $targets[] = ['kind' => 'server', 'uuid' => $node->uuid, 'name' => $node->name, 'description' => 'Server of cluster '.$cluster->name];
+            }
+        }
+
+        return $targets;
+    }
+
+    public function selectClusterTarget(string $kind, string $uuid): void
+    {
+        $target = collect($this->clusterTargets())->first(fn (array $target): bool => $target['kind'] === $kind && $target['uuid'] === $uuid);
+        if ($target === null) {
+            $this->dispatch('error', message: 'This target is not available.');
+
+            return;
+        }
+        $this->selectedClusterTarget = [$kind => $uuid];
+        $this->loadProjects();
     }
 
     public function selectServer($serverId, $shouldProgress = true)
@@ -1688,6 +1746,17 @@ class GlobalSearch extends Component
 
     private function completeResourceCreation()
     {
+        if ($this->selectedClusterTarget !== null && $this->selectedProjectUuid && $this->selectedEnvironmentUuid && $this->selectedResourceType) {
+            $parameters = [
+                'project_uuid' => $this->selectedProjectUuid,
+                'environment_uuid' => $this->selectedEnvironmentUuid,
+                'type' => $this->selectedResourceType,
+                ...$this->selectedClusterTarget,
+            ];
+            ResourceCreate::rememberChosenCreation($parameters);
+
+            return redirectRoute($this, 'project.resource.create', $parameters);
+        }
         // All selections made - navigate to resource creation
         if ($this->selectedProjectUuid && $this->selectedEnvironmentUuid && $this->selectedResourceType && $this->selectedServerId !== null && $this->selectedDestinationUuid) {
             $queryParams = [
@@ -1715,6 +1784,8 @@ class GlobalSearch extends Component
         $this->selectedProjectUuid = null;
         $this->selectedEnvironmentUuid = null;
         $this->availableServers = [];
+        $this->availableClusterTargets = [];
+        $this->selectedClusterTarget = null;
         $this->availableDestinations = [];
         $this->availableProjects = [];
         $this->availableEnvironments = [];
@@ -1730,6 +1801,15 @@ class GlobalSearch extends Component
             if (count($this->availableProjects) > 1) {
                 return; // Stop here - user can choose a project
             }
+        }
+
+        // From Project Selection after a cluster target → go back to the target list
+        if ($this->selectedClusterTarget !== null) {
+            $this->selectedClusterTarget = null;
+            $this->selectedProjectUuid = null;
+            $this->selectedEnvironmentUuid = null;
+
+            return;
         }
 
         // From Project Selection → go back to Destination (if multiple) or further
@@ -1748,7 +1828,7 @@ class GlobalSearch extends Component
             $this->selectedDestinationUuid = null;
             $this->selectedProjectUuid = null;
             $this->selectedEnvironmentUuid = null;
-            if (count($this->availableServers) > 1) {
+            if (count($this->availableServers) > 1 || $this->availableClusterTargets !== []) {
                 return; // Stop here - user can choose a server
             }
         }
