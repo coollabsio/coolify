@@ -91,8 +91,8 @@
                             </button>
                         </div>
                         <span class="flex shrink-0 items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-fg-dim">
-                            {{-- Like the v4 deployment log: a spinner while the deployment runs. --}}
-                            @if ($selectedDeployment['status'] === 'In progress')
+                            {{-- Like the v4 deployment log: a spinner while the deployment is queued or runs. --}}
+                            @if ($selectedDeployment['isActive'])
                                 <x-loading compact />
                             @else
                             <span @class([
@@ -191,13 +191,16 @@
                                 class="logs-viewer-step-header flex w-full items-center gap-2 py-1 text-left font-sans text-xs text-neutral-600 hover:text-black dark:text-fg-dim dark:hover:text-white">
                                 <span class="flex shrink-0 transition-transform" :class="open ? '' : '-rotate-90'"><x-reicon name="chevron-down" class="size-3.5" /></span>
                                 <span class="font-medium text-neutral-950 dark:text-fg">Build</span>
+                                @if ($build['isActive'])
+                                    <x-loading compact />
+                                @else
                                 <span @class([
                                     'size-2 shrink-0 rounded-full',
                                     'bg-emerald-500' => $build['statusType'] === 'success',
-                                    'bg-warning' => $build['statusType'] === 'warning',
                                     'bg-red-500' => $build['statusType'] === 'error',
-                                    'bg-neutral-400 dark:bg-neutral-500' => ! in_array($build['statusType'], ['success', 'warning', 'error'], true),
+                                    'bg-neutral-400 dark:bg-neutral-500' => ! in_array($build['statusType'], ['success', 'error'], true),
                                 ])></span>
+                                @endif
                                 <span>{{ $build['status'] }}</span>
                                 @if ($build['duration'])
                                     <span class="ml-auto tabular-nums text-neutral-500 dark:text-fg-faint">{{ $build['duration'] }}</span>
@@ -225,6 +228,9 @@
                             <span class="flex shrink-0 transition-transform" :class="open ? '' : '-rotate-90'"><x-reicon name="chevron-down" class="size-3.5" /></span>
                             <span class="font-medium text-neutral-950 dark:text-fg">Deploy</span>
                             @if ($selectedDeployment['deployStarted'] ?? true)
+                            @if (in_array($selectedDeployment['deployStatus'] ?? $selectedDeployment['status'], ['Queued', 'In progress'], true))
+                                <x-loading compact />
+                            @else
                             <span @class([
                                 'size-2 shrink-0 rounded-full',
                                 'bg-emerald-500' => $selectedDeployment['statusType'] === 'success',
@@ -232,6 +238,7 @@
                                 'bg-red-500' => $selectedDeployment['statusType'] === 'error',
                                 'bg-neutral-400 dark:bg-neutral-500' => ! in_array($selectedDeployment['statusType'], ['success', 'warning', 'error'], true),
                             ])></span>
+                            @endif
                             <span>{{ $selectedDeployment['deployStatus'] ?? $selectedDeployment['status'] }}</span>
                             @endif
                             @if ($selectedDeployment['duration'])
