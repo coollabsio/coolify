@@ -1,6 +1,6 @@
 ---
 type: added
-order: 3
+order: 5
 version: 4.8.0-rc.1
 ---
 Versioned `coolify.json` files that define the resources of a project environment ([#12642](https://github.com/coollabsio/coolify/issues/12642))

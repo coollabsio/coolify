@@ -30,7 +30,7 @@
         {{-- Main card (spec 15.7, 15.11): the status sentence and the one action first, then the why-list, the
              provenance, and the running image. One image renders open without a list frame; several images are a list,
              worst first, with the worst one open. --}}
-        <x-application.settings-section id="security-section" title="Security">
+        <x-application.settings-section id="security-section" title="Image scan">
             @if (filled($card['badge'] ?? null))
                 <x-slot:badges>
                     <x-status-badge :type="$card['badgeType']" :label="$card['badge']" />

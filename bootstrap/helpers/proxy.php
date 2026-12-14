@@ -825,6 +825,7 @@ function generateDefaultProxyConfiguration(Server $server, array $custom_command
                         '--certificatesresolvers.letsencrypt.acme.httpchallenge=true',
                         '--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=http',
                         '--certificatesresolvers.letsencrypt.acme.storage=/traefik/acme.json',
+                        '--certificatesresolvers.letsencrypt.acme.keytype=EC384',
                     ],
                     'labels' => $labels,
                 ],
@@ -889,6 +890,7 @@ function generateDefaultProxyConfiguration(Server $server, array $custom_command
                     'labels' => [
                         'coolify.managed=true',
                         'coolify.proxy=true',
+                        'caddy.key_type=p384',
                     ],
                     'volumes' => [
                         '/var/run/docker.sock:/var/run/docker.sock:ro',
