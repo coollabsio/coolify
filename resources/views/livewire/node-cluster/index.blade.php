@@ -42,7 +42,7 @@
                             <div class="flex min-w-0 flex-wrap items-center gap-2">
                                 <a href="{{ route('node-cluster.show', ['cluster_uuid' => $cluster->uuid]) }}" {{ wireNavigate() }}
                                     class="truncate text-[13px] font-semibold text-black hover:underline dark:text-fg">{{ $cluster->name }}</a>
-                                @if ($cluster->hasNetworkStatus())
+                                @if ($cluster->showsNetworkStatusBadge())
                                     <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
                                 @endif
                             </div>

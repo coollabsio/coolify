@@ -108,7 +108,7 @@
                                         <a x-bind:href="cluster.href" {{ wireNavigate() }}
                                             class="min-w-0 truncate text-[13px] font-semibold text-black hover:underline dark:text-fg"
                                             x-text="cluster.name" x-bind:title="cluster.name"></a>
-                                        <span class="{{ $pill }} shrink-0" x-bind:title="`Network: ${cluster.status}`">
+                                        <span x-show="cluster.statusType !== 'success'" class="{{ $pill }} shrink-0" x-bind:title="`Network: ${cluster.status}`">
                                             <span class="size-1.5 shrink-0 rounded-full" x-bind:class="{{ $dot('cluster.statusType') }}"></span>
                                             <span x-text="cluster.status"></span>
                                         </span>

@@ -7,7 +7,7 @@
             {{ $cluster->name }}
         </span>
         <x-experimental-icon class="shrink-0" />
-        @if ($cluster->hasNetworkStatus())
+        @if ($cluster->showsNetworkStatusBadge())
             <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
         @endif
     </div>
@@ -18,7 +18,7 @@
         <h1 class="min-w-0 truncate text-[24px]! leading-7! font-semibold! tracking-tight! text-black dark:text-fg">
             {{ $cluster->name }}
         </h1>
-        @if ($cluster->hasNetworkStatus())
+        @if ($cluster->showsNetworkStatusBadge())
             <x-status-badge class="self-start" :status="$cluster->networkStatusLabel()"
                 :type="$cluster->networkStatusBadgeType()" />
         @endif

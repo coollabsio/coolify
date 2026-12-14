@@ -224,6 +224,12 @@ class NodeCluster extends BaseModel
         return $this->relationLoaded('nodes') ? $this->nodes->isNotEmpty() : $this->nodes()->exists();
     }
 
+    /** Lists, headers, and pickers show the network status only when it needs attention, not when it is active. */
+    public function showsNetworkStatusBadge(): bool
+    {
+        return $this->networkStatusBadgeType() !== 'success' && $this->hasNetworkStatus();
+    }
+
     /**
      * Whether the SSH network repair can help: the network is degraded or failed, or a server that
      * applied the network does not reach Flux. A healthy cluster does not need it.

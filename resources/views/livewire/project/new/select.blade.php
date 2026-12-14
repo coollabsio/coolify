@@ -743,7 +743,9 @@
                             <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $cluster->nodes_count }} available {{ Str::plural('server', $cluster->nodes_count) }}</span>
                         </span>
                         <x-experimental-icon class="shrink-0" />
-                        <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
+                        @if ($cluster->showsNetworkStatusBadge())
+                            <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
+                        @endif
                     </button>
                     @if (str_starts_with((string) $type, 'one-click-service-') && $cluster->nodes_count > 1)
                         <button type="button" wire:click="setClusterSpread('{{ $cluster->uuid }}')"
@@ -755,7 +757,9 @@
                                 <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">Spread across the cluster</span>
                                 <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">Each service runs on the least loaded server of {{ $cluster->name }}. Services that share a volume stay on one server.</span>
                             </span>
-                            <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
+                            @if ($cluster->showsNetworkStatusBadge())
+                                <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
+                            @endif
                         </button>
                     @endif
                     @foreach($cluster->nodes as $node)
