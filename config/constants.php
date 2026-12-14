@@ -141,10 +141,9 @@ return [
         // needs no Coolify release, and AutoUpgradeSentinelJob rolls it out to every cluster. This image is the fallback
         // when versions.json cannot be read. Set SENTINEL_HOST_IMAGE with a digest (and SENTINEL_HOST_VERSION to the
         // version that its binary reports) to pin one image and ignore versions.json.
-        // Pinned to the main build bbec73f until the next Sentinel release: discovery DNS without systemd-resolved, and
-        // Corrosion for glibc 2.34 (Ubuntu 22.04, Debian 12). Remove the digest to follow versions.json again.
-        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:main-bbec73f@sha256:b5970d0536d6f8accb52ef2ae818ad94af12a5568453224b40544cdc34192756'),
-        'host_version' => env('SENTINEL_HOST_VERSION', '1.1.11'),
+        // Pinned to release 1.2.0 (the Go build) until the CDN versions.json lists it. Remove the digest to follow versions.json again.
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.2.0@sha256:39a364549045f721ddc3f06d5ee080832b33181513b7fcde7e619d40402da727'),
+        'host_version' => env('SENTINEL_HOST_VERSION', '1.2.0'),
         // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
         'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),
         // How long an upgraded Node has to reconnect to Flux with its capabilities before the previous Sentinel is restored (10 to 300).
@@ -186,7 +185,7 @@ return [
         // Must be longer than the longest Node operation worker timeout (15 minutes).
         'operation_stale_after_minutes' => (int) env('NODE_OPERATION_STALE_AFTER_MINUTES', 20),
         // The one-shot build container that Sentinel starts for a Git build (decision 0006).
-        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:1.1.11@sha256:53763fff627fb95d3da7cd2013b998502bad09a6688efbcf90aa64db365431f8'),
+        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:1.2.0@sha256:92822bd84f718f2a2f6a2ec4b0f3d4aae9a2cd189d162ad54b7d053b4848feb1'),
         'build_timeout_minutes' => (int) env('NODE_BUILD_TIMEOUT_MINUTES', 30),
     ],
 

@@ -19,12 +19,12 @@ are in each item below.
 
 | Order | # | Work | Decision |
 | --- | --- | --- | --- |
-| 1 | R1 | Release Sentinel with the `main-bbec73f` changes and pin it | — |
+| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.0, then remove the digest from `constants.sentinel.host_image` | — |
 | 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
-| 3 | B17 | Replicas: release Sentinel with the round-robin ingress (`c408409`) and the `coolify.replica-of` endpoints (`ddcc68b`), a live failover that starts a lost replica on a free third Node, and a live failover of a workload with more than one replica on a Node | [0042](decisions/0042-node-workload-replicas.md) |
-| 4 | L25 | Switch Sentinel and Flux to the Go build, with CertMagic for certificates | [0046](decisions/0046-go-as-the-language.md), [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
+| 3 | B17 | Replicas: a live failover that starts a lost replica on a free third Node, and a live failover of a workload with more than one replica on a Node | [0042](decisions/0042-node-workload-replicas.md) |
+| 4 | L25 | CertMagic for certificates in the Go build (Sentinel 1.2.0 is the Go build) | [0046](decisions/0046-go-as-the-language.md), [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
 | 5 | L24 | Test compose-go for stack Compose files | [0043](decisions/0043-parse-compose-with-compose-go.md) (proposed) |
-| 6 | S6 | **Move to cluster**: a Sentinel release with `volume.import.v1` (`9306eb2`), live tests of managed DNS records and of a Compose application with `build:` services | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
+| 6 | S6 | **Move to cluster**: live tests of managed DNS records and of a Compose application with `build:` services | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
 | 7 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md) |
 | 8 | V1 | Start the Go application (v5.0) when Laravel Go has 2FA, passkeys, global scopes, and email verification | [0050](decisions/0050-v5-is-the-go-application.md) |
 | — | P3 to P6, P8 | Postponed: more Flux instances, log export, volume replication, combined mode, Flux removal and the SQLite install | See "Postponed" |
@@ -46,7 +46,7 @@ are in each item below.
 
 | # | Work | Notes |
 | --- | --- | --- |
-| R1 | Release Sentinel with the `main-bbec73f` changes | Pin the release in `upstream.json` and remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
+| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) on 2026-12-14 and pinned by digest | Left: update the CDN `versions.json` to 1.2.0, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
 | R2 | Live tests that are not done | GPU (L17), a crash failover of a published port to a third Node (L22), and GitHub, GitLab, and Bitbucket previews (L5, checked by code reading only). |
 
 ## Build for beta
@@ -84,18 +84,15 @@ are in each item below.
 
 ## Sentinel versions
 
+Sentinel 1.2.0 (2026-12-14) is the Go build (decision 0046) and has every
+change of this roadmap, also `volume.import.v1` and the round-robin ingress.
 Flux (`FLUX_IMAGE` in the Dockerfiles), the builder
-(`constants.node.builder_image`), and `sentinel` and `sentinel-host` in
-`upstream.json` pin the release 1.1.11 by digest.
+(`constants.node.builder_image`), `constants.sentinel.host_image`, and
+`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.0 by digest.
 
-Until the next Sentinel release, `constants.sentinel.host_image` pins
-`sentinel-host:main-bbec73f` by digest (reported version 1.1.11). This build
-has the discovery DNS without systemd-resolved and Corrosion for glibc 2.34,
-which Ubuntu 22.04 and Debian 12 Nodes need
-([Sentinel #65](https://github.com/coollabsio/sentinel/pull/65)). The hourly
-automatic upgrade installs it on every cluster. After the next Sentinel
-release, pin that release in `upstream.json` and remove the digest from
-`host_image`.
+The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.0, the digest on
+`host_image` keeps Nodes on 1.2.0. After the CDN update, remove that digest so
+that host Sentinel follows `versions.json` again.
 
 ## Build when there is time
 
