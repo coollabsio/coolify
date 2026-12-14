@@ -306,6 +306,7 @@ Route::group([
         Route::get('/cluster-stacks', [ClusterStacksController::class, 'index'])->middleware(['api.ability:read']);
         Route::get('/cluster-stacks/{uuid}', [ClusterStacksController::class, 'show'])->middleware(['api.ability:read']);
         Route::get('/cluster-stacks/{uuid}/services', [ClusterStacksController::class, 'services'])->middleware(['api.ability:read']);
+        Route::patch('/cluster-stacks/{uuid}/services/{service}', [ClusterStacksController::class, 'updateServiceReplicas'])->middleware(['api.ability:write', 'api.ability:deploy']);
         Route::post('/cluster-stacks/template', [ClusterStacksController::class, 'createTemplate'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::post('/cluster-stacks/git', [ClusterStacksController::class, 'createGit'])->middleware(['api.ability:write', 'nodes.enabled:create']);
         Route::patch('/cluster-stacks/{uuid}', [ClusterStacksController::class, 'update'])->middleware(['api.ability:write']);

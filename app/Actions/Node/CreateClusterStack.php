@@ -269,6 +269,8 @@ class CreateClusterStack
             'name' => CreateClusterDockerImageWorkload::uniqueName($environment, Str::limit($stack->name, 100, '').'-'.$service['service']),
             'desired_state' => NodeWorkloadDesiredState::STOPPED,
             'stack_health_check' => $service['health_check'],
+            // The stack deploy places the other replicas (decision 0042).
+            'replicas' => $service['replicas'] ?? 1,
             'description' => $service['notes'] === [] ? null : mb_substr(implode(' ', array_unique($service['notes'])), 0, 255),
             ...($build === null ? ['source_type' => NodeWorkloadSourceType::IMAGE] : [
                 // The first build creates the first revision, with NodeStack::serviceConfiguration().

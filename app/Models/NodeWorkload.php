@@ -1006,6 +1006,28 @@ class NodeWorkload extends BaseModel
         return $this->belongsToMany(Node::class, 'node_workload_nodes')->withPivot('container_ip', 'next_container_ip')->withTimestamps();
     }
 
+    /** The servers that the user selected for the replicas (decision 0042). None: any allowed server. */
+    public function selectedNodes(): BelongsToMany
+    {
+        return $this->belongsToMany(Node::class, 'node_workload_selected_nodes')->withTimestamps();
+    }
+
+    /**
+     * The servers of the cluster outside the selection, for the `$exceptNodeIds` of a placement.
+     *
+     * @return list<int>
+     */
+    public function unselectedNodeIds(): array
+    {
+        $selected = $this->selectedNodes()->pluck('nodes.id');
+        $cluster = $this->cluster();
+        if ($selected->isEmpty() || $cluster === null) {
+            return [];
+        }
+
+        return $cluster->nodes()->whereKeyNot($selected->all())->pluck('id')->all();
+    }
+
     public function containers(): HasMany
     {
         return $this->hasMany(NodeContainer::class);
@@ -1096,9 +1118,8 @@ class NodeWorkload extends BaseModel
         return match (true) {
             $this->isDatabase() => 'A database keeps 1 replica, because its data is on one server.',
             $this->isPreview() => 'A preview keeps 1 replica.',
-            $this->node_stack_id !== null => 'A stack service keeps 1 replica.',
-            $this->allVolumes()->isNotEmpty() => 'An application with a volume keeps 1 replica, because each volume is on one server.',
-            $this->publishedPorts()->exists() => 'An application with a published port keeps 1 replica.',
+            $this->allVolumes()->isNotEmpty() => 'An application or service with a volume keeps 1 replica, because each volume is on one server.',
+            $this->publishedPorts()->exists() => 'An application or service with a published port keeps 1 replica.',
             default => null,
         };
     }

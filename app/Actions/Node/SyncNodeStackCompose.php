@@ -240,18 +240,23 @@ class SyncNodeStackCompose
      * The services of the stored file as the mapping of the stack gave them to the workloads. A
      * mapping before version 2 gave no resources, so a workload without resources has the value
      * of the file, and the resources of the new file apply. A limit on the Resource Limits page
-     * differs from that value and stays.
+     * differs from that value and stays. A mapping before version 6 gave no replicas, so the
+     * `deploy.replicas` of the file applies once.
      *
      * @param  list<array<string, mixed>>  $services
      * @return list<array<string, mixed>>
      */
     private static function asMappedBefore(NodeStack $stack, array $services): array
     {
-        if ($stack->compose_mapping_version >= 2) {
+        if ($stack->compose_mapping_version >= 6) {
             return $services;
         }
 
-        return array_map(fn (array $service): array => [...$service, 'resources' => []], $services);
+        return array_map(fn (array $service): array => [
+            ...$service,
+            ...($stack->compose_mapping_version >= 2 ? [] : ['resources' => []]),
+            'replicas' => 1,
+        ], $services);
     }
 
     private function applyChange(NodeCluster $cluster, NodeStackServiceChange $change, User $actor): void

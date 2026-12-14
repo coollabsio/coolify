@@ -1,6 +1,6 @@
 # Decision 0042: Run more than one replica of a workload
 
-**Status: Accepted, built for cluster applications (2026-12-10)**
+**Status: Accepted, built (2026-12-10, stacks and server selection 2026-12-14)**
 
 **Date: 2026-12-07**
 
@@ -78,7 +78,7 @@ Most parts for replicas exist:
 | 4 | Scale (`ScaleNodeWorkload`): a new replica goes to `placementNode()` (least loaded allowed Node, access grants of the user) without the Nodes that run one, and deploys the deployed revision. `DispatchWorkloadDeployment::prepare()` assigns its address and waits for the network revision. A removed replica (offline Nodes first, then the newest) is removed by `RemoveNodeWorkloadReplicaJob`: `remove` with the drain, then the detach, the set sync, and a network revision. More than 1 replica needs `workload.reconcile.v1` and `workload.rolling_deploy.v1` on each Node, so the reconciler of the command path never rolls a stopped rollout forward. | Done |
 | 5 | Rolling deploy (`RollOutNodeWorkload`): a deploy, a build, a rollback, and the deploy API create the deployment of the first Node only, with the other Nodes in `request.rollout_node_ids`. `TransitionOperation` starts the next Node when it succeeded. Any other end stops the rollout: the error ends with "The deploy stopped here. The replicas on *Nodes* keep the previous version." A newer queued deploy replaces the rest of a rollout. All deployments have one notification group: one notification, and the pre- and post-deployment commands run one time. | Done |
 | 6 | Failover: `FailOverNode::target()` leaves out every Node that runs the workload. When no Node is free, the failover notification says "It runs with *n* of *m* replicas until a server is free." | Done |
-| 7 | Ingress: Caddy used the `first` policy with the local endpoints first, so each ingress Node sent all requests to its local replica. Sentinel `c408409` (Rust and Go) uses `round_robin`. | Committed in Sentinel, not released |
+| 7 | Ingress: Caddy used the `first` policy with the local endpoints first, so each ingress Node sent all requests to its local replica. Sentinel `c408409` (Rust and Go) uses `round_robin`. | On Sentinel `main`, not released. The dev Nodes run a Go build with it |
 | 8 | Logs, terminal, scheduled tasks | Nothing to do: logs show one block per server, the terminal lists the containers of every server, and a scheduled task runs in the first running container |
 | 9 | Server transfer | Nothing to do: Node models are not transferred |
 
@@ -91,9 +91,30 @@ Checked on dev cluster 1 (Nodes `node-1` and `node-2`, Sentinel 1.1.11) with a `
 - A request for 3 replicas on 2 Nodes is refused, and nothing changes.
 - The failover target with both Nodes in use: no target (before, it chose the other Node, which already ran the workload).
 
-Not checked live: a failover that starts a replica on a free Node (needs a third Node and a power-off), the round-robin ingress (needs a Sentinel build on the Nodes), the refusal for a database and a stack service (the dev instance has none).
+Not checked live on 2026-12-10: a failover that starts a replica on a free Node (needs a third Node and a power-off).
 
-Not built:
+## Stack services and server selection (2026-12-14)
 
-- `deploy.replicas` of a stack service. A stack service keeps 1 replica.
-- The selection of the Nodes by the user. Coolify adds the least loaded allowed Nodes, and **Move** changes the Node of a replica.
+| # | Work | State |
+| --- | --- | --- |
+| 10 | `deploy.replicas` of a stack service (Git Compose stacks and one-click services). `NodeStackComposeMapper` reads it (mapping version 6) and refuses a value above 1 for a service with a volume, a stack volume, or a published port, and a value that is not 1 to 50. `CreateClusterStack::createService()` stores it. A sync takes a changed value by the three-way rule (`NodeStackComposeDiff`), so a value saved on the **Servers** page stays until the file changes `deploy.replicas`. A stack of an older mapping takes the value of the file once. | Done |
+| 11 | The stack deploy (`DeployNodeStackJob::deploy()`) first places the missing replicas, or removes the extra ones, with `ScaleNodeWorkload` in partial mode: when the cluster has fewer free servers, it places as many as it can, and the **Servers** page shows the missing ones. Then it deploys the service on each replica, one at a time, and stops at the first failure. | Done |
+| 12 | Stack services get **Replicas** on the **Servers** page, and `PATCH /api/v1/cluster-stacks/{uuid}/services/{service}` (`replicas`, `selected_server_uuids`; token abilities `write` and `deploy`). The service list of a stack shows both fields. | Done |
+| 13 | Server selection: `node_workload_selected_nodes` (migration `2026_12_14_082724`). No row: any allowed server. Set with checkboxes on the **Servers** page, and `selected_server_uuids` of `PATCH /api/v1/cluster-applications/{uuid}`. Each selected server must be a workload server of the cluster of the workload and of its team, with a CPU architecture of the image. A newly selected server needs `placeResource` (NodePolicy). The selection needs at least as many servers as replicas. | Done |
+| 14 | `ScaleNodeWorkload::plan()`: a replica on a server outside the selection is removed, then offline servers, then the newest placements. New replicas go to the selected servers only. `RemoveNodeWorkloadReplicaJob` waits while another replica deploys, and keeps the replica when no other one runs. So a change of the selection moves a replica without downtime. | Done |
+| 15 | Automatic failover and **Move** use only the selected servers (`NodeWorkload::unselectedNodeIds()`). | Done |
+| 16 | A replica change through the API needs the `deploy` token ability, because a new replica deploys. | Done |
+| 17 | Server transfer | Nothing to do: Node models are not transferred |
+
+Checked on dev cluster 1 (Nodes `node-1` and `node-2`, Go Sentinel build) on 2026-12-14:
+
+- A new stack with `deploy.replicas: 2`: the deploy placed the second replica and deployed node-1, then node-2.
+- A one-click stack edit from `deploy.replicas: 1` to 2: the second replica was placed, then both replicas were deployed one after the other. Lowering the file to 1 removed the replica on node-2 at the next deploy.
+- `deploy.replicas: 2` on a service with a volume was refused with the reason. `replicas: 2` for that service through the API was refused too.
+- `PATCH /cluster-stacks/{uuid}/services/web` with only node-2 selected: the replica on node-1 drained and was removed.
+- An application on node-1 with only node-2 selected: node-2 deployed first, node-1 was removed after it was healthy. 556 requests through both ingress Nodes during the change, all 200. Both ingress Nodes alternated between the replicas (round robin).
+- Refused with a 403 or 422: a token without `deploy`, an unknown server, fewer selected servers than replicas, a missing stack service.
+- The failover target with only node-2 selected: none (without the selection: node-1). A **Move** to node-1 was refused.
+- The **Servers** page of an application and of a stack service renders the replicas field and one checkbox for each server. The Livewire save stores the selection and shows the selection error under the servers.
+
+Not checked live: a failover that starts a replica on a free selected Node (needs a third Node and a power-off), the database refusal (the dev instance has no cluster database), and a click on the checkboxes in a browser.

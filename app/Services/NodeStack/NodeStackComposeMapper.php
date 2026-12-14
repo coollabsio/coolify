@@ -4,6 +4,7 @@ namespace App\Services\NodeStack;
 
 use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Node\CreateNodeVolume;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Models\NodeVolume;
 use App\Support\ContainerIsolation;
 use App\Support\NodeRuntimeOptions;
@@ -63,8 +64,9 @@ class NodeStackComposeMapper
      * Version 4 has no container port in the value of `SERVICE_URL_<NAME>_<PORT>`.
      * Version 5 maps `cpus`, `mem_limit`, `mem_reservation`, `read_only`, and `pids_limit`, which
      * version 4 dropped, and notes the other dropped service keys.
+     * Version 6 maps `deploy.replicas` (decision 0042), which version 5 ignored.
      */
-    public const MAPPING_VERSION = 5;
+    public const MAPPING_VERSION = 6;
 
     public const ULIMIT_NAMES = ['nofile', 'nproc', 'memlock', 'core', 'stack', 'msgqueue', 'sigpending', 'rtprio'];
 
@@ -149,7 +151,7 @@ class NodeStackComposeMapper
      * @param  array<string, mixed>  $yaml
      * @param  array<string, string>  $variables  See variables().
      * @param  ?string  $gitComposeDirectory  The directory of the Compose file in its Git repository; see NodeStackCompose::build().
-     * @return list<array{service: string, image: ?string, build: ?array{context: string, dockerfile: string, args: array<string, string>, target: ?string}, command: list<string>, environment: array<string, string>, routes: list<array{scheme: string, host: string, port: int, path: string, noindex: bool}>, published_ports: list<array{protocol: string, host_port: int, container_port: int, source_cidrs: list<string>}>, health_check: ?array, restart_policy: string, volumes: list<array{name: string, path: string, key: string}>, stack_volumes: list<array{key: string, name: string, path: string, read_only: bool}>, files: list<array{path: string, content_base64: string, mode: string, directory: bool}>, container_socket_paths: list<string>, user: ?string, depends_on: array<string, string>, notes: list<string>}>
+     * @return list<array{service: string, image: ?string, build: ?array{context: string, dockerfile: string, args: array<string, string>, target: ?string}, command: list<string>, environment: array<string, string>, routes: list<array{scheme: string, host: string, port: int, path: string, noindex: bool}>, published_ports: list<array{protocol: string, host_port: int, container_port: int, source_cidrs: list<string>}>, health_check: ?array, restart_policy: string, volumes: list<array{name: string, path: string, key: string}>, stack_volumes: list<array{key: string, name: string, path: string, read_only: bool}>, files: list<array{path: string, content_base64: string, mode: string, directory: bool}>, container_socket_paths: list<string>, user: ?string, depends_on: array<string, string>, replicas: int, notes: list<string>}>
      */
     public static function services(array $yaml, array $variables, ?string $gitComposeDirectory = null, array $sharedKeys = []): array
     {
@@ -219,6 +221,7 @@ class NodeStackComposeMapper
 
             ['ports' => $publishedPorts, 'notes' => $portNotes] = self::publishedPorts($service, $variables);
             array_push($notes, ...$portNotes);
+            $replicas = self::replicas($name, $service['deploy'] ?? null, $variables, $volumes !== [] || $stackVolumes !== [] || $publishedPorts !== []);
 
             $build = null;
             if ($gitComposeDirectory !== null && filled($service['build'] ?? null)) {
@@ -253,6 +256,7 @@ class NodeStackComposeMapper
                 'resources' => $resources,
                 'runtime_options' => $runtimeOptions,
                 'depends_on' => self::dependencies($service['depends_on'] ?? []),
+                'replicas' => $replicas,
                 'notes' => [...$notes, ...$mountNotes],
             ];
         }
@@ -324,6 +328,31 @@ class NodeStackComposeMapper
     }
 
     /**
+     * The `deploy.replicas` of a service (decision 0042): one replica on each server, so a
+     * service with a volume or a published port keeps 1.
+     *
+     * @param  array<string, string>  $variables
+     *
+     * @throws RuntimeException When the value is not 1 to 50, or more than 1 for a service with a volume or a published port.
+     */
+    private static function replicas(string $serviceName, mixed $deploy, array $variables, bool $singleServer): int
+    {
+        $value = is_array($deploy) ? ($deploy['replicas'] ?? null) : null;
+        if (blank($value)) {
+            return 1;
+        }
+        $value = is_string($value) ? self::interpolate($value, $variables) : $value;
+        if (filter_var($value, FILTER_VALIDATE_INT) === false || (int) $value < 1 || (int) $value > ScaleNodeWorkload::MAX_REPLICAS) {
+            throw new RuntimeException("The service {$serviceName} sets deploy.replicas to a value that is not 1 to ".ScaleNodeWorkload::MAX_REPLICAS.'.');
+        }
+        if ((int) $value > 1 && $singleServer) {
+            throw new RuntimeException("The service {$serviceName} sets deploy.replicas to {$value}, but a service with a volume or a published port keeps 1 replica, because each replica runs on its own server.");
+        }
+
+        return (int) $value;
+    }
+
+    /**
      * The CPU and memory of `deploy.resources.limits` and `reservations`, as the fields of the
      * **Resource Limits** page. The other `deploy` keys are Swarm keys: a note says that they are
      * ignored.
@@ -339,7 +368,7 @@ class NodeStackComposeMapper
             return ['resources' => [], 'notes' => []];
         }
         $notes = [];
-        $ignored = array_diff(array_keys(array_filter($deploy, fn ($value): bool => filled($value))), ['resources']);
+        $ignored = array_diff(array_keys(array_filter($deploy, fn ($value): bool => filled($value))), ['resources', 'replicas']);
         $resources = is_array($deploy['resources'] ?? null) ? $deploy['resources'] : [];
         foreach (array_diff(array_keys(array_filter($resources, fn ($value): bool => filled($value))), ['limits', 'reservations']) as $key) {
             $ignored[] = "resources.{$key}";
@@ -374,7 +403,7 @@ class NodeStackComposeMapper
             throw new RuntimeException("The service {$serviceName} reserves more memory than its limit in deploy.resources.");
         }
         if ($ignored !== []) {
-            $notes[] = 'deploy.'.implode(', deploy.', $ignored).' '.(count($ignored) === 1 ? 'is' : 'are').' ignored on Nodes. Only the CPUs and memory of deploy.resources apply.';
+            $notes[] = 'deploy.'.implode(', deploy.', $ignored).' '.(count($ignored) === 1 ? 'is' : 'are').' ignored on Nodes. Only deploy.replicas and the CPUs and memory of deploy.resources apply.';
         }
 
         return ['resources' => $result, 'notes' => $notes];

@@ -136,6 +136,9 @@ class Show extends Component
     /** One replica on each server (decision 0042). */
     public int $replicas = 1;
 
+    /** @var list<string> The servers that the user selected for the replicas. Empty: any allowed server. */
+    public array $selectedServerUuids = [];
+
     public bool $isOutboundEnabled = true;
 
     public bool $isAutoCancelQueuedDeploymentsEnabled = true;
@@ -408,11 +411,22 @@ class Show extends Component
         try {
             $this->authorize('update', $this->workload);
             $this->authorize('deploy', $this->workload);
-            $this->validate(['replicas' => ['required', 'integer', 'min:1', 'max:'.ScaleNodeWorkload::MAX_REPLICAS]]);
-            ScaleNodeWorkload::run($this->workload, $this->replicas, auth()->user());
+            $this->validate([
+                'replicas' => ['required', 'integer', 'min:1', 'max:'.ScaleNodeWorkload::MAX_REPLICAS],
+                'selectedServerUuids' => ['array'],
+                'selectedServerUuids.*' => ['string'],
+            ]);
+            ScaleNodeWorkload::run($this->workload, $this->replicas, auth()->user(), array_values($this->selectedServerUuids));
             $this->dispatch('success', 'Replicas saved.');
         } catch (ValidationException $exception) {
-            throw $exception;
+            // The action names the API field; the page shows it under the server list.
+            $errors = $exception->errors();
+            if (isset($errors['selected_server_uuids'])) {
+                $errors['selectedServerUuids'] = $errors['selected_server_uuids'];
+                unset($errors['selected_server_uuids']);
+            }
+
+            throw ValidationException::withMessages($errors);
         } catch (Throwable $exception) {
             handleError($exception, $this);
         } finally {
@@ -891,7 +905,7 @@ class Show extends Component
         $targets = $clusterIds->isEmpty() ? collect() : Node::query()
             ->where('team_id', $this->workload->team_id)
             ->whereIn('node_cluster_id', $clusterIds)
-            ->whereKeyNot($sources->modelKeys())
+            ->whereKeyNot([...$sources->modelKeys(), ...$this->workload->unselectedNodeIds()])
             ->orderBy('name')
             ->get()
             ->filter(fn (Node $node): bool => $node->role->runsWorkloads() && Gate::allows('placeResource', $node));
@@ -906,6 +920,37 @@ class Show extends Component
             'moveGroup' => $this->workload->volumeGroup()->slice(1)->pluck('stack_service')->filter()->values()->all(),
             'moveImage' => $this->moveImage($sources->firstWhere('uuid', $this->moveSource) ?? $sources->first(), $targets->firstWhere('uuid', $this->moveTarget) ?? $targets->first()),
         ];
+    }
+
+    /**
+     * The servers that the user can select for the replicas: workload servers of the cluster. A
+     * server of another CPU architecture, or where the user may not place resources, is disabled
+     * unless it is selected already (decision 0042).
+     *
+     * @return list<array{uuid: string, name: string, description: ?string, disabled: bool}>
+     */
+    private function replicaServerOptions(): array
+    {
+        $cluster = $this->workload->cluster();
+        if ($cluster === null) {
+            return [];
+        }
+        $architectures = ReadImageArchitectures::forWorkload($this->workload);
+        $selected = $this->workload->selectedNodes()->pluck('nodes.id');
+
+        return $cluster->nodes()
+            ->where('team_id', $this->workload->team_id)
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (Node $node): bool => $node->role->runsWorkloads())
+            ->map(function (Node $node) use ($architectures, $selected): array {
+                $reason = CpuArchitecture::mismatch($node, $architectures)
+                    ?? (! $selected->contains($node->id) && ! Gate::allows('placeResource', $node) ? 'You may not place resources on this server.' : null);
+
+                return ['uuid' => $node->uuid, 'name' => $node->name, 'description' => $reason, 'disabled' => $reason !== null];
+            })
+            ->values()
+            ->all();
     }
 
     /**
@@ -1162,6 +1207,7 @@ class Show extends Component
             ...($this->section === 'ports' ? $this->publishedPortsData() : []),
             ...$this->moveOptions(),
             'servers' => $this->workload->nodes->sortBy('name')->values(),
+            'replicaServerOptions' => $this->section === 'servers' ? $this->replicaServerOptions() : [],
             'imageArchitectureWarning' => ReadImageArchitectures::warning($this->workload),
             'containerSocketServers' => $this->workload->node_stack_id !== null && $this->workload->mountsContainerSocket() ? $this->workload->nodes->pluck('name')->sort()->values()->all() : null,
             'registryCredentialOptions' => $this->section === 'general' ? $this->registryCredentialOptions() : [],
@@ -1952,6 +1998,7 @@ class Show extends Component
         $this->isAutoDeployEnabled = (bool) $this->workload->is_auto_deploy_enabled;
         $this->isFailoverEnabled = $this->workload->is_failover_enabled !== false;
         $this->replicas = max(1, (int) $this->workload->replicas);
+        $this->selectedServerUuids = $this->workload->selectedNodes()->pluck('nodes.uuid')->all();
         $this->isOutboundEnabled = $this->workload->is_outbound_enabled !== false;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;

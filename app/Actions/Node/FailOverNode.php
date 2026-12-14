@@ -285,14 +285,14 @@ class FailOverNode
         MoveNodeWorkloadJob::dispatch($operation->id);
     }
 
-    /** An allowed server that does not run the workload yet: one replica on each server (decision 0042). */
+    /** An allowed server that does not run the workload yet, of the selection when the user selected servers (decision 0042). */
     private static function target(Node $source, NodeWorkload $workload, NodeWorkloadRevision $revision): Node
     {
         return CreateClusterDockerImageWorkload::placementNode(
             $source->cluster,
             null,
             ReadImageArchitectures::forRevision($revision),
-            exceptNodeIds: [$source->id, ...$workload->nodes()->pluck('nodes.id')->all()],
+            exceptNodeIds: [$source->id, ...$workload->nodes()->pluck('nodes.id')->all(), ...$workload->unselectedNodeIds()],
         );
     }
 

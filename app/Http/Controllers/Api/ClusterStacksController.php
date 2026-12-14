@@ -6,6 +6,7 @@ use App\Actions\Node\Build\CreateClusterGitApplication;
 use App\Actions\Node\CreateClusterStack;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
 use App\Enums\AccessLevel;
@@ -99,6 +100,58 @@ class ClusterStacksController extends Controller
         $this->authorize('view', $stack);
 
         return response()->json($this->stackServices($stack)->map(fn (NodeWorkload $workload): array => $this->workloadResponse($workload))->values());
+    }
+
+    #[OA\Patch(
+        summary: 'Update Service Replicas',
+        description: 'Set the replicas of a service of a cluster stack and the servers for them (decision 0042). A value stays until the Compose file changes `deploy.replicas`.',
+        path: '/cluster-stacks/{uuid}/services/{service}',
+        operationId: 'update-cluster-stack-service-replicas',
+        security: [['bearerAuth' => []]],
+        tags: ['Cluster Stacks'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', description: 'UUID of the cluster stack.', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'service', in: 'path', description: 'The name of the service in the Compose file.', required: true, schema: new OA\Schema(type: 'string')),
+        ],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
+            type: 'object',
+            properties: [
+                'replicas' => new OA\Property(property: 'replicas', type: 'integer', minimum: 1, maximum: 50, description: 'One replica on each server. Only for a service without volumes and published ports.'),
+                'selected_server_uuids' => new OA\Property(property: 'selected_server_uuids', type: 'array', items: new OA\Items(type: 'string'), description: 'The servers for the replicas. An empty list lets Coolify use any server of the cluster.'),
+            ],
+        )),
+        responses: [
+            new OA\Response(response: 200, description: 'The updated service.', content: new OA\JsonContent(ref: '#/components/schemas/ClusterApplication')),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'The token may not update or deploy the stack, or place resources on a selected server.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, ref: '#/components/responses/422'),
+        ]
+    )]
+    public function updateServiceReplicas(Request $request): JsonResponse
+    {
+        $stack = $this->clusterStack($request);
+        $workload = $stack === null ? null : NodeWorkload::query()->where('node_stack_id', $stack->id)->where('stack_service', (string) $request->route('service'))->first();
+        if ($workload === null) {
+            return response()->json(['message' => 'Cluster stack service not found.'], 404);
+        }
+        $this->authorize('update', $workload);
+        $this->authorize('deploy', $workload);
+        $invalid = $this->validateRequest($request, [
+            'replicas' => 'integer|min:1|max:'.ScaleNodeWorkload::MAX_REPLICAS,
+            'selected_server_uuids' => 'array',
+            'selected_server_uuids.*' => 'string',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        return $this->runClusterAction(fn (): JsonResponse => response()->json($this->workloadResponse(ScaleNodeWorkload::run(
+            $workload,
+            (int) $request->input('replicas', $workload->replicas),
+            $request->user(),
+            $request->has('selected_server_uuids') ? array_values((array) $request->input('selected_server_uuids')) : null,
+        )->load('nodes'))));
     }
 
     #[OA\Post(

@@ -313,6 +313,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'is_git_shallow_clone_enabled', type: 'boolean'),
                 new OA\Property(property: 'is_failover_enabled', type: 'boolean', description: 'Automatic failover (decision 0039). A service of a stack uses the value of its stack.'),
                 new OA\Property(property: 'replicas', type: 'integer', description: 'The number of replicas, one on each server (decision 0042).'),
+                new OA\Property(property: 'selected_server_uuids', type: 'array', items: new OA\Items(type: 'string'), description: 'The servers that the user selected for the replicas. Empty: any server of the cluster.'),
                 new OA\Property(property: 'preview_deployments_enabled', type: 'boolean'),
                 new OA\Property(property: 'stack_uuid', type: 'string', nullable: true),
                 new OA\Property(property: 'stack_service', type: 'string', nullable: true),

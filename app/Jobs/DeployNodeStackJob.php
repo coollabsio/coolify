@@ -10,6 +10,7 @@ use App\Actions\Node\Build\StartNodeBuild;
 use App\Actions\Node\CreateDeploymentOperation;
 use App\Actions\Node\NotifyNodeDeployment;
 use App\Actions\Node\PrepareNodeWorkloadRevision;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Enums\NodeBuildStatus;
 use App\Enums\NodeOperationStatus;
@@ -388,27 +389,47 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
             && ! $workload->isConfigurationChanged();
     }
 
+    /**
+     * Deploys a service on each server of its replicas, one at a time (decision 0042). The
+     * replicas that `deploy.replicas` adds get their servers first, and removed ones drain. The first replica that fails
+     * stops the deploy; its operation is returned.
+     */
     private function deploy(NodeWorkload $workload, ?User $requestedBy, Carbon $deadline): NodeOperation
     {
-        $node = $workload->nodes()->orderBy('nodes.id')->first();
-        if ($node === null) {
+        if ($workload->nodes()->count() !== (int) $workload->replicas) {
+            ScaleNodeWorkload::run($workload, (int) $workload->replicas, $requestedBy ?? $this->stackActor($workload), partial: true);
+        }
+        $nodes = ScaleNodeWorkload::keptNodes($workload);
+        if ($nodes->isEmpty()) {
             throw new RuntimeException("The service {$workload->stack_service} has no server.");
         }
         $revision = PrepareNodeWorkloadRevision::run($workload);
-        $deployment = CreateDeploymentOperation::run($node, $revision, $requestedBy, 'newer');
-        if ($deployment['created']) {
-            (new DeployNodeWorkloadJob($deployment['operation']->id, $deadline))->handle();
-        }
-        $operation = $deployment['operation'];
-        for ($poll = 0; $poll < self::SERVICE_WAIT_SECONDS && now()->lt($deadline); $poll++) {
-            $operation->refresh();
-            if (! $operation->status->isActive()) {
+        foreach ($nodes as $node) {
+            $deployment = CreateDeploymentOperation::run($node, $revision, $requestedBy, 'newer');
+            if ($deployment['created']) {
+                (new DeployNodeWorkloadJob($deployment['operation']->id, $deadline))->handle();
+            }
+            $operation = $deployment['operation'];
+            for ($poll = 0; $poll < self::SERVICE_WAIT_SECONDS && now()->lt($deadline) && $operation->refresh()->status->isActive(); $poll++) {
+                Sleep::for(1)->second();
+            }
+            if ($operation->status !== NodeOperationStatus::SUCCEEDED) {
+                if ($nodes->count() > 1) {
+                    $operation->error = trim(($operation->error ?? '')." The replicas after {$node->name} keep the previous version.");
+                }
+
                 return $operation;
             }
-            Sleep::for(1)->second();
         }
 
-        return $operation->refresh();
+        return $operation;
+    }
+
+    /** A push webhook has no user: an owner or admin of the stack team places the replicas, like the services of a sync. */
+    private function stackActor(NodeWorkload $workload): User
+    {
+        return $workload->team()?->members()->wherePivotIn('role', ['owner', 'admin'])->orderBy('users.id')->first()
+            ?? throw new RuntimeException('The stack team has no owner or admin to place the replicas.');
     }
 
     /**

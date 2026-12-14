@@ -197,6 +197,8 @@ final readonly class NodeStackComposeDiff
         $attributes = [
             'stack_health_check' => $next['health_check'],
             'description' => $take($workload->description, $notes($previous), $notes($next)),
+            // A value of the Servers page stays until the file changes deploy.replicas (decision 0042).
+            'replicas' => $take((int) $workload->replicas, $previous['replicas'] ?? 1, $next['replicas']),
         ];
         if ($builds && ! $built) {
             $attributes = [...$attributes, 'source_type' => NodeWorkloadSourceType::DOCKERFILE, ...self::gitFields($stack), ...$buildFields($next)];

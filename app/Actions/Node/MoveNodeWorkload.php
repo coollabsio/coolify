@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
+use RuntimeException;
 
 /**
  * Moves a cluster application from one of its servers to another server of the same cluster
@@ -34,6 +35,9 @@ class MoveNodeWorkload
             ->whereDoesntHave('workloads', fn ($query) => $query->whereKey($workload->id))
             ->firstOrFail();
         Gate::forUser($user)->authorize('placeResource', $target);
+        if (in_array($target->id, $workload->unselectedNodeIds(), true)) {
+            throw new RuntimeException("Server {$target->name} is not one of the selected servers of the replicas. Select it on the Servers page first.");
+        }
         $revision = $workload->revisions()->latest('id')->firstOrFail();
         $recovery = NotifyNodeReachability::isOffline($source);
         $hasVolumes = $workload->hasVolumesWithData();

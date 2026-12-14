@@ -9310,6 +9310,13 @@
                                         "maximum": 50,
                                         "minimum": 1
                                     },
+                                    "selected_server_uuids": {
+                                        "description": "The servers for the replicas (decision 0042). Scaling, moves, and automatic failover use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.",
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
                                     "is_failover_enabled": {
                                         "description": "Move the application to another server when its server stays offline (decision 0039). An application with volume data, a database, and a stack service (it uses the setting of its stack) never fail over automatically. Default: true.",
                                         "type": "boolean"
@@ -12794,13 +12801,95 @@
                     "Applications"
                 ],
                 "summary": "Move to Cluster",
-                "description": "Move a v4 application to a cluster. Coolify creates the cluster application, copies the volumes, stops the v4 application, deploys the cluster application, and moves the domains. The v4 application stays stopped for 7 days, then Coolify deletes it. Only Docker image, Dockerfile, Railpack, and static applications can move.",
+                "description": "Move a v4 application to a cluster. Coolify creates the cluster application, copies the volumes, stops the v4 application, deploys the cluster application, and moves the domains. The v4 application stays stopped for 7 days, then Coolify deletes it. Docker image, Dockerfile, Railpack, static, and Docker Compose applications can move. A Docker Compose application becomes a cluster stack on one server.",
                 "operationId": "move-application-to-cluster",
                 "parameters": [
                     {
                         "name": "uuid",
                         "in": "path",
                         "description": "UUID of the application.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "required": [
+                                    "cluster_uuid"
+                                ],
+                                "properties": {
+                                    "cluster_uuid": {
+                                        "description": "UUID of the target cluster.",
+                                        "type": "string"
+                                    },
+                                    "server_uuid": {
+                                        "description": "UUID of a server of the cluster. Default: Coolify selects one.",
+                                        "type": "string"
+                                    },
+                                    "project_uuid": {
+                                        "description": "Target project, with environment_uuid. Default: the project of the resource.",
+                                        "type": "string"
+                                    },
+                                    "environment_uuid": {
+                                        "description": "Target environment, with project_uuid. Default: the environment of the resource.",
+                                        "type": "string"
+                                    },
+                                    "check_only": {
+                                        "description": "Only run the checks and list the reasons and the lost settings. Nothing changes.",
+                                        "type": "boolean"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The move started, or the result of `check_only`.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    },
+                    "422": {
+                        "$ref": "#\/components\/responses\/422"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "\/services\/{uuid}\/move-to-cluster": {
+            "post": {
+                "tags": [
+                    "Services"
+                ],
+                "summary": "Move to Cluster",
+                "description": "Move a v4 service to a cluster as a cluster stack on one server. Coolify copies the volumes while the service runs, stops it, copies them again, deploys the stack with the same variables, and moves the domains. Services that share a volume stay on one server. The v4 service stays stopped for 7 days, then Coolify deletes it.",
+                "operationId": "move-service-to-cluster",
+                "parameters": [
+                    {
+                        "name": "uuid",
+                        "in": "path",
+                        "description": "UUID of the service.",
                         "required": true,
                         "schema": {
                             "type": "string"
@@ -13313,6 +13402,90 @@
                     },
                     "404": {
                         "$ref": "#\/components\/responses\/404"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "\/cluster-stacks\/{uuid}\/services\/{service}": {
+            "patch": {
+                "tags": [
+                    "Cluster Stacks"
+                ],
+                "summary": "Update Service Replicas",
+                "description": "Set the replicas of a service of a cluster stack and the servers for them (decision 0042). A value stays until the Compose file changes `deploy.replicas`.",
+                "operationId": "update-cluster-stack-service-replicas",
+                "parameters": [
+                    {
+                        "name": "uuid",
+                        "in": "path",
+                        "description": "UUID of the cluster stack.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "service",
+                        "in": "path",
+                        "description": "The name of the service in the Compose file.",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "properties": {
+                                    "replicas": {
+                                        "description": "One replica on each server. Only for a service without volumes and published ports.",
+                                        "type": "integer",
+                                        "maximum": 50,
+                                        "minimum": 1
+                                    },
+                                    "selected_server_uuids": {
+                                        "description": "The servers for the replicas. An empty list lets Coolify use any server of the cluster.",
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated service.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "$ref": "#\/components\/schemas\/ClusterApplication"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "403": {
+                        "description": "The token may not update or deploy the stack, or place resources on a selected server."
+                    },
+                    "404": {
+                        "$ref": "#\/components\/responses\/404"
+                    },
+                    "422": {
+                        "$ref": "#\/components\/responses\/422"
                     }
                 },
                 "security": [
@@ -41945,6 +42118,13 @@
                         "description": "The number of replicas, one on each server (decision 0042).",
                         "type": "integer"
                     },
+                    "selected_server_uuids": {
+                        "description": "The servers that the user selected for the replicas. Empty: any server of the cluster.",
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
                     "preview_deployments_enabled": {
                         "type": "boolean"
                     },
@@ -46209,6 +46389,10 @@
             "description": "Cluster Stacks"
         },
         {
+            "name": "Services",
+            "description": "Services"
+        },
+        {
             "name": "Databases",
             "description": "Databases"
         },
@@ -46271,10 +46455,6 @@
         {
             "name": "Projects",
             "description": "Projects"
-        },
-        {
-            "name": "Services",
-            "description": "Services"
         },
         {
             "name": "Resources",
