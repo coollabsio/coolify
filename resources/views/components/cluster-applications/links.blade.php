@@ -22,19 +22,17 @@
             $domainRows($service, null, $service->stack_service);
         }
     } else {
+        // The link to the stack page comes first.
+        if ($workload->node_stack_id !== null && $workload->stack?->link()) {
+            $rows[] = ['badge' => 'Stack', 'muted' => true, 'text' => 'Open '.$workload->stack->name, 'href' => $workload->stack->link()];
+        }
         $rows[] = $workload->internal_dns_name
             ? ['badge' => 'Internal mesh', 'muted' => false, 'text' => $workload->internal_dns_name.'.default.coolify.internal', 'href' => 'http://'.$workload->internal_dns_name.'.default.coolify.internal', 'external' => true]
             : ['badge' => 'Internal mesh', 'muted' => true, 'text' => 'Pending'];
         if ($workload->node_stack_id !== null && $workload->stack !== null) {
             $rows[] = ['badge' => 'Stack', 'muted' => false, 'text' => strtolower((string) $workload->stack_service).'.'.$workload->stack->searchDomain()];
-            if ($workload->stack->link()) {
-                $rows[] = ['badge' => 'Stack', 'muted' => true, 'text' => 'Open '.$workload->stack->name, 'href' => $workload->stack->link()];
-            }
         }
         $domainRows($workload, $domainCertificates, null);
-    }
-    if (! collect($rows)->contains('badge', 'External')) {
-        $rows[] = ['badge' => 'External', 'muted' => true, 'text' => 'Not available yet'];
     }
 @endphp
 
