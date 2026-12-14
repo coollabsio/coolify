@@ -18539,6 +18539,52 @@ paths:
       security:
         -
           bearerAuth: []
+  /auth/oidc/token:
+    post:
+      tags:
+        - Authentication
+      summary: 'Exchange OIDC token'
+      description: 'Exchange an OIDC ID token of a CI provider (for example GitHub Actions or GitLab CI) for a short-lived API token of a matching trusted publisher. No API token is needed.'
+      operationId: exchange-oidc-token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - token
+              properties:
+                token:
+                  description: 'The OIDC ID token (JWT) of the CI job.'
+                  type: string
+                  maxLength: 16384
+              type: object
+      responses:
+        '200':
+          description: 'A short-lived API token.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, example: Bearer }
+                  expires_in: { type: integer, example: 900 }
+                type: object
+        '401':
+          description: 'No trusted publisher accepts the token.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string, example: 'No trusted publisher matches this token.' }
+                type: object
+        '403':
+          description: 'The API is disabled or the IP address is not allowed.'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          description: 'Too many requests.'
+      security: []
   '/applications/{uuid}/storages/{storage_uuid}/backups':
     get:
       tags:
@@ -22094,6 +22140,9 @@ tags:
   -
     name: Teams
     description: Teams
+  -
+    name: Authentication
+    description: Authentication
   -
     name: Vulnerabilities
     description: Vulnerabilities

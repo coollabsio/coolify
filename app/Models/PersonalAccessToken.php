@@ -16,6 +16,7 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
         'team_id',
         'scopes',
         'paused_at',
+        'trusted_publisher_id',
     ];
 
     protected function casts(): array

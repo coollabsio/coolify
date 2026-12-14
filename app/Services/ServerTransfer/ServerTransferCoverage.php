@@ -83,6 +83,7 @@ use App\Models\Tag;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\TelegramNotificationSettings;
+use App\Models\TrustedPublisher;
 use App\Models\User;
 use App\Models\UserChangelogRead;
 use App\Models\VolumeBackupS3Replica;
@@ -369,6 +370,7 @@ final class ServerTransferCoverage
         OauthSetting::class => 'Settings of the source instance.',
         OauthIdentity::class => 'User login data of the source instance.',
         PersonalAccessToken::class => 'API tokens of the source instance.',
+        TrustedPublisher::class => 'API token settings of the source instance: CI jobs exchange their OIDC tokens there.',
         UserChangelogRead::class => 'User data of the source instance.',
         ServiceTemplateRevision::class => 'Undo history of template changes on the source instance; the current compose moves with the service.',
         Star::class => 'User data of the source instance: users are not moved with a server.',
