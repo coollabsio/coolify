@@ -20,7 +20,30 @@ use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
+/**
+ * The script that lists the containers of an application on the server.
+ */
+function composeMetricsDockerPsScript(string $uuid, string $sudo = ''): string
+{
+    return implode("\n", [
+        "{$sudo}docker ps -a --filter 'label=coolify.applicationUuid={$uuid}' --format '{{json .}}'",
+        "{$sudo}docker ps -a --filter 'label=coolify.applicationId' --filter 'label=com.docker.compose.project={$uuid}' --format '{{json .}}'",
+        "{$sudo}docker ps -a --filter 'label=coolify.applicationId' --filter 'name={$uuid}' --format '{{json .}}'",
+    ])."\n";
+}
+
+/**
+ * The script that reads the CPU and memory history of one container from Sentinel, for the last 5 minutes.
+ */
+function composeMetricsSentinelScript(string $container, string $sudo = ''): string
+{
+    $curl = fn (string $type) => "curl -sS --connect-timeout 2 --max-time 3 -H @- \"http://localhost:8888/api/container/{$container}/{$type}/history?from=2026-01-01T12:00:00Z\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer test-sentinel-token\nCOOLIFY_SENTINEL_AUTH";
+
+    return "{$sudo}docker exec -i coolify-sentinel sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n".$curl('cpu')."\nprintf '\\036'\n".$curl('memory')."\nCOOLIFY_SENTINEL_SCRIPT\n";
+}
+
 beforeEach(function () {
+    $this->travelTo(now()->setDateTime(2026, 1, 1, 12, 5, 0));
     Server::flushIdentityMap();
     InstanceSettings::unguarded(fn () => InstanceSettings::query()->firstOrCreate(['id' => 0]));
     config(['constants.ssh.mux_enabled' => false]);
@@ -40,6 +63,7 @@ beforeEach(function () {
         'is_usable' => true,
         'force_disabled' => false,
         'is_metrics_enabled' => true,
+        'sentinel_token' => 'test-sentinel-token',
     ])->saveQuietly();
     $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
 
@@ -54,25 +78,37 @@ beforeEach(function () {
         'status' => 'degraded:unhealthy',
     ]);
     $this->runningServices = [];
+    $this->remoteScripts = collect();
     $this->fakeComposeServer = function (): void {
         $application = $this->application;
-        Process::fake(function ($process) use ($application) {
-            if (str_contains(remoteProcessScript($process), 'docker ps -a')) {
+        $record = function ($process): void {
+            if (is_string($process->input) && $process->input !== '') {
+                $this->remoteScripts->push($process->input);
+            }
+        };
+        fakeRemoteProcesses([
+            '*docker ps -a*' => function ($process) use ($application, $record) {
+                $record($process);
+
                 return Process::result(output: collect($this->runningServices)->map(fn (string $state, string $service) => json_encode([
                     'ID' => "{$service}-id",
                     'Names' => "{$service}-{$application->uuid}-20260101T120000",
                     'Labels' => "coolify.applicationUuid={$application->uuid},coolify.pullRequestId=0,com.docker.compose.service={$service},coolify.name={$service}-{$application->uuid}",
                     'State' => $state,
                 ]))->implode("\n"));
-            }
-            if (str_contains(remoteProcessScript($process), 'coolify-sentinel')) {
+            },
+            '*coolify-sentinel*' => function ($process) use ($record) {
+                $record($process);
                 $response = '[{"time":"1700000000000","percent":"12.5","used":10747904}]';
 
-                return Process::result(output: str_contains(remoteProcessScript($process), 'COOLIFY_SENTINEL_SCRIPT') ? $response."\x1e".$response : $response);
-            }
+                return Process::result(output: $response."\x1e".$response);
+            },
+            '*' => function ($process) use ($record) {
+                $record($process);
 
-            return Process::result();
-        });
+                return Process::result();
+            },
+        ]);
     };
 });
 
@@ -104,9 +140,29 @@ it('shows metrics for each running service of a docker compose application', fun
         ->call('loadData')
         ->assertSet('container', "web-{$uuid}");
 
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/api-{$uuid}/cpu/history"));
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/web-{$uuid}/memory/history"));
-    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/migrate-{$uuid}/"));
+    expect($this->remoteScripts->all())->toBe([
+        composeMetricsDockerPsScript($uuid),
+        composeMetricsSentinelScript("api-{$uuid}"),
+        composeMetricsDockerPsScript($uuid),
+        composeMetricsSentinelScript("web-{$uuid}"),
+    ]);
+});
+
+it('runs the docker commands with sudo on a server with a non-root user', function () {
+    $this->application->destination->server->update(['user' => 'ubuntu']);
+    $this->runningServices = ['web' => 'running', 'api' => 'running'];
+    ($this->fakeComposeServer)();
+    $uuid = $this->application->uuid;
+
+    Livewire::test(Metrics::class, ['resource' => $this->application->fresh()])
+        ->call('loadData')
+        ->assertSet('container', "api-{$uuid}")
+        ->assertDispatched('refreshChartData-metrics-cpu', ['seriesData' => [[1700000000000, 12.5]]]);
+
+    expect($this->remoteScripts->all())->toBe([
+        composeMetricsDockerPsScript($uuid, 'sudo '),
+        composeMetricsSentinelScript("api-{$uuid}", 'sudo '),
+    ]);
 });
 
 it('reads the only running service of a docker compose application without a selection', function () {
@@ -119,8 +175,10 @@ it('reads the only running service of a docker compose application without a sel
         ->assertDispatched('refreshChartData-metrics-cpu', ['seriesData' => [[1700000000000, 12.5]]])
         ->assertDispatched('refreshChartData-metrics-memory', ['seriesData' => [[1700000000000, 10.25]]]);
 
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/web-{$uuid}/cpu/history")
-        && str_contains(remoteProcessScript($process), "/api/container/web-{$uuid}/memory/history"));
+    expect($this->remoteScripts->all())->toBe([
+        composeMetricsDockerPsScript($uuid),
+        composeMetricsSentinelScript("web-{$uuid}"),
+    ]);
 });
 
 it('keeps live refresh and the selected service while a redeploy has no running containers', function () {
@@ -161,7 +219,10 @@ it('only reads metrics of containers that belong to the docker compose applicati
         ->call('loadData')
         ->assertSet('container', "web-{$this->application->uuid}");
 
-    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), '/api/container/coolify-db/'));
+    expect($this->remoteScripts->all())->toBe([
+        composeMetricsDockerPsScript($this->application->uuid),
+        composeMetricsSentinelScript("web-{$this->application->uuid}"),
+    ]);
     expect(fn () => $component->set('containers', ['coolify-db' => 'db']))
         ->toThrow(CannotUpdateLockedPropertyException::class);
 });
@@ -213,16 +274,17 @@ it('reads metrics of single container resources by their uuid only', function ()
         'destination_type' => $this->application->destination_type,
     ]);
 
-    foreach ([$this->application->fresh(), $database] as $resource) {
+    $resources = [$this->application->fresh(), $database];
+    foreach ($resources as $resource) {
         Livewire::test(Metrics::class, ['resource' => $resource])
             ->set('container', 'coolify-db')
             ->call('loadData');
-
-        Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "/api/container/{$resource->uuid}/cpu/history"));
     }
 
-    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'docker ps -a'));
-    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), '/api/container/coolify-db/'));
+    expect($this->remoteScripts->all())->toBe(array_map(
+        fn ($resource) => composeMetricsSentinelScript($resource->uuid),
+        $resources,
+    ));
 });
 
 it('rejects invalid container names before reading metrics', function () {
