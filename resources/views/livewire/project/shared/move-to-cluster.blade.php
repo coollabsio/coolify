@@ -1,4 +1,4 @@
-<div @if ($move?->isRunning()) wire:poll.3s @endif>
+<div>
     <x-application.settings-section id="move-to-cluster-section" title="Move to cluster"
         helper="Create this resource on a cluster with its settings and data, then stop it here. It stays stopped for 7 days, so you can move it back.">
         <x-slot:badges>
@@ -8,6 +8,8 @@
         @if ($move !== null && in_array($move->status, [\App\Models\ClusterMove::RUNNING, \App\Models\ClusterMove::COMPLETED], true))
             <div class="flex flex-col gap-3">
                 @if ($move->isRunning())
+                    {{-- A new element starts the poll: Livewire does not start a wire:poll added to an existing element. --}}
+                    <div wire:poll.3s wire:key="move-poll-{{ $move->id }}" class="hidden"></div>
                     <x-callout type="info" title="The move runs">
                         Step: {{ str($move->step)->replace('_', ' ') }}. The downtime starts when the v4 resource stops.
                     </x-callout>
@@ -19,17 +21,15 @@
                 @endif
 
                 @if ($move->stack !== null)
-                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
-                        Cluster stack:
-                        <a class="underline" wire:navigate
-                            href="{{ route('project.cluster-stack.show', ['project_uuid' => $move->stack->project?->uuid, 'environment_uuid' => $move->stack->environment?->uuid, 'stack_uuid' => $move->stack->uuid]) }}">{{ $move->stack->name }}</a>
-                    </p>
+                    <div>
+                        <a class="button" wire:navigate
+                            href="{{ route('project.cluster-stack.show', ['project_uuid' => $move->stack->project?->uuid, 'environment_uuid' => $move->stack->environment?->uuid, 'stack_uuid' => $move->stack->uuid]) }}">Open the cluster stack</a>
+                    </div>
                 @elseif ($move->workload !== null)
-                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
-                        Cluster resource:
-                        <a class="underline" wire:navigate
-                            href="{{ route('project.cluster-application.show', ['project_uuid' => $move->workload->project?->uuid, 'environment_uuid' => $move->workload->environment?->uuid, 'workload_uuid' => $move->workload->uuid]) }}">{{ $move->workload->name }}</a>
-                    </p>
+                    <div>
+                        <a class="button" wire:navigate
+                            href="{{ route('project.cluster-application.show', ['project_uuid' => $move->workload->project?->uuid, 'environment_uuid' => $move->workload->environment?->uuid, 'workload_uuid' => $move->workload->uuid]) }}">Open the cluster resource</a>
+                    </div>
                 @endif
 
                 @if ($dns !== null)
