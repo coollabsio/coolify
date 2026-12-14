@@ -36,6 +36,9 @@ class FailOverNode
 {
     use AsAction;
 
+    /** Automatic failover is off for now. Set to true to turn it on again. */
+    public const ENABLED = false;
+
     public const STATE_WITNESSED = 'witnessed';
 
     public const STATE_RUNNING = 'running';
@@ -45,7 +48,8 @@ class FailOverNode
     /** A peer handshake younger than this proves that the Node is alive. WireGuard renews it about each 2 minutes (keepalive 25 s). */
     public const WITNESS_WINDOW_SECONDS = 180;
 
-    public const WITNESS_RECHECK_SECONDS = 300;
+    /** A witnessed Node is checked again after this, so a check just before the witness window ends costs little. */
+    public const WITNESS_RECHECK_SECONDS = 60;
 
     /** The most moves of one failover at the same time, so that many moves do not fill one target. */
     public const CONCURRENCY = 5;
@@ -59,6 +63,9 @@ class FailOverNode
     /** Whether the health job should queue a failover run for the Node. Only cheap checks. */
     public static function isDue(Node $node): bool
     {
+        if (! self::ENABLED) {
+            return false;
+        }
         $cluster = $node->cluster;
         // A cluster with one Node has no witness, so it never fails over.
         if ($cluster === null || $cluster->is_failover_paused || $node->unreachable_notified_at === null || $cluster->nodes()->count() < 2) {
@@ -84,6 +91,9 @@ class FailOverNode
      */
     public function handle(Node $node): ?int
     {
+        if (! self::ENABLED) {
+            return null;
+        }
         $node->refresh();
         if ($node->failover_state !== self::STATE_RUNNING && ! $this->start($node)) {
             return null;
@@ -106,6 +116,9 @@ class FailOverNode
     /** Starts the recovery move of a workload whose rebuild ended (StartNodeBuild with `failoverSource`). */
     public static function moveAfterBuild(NodeBuild $build): void
     {
+        if (! self::ENABLED) {
+            return;
+        }
         $source = Node::query()->find($build->failover_source_node_id);
         $workload = $build->workload;
         if ($source === null || $workload === null || ! NotifyNodeReachability::isOffline($source)
