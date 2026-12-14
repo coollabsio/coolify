@@ -52,9 +52,6 @@ workflows:
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
         - 'shivammathur/setup-php@2.40.0'
-    '.github/workflows/tmp-remove-arch-tags.yaml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/upload-artifact@v7.0.2'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
