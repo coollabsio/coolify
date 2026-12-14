@@ -51,7 +51,7 @@ class ActivityMonitor extends Component
         'processDialogClosed' => 'clearActivity',
     ];
 
-    public function newMonitorActivity($activityId, $eventToDispatch = 'activityFinished', $eventData = null, $header = null)
+    public function newMonitorActivity(int $activityId, $eventToDispatch = 'activityFinished', $eventData = null, $header = null)
     {
         // Reset event dispatched flag for new activity
         self::$eventDispatched = false;

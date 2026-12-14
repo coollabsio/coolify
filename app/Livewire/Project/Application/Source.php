@@ -383,7 +383,7 @@ class Source extends Component
         }
     }
 
-    public function changeSource($sourceId, $sourceType)
+    public function changeSource(int $sourceId, string $sourceType)
     {
         try {
             $this->authorize('update', $this->application);
