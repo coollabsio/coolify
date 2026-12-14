@@ -19,14 +19,13 @@ are in each item below.
 
 | Order | # | Work | Decision |
 | --- | --- | --- | --- |
-| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.0, then remove the digest from `constants.sentinel.host_image` | — |
+| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.1, then remove the digest from `constants.sentinel.host_image` | — |
 | 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
 | 3 | B17 | Replicas: a live failover that starts a lost replica on a free third Node, and a live failover of a workload with more than one replica on a Node | [0042](decisions/0042-node-workload-replicas.md) |
-| 4 | L25 | Release Sentinel with CertMagic (built in Sentinel `7153214`, not released), then pin it | [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
-| 5 | L24 | Merge the template fixes for `executor`, `gramps-web`, and `langfuse` (branch `fix/template-compose-defects`, to `main`) | [0043](decisions/0043-parse-compose-with-compose-go.md) (rejected) |
-| 6 | S6 | **Move to cluster**: live tests of managed DNS records and of a Compose application with `build:` services | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
-| 7 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md) |
-| 8 | V1 | Start the Go application (v5.0) when Laravel Go has 2FA, passkeys, global scopes, and email verification | [0050](decisions/0050-v5-is-the-go-application.md) |
+| 4 | L24 | Merge the template fixes for `executor`, `gramps-web`, and `langfuse` (branch `fix/template-compose-defects`, to `main`) | [0043](decisions/0043-parse-compose-with-compose-go.md) (rejected) |
+| 5 | S6 | **Move to cluster**: live tests of managed DNS records and of a Compose application with `build:` services | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
+| 6 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md) |
+| 7 | V1 | Start the Go application (v5.0) when Laravel Go has 2FA, passkeys, global scopes, and email verification | [0050](decisions/0050-v5-is-the-go-application.md) |
 | — | P3 to P6, P8 | Postponed: more Flux instances, log export, volume replication, combined mode, Flux removal and the SQLite install | See "Postponed" |
 
 ## Open decisions
@@ -46,7 +45,7 @@ are in each item below.
 
 | # | Work | Notes |
 | --- | --- | --- |
-| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) on 2026-12-14 and pinned by digest | Left: update the CDN `versions.json` to 1.2.0, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
+| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) and 1.2.1 (CertMagic) on 2026-12-14, 1.2.1 pinned by digest | Left: update the CDN `versions.json` to 1.2.1, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
 | R2 | Live tests that are not done | GPU (L17), a crash failover of a published port to a third Node (L22), and GitHub, GitLab, and Bitbucket previews (L5, checked by code reading only). |
 
 ## Build for beta
@@ -86,12 +85,13 @@ are in each item below.
 
 Sentinel 1.2.0 (2026-12-14) is the Go build (decision 0046) and has every
 change of this roadmap, also `volume.import.v1` and the round-robin ingress.
+Sentinel 1.2.1 (2026-12-14) adds CertMagic (decision 0049).
 Flux (`FLUX_IMAGE` in the Dockerfiles), the builder
 (`constants.node.builder_image`), `constants.sentinel.host_image`, and
-`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.0 by digest.
+`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.1 by digest.
 
-The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.0, the digest on
-`host_image` keeps Nodes on 1.2.0. After the CDN update, remove that digest so
+The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.1, the digest on
+`host_image` keeps Nodes on 1.2.1. After the CDN update, remove that digest so
 that host Sentinel follows `versions.json` again.
 
 ## Build when there is time
@@ -123,7 +123,7 @@ that host Sentinel follows `versions.json` again.
 | L22 | ~~Published ports in the Sentinel convergence~~ Done: other Nodes forward a published port to the mesh address of the Node that runs the workload, and Sentinel owns the local forward to the active slot (`network.published_ports.local.v1`, Sentinel `78b11ae`). A rolling deploy changes no other Node. A container that stops, fails, or starts again on a Node queues a network revision, also after a crash. A cluster where a usable Node does not have the capability keeps the rules of 0016 and the command path, so `ReconcileNodeWorkloads` and `RecoverStaleOperations` stay. Verified on dev cluster 1: rolling deploys with 0 failed connections, stop and start, a crash loop, source CIDRs, and a reboot with Flux stopped. A crash failover to a third Node is not tested (2 Nodes). | [0037](decisions/0037-node-published-ports-convergence.md) |
 | L23 | ~~Podman events wake the Sentinel convergence~~ Done (Sentinel `e161374`): one `podman events` watcher for each Sentinel process wakes the converger (only containers with the `coolify.workload` label; `died`, `exited`, `stop`, `start`, `remove`, `oom`, and `health_status` only on a change) and sends `RuntimeChanged` for every container change, both coalesced to the end of a 250 ms burst. The connection has no watcher of its own. The 15 s pass stays as the fallback. `system.info` reports `runtime_events` (`watching` or `unavailable`), and the Node page warns "Crash detection is slow" when it is `unavailable`. Verified on dev cluster 1 (Podman 6.1.4, journald, which sends `health_status` for each check): all 3 Nodes report `watching`; a killed workload container ran again after 1.4 s (before: up to 15 s), and Coolify had its `exited` state 0.4 s after the kill; a second kill within 60 s still waited for the backoff (13.7 s); with `events_logger = "none"` on Node 3, Sentinel logged the reason once, reported `unavailable`, and the Node page showed the warning, then went back to `watching` without a restart. The published-port failover time of 0037 is not measured again (no published port on dev). | [0038](decisions/0038-node-event-driven-convergence.md) |
 | L24 | ~~Test compose-go for stack Compose files~~ Tested 2026-12-14 with compose-go v2.18.0 (`tools/compose-parse/`, per-file results in `results.md`): of 407 templates, 327 give the same workloads as `NodeStackComposeMapper`, 38 differ only in key order, 8 differ, 29 are refused only by compose-go (26 for `${VAR:?}`), and 5 are refused by both with another text. Largest template 37 ms with the process start; binary 6.0 MB. The adapter needs six own steps (undeclared volumes, Coolify keys, file content, defaults of other services, required values, file order), and the error texts are technical. Recommendation: reject for the PHP application, test again as a library of the Go application (0050). Open: the decision, and the template defects of `executor` (its health check is empty on Nodes today), `gramps-web`, and `langfuse`. | [0043](decisions/0043-parse-compose-with-compose-go.md) (proposed, tested) |
-| L25 | ~~CertMagic for cluster certificates~~ Built in Sentinel `7153214` (not released). Sentinel 1.2.0 is the Go build, and the Rust code is removed. CertMagic v0.25.6 orders, retries, and renews (with ACME renewal information) on the issuer Node, through a storage adapter on `tls_certificates`, `acme_accounts`, and `acme_challenges`. No new capability and no Coolify change: the protocol and the rows stay the same. The Sentinel binary is 2.0 MB larger (25.4 MB). Verified with Pebble (`TestIssuerOrdersFromPebble`): an order, no second order, account reuse by a new issuer, a replacement after a key rotation, a renewal by CertMagic of a 90-second certificate, a DNS mismatch, and a failed order. Verified on dev cluster 1 (2 Nodes, dev Pebble): a certificate for a cluster domain with the same serial on both ingress Nodes, the challenge answer on both Nodes, a key rotation with a new certificate and the end of the rotation in Coolify, a change of the issuer (the account and the certificate kept, a new order with the same account), the status in Coolify, and Sentinel 1.2.0 as the issuer with the account and the certificates that CertMagic wrote. Not verified live: a scheduled renewal (the dev certificates last 90 days), Let's Encrypt, and the retry through the staging CA. `scripts/node-sentinel-build` has no `--go` option now. | [0046](decisions/0046-go-as-the-language.md), [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
+| L25 | ~~CertMagic for cluster certificates~~ Built in Sentinel `7153214`, released in 1.2.1. Sentinel 1.2.0 is the Go build, and the Rust code is removed. CertMagic v0.25.6 orders, retries, and renews (with ACME renewal information) on the issuer Node, through a storage adapter on `tls_certificates`, `acme_accounts`, and `acme_challenges`. No new capability and no Coolify change: the protocol and the rows stay the same. The Sentinel binary is 2.0 MB larger (25.4 MB). Verified with Pebble (`TestIssuerOrdersFromPebble`): an order, no second order, account reuse by a new issuer, a replacement after a key rotation, a renewal by CertMagic of a 90-second certificate, a DNS mismatch, and a failed order. Verified on dev cluster 1 (2 Nodes, dev Pebble): a certificate for a cluster domain with the same serial on both ingress Nodes, the challenge answer on both Nodes, a key rotation with a new certificate and the end of the rotation in Coolify, a change of the issuer (the account and the certificate kept, a new order with the same account), the status in Coolify, and Sentinel 1.2.0 as the issuer with the account and the certificates that CertMagic wrote. Not verified live: a scheduled renewal (the dev certificates last 90 days), Let's Encrypt, and the retry through the staging CA. `scripts/node-sentinel-build` has no `--go` option now. | [0046](decisions/0046-go-as-the-language.md), [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md). Pinned `runsc` on Nodes, capability `workload.runtime.gvisor.v1`, **Runtime** setting. |
 
 ## Small gaps

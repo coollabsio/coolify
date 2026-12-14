@@ -1,6 +1,6 @@
 # Decision 0049: Manage cluster certificates with CertMagic
 
-**Status: Accepted, built in Sentinel `7153214` (not released)**
+**Status: Accepted, built in Sentinel 1.2.1**
 
 **Date: 2026-12-07**
 

@@ -6,13 +6,13 @@
 	},
 	"sentinel": {
 		"v1": {
-			"version": "1.2.0"
+			"version": "1.2.1"
 		}
 	},
 	"sentinel-host": {
 		"v1": {
-			"version": "1.2.0",
-			"digest": "sha256:39a364549045f721ddc3f06d5ee080832b33181513b7fcde7e619d40402da727"
+			"version": "1.2.1",
+			"digest": "sha256:d02bdbf68c05b632051e808a9d18dee0b5e4e3806ed31ff0ad1611ca6d914cf7"
 		}
 	},
 	"traefik": {
