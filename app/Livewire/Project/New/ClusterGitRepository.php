@@ -27,7 +27,7 @@ class ClusterGitRepository extends Component
 
     public string $buildPack = 'railpack';
 
-    public string $baseDirectory = '';
+    public string $baseDirectory = '/';
 
     public string $dockerfileLocation = 'Dockerfile';
 

@@ -2080,7 +2080,8 @@ class Show extends Component
         $this->registryCredentialUuid = (string) $this->workload->registryCredential?->uuid;
         $this->dockerRegistryImageName = (string) $this->workload->docker_registry_image_name;
         $this->dockerRegistryImageTag = (string) $this->workload->docker_registry_image_tag;
-        $this->baseDirectory = (string) $this->workload->base_directory;
+        // Saved relative to the repository root; shown from the root with a leading slash, like v4.
+        $this->baseDirectory = '/'.ltrim((string) $this->workload->base_directory, '/');
         $this->dockerfileLocation = (string) $this->workload->dockerfile_location;
         $this->publishDirectory = (string) $this->workload->publish_directory;
         $this->isAutoDeployEnabled = (bool) $this->workload->is_auto_deploy_enabled;
