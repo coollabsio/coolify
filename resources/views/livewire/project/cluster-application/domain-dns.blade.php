@@ -74,7 +74,9 @@
                                         <div class="flex flex-wrap items-center gap-x-2">
                                             <span class="font-mono text-[12px]">{{ $record['type'] }}
                                                 <span x-show="shown" x-cloak>{{ $record['content'] }}</span><span x-show="!shown" class="tracking-widest text-neutral-400 dark:text-fg-faint" aria-hidden="true">••••••••</span></span>
-                                            <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{{ $record['owned'] ? 'Created by Coolify' : 'Existing record' }}</span>
+                                            @unless ($record['owned'])
+                                                <span class="text-[12px] text-neutral-500 dark:text-fg-dim">Existing record</span>
+                                            @endunless
                                         </div>
                                     @empty
                                         <span class="text-neutral-500 dark:text-fg-dim">None</span>
