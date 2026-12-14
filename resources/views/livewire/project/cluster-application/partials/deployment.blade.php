@@ -91,6 +91,10 @@
                             </button>
                         </div>
                         <span class="flex shrink-0 items-center gap-1.5 text-xs font-medium text-neutral-600 dark:text-fg-dim">
+                            {{-- Like the v4 deployment log: a spinner while the deployment runs. --}}
+                            @if ($selectedDeployment['status'] === 'In progress')
+                                <x-loading compact />
+                            @else
                             <span @class([
                                 'size-2 shrink-0 rounded-full',
                                 'bg-emerald-500' => $selectedDeployment['statusType'] === 'success',
@@ -98,6 +102,7 @@
                                 'bg-red-500' => $selectedDeployment['statusType'] === 'error',
                                 'bg-neutral-400 dark:bg-neutral-500' => ! in_array($selectedDeployment['statusType'], ['success', 'warning', 'error'], true),
                             ])></span>
+                            @endif
                             {{ $selectedDeployment['status'] }}
                         </span>
                     </div>
