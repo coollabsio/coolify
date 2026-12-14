@@ -13,7 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -57,7 +57,7 @@ test('PATCH updates the Dockerfile of a Dockerfile application', function () {
 test('PATCH rejects a Dockerfile that is not base64 encoded', function () {
     patchApplicationDockerfile(['dockerfile' => "FROM nginx:1.27-alpine\n"])
         ->assertUnprocessable()
-        ->assertJsonPath('errors.dockerfile', 'The dockerfile should be base64 encoded.');
+        ->assertJsonPath('errors.dockerfile', ['The dockerfile should be base64 encoded.']);
 
     expect($this->application->refresh()->dockerfile)->toBe("FROM nginx:alpine\n");
 });

@@ -415,3 +415,27 @@ test('S3Storage accepts only a MinIO client stat of one object with the expected
     'folder' => ['{"status":"success","name":"f.dmp/","size":12345,"type":"folder"}', false],
     'no output' => ['', false],
 ]);
+
+test('deleteBackupsS3 does not follow redirects of the S3 endpoint', function () {
+    $disk = Mockery::mock(FilesystemAdapter::class);
+    $disk->expects('delete')->with(['backups/old.dmp'])->andReturnTrue();
+    Storage::expects('build')
+        ->once()
+        ->with(Mockery::on(fn (array $config) => $config['http']['allow_redirects'] === false
+            && $config['http']['verify'] === true))
+        ->andReturn($disk);
+
+    $s3Storage = new S3Storage;
+    $s3Storage->setRawAttributes(['region' => 'us-east-1', 'bucket' => 'backups', 'endpoint' => 'https://8.8.8.8']);
+
+    deleteBackupsS3('backups/old.dmp', $s3Storage);
+});
+
+test('deleteBackupsS3 refuses an S3 endpoint with a private address before any request', function () {
+    Storage::expects('build')->never();
+
+    $s3Storage = new S3Storage;
+    $s3Storage->setRawAttributes(['region' => 'us-east-1', 'bucket' => 'backups', 'endpoint' => 'http://10.0.1.1:9000']);
+
+    deleteBackupsS3('backups/old.dmp', $s3Storage);
+})->throws(RuntimeException::class, 'could not be deleted');

@@ -68,6 +68,7 @@ If you find a way to reach one of these with less privilege (for example, as a m
 These are design decisions. Do not report them. We close reports about them without a fix.
 
 - **MCP server and API access are separate switches.** On a self-hosted instance, the **MCP server** setting (instance and team) controls `/mcp`. The REST **API access** setting does not control MCP. MCP can read and change resources while REST API access is disabled. To remove MCP access, disable **MCP server** or revoke the token. **Allowed IPs**, token abilities, and the token team still apply to MCP.
+- **The Sentinel token authenticates Sentinel pushes.** `POST /api/v1/sentinel/push` has no API token middleware; the Sentinel token of one server is its credential. Only team admins, the instance database, and root on that server (where the Sentinel container has the Docker socket) can read this token. With the token, a sender can make Coolify check that Sentinel over SSH, at most once each hour. Coolify then restarts it only when the real container is stopped, unhealthy, outdated, or not pushing, with the image and the options that Coolify selects. The token holder already has root on that server, so this is not a new access.
 
 ### Severity
 

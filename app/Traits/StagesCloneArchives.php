@@ -23,11 +23,16 @@ trait StagesCloneArchives
     protected function createCloneArchiveDirectory(Server $server, string $name): string
     {
         if (! $server->isNonRoot()) {
+            // The archive holds the whole volume or path, so only root may open the clone directories.
+            // chmod 700 on the base also closes archives that an earlier stopped job left behind.
             $directory = "{$this->cloneDir}/{$name}";
+            $escapedBase = escapeshellarg($this->cloneDir);
             $escapedDirectory = escapeshellarg($directory);
             instant_remote_process([
+                "mkdir -p {$escapedBase}",
+                "chmod 700 {$escapedBase}",
                 "mkdir -p {$escapedDirectory}",
-                "chmod 777 {$escapedDirectory}",
+                "chmod 700 {$escapedDirectory}",
             ], $server);
 
             return $directory;

@@ -45,6 +45,9 @@ class PrepareImageScannerJob implements ShouldBeEncrypted, ShouldBeUnique, Shoul
 
     public const FAILED_CONNECTION = 'connection';
 
+    /** A scan held the scan lock of the server for all attempts of the job. */
+    public const FAILED_BUSY = 'busy';
+
     /** Prepare, database update, the database status read at the highest Grype time limit, and the other details. */
     public $timeout = self::TIMEOUT_PREPARE + self::TIMEOUT_DB_UPDATE + ScannerCommands::MAX_GRYPE_TIMEOUT + 60 + 2 * self::TIMEOUT_DETAILS;
 
@@ -139,11 +142,10 @@ class PrepareImageScannerJob implements ShouldBeEncrypted, ShouldBeUnique, Shoul
     {
         $commands = new ScannerCommands($server, Str::lower(Str::random(24)));
 
-        $this->setState($server, self::STATE_PULLING);
         $lock = ScanImage::serverLock($server);
         if (! ScanImage::acquireServerLock($lock, $server, 0)) {
             if ($this->attempts() >= $this->tries) {
-                $this->setState($server, self::STATE_FAILED);
+                $this->setState($server, self::STATE_FAILED, self::FAILED_BUSY);
 
                 return;
             }
@@ -169,6 +171,7 @@ class PrepareImageScannerJob implements ShouldBeEncrypted, ShouldBeUnique, Shoul
             return;
         }
 
+        $this->setState($server, self::STATE_PULLING);
         $pulled = self::run($commands->prepare(), $server, self::TIMEOUT_PREPARE);
         if ($pulled['exit_codes'] === []) {
             $this->setState($server, self::STATE_FAILED, self::FAILED_CONNECTION);

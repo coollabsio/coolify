@@ -381,9 +381,7 @@ class Show extends Component
             } else {
                 $this->value = null;
                 $this->real_value = null;
-                // Required badge: without decrypting, show when flagged required.
-                // Exact empty-value state is refined when the edit modal opens.
-                $this->is_really_required = $this->is_required;
+                $this->is_really_required = $this->requiredValueIsMissing();
             }
         }
     }
@@ -394,6 +392,22 @@ class Show extends Component
         // Decrypts only file-required values, and only to know if one is set.
         $this->configValueMissing = $this->configForm === 'required'
             && blank($this->valuesLoaded ? $this->env->value : ModelsEnvironmentVariable::query()->whereKey($this->env->getKey())->first(['id', 'value'])?->value);
+    }
+
+    /**
+     * The table row omits the encrypted value, so read it again for required variables only.
+     */
+    private function requiredValueIsMissing(): bool
+    {
+        if (! $this->is_required) {
+            return false;
+        }
+
+        if (! $this->env instanceof ModelsEnvironmentVariable || ! $this->env->exists) {
+            return true;
+        }
+
+        return $this->env->fresh()?->is_really_required ?? true;
     }
 
     private function hydrateValueFields(): void

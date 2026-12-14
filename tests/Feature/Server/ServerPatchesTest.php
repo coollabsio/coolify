@@ -118,6 +118,34 @@ describe('patch check job', function () {
         Notification::assertSentToTimes($this->team, ServerPatchCheck::class, 2);
     });
 
+    it('does not report security updates that the automatic security updates install', function () {
+        $this->server->settings->forceFill(['is_auto_security_updates_enabled' => true])->saveQuietly();
+        Process::fake(['*' => Process::result(output: 'CONFIGURED=yes')]);
+        CheckUpdates::shouldRun()->andReturn([...patchesTestResult(1), 'security_updates' => 1]);
+
+        runPatchesTestJob($this->server);
+
+        Notification::assertNothingSent();
+    });
+
+    it('reports all updates when other updates are pending next to the automatic security updates', function () {
+        $this->server->settings->forceFill(['is_auto_security_updates_enabled' => true])->saveQuietly();
+        Process::fake(['*' => Process::result(output: 'CONFIGURED=yes')]);
+        CheckUpdates::shouldRun()->andReturn([...patchesTestResult(2), 'security_updates' => 1]);
+
+        runPatchesTestJob($this->server);
+
+        Notification::assertSentTo($this->team, ServerPatchCheck::class, fn (ServerPatchCheck $notification) => $notification->patchData['total_updates'] === 2);
+    });
+
+    it('reports security updates when the automatic security updates are off', function () {
+        CheckUpdates::shouldRun()->andReturn([...patchesTestResult(1), 'security_updates' => 1]);
+
+        runPatchesTestJob($this->server);
+
+        Notification::assertSentTo($this->team, ServerPatchCheck::class);
+    });
+
     it('saves an error for a manual check of a server that is not functional', function () {
         $this->server->settings->forceFill(['is_reachable' => false])->saveQuietly();
         CheckUpdates::shouldRun()->never();
@@ -597,6 +625,7 @@ function runAutoUpdateCheckJob(Server $server): void
 describe('automatic security updates run check', function () {
     beforeEach(function () {
         Notification::fake();
+        Queue::fake([ServerPatchCheckJob::class]);
         $this->team->discordNotificationSettings()->update(['discord_enabled' => true, 'discord_webhook_url' => 'https://discord.example/webhook']);
         $this->server->settings->forceFill([
             'patch_check_result' => patchesTestResult(0),
@@ -642,6 +671,24 @@ describe('automatic security updates run check', function () {
                 'packages' => ['openssl', 'libssl3'],
                 'reboot_required' => true,
             ]);
+    });
+
+    it('refreshes the package list without a notification after a new run that updated packages', function () {
+        CheckAutomaticSecurityUpdatesRun::shouldRun()->twice()->andReturn(autoUpdateRun());
+
+        runAutoUpdateCheckJob($this->server);
+        runAutoUpdateCheckJob($this->server);
+
+        Queue::assertPushed(ServerPatchCheckJob::class, 1);
+        Queue::assertPushed(ServerPatchCheckJob::class, fn (ServerPatchCheckJob $job) => $job->server->is($this->server) && $job->manual);
+    });
+
+    it('does not refresh the package list after a run that updated nothing', function () {
+        CheckAutomaticSecurityUpdatesRun::shouldRun()->andReturn(autoUpdateRun(['packages' => [], 'failed' => true, 'errors' => ['Installing the upgrades failed!']]));
+
+        runAutoUpdateCheckJob($this->server);
+
+        Queue::assertNotPushed(ServerPatchCheckJob::class);
     });
 
     it('saves a run without updates but sends nothing', function () {

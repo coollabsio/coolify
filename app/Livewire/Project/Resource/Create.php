@@ -11,6 +11,7 @@ use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Rules\DockerImageFormat;
 use App\Services\NodeStack\NodeStackCompose;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\TemplateFingerprint;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Validator;
@@ -250,6 +251,7 @@ class Create extends Component
             });
         }
         $service->parse(isNew: true);
+        app(ResourceDnsRecords::class)->queueAutomaticRecords($service, []);
 
         // Apply service-specific application prerequisites
         applyServiceApplicationPrerequisites($service);

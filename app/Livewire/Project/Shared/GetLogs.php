@@ -22,6 +22,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ContainerLogArchive;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -659,15 +660,18 @@ class GetLogs extends Component
 
     /**
      * Container output can contain secrets, so only users who can edit the resource (or the server,
-     * for server-level containers) may read it.
+     * for server-level containers) may read it. The coolify.json read-only lock does not hide logs.
      */
     private function canReadLogs(): bool
     {
         if ($this->server instanceof Node) {
             return $this->canReadClusterLogs();
         }
+        if ($this->resource !== null) {
+            return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
+        }
 
-        return auth()->user()?->can('update', $this->resource ?? $this->server) ?? false;
+        return auth()->user()?->can('update', $this->server) ?? false;
     }
 
     public function render()

@@ -38,7 +38,7 @@
                                 :database="$serviceDatabase" />
                         @else
                             <livewire:project.database.backup-edit :backup="$backup"
-                                :available-s3-storages="$s3s" :status="data_get($serviceDatabase, 'status')"
+                                :available-s3-storages="$s3s"
                                 :section="$section"
                                 wire:key="service-database-backup-{{ $backup->uuid }}-{{ $section }}" />
                         @endif

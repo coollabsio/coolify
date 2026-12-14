@@ -263,11 +263,11 @@ trait StartsClusterWebhookBuilds
      *
      * @param  Collection<int, array<string, mixed>>  $payloads
      */
-    protected function clusterOnlyManualWebhookResponse(Collection $payloads, string $failureKey, string $attempt): Response
+    protected function clusterOnlyManualWebhookResponse(Collection $payloads, string $attempt): Response
     {
         return $payloads->isEmpty()
-            ? $this->unauthenticatedManualWebhookResponse($failureKey, $attempt)
-            : $this->manualWebhookResponse($payloads, $failureKey, $attempt);
+            ? $this->unauthenticatedManualWebhookResponse()
+            : $this->manualWebhookResponse($payloads, $attempt);
     }
 
     /**

@@ -312,7 +312,6 @@ class Gitlab extends Controller
                                     'application_id' => $application->id,
                                     'pull_request_id' => $pull_request_id,
                                     'pull_request_html_url' => $pull_request_html_url ?? '',
-                                    'docker_compose_domains' => $application->docker_compose_domains,
                                 ]);
                                 $pr_app->generate_preview_fqdn_compose();
                             } else {
@@ -461,11 +460,9 @@ class Gitlab extends Controller
 
                 return response($return_payloads);
             }
-            $matched_branch = $x_gitlab_event === 'merge_request' ? $base_branch : $branch;
             if ($x_gitlab_event === 'push') {
                 $this->beginConfigPush(null, $full_name, $branch, $commit, fn (string $secret): bool => hash_equals($secret, (string) $x_gitlab_token));
             }
-            $failure_key = $this->manualWebhookFailureRateLimitKey($request, 'gitlab', $full_name, $matched_branch);
             // GitLab sends a static token. A repeated wrong token is one guess.
             $failure_attempt = $this->manualWebhookTokenAttempt($x_gitlab_token);
             $applications = Application::query();
@@ -474,7 +471,7 @@ class Gitlab extends Controller
                 $return_payloads = $return_payloads->merge($this->startManualWebhookClusterBuilds('gitlab', $full_name, $branch, $commit, $skip_deploy_commits,
                     fn (string $secret): bool => hash_equals($secret, $x_gitlab_token), $payload));
                 if ($applications->isEmpty()) {
-                    return $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_key, $failure_attempt);
+                    return $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
                 }
             }
             if ($x_gitlab_event === 'merge_request') {
@@ -496,7 +493,7 @@ class Gitlab extends Controller
                 if ($applications->isEmpty()) {
                     return $pull_request === null
                         ? response("Nothing to do. Action '$action' is not supported.")
-                        : $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_key, $failure_attempt);
+                        : $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
                 }
             }
             foreach ($applications as $application) {
@@ -512,6 +509,14 @@ class Gitlab extends Controller
 
                     continue;
                 }
+                // A locked application is refused before its secret is compared, so
+                // the response does not tell a guesser whether the guess was right.
+                $failure_key = $this->manualWebhookFailureKey($request, 'gitlab', $application, $webhook_secret);
+                if ($this->hasTooManyManualWebhookFailures($failure_key)) {
+                    $return_payloads->push($this->lockedManualWebhookPayload($failure_key));
+
+                    continue;
+                }
                 if (! hash_equals($webhook_secret, $x_gitlab_token ?? '')) {
                     auditLogWebhookFailure('gitlab', 'invalid_signature', [
                         'application_uuid' => $application->uuid,
@@ -519,7 +524,7 @@ class Gitlab extends Controller
                         'repository' => $full_name ?? null,
                         'event' => $x_gitlab_event,
                     ]);
-                    $return_payloads->push($this->unauthenticatedManualWebhookFailurePayload());
+                    $return_payloads->push($this->failedManualWebhookPayload($failure_key));
 
                     continue;
                 }
@@ -634,7 +639,6 @@ class Gitlab extends Controller
                                         'application_id' => $application->id,
                                         'pull_request_id' => $pull_request_id,
                                         'pull_request_html_url' => $pull_request_html_url ?? '',
-                                        'docker_compose_domains' => $application->docker_compose_domains,
                                     ]);
                                     $pr_app->generate_preview_fqdn_compose();
                                 } else {
@@ -712,7 +716,7 @@ class Gitlab extends Controller
                 }
             }
 
-            return $this->manualWebhookResponse($return_payloads, $failure_key, $failure_attempt);
+            return $this->manualWebhookResponse($return_payloads, $failure_attempt);
         } catch (InvalidWebhookPayloadException $e) {
             return response([[
                 'status' => 'failed',

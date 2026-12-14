@@ -863,6 +863,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
             'mount_path' => '/app/config.json',
             'content' => '{"nested":true}',
             'is_directory' => false,
+            'pending_initialization' => true,
             'compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED,
             'resource_type' => $serviceApp->getMorphClass(),
             'resource_id' => $serviceApp->id,
@@ -1049,6 +1050,7 @@ test('service nested apps dbs volumes backups and db file storages round-trip', 
         ->and($importedSvcApp->persistentStorages)->toHaveCount(1)
         ->and($importedSvcApp->fileStorages)->toHaveCount(1)
         ->and($importedSvcApp->fileStorages->first()->content)->toBe('{"nested":true}')
+        ->and($importedSvcApp->fileStorages->first()->pending_initialization)->toBeTrue()
         ->and($importedSvcApp->fileStorages->first()->compose_status)->toBe(LocalFileVolume::COMPOSE_STATUS_DETACHED);
 
     $importedSvcDb = ServiceDatabase::where('uuid', 'svc-db-postgres')->first();
@@ -2428,8 +2430,39 @@ it('imports password authenticated backup storage without a private key', functi
     ], $this->team->id, false);
 
     expect($storage->private_key_id)->toBeNull()
-        ->and((bool) $storage->is_usable)->toBeTrue()
+        ->and((bool) $storage->is_usable)->toBeFalse()
         ->and($storage->secret)->toBe('backup-password');
+});
+
+it('imports a backup storage as unusable until this instance tests its connection', function () {
+    $method = new ReflectionMethod(ServerTransferImporter::class, 'importS3Storage');
+    $storage = $method->invoke(new ServerTransferImporter, [
+        'region' => 'us-east-1',
+        'endpoint' => 'https://93.184.216.34',
+        'bucket' => 'backups',
+        'key' => 'key',
+        'secret' => 'secret',
+        'is_usable' => true,
+    ], $this->team->id, false);
+
+    expect((bool) $storage->is_usable)->toBeFalse();
+});
+
+it('rejects a bundle with a backup storage on a loopback endpoint', function () {
+    $bundle = $this->exporter->export($this->server);
+    removeTransferSourceResources($this);
+    $bundle['s3_storages'] = [[
+        'uuid' => 'loopback-storage',
+        'region' => 'us-east-1',
+        'endpoint' => 'http://127.0.0.1:9000',
+        'bucket' => 'backups',
+        'key' => 'key',
+        'secret' => 'secret',
+    ]];
+
+    expect(fn () => $this->importer->import($bundle, teamId: Team::factory()->create()->id))
+        ->toThrow(ValidationException::class);
+    expect(S3Storage::where('endpoint', 'http://127.0.0.1:9000')->exists())->toBeFalse();
 });
 
 it('moves the saved SFTP host key with the backup storage', function () {

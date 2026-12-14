@@ -36,7 +36,7 @@ beforeEach(function () {
     Notification::fake();
     config()->set('cache.default', 'array');
 
-    InstanceSettings::unguarded(fn () => InstanceSettings::query()->create(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->create(['id' => 0, 'is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->team->emailNotificationSettings->update([

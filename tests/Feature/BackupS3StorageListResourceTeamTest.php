@@ -125,6 +125,12 @@ test('database backup page offers only usable S3 storages of the database team',
         ->assertDontSee('team-a-unusable-s3')
         ->assertDontSee('team-b-s3');
 
+    // A direct link from another session team switches to the database team (#12669),
+    // and the page still offers only the storages of that team.
     switchSessionTeamForResourceTeamListTest($this->teamB);
-    $this->get($url)->assertRedirect(route('dashboard'));
+    $this->get($url)
+        ->assertOk()
+        ->assertSee('team-a-s3')
+        ->assertDontSee('team-b-s3');
+    expect(data_get(session('currentTeam'), 'id'))->toBe($this->teamA->id);
 });

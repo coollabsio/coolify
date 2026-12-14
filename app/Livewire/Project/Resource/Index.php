@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Resource;
 
 use App\Actions\Node\NotifyNodeReachability;
 use App\Livewire\Concerns\RemembersCanvasView;
+use App\Models\Application;
 use App\Models\Environment;
 use App\Models\NodeStack;
 use App\Models\Project;
@@ -253,7 +254,7 @@ class Index extends Component
             'type' => $type,
             'typeLabel' => $typeLabel,
             'updateAvailable' => $type === 'service' ? TemplateUpdateChecker::showBadge($item) : false,
-            'fqdn' => $item->fqdn ?? null,
+            'fqdn' => $item instanceof Application ? (implode(',', $item->publicUrls()) ?: null) : ($item->fqdn ?? null),
             'description' => $item->description ?? null,
             'status' => $item->status ?? '',
             'restartLimitReached' => method_exists($item, 'stoppedAfterRestartLimit') && $item->stoppedAfterRestartLimit(),

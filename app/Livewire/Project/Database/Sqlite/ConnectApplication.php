@@ -74,11 +74,11 @@ class ConnectApplication extends Component
 
         $this->validate([
             'applicationUuid' => 'required|string',
-            'mountPath' => ['required', 'string', 'regex:'.ValidationPatterns::DIRECTORY_PATH_PATTERN],
+            'mountPath' => ['required', ...ValidationPatterns::volumeMountPathRules()],
             'volumeName' => ValidationPatterns::volumeNameRules(),
         ], [
             'applicationUuid.required' => 'Select an application first.',
-            'mountPath.regex' => 'Mount path must start with / and only contain safe path characters.',
+            ...ValidationPatterns::volumeMountPathMessages('mountPath'),
             ...ValidationPatterns::volumeNameMessages('volumeName'),
         ]);
 

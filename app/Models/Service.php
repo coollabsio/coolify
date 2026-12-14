@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -85,6 +86,8 @@ class Service extends BaseModel
     private ?string $listedStatus = null;
 
     protected $casts = [
+        'connect_to_docker_network' => 'boolean',
+        'is_container_label_escape_enabled' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'redact_all_env_values_in_logs' => 'boolean',
     ];
@@ -123,7 +126,7 @@ class Service extends BaseModel
         });
         static::saving(function ($service) {
             if ($service->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw);
             }
         });
     }
@@ -1766,7 +1769,11 @@ class Service extends BaseModel
         }
     }
 
-    public function saveComposeConfigs()
+    /**
+     * @param  bool  $forStart  Also write pending mounts outside the resource directory. Only a start or a
+     *                          deployment writes them: a token that can only save the Compose file must not.
+     */
+    public function saveComposeConfigs(bool $forStart = false)
     {
         // Guard against null or empty docker_compose
         if (! $this->docker_compose) {
@@ -1776,7 +1783,7 @@ class Service extends BaseModel
         $workdir = $this->workdir();
         // Absolute paths and tee, no cd or scp: a non-root SSH user cannot enter /data/coolify on the Coolify host.
         // File content goes over SSH stdin: inline in the command, a compose over ~96 KB exceeds the argument limit.
-        instant_remote_process(["mkdir -p $workdir"], $this->server);
+        instant_remote_process([...closeDataDirectoryCommands($this->server), "mkdir -p $workdir"], $this->server);
         instant_remote_write_file($this->server, "$workdir/docker-compose.yml", $this->docker_compose);
         $environmentFile = "$workdir/".new_public_id().'.env.tmp';
 
@@ -1826,6 +1833,26 @@ class Service extends BaseModel
             $moves[] = 'mv '.escapeshellarg($serviceEnvironmentFile).' '.escapeshellarg("$workdir/".composeServiceEnvironmentFile($serviceName));
         }
         instant_remote_process($moves, $this->server);
+
+        /** Write new file mounts now, so `docker compose up` does not create directories in their place. */
+        foreach ($this->applications()->get()->concat($this->databases()->get()) as $resource) {
+            foreach ($resource->fileStorages()->where('pending_initialization', true)->get() as $fileStorage) {
+                if (! $forStart && $fileStorage->isOutsideResourceDirectory()) {
+                    continue;
+                }
+                $error = $fileStorage->initializeOnServer();
+                if ($error !== null) {
+                    Log::warning("Could not prepare storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+            /** From now on, the storage mounts the host path that Docker Compose resolves for this start. */
+            foreach ($resource->fileStorages()->get() as $fileStorage) {
+                $error = $fileStorage->pinComposeHostPath();
+                if ($error !== null) {
+                    Log::warning("Could not save the host path of storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+        }
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
 use App\Models\Team;
 use App\Models\TeamInvitation;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -116,6 +117,10 @@ it('migrates plaintext and legacy serialized secrets without encrypting them twi
         'team_id' => $this->secrets[0][1]->team_id,
         'is_system_wide' => false,
     ]);
+
+    // The schema of that time: a later migration moved this column to logdrain_config. Without it, PostgreSQL
+    // aborts the transaction at the failed select.
+    Schema::table('server_settings', fn (Blueprint $table) => $table->text('logdrain_custom_config')->nullable());
 
     $migration = require database_path('migrations/2026_10_19_083521_encrypt_plaintext_secrets.php');
     $migration->up();

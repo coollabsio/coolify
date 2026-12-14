@@ -107,6 +107,7 @@ it('reads the versions of upstream.json until the first update check', function 
 });
 
 it('keeps the local versions.json when the CDN fetch fails', function () {
+    Sleep::fake();
     Http::fake(['*' => Http::response('', 500)]);
     File::shouldReceive('replace')->never();
     Cache::shouldReceive('forget')->never();

@@ -23,7 +23,7 @@ beforeEach(function () {
     Server::flushIdentityMap();
     Queue::fake();
     config(['app.maintenance.store' => 'array']);
-    InstanceSettings::forceCreate(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();

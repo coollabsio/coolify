@@ -160,6 +160,7 @@ it('shows waiting for first report after the sentinel container starts', functio
 });
 
 it('uses one push interval plus thirty seconds for the first report timeout', function () {
+    $this->freezeTime();
     $this->server->settings->forceFill(['sentinel_push_interval_seconds' => 60])->saveQuietly();
 
     expect($this->server->firstSentinelReportTimeoutSeconds())->toBe(90)

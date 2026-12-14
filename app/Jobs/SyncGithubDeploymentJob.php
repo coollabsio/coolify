@@ -245,7 +245,7 @@ class SyncGithubDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         } else {
             $domains = $application->build_pack === 'dockercompose'
                 ? collect(json_decode((string) $application->docker_compose_domains, true) ?: [])->pluck('domain')->filter()->first()
-                : $application->fqdn;
+                : implode(',', $application->publicUrls());
         }
 
         $url = trim((string) str($domains)->explode(',')->first());

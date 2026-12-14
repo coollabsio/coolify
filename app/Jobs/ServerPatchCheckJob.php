@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\Server\CheckUpdates;
+use App\Actions\Server\ConfigureAutomaticSecurityUpdates;
 use App\Events\ServerPatchCheckFinished;
 use App\Models\Server;
 use App\Notifications\Server\ServerPatchCheck;
@@ -26,8 +27,9 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
     public $tries = 1;
 
     /**
-     * @param  bool  $manual  A check that a user started from the patches page. It saves the result also for a
-     *                        server that is not functional, and it sends no "updates available" notification.
+     * @param  bool  $manual  A check that a user started from the patches page, or the refresh after a run of the
+     *                        automatic security updates. It saves the result also for a server that is not
+     *                        functional, and it sends no "updates available" notification.
      */
     public function __construct(public Server $server, public bool $manual = false)
     {
@@ -82,7 +84,9 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
                 return;
             }
 
-            if (! $this->manual && ($patchData['total_updates'] ?? 0) > 0) {
+            $this->ensureAutomaticSecurityUpdates($patchData['package_manager'] ?? null);
+
+            if (! $this->manual && $this->hasUpdatesToReport($patchData)) {
                 $team->notify(new ServerPatchCheck($this->server, $patchData));
             }
         } catch (\Throwable $e) {
@@ -96,6 +100,47 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
         } finally {
             Cache::forget(self::runningCacheKey($this->server));
             ServerPatchCheckFinished::dispatch($this->server->team_id, $this->server->uuid);
+        }
+    }
+
+    /**
+     * True when the check found updates that the user must install. While the automatic security updates are on,
+     * security updates alone are not reported: the next run installs them, and the "Automatic security updates" notification
+     * tells what it installed or that it failed.
+     *
+     * @param  array<string, mixed>  $patchData
+     */
+    private function hasUpdatesToReport(array $patchData): bool
+    {
+        $totalUpdates = (int) ($patchData['total_updates'] ?? 0);
+        $securityUpdates = $patchData['security_updates'] ?? null;
+        $automaticSecurityUpdates = $this->server->settings->is_auto_security_updates_enabled
+            && ConfigureAutomaticSecurityUpdates::supportFor($patchData['package_manager'] ?? null);
+
+        if ($automaticSecurityUpdates && $securityUpdates !== null) {
+            return $totalUpdates - (int) $securityUpdates > 0;
+        }
+
+        return $totalUpdates > 0;
+    }
+
+    /**
+     * Applies the automatic security updates configuration again when it is on in Coolify but missing on the server.
+     * A failure is only logged, so that the patch check result is still saved and notified.
+     */
+    private function ensureAutomaticSecurityUpdates(?string $packageManager): void
+    {
+        $settings = $this->server->settings;
+        if (! $settings->is_auto_security_updates_enabled || ! ConfigureAutomaticSecurityUpdates::supportFor($packageManager)) {
+            return;
+        }
+
+        try {
+            if (ConfigureAutomaticSecurityUpdates::ensureConfigured($this->server, $packageManager, (string) $settings->auto_security_updates_time)) {
+                Log::info('Automatic security updates were configured again on the server.', ['server_id' => $this->server->id]);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Could not configure automatic security updates again: '.$e->getMessage(), ['server_id' => $this->server->id]);
         }
     }
 

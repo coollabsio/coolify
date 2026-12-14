@@ -122,14 +122,15 @@ class InstallDocker
     /**
      * Amazon Linux is not supported by get.docker.com or the CentOS repo, so use its own docker package.
      * validateOS() returns the whole RHEL family group, so check the real distro ID at runtime.
+     * One `sh -c` script, so a non-root server runs all of it with one sudo.
      */
     private function getRhelDockerInstallCommand(): string
     {
-        return 'if (. /etc/os-release && [ "$ID" = "amzn" ]); then '.
+        return "sh -c 'if (. /etc/os-release && [ \"\$ID\" = \"amzn\" ]); then ".
             $this->getAmazonLinuxDockerInstallCommand().
             '; else '.
             $this->getRhelDockerCeInstallCommand().
-            '; fi';
+            "; fi'";
     }
 
     private function getAmazonLinuxDockerInstallCommand(): string

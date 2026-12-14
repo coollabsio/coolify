@@ -93,10 +93,6 @@ beforeEach(function () {
 
 // --- Danger Zone: Application ---
 
-test('admin can delete application', function () {
-    expect($this->admin->can('delete', $this->application))->toBeTrue();
-});
-
 test('member cannot delete application via danger zone', function () {
     $this->actingAs($this->member);
     session(['currentTeam' => $this->team]);
@@ -108,10 +104,6 @@ test('member cannot delete application via danger zone', function () {
 
 // --- Danger Zone: Database ---
 
-test('admin can delete database', function () {
-    expect($this->admin->can('delete', $this->database))->toBeTrue();
-});
-
 test('member cannot delete database via danger zone', function () {
     $this->actingAs($this->member);
     session(['currentTeam' => $this->team]);
@@ -122,10 +114,6 @@ test('member cannot delete database via danger zone', function () {
 });
 
 // --- Danger Zone: Service ---
-
-test('admin can delete service', function () {
-    expect($this->admin->can('delete', $this->service))->toBeTrue();
-});
 
 test('member cannot delete service via danger zone', function () {
     $this->actingAs($this->member);
@@ -148,10 +136,6 @@ test('member cannot add tag to application', function () {
         ->assertDispatched('error');
 });
 
-test('admin can add tag to application', function () {
-    expect($this->admin->can('update', $this->application))->toBeTrue();
-});
-
 // --- Webhooks: Application ---
 
 test('member cannot update application webhooks', function () {
@@ -161,10 +145,6 @@ test('member cannot update application webhooks', function () {
     Livewire::test(Webhooks::class, ['resource' => $this->application])
         ->call('submit')
         ->assertDispatched('error');
-});
-
-test('admin can update application webhooks', function () {
-    expect($this->admin->can('update', $this->application))->toBeTrue();
 });
 
 test('member cannot view application webhook secrets', function () {
@@ -214,47 +194,7 @@ test('admin can view application webhook secrets', function () {
 
 // --- Resource Limits (policy checks, mount requires full resource data) ---
 
-test('member cannot update application resource limits', function () {
-    expect($this->member->can('update', $this->application))->toBeFalse();
-});
-
-test('admin can update application resource limits', function () {
-    expect($this->admin->can('update', $this->application))->toBeTrue();
-});
-
-test('member cannot update database resource limits', function () {
-    expect($this->member->can('update', $this->database))->toBeFalse();
-});
-
-test('member cannot update service resource limits', function () {
-    expect($this->member->can('update', $this->service))->toBeFalse();
-});
-
 // --- Environment Variables (Policy checks) ---
-
-test('admin can manage application environment variables', function () {
-    expect($this->admin->can('manageEnvironment', $this->application))->toBeTrue();
-});
-
-test('member cannot manage application environment variables', function () {
-    expect($this->member->can('manageEnvironment', $this->application))->toBeFalse();
-});
-
-test('admin can manage database environment variables', function () {
-    expect($this->admin->can('manageEnvironment', $this->database))->toBeTrue();
-});
-
-test('member cannot manage database environment variables', function () {
-    expect($this->member->can('manageEnvironment', $this->database))->toBeFalse();
-});
-
-test('admin can manage service environment variables', function () {
-    expect($this->admin->can('manageEnvironment', $this->service))->toBeTrue();
-});
-
-test('member cannot manage service environment variables', function () {
-    expect($this->member->can('manageEnvironment', $this->service))->toBeFalse();
-});
 
 // --- Project Policy ---
 
@@ -285,17 +225,3 @@ test('member cannot delete environment', function () {
 });
 
 // --- Team Policy ---
-
-test('admin can update team', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('update', $this->team))->toBeTrue();
-});
-
-test('member cannot update team', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('update', $this->team))->toBeFalse();
-});

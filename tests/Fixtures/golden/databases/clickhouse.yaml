@@ -1,0 +1,18 @@
+# Start a standalone ClickHouse database (the Start button, or GET /api/v1/databases/{uuid}/start).
+operation: database.start
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+database:
+  type: clickhouse
+  uuid: goldenclickhouse00000001
+  name: golden-clickhouse
+  image: 'clickhouse/clickhouse-server:25.8'
+  clickhouse_admin_user: default
+  clickhouse_admin_password: fixture-clickhouse-password
+variants:
+  public:
+    database: { is_public: true, public_port: 19000 }
+  non-root:
+    server: { user: ubuntu }

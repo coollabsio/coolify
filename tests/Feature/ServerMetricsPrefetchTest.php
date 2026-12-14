@@ -17,7 +17,7 @@ beforeEach(function () {
     $team = Team::factory()->create();
     $key = PrivateKey::factory()->create(['team_id' => $team->id]);
     $this->server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => $key->id]);
-    $this->server->settings->forceFill(['is_metrics_enabled' => true])->saveQuietly();
+    $this->server->settings->forceFill(['is_metrics_enabled' => true, 'is_ssh_host_key_check_disabled' => true])->saveQuietly();
     $this->server->refresh();
 });
 

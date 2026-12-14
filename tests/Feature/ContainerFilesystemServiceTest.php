@@ -263,7 +263,7 @@ it('treats an empty file as editable text', function () {
 });
 
 it('writes content near or above the shell argument limit via docker cp', function (int $size) {
-    Process::fake(['*' => Process::result(output: '')]);
+    Process::fake(['*' => Process::result(output: '/tmp/coolify-upload-Ab3dE6gH9k')]);
     $server = fsServer();
 
     (new ContainerFilesystemService($server, 'app-123'))->write('/app/big.txt', str_repeat('a', $size));
@@ -359,18 +359,72 @@ it('rejects an unsafe path in the chmod builder', function () {
     fsService()->buildChmodCommand('/app/$(reboot)', '644');
 })->throws(Exception::class);
 
-it('uploads by scp-ing to the server then docker cp into the container', function () {
-    Process::fake(['*' => Process::result(output: '')]);
+it('stages uploads in a private mktemp directory owned by the SSH user', function (string $user) {
     $server = fsServer();
+    $server->update(['user' => $user]);
+    $commands = [];
+    Process::fake(function ($process) use (&$commands) {
+        $commands[] = remoteProcessScript($process);
+
+        return count($commands) === 1
+            ? Process::result(output: "/tmp/coolify-upload-Ab3dE6gH9k\n")
+            : Process::result(output: '');
+    });
     $local = tempnam(sys_get_temp_dir(), 'up');
     file_put_contents($local, 'data');
 
-    (new ContainerFilesystemService($server, 'app-123'))->upload($local, '/app/plugins/x.jar');
+    try {
+        (new ContainerFilesystemService($server, 'app-123'))->upload($local, '/app/plugins/x.jar');
+    } finally {
+        @unlink($local);
+    }
 
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'docker cp')
-        && str_contains(remoteProcessScript($process), 'app-123'));
-    @unlink($local);
+    $sudo = $user === 'root' ? '' : 'sudo ';
+    expect($commands)->toHaveCount(4)
+        ->and($commands[0])->toContain('mktemp -d /tmp/coolify-upload-XXXXXXXXXX')->not->toContain('sudo')
+        ->and($commands[1])->toContain('scp ')->toContain("'/tmp/coolify-upload-Ab3dE6gH9k/upload'")
+        ->and($commands[2])->toContain("{$sudo}docker cp '/tmp/coolify-upload-Ab3dE6gH9k/upload' 'app-123':'/app/plugins/x.jar'")
+        ->and($commands[3])->toContain("{$sudo}rm -rf '/tmp/coolify-upload-Ab3dE6gH9k'");
+})->with(['root', 'deploy']);
+
+it('removes the staging directory when docker cp fails', function () {
+    $commands = [];
+    Process::fake(function ($process) use (&$commands) {
+        $commands[] = remoteProcessScript($process);
+
+        return match (count($commands)) {
+            1 => Process::result(output: '/tmp/coolify-upload-Ab3dE6gH9k'),
+            3 => Process::result(errorOutput: 'No such container', exitCode: 1),
+            default => Process::result(output: ''),
+        };
+    });
+    $local = tempnam(sys_get_temp_dir(), 'up');
+
+    try {
+        expect(fn () => (new ContainerFilesystemService(fsServer(), 'app-123'))->upload($local, '/app/x.env'))
+            ->toThrow(RuntimeException::class);
+    } finally {
+        @unlink($local);
+    }
+
+    expect(end($commands))->toContain("rm -rf '/tmp/coolify-upload-Ab3dE6gH9k'");
 });
+
+it('refuses to upload when the server returns an unexpected staging directory', function (string $output) {
+    $commands = [];
+    Process::fake(function ($process) use (&$commands, $output) {
+        $commands[] = remoteProcessScript($process);
+
+        return Process::result(output: $output);
+    });
+
+    try {
+        (new ContainerFilesystemService(fsServer(), 'app-123'))->upload('/nonexistent', '/app/x.env');
+    } finally {
+        expect($commands)->toHaveCount(1);
+    }
+})->with(['', '/tmp', '/tmp/coolify-upload-../../etc', "/tmp/coolify-upload-Ab3dE6gH9k\n/root"])
+    ->throws(RuntimeException::class, 'Could not create a temporary upload directory');
 
 it('rejects failed or corrupt read responses', function (string $output) {
     Process::fake(['*' => Process::result(output: $output)]);

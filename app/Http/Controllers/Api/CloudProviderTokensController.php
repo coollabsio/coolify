@@ -516,7 +516,7 @@ class CloudProviderTokensController extends Controller
         $this->authorize('delete', $token);
 
         if ($token->hasServers()) {
-            return response()->json(['message' => 'Cannot delete token that is used by servers.'], 400);
+            return response()->json(['message' => 'Cannot delete token that is used by servers, or by a server delete that is still running. Try again when the delete is done.'], 400);
         }
 
         $tokenUuid = $token->uuid;

@@ -232,10 +232,12 @@ class Storage extends Component
             $compose = $this->resource->docker_compose_raw;
             $uuid = $this->resource->uuid;
             $serviceName = null;
+            $values = composeVolumeSourceVariables($this->resource);
         } elseif ($this->resource instanceof ServiceApplication || $this->resource instanceof ServiceDatabase) {
             $compose = $this->resource->service?->docker_compose_raw;
             $uuid = $this->resource->service?->uuid;
             $serviceName = $this->resource->name;
+            $values = $this->resource->service ? composeVolumeSourceVariables($this->resource->service) : [];
         } else {
             return;
         }
@@ -243,7 +245,7 @@ class Storage extends Component
         $storages = $this->resource->persistentStorages()->get(['name', 'mount_path', 'is_external']);
         $storageNames = $storages->pluck('name')->all();
         $externalMountPaths = $storages->where('is_external', true)->pluck('mount_path')->all();
-        $this->externalVolumes = collect(composeExternalVolumeMounts($compose))
+        $this->externalVolumes = collect(composeExternalVolumeMounts($compose, $values))
             ->when($serviceName !== null, fn ($mounts) => $mounts->where('service', $serviceName))
             ->reject(fn (array $mount): bool => in_array("{$uuid}_".Str::slug($mount['key'], '-'), $storageNames, true))
             // A deployment gives the volume an external storage entry, which the volume list shows with its backup.
@@ -342,8 +344,8 @@ class Storage extends Component
                     ...ValidationPatterns::volumeNameRules(required: false),
                     Rule::in($this->existingVolumes),
                 ],
-                'mount_path' => 'required|string',
-            ], array_merge(ValidationPatterns::volumeNameMessages(), [
+                'mount_path' => ['required', ...ValidationPatterns::volumeMountPathRules()],
+            ], array_merge(ValidationPatterns::volumeNameMessages(), ValidationPatterns::volumeMountPathMessages(), [
                 'existing_volume.in' => 'The selected volume is not available on this server.',
                 'existing_volume.regex' => 'The selected volume has an invalid Docker volume name.',
             ]));
@@ -358,7 +360,7 @@ class Storage extends Component
                 ? $this->existing_volume
                 : $this->resource->uuid.'-'.$this->name;
 
-            $volume = LocalPersistentVolume::create([
+            $volume = new LocalPersistentVolume([
                 'name' => $name,
                 'mount_path' => $this->mount_path,
                 'host_path' => null,
@@ -367,6 +369,12 @@ class Storage extends Component
                 'is_external' => filled($this->existing_volume),
                 'is_preview_suffix_enabled' => blank($this->existing_volume),
             ]);
+            if ($volume->hasDuplicateName()) {
+                $this->addError(filled($this->existing_volume) ? 'existing_volume' : 'name', 'The name is in use by another volume of this resource.');
+
+                return;
+            }
+            $volume->save();
             $this->auditStorageChange($this->resource, 'created', $volume);
             $this->existingVolumes = array_values(array_diff($this->existingVolumes, [$name]));
             $this->clearForm();

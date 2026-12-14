@@ -9,6 +9,7 @@ use App\Enums\LoadBalancerStrategy;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Rules\ValidIpAllowlist;
+use App\Services\Access\AccessResolver;
 use App\Services\ApplicationLoadBalancer;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
@@ -19,6 +20,7 @@ use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\StaticSiteArchive;
 use App\Support\WatchPaths;
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasComposeVolumeWarnings;
@@ -39,10 +41,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use RuntimeException;
 use Spatie\Activitylog\Models\Activity;
@@ -353,6 +357,7 @@ class Application extends BaseModel
     protected function casts(): array
     {
         return [
+            'is_http_basic_auth_enabled' => 'boolean',
             'http_basic_auth_password' => 'encrypted',
             'git_https_password' => 'encrypted',
             'http_basic_auth_hash_algorithm' => HttpBasicAuthHashAlgorithm::class,
@@ -397,7 +402,7 @@ class Application extends BaseModel
         });
         static::saving(function ($application) {
             if ($application->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
             $payload = [];
             if ($application->isDirty('fqdn')) {
@@ -794,6 +799,60 @@ class Application extends BaseModel
     }
 
     /**
+     * The URLs that the proxy routes to the application: the hosts of manually managed labels,
+     * or else the stored domains.
+     *
+     * @return array<int, string>
+     */
+    public function publicUrls(): array
+    {
+        return $this->proxyLabelUrls() ?? str($this->fqdn)->explode(',')->map(fn (string $url) => trim($url))->filter()->values()->all();
+    }
+
+    /**
+     * The URLs that the custom container labels route (Traefik `Host(...)` rules and Caddy site
+     * addresses), when the user edits the labels. Null when the labels come from the domains, or when
+     * no host can be read from them (for example `Host(`${DOMAIN}`)`), so the stored domains apply.
+     *
+     * @return array<int, string>|null
+     */
+    public function proxyLabelUrls(): ?array
+    {
+        $labels = $this->maintenanceProxyLabels();
+        if ($labels === null) {
+            return null;
+        }
+
+        $hosts = [];
+        foreach ($this->maintenanceTraefikRoutersFromLabels($labels) as $router) {
+            preg_match_all('/(?<![A-Za-z])Host\(([^)]*)\)/i', $router['rule'], $hostArguments);
+            foreach ($hostArguments[1] as $arguments) {
+                preg_match_all('/[`"\']([^`"\']+)[`"\']/', $arguments, $matches);
+                foreach ($matches[1] as $host) {
+                    $hosts[strtolower(trim($host))][] = $router['tls'] !== null ? 'https' : 'http';
+                }
+            }
+        }
+        foreach ($this->maintenanceCaddySitesFromLabels($labels) as $site) {
+            foreach (preg_split('/[\s,]+/', $site['address'], -1, PREG_SPLIT_NO_EMPTY) as $address) {
+                $isHttp = str_starts_with($address, 'http://') || str_ends_with($address, ':80');
+                $host = parse_url(preg_match('#^https?://#', $address) ? $address : "https://{$address}", PHP_URL_HOST);
+                if (is_string($host)) {
+                    $hosts[strtolower($host)][] = $isHttp ? 'http' : 'https';
+                }
+            }
+        }
+
+        $urls = collect($hosts)
+            ->filter(fn (array $schemes, string $host) => preg_match('/^[a-z0-9*][a-z0-9.*-]*$/', $host) === 1)
+            ->map(fn (array $schemes, string $host) => (in_array('https', $schemes, true) ? 'https' : 'http')."://{$host}")
+            ->values()
+            ->all();
+
+        return $urls === [] ? null : $urls;
+    }
+
+    /**
      * The custom container labels that a preview container also gets. Proxy labels are left out,
      * because they route the domains of the main application. Previews get their own proxy labels.
      *
@@ -1019,12 +1078,12 @@ class Application extends BaseModel
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function type()
@@ -1128,12 +1187,19 @@ class Application extends BaseModel
         return $repository;
     }
 
-    public function gitCommitLink($link): ?string
+    /**
+     * Web URL of a commit. Null for a value that is not a commit SHA, for example `HEAD` (a deployment that
+     * did not resolve the branch head) or the image tag of a Docker image application.
+     */
+    public function gitCommitLink(?string $link): ?string
     {
         if (! $this->git_based()) {
             return null;
         }
 
+        if (preg_match('/^[0-9a-f]{4,64}$/i', (string) $link) !== 1) {
+            return null;
+        }
         if (! is_null(data_get($this, 'source.html_url')) && ! is_null(data_get($this, 'git_repository')) && ! is_null(data_get($this, 'git_branch'))) {
             if (str($this->source->html_url)->contains('bitbucket')) {
                 return "{$this->sourceRepositoryUrl()}/commits/{$link}";
@@ -1452,25 +1518,88 @@ class Application extends BaseModel
      * Another application of the team that builds and pushes an image with the same Docker image name.
      * Both push the same tags (the commit SHA, `latest`, `pr-<id>-<commit>`), so one application can run the image of the other.
      * The Docker image tag does not keep them apart: it is pushed in addition, and rollbacks read the commit SHA tag.
+     * It checks every application of the team, also the ones that the actor cannot see, and compares the repositories
+     * that the names resolve to (`acme/shop` and `docker.io/acme/shop` are the same).
      */
     public function otherApplicationBuildingSameImage(): ?Application
+    {
+        $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
+        $teamId = $this->team()?->id;
+        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true) || $teamId === null) {
+            return null;
+        }
+        $repository = self::registryRepository($this->docker_registry_image_name);
+
+        return app(AccessResolver::class)->withoutVisibilityScope(fn () => Application::query()
+            ->whereRelation('environment.project', 'team_id', $teamId)
+            ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
+            ->whereNotNull('docker_registry_image_name')
+            ->whereNotIn('build_pack', $buildPacksWithoutPushedImage)
+            ->get()
+            ->first(fn (Application $application) => self::registryRepository($application->docker_registry_image_name) === $repository));
+    }
+
+    /**
+     * The repository that an image name resolves to: Docker Hub names get the `docker.io` registry and the
+     * `library/` namespace. Names are compared without case.
+     */
+    public static function registryRepository(string $imageName): string
+    {
+        $name = strtolower(trim($imageName));
+        $firstPart = str($name)->before('/')->value();
+        $hasRegistry = str_contains($name, '/') && (str_contains($firstPart, '.') || str_contains($firstPart, ':') || $firstPart === 'localhost');
+        $registry = $hasRegistry ? $firstPart : 'docker.io';
+        $path = $hasRegistry ? str($name)->after('/')->value() : $name;
+        if (in_array($registry, ['index.docker.io', 'registry-1.docker.io', 'registry.hub.docker.com'], true)) {
+            $registry = 'docker.io';
+        }
+        if ($registry === 'docker.io' && ! str_contains($path, '/')) {
+            $path = "library/{$path}";
+        }
+
+        return "{$registry}/{$path}";
+    }
+
+    /**
+     * Another application of the team that uses the same Docker image name, and that $user cannot change.
+     * A build pushes the image with the registry login of the server that builds it, so a user who sets this name
+     * could replace the image that the other application runs. Docker image applications count too, because they pull it.
+     * It compares with every application of the team, also with those outside the access grants of the user.
+     */
+    public function applicationUsingSameImageOutsideAccess(User $user): ?Application
     {
         $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
         if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true)) {
             return null;
         }
+        $teamId = $this->team()?->id;
+        if ($teamId === null) {
+            return null;
+        }
+        $repository = self::registryRepository($this->docker_registry_image_name);
 
-        return Application::query()
-            ->whereRelation('environment.project.team', 'id', $this->team()->id)
+        return app(AccessResolver::class)->withoutVisibilityScope(fn () => Application::query()
+            ->whereRelation('environment.project', 'team_id', $teamId)
             ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
-            ->where('docker_registry_image_name', $this->docker_registry_image_name)
-            ->whereNotIn('build_pack', $buildPacksWithoutPushedImage)
-            ->first();
+            ->whereNotNull('docker_registry_image_name')
+            ->where('build_pack', '!=', 'dockercompose')
+            ->get()
+            ->filter(fn (Application $other) => self::registryRepository($other->docker_registry_image_name) === $repository)
+            ->first(fn (Application $other) => ! $user->can('update', $other)));
+    }
+
+    public function imageOutsideAccessMessage(): string
+    {
+        return "An application that you cannot change uses the Docker image {$this->docker_registry_image_name}. Set a different Docker image name.";
     }
 
     public function sharedImageNameMessage(Application $otherApplication): string
     {
-        return "The application {$otherApplication->name} also builds the Docker image {$this->docker_registry_image_name}. "
+        $owner = Gate::allows('view', $otherApplication)
+            ? "The application {$otherApplication->name}"
+            : 'Another application of this team';
+
+        return "{$owner} also builds the Docker image {$this->docker_registry_image_name}. "
             .'Coolify tags each build with the commit SHA (latest for a Dockerfile set in Coolify, pr-<id>-<commit> for previews) and pushes the Docker image tag only in addition. '
             .'A different Docker image tag does not keep the images apart, so one application can run the image of the other. '
             ."Set a different Docker image name for each application in the General settings, for example {$this->docker_registry_image_name}-staging.";
@@ -1694,7 +1823,7 @@ class Application extends BaseModel
 
     public function get_last_successful_deployment(array $columns = ['*'])
     {
-        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderBy('created_at', 'desc')->first($columns);
+        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderByDesc('created_at')->orderByDesc('id')->first($columns);
     }
 
     public function hasDeploymentsInLastDays(int $days = 7): bool
@@ -1961,6 +2090,27 @@ class Application extends BaseModel
         return app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($previousSnapshot, $this), $this->deploymentConfigurationSnapshot());
     }
 
+    /**
+     * The commit (or Docker image tag) that a restart deploys: the one of the last successful deployment,
+     * so a restart keeps a rollback and does not deploy newer commits of the branch. Null when the
+     * source changed since that deployment, or when it is unknown, so the restart uses the settings.
+     */
+    public function restartCommit(): ?string
+    {
+        $commit = $this->get_last_successful_deployment(['commit'])?->commit;
+        if (blank($commit) || $commit === 'HEAD') {
+            return null;
+        }
+
+        $diff = $this->pendingDeploymentConfigurationDiff();
+        $sourceChanged = $diff->isLegacyFallback() || collect($diff->changes())->contains(
+            fn (array $change): bool => $change['section'] === 'source'
+                || in_array($change['key'], ['runtime.docker_registry_image_name', 'runtime.docker_registry_image_tag'], true)
+        );
+
+        return $sourceChanged ? null : $commit;
+    }
+
     public function hasPendingDeploymentConfigurationChanges(): bool
     {
         return $this->pendingDeploymentConfigurationDiff()->isChanged();
@@ -1995,7 +2145,8 @@ class Application extends BaseModel
             ->where('pull_request_id', $deployment->pull_request_id ?? 0)
             ->where('id', '!=', $deployment->id)
             ->whereNotNull('configuration_snapshot')
-            ->latest()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->first();
 
         $deployment->update([
@@ -2912,8 +3063,8 @@ class Application extends BaseModel
                     $type = null;
                     $source = null;
                     if (is_string($volume)) {
-                        $source = str($volume)->before(':');
-                        if ($source->startsWith('./') || $source->startsWith('/') || $source->startsWith('~')) {
+                        $source = parseDockerVolumeString($volume)['source'];
+                        if (sourceIsLocal($source)) {
                             $type = str('bind');
                         }
                     } elseif (is_array($volume)) {
@@ -2938,17 +3089,7 @@ class Application extends BaseModel
                     }
                 }
             }
-            $labels = collect(data_get($service, 'labels', []));
-            if (! $labels->contains('coolify.managed')) {
-                $labels->push('coolify.managed=true');
-            }
-            if (! $labels->contains('coolify.applicationUuid='.$this->uuid)) {
-                $labels->push('coolify.applicationUuid='.$this->uuid);
-            }
-            if (! $labels->contains('coolify.type')) {
-                $labels->push('coolify.type=application');
-            }
-            data_set($service, 'labels', $labels->toArray());
+            data_set($service, 'labels', $this->withRawComposeManagementLabels((array) (data_get($service, 'labels') ?? [])));
 
             return $service;
         });
@@ -2956,6 +3097,32 @@ class Application extends BaseModel
         $this->docker_compose_raw = Yaml::dump($yaml, 10, 2);
 
         instant_remote_process($commands, $this->destination->server, false);
+    }
+
+    /**
+     * Adds the Coolify management labels to the labels of a raw Compose service. Compose accepts a
+     * `key: value` map or a `key=value` list, and the result keeps the form of the input.
+     *
+     * @param  array<int|string, mixed>  $labels
+     * @return array<int|string, mixed>
+     */
+    private function withRawComposeManagementLabels(array $labels): array
+    {
+        $managementLabels = [
+            'coolify.managed' => 'true',
+            'coolify.applicationUuid' => $this->uuid,
+            'coolify.type' => 'application',
+        ];
+
+        if (! array_is_list($labels)) {
+            return array_merge($labels, $managementLabels);
+        }
+
+        $userLabels = array_filter($labels, fn ($label) => ! is_string($label)
+            || ! array_key_exists(str($label)->before('=')->trim()->value(), $managementLabels));
+        $addedLabels = collect($managementLabels)->map(fn ($value, $key) => "{$key}={$value}")->values()->all();
+
+        return [...array_values($userLabels), ...$addedLabels];
     }
 
     /**
@@ -3228,14 +3395,14 @@ class Application extends BaseModel
 
         return collect([
             // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another user of the server
-            // cannot plant the folder or a symbolic link at the path before the clone.
-            "mkdir /tmp/{$uuid}",
-            "cd /tmp/{$uuid}",
+            // cannot plant the folder or a symbolic link at the path before the clone. Mode 700 keeps the clone
+            // private to root. The sudo parser runs mkdir as root, so each `cd` into the folder is inside a
+            // `sh -c` script that also runs as root.
+            "mkdir -m 700 /tmp/{$uuid}",
             // One sh -c line: the non-root sudo parser would turn `&& if ...; then` into invalid `&& sudo if`.
             // The submodule step runs in the same script, because a deploy key is removed when the script exits.
-            'sh -c '.escapeshellarg($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}"),
-            "cd {$checkoutDir}",
-            'sh -c '.escapeshellarg($readComposeFile),
+            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; ".($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}")),
+            'sh -c '.escapeshellarg("cd {$checkoutDir} || exit 1; {$readComposeFile}"),
         ]);
     }
 
@@ -3329,6 +3496,14 @@ class Application extends BaseModel
         if ($composeFileContent) {
             try {
                 validateDockerComposeForInjection($composeFileContent);
+                // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true);
+            } catch (ValidationException $e) {
+                $this->docker_compose_location = $initialDockerComposeLocation;
+                $this->base_directory = $initialBaseDirectory;
+                $this->save();
+
+                throw new DeploymentException(e("Coolify did not load the Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}). {$e->getMessage()}"));
             } catch (\Exception $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;
@@ -3337,15 +3512,8 @@ class Application extends BaseModel
                 throw new DeploymentException(e("The Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}) is not safe to use, so Coolify did not load it. {$e->getMessage()}"));
             }
 
-            $this->docker_compose_raw = $composeFileContent;
-            $this->save();
-            $parsedServices = $this->parse();
-            if ($this->docker_compose_domains) {
-                $this->reconcileDockerComposeDomains($parsedServices);
-            }
-
             return [
-                'parsedServices' => $parsedServices,
+                'parsedServices' => $this->saveLoadedComposeFile($composeFileContent),
                 'initialDockerComposeLocation' => $this->docker_compose_location,
             ];
         } else {
@@ -3356,6 +3524,22 @@ class Application extends BaseModel
 
             throw new RuntimeException("Docker Compose file at $workdir$composeFile (branch: {$this->git_branch}) is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.");
         }
+    }
+
+    /**
+     * Saves a Compose file that was read from the repository and validated, parses it, and drops the domains
+     * of services that are no longer in it.
+     */
+    public function saveLoadedComposeFile(string $composeFileContent): mixed
+    {
+        $this->docker_compose_raw = $composeFileContent;
+        $this->save();
+        $parsedServices = $this->parse();
+        if ($this->docker_compose_domains) {
+            $this->reconcileDockerComposeDomains($parsedServices);
+        }
+
+        return $parsedServices;
     }
 
     private function reconcileDockerComposeDomains(mixed $parsedServices): void
@@ -3577,7 +3761,7 @@ class Application extends BaseModel
             'config.build_pack' => 'required|string',
             'config.base_directory' => 'required|string',
             'config.publish_directory' => 'required|string',
-            'config.ports_exposes' => 'nullable|string',
+            'config.ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
             'config.settings.is_static' => 'required|boolean',
         ]);
         if ($deepValidator->fails()) {

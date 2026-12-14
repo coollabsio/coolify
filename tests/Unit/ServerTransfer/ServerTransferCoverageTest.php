@@ -253,6 +253,10 @@ test('every exported value arrives unchanged on the target', function () {
         GithubApp::class => ['html_url' => 'https://github.fuzz.example.test', 'api_url' => 'https://api.github.fuzz.example.test'],
         GitlabApp::class => ['html_url' => 'https://gitlab.fuzz.example.test', 'api_url' => 'https://gitlab.fuzz.example.test/api/v4'],
         GiteaApp::class => ['html_url' => 'https://gitea.fuzz.example.test', 'api_url' => 'https://gitea.fuzz.example.test/api/v1'],
+        // The import accepts only plain host names and IPs as certificate names.
+        SslCertificate::class => ['common_name' => 'fuzz-db', 'subject_alternative_names' => ['DNS:fuzz-db.example.test', 'IP:10.0.0.9']],
+        // The import accepts only public endpoints and valid bucket names, as the API does.
+        S3Storage::class => ['type' => 's3', 'endpoint' => 'https://93.184.216.34', 'bucket' => 'fuzz-bucket'],
         ScheduledTask::class => ['frequency' => '*/7 * * * *'],
         ScheduledDatabaseBackup::class => ['frequency' => '0 3 * * *'],
         ScheduledVolumeBackup::class => ['frequency' => '0 4 * * *'],
@@ -285,12 +289,20 @@ test('every exported value arrives unchanged on the target', function () {
     $before = ServerTransferSnapshot::take($this->server->uuid);
     $bundle = app(ServerTransferExporter::class)->export($this->server->fresh());
 
+    // The target has none of these rows. PostgreSQL checks foreign keys that are not deferrable even with
+    // disableForeignKeyConstraints(), so the replica role turns them off there (the test user is a superuser).
     Schema::disableForeignKeyConstraints();
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        DB::statement('SET session_replication_role = replica');
+    }
     foreach (array_keys(ServerTransferCoverage::TRANSFERRED) as $class) {
         DB::table((new $class)->getTable())->delete();
     }
     foreach (['taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
         DB::table($pivot)->delete();
+    }
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        DB::statement('SET session_replication_role = DEFAULT');
     }
     Schema::enableForeignKeyConstraints();
     Server::flushIdentityMap();
@@ -304,6 +316,7 @@ test('every exported value arrives unchanged on the target', function () {
         'GithubRunnerConfig.is_enabled' => 'The target disables the runners until the user enables them.',
         'ServerSetting.ssh_host_key_source' => 'The import marks a moved host key as transfer.',
         'LocalFileVolume.compose_status' => 'The import keeps only a known Compose status, and the fixture has a random one.',
+        'S3Storage.is_usable' => 'The target tests the storage connection before it uses the storage.',
     ];
     expect(ServerTransferSnapshot::diff($before, ServerTransferSnapshot::take($this->server->uuid), $changedOnPurpose)['unexplained'])->toBe([]);
 });

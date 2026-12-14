@@ -154,3 +154,16 @@ it('has no git links when the application is not deployed from a git repository'
     'Docker image' => [['build_pack' => 'dockerimage']],
     'uploaded static site' => [['build_pack' => 'static', 'is_archive_source' => true]],
 ]);
+
+it('does not link a commit that is not a SHA', function (?string $commit) {
+    $application = new Application;
+    $application->setRelation('source', null);
+    $application->git_repository = 'https://github.com/coollabsio/coolify.git';
+
+    expect($application->gitCommitLink($commit))->toBeNull();
+})->with([
+    'unresolved branch head' => 'HEAD',
+    'Docker image tag' => '1.27-alpine',
+    'empty' => '',
+    'none' => null,
+]);

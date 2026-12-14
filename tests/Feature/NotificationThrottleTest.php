@@ -18,6 +18,12 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Server::flushIdentityMap();
     $this->team = Team::factory()->create();
+    // A notification without an enabled channel does not claim the throttle (#12571).
+    $this->team->emailNotificationSettings()->update([
+        'use_instance_email_settings' => true,
+        'server_disk_usage_email_notifications' => true,
+        'server_unreachable_email_notifications' => true,
+    ]);
     $this->server = Server::factory()->create(['team_id' => $this->team->id]);
 });
 

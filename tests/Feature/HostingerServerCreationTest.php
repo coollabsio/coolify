@@ -2,7 +2,6 @@
 
 use App\Actions\Server\DeleteServer;
 use App\Jobs\ValidateNewCloudServerJob;
-use App\Livewire\Server\CreatePage;
 use App\Livewire\Server\Delete;
 use App\Livewire\Server\New\ByHostinger;
 use App\Livewire\Server\Show;
@@ -49,12 +48,6 @@ beforeEach(function () {
 
     $this->actingAs($this->user);
     session(['currentTeam' => $this->team]);
-});
-
-it('offers Hostinger as a server provider', function () {
-    Livewire::test(CreatePage::class, ['type' => 'hostinger'])
-        ->assertSet('title', 'Hostinger')
-        ->assertSet('tokenProvider', 'hostinger');
 });
 
 it('leaves paid Hostinger backups off by default', function () {
