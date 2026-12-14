@@ -24,9 +24,9 @@ class SwitchTeam extends Component
         $this->switch_to($this->selectedTeamId);
     }
 
-    public function switch_to($team_id)
+    public function switch_to(int|string $team_id)
     {
-        if (! auth()->user()->teams->contains($team_id)) {
+        if (! auth()->user()->teams->contains('id', $team_id)) {
             return;
         }
         $team_to_switch_to = Team::find($team_id);
