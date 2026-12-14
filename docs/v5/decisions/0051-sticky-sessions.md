@@ -48,8 +48,9 @@ or Caddy labels of the server proxy.
   the proxy options of decision 0031, with the v4 rules, and queues a network
   revision. The ingress Nodes apply a change without a redeploy.
 - **Route fields.** `BuildNodeClusterIngressRoutes` adds three fields to each
-  normal route of a workload with sticky sessions and more than one replica,
-  never to a redirect route:
+  normal route of a workload with sticky sessions, never to a redirect route.
+  It sends them also with one replica, because a scale does not rebuild the
+  routes; with one upstream the cookie changes nothing:
   - `sticky_session_cookie_name`: the cookie name. Empty or absent turns it
     off. Sentinel accepts `^[a-z][a-z0-9_-]*$`, 1 to 64 characters.
   - `sticky_session_max_age_seconds`: 0 or absent lasts until the browser

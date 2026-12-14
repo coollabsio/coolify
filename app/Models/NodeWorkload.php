@@ -222,15 +222,15 @@ class NodeWorkload extends BaseModel
     }
 
     /**
-     * The sticky session fields of each route (decision 0051). Empty without sticky sessions or
-     * with one replica. The secret is the same on every ingress Node, so each Node accepts the
+     * The sticky session fields of each route (decision 0051). Empty without sticky sessions. Sent
+     * also with one replica, because scaling does not rebuild the routes. The secret is the same on every ingress Node, so each Node accepts the
      * cookie of another.
      *
      * @return array{sticky_session_cookie_name?: string, sticky_session_max_age_seconds?: int, sticky_session_secret?: string}
      */
     public function ingressStickySessionOptions(): array
     {
-        if (! $this->is_sticky_session_enabled || (int) $this->replicas < 2 || $this->isDatabase() || $this->isPreview()) {
+        if (! $this->is_sticky_session_enabled || $this->isDatabase() || $this->isPreview()) {
             return [];
         }
 
