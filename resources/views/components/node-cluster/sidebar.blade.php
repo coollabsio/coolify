@@ -21,7 +21,7 @@
             'label' => 'Resources',
             'route' => 'node-cluster.resources',
             'active' => $activeMenu === 'resources',
-            'icon' => 'projects',
+            'icon' => 'layers',
             'group' => 'Cluster',
         ],
         [
