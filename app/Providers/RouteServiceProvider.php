@@ -73,6 +73,10 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->user()?->id ?: client_ip($request));
         });
 
+        RateLimiter::for('trusted-publisher', function (Request $request) {
+            return Limit::perMinute(30)->by('trusted-publisher:'.client_ip($request));
+        });
+
         RateLimiter::for('feedback', function (Request $request) {
             return Limit::perMinute(3)->by($request->user()?->id ?: client_ip($request));
         });

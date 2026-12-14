@@ -21,6 +21,8 @@ final class GoldenNormalizer
         '/\$2[aby]\$\d\d\$[.\/A-Za-z0-9]{53}/' => '<bcrypt>',
         '/\$argon2(?:id|i|d)\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+\/]+\$[A-Za-z0-9+\/]+/' => '<argon2>',
         '/\/tmp\/coolify-upload-[A-Za-z0-9]+/' => '/tmp/coolify-upload-<tmp>',
+        // The clone folder of Application::loadComposeFile(), named with new_public_id().
+        '/\/tmp\/[a-z0-9]{24}(?![A-Za-z0-9])/' => '/tmp/<tmp>',
         '/COOLIFY_BUILD_SECRETS_HASH=[0-9a-f]{64}/' => 'COOLIFY_BUILD_SECRETS_HASH=<hash>',
     ];
 

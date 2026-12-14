@@ -1004,7 +1004,7 @@ class LocalFileVolume extends BaseModel
                 foreach (data_get($service, 'volumes', []) as $volume) {
                     if (is_string($volume)) {
                         $parsedVolume = parseDockerVolumeString($volume);
-                        $target = $parsedVolume['target']?->value();
+                        $target = composeVolumeMountPath($parsedVolume['target']?->value(), $composeResource);
                         // Like the parser: the value of the variable, or the saved default path (keepSavedComposeBindSource()).
                         $sources = [$parsedVolume['source']?->value()];
                         if (str_contains($volume, '${')) {
@@ -1016,6 +1016,7 @@ class LocalFileVolume extends BaseModel
                     } elseif (is_array($volume)) {
                         $source = data_get($volume, 'source');
                         $target = data_get($volume, 'target');
+                        $target = is_string($target) ? composeVolumeMountPath($target, $composeResource) : $target;
                         $sources = [$source];
                         if (is_string($source) && data_get($volume, 'type') === 'bind' && str_contains($source, '${')) {
                             foreach ($previewModes as $isPreview) {

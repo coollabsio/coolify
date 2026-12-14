@@ -111,17 +111,7 @@ function validateDockerComposeForInjection(string $composeYaml): void
                         if (isset($volume['target'])) {
                             $target = $volume['target'];
                             if (is_string($target)) {
-                                rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition (array syntax)');
-                                try {
-                                    validateShellSafePath($target, 'volume target');
-                                } catch (Exception $e) {
-                                    throw new Exception(
-                                        'Invalid Docker volume definition (array syntax): '.$e->getMessage().
-                                        ' Please use safe path names without shell metacharacters.',
-                                        0,
-                                        $e
-                                    );
-                                }
+                                validateComposeVolumeTarget($target, 'Invalid Docker volume definition (array syntax)');
                             }
                         }
                         validateComposeContentVolumeSource($volume);
@@ -491,26 +481,43 @@ function validateComposeContentVolumeSource(array $volume): void
 }
 
 /**
- * Resolves the flat Compose variables in a volume source with the plain values of the resource, as Docker Compose does:
- * `${VAR}` is the value of VAR, and `${VAR:-default}` or `${VAR-default}` is the value of VAR or else the default.
- * Only non-empty values count. Coolify uses the result only to compare and show paths; Docker Compose mounts the source.
+ * Resolves `${VAR}`, `${VAR:-default}`, and `${VAR-default}` in a volume path: the non-empty value of VAR, else the
+ * default, else `${VAR}` as written. A default can contain variables, for example `${DATA:-${HOME_DIR:-/data}}`.
+ *
+ * @param  array<string, string>  $values
+ * @param  bool  $keepEmptyDefault  An empty default, as in `${VAR:-}`, gives an empty string instead of `${VAR}`
+ */
+function resolveComposeVolumeVariables(string $path, array $values, bool $keepEmptyDefault = false): string
+{
+    return preg_replace_callback(
+        COMPOSE_VOLUME_VARIABLE_PATTERN,
+        function (array $match) use ($values, $keepEmptyDefault): string {
+            $value = $values[$match[1]] ?? '';
+            if ($value !== '') {
+                return $value;
+            }
+            $hasDefault = array_key_exists(2, $match);
+            $default = resolveComposeVolumeVariables($match[2] ?? '', $values, $keepEmptyDefault);
+            if ($default !== '' || ($hasDefault && $keepEmptyDefault)) {
+                return $default;
+            }
+
+            return '${'.$match[1].'}';
+        },
+        $path
+    );
+}
+
+/**
+ * Resolves the Compose variables in a volume source with the plain values of the resource, as Docker Compose does
+ * (resolveComposeVolumeVariables()). Coolify uses the result only to compare and show paths; Docker Compose mounts
+ * the source.
  *
  * @param  array<string, string>  $variables  The plain values that the resource sets (composeVolumeSourceVariables())
  */
 function resolveComposeVolumeSourceVariables(string $source, array $variables = []): string
 {
-    return preg_replace_callback(
-        '/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^${}]*))?\}/',
-        function (array $match) use ($variables): string {
-            $value = $variables[$match[1]] ?? '';
-            if ($value !== '') {
-                return $value;
-            }
-
-            return ($match[2] ?? '') !== '' ? $match[2] : '${'.$match[1].'}';
-        },
-        $source
-    );
+    return resolveComposeVolumeVariables($source, $variables);
 }
 
 /**
@@ -1127,11 +1134,13 @@ function composeExternalVolumeDockerNames(?string $compose): array
 
 /**
  * The external volumes that the services of a Compose file mount, one entry for each volume and
- * service. Returns an empty list for a Compose file that is empty or not valid YAML.
+ * service. Returns an empty list for a Compose file that is empty or not valid YAML. A variable in a mount path
+ * gets its value from $values, else its default, as the parser stores it.
  *
+ * @param  array<string, string>  $values  The plain values that the resource sets (composeVolumeSourceVariables())
  * @return list<array{key: string, dockerName: string, service: string, mountPaths: list<string>}>
  */
-function composeExternalVolumeMounts(?string $compose): array
+function composeExternalVolumeMounts(?string $compose, array $values = []): array
 {
     if (blank($compose)) {
         return [];
@@ -1166,7 +1175,7 @@ function composeExternalVolumeMounts(?string $compose): array
                 continue;
             }
             $source = (string) $source;
-            $target = (string) $target;
+            $target = resolveComposeVolumeVariables((string) $target, $values, keepEmptyDefault: true);
             $declaration = $topLevelVolumes[$source] ?? null;
             if (! isComposeExternalVolume($declaration)) {
                 continue;
@@ -1321,18 +1330,77 @@ function validateComposeBindSource(string $source): void
 }
 
 /**
- * Rejects a Compose variable in the container path of a volume with a message that tells the user what to do.
- * Coolify stores the container path and uses it in backups, file storages, and transfers, so it must be a literal path.
+ * Validates the container path of a Compose volume before the values of the resource are known. A variable is
+ * allowed (resolveComposeVolumeTarget() resolves it when the file is parsed); the text around it and its default
+ * must be safe.
  *
- * @throws Exception If the target contains a variable
+ * @throws Exception If the path, with the defaults of its variables, contains a shell metacharacter
  */
-function rejectComposeVolumeTargetVariable(string $target, string $prefix): void
+function validateComposeVolumeTarget(string $target, string $prefix): void
 {
-    if (str_contains($target, '${')) {
-        throw new Exception(
-            "{$prefix}: the container path {$target} contains a variable. Coolify does not support variables in the container path of a volume. Write the path without variables, for example /app/data."
-        );
+    $withDefaults = preg_replace('/\$\{[A-Za-z_][A-Za-z0-9_]*\}/', '', resolveComposeVolumeVariables($target, []));
+    try {
+        validateShellSafePath($withDefaults, 'volume target');
+    } catch (Exception $e) {
+        throw new Exception("{$prefix}: {$e->getMessage()} Please use safe path names without shell metacharacters.", 0, $e);
     }
+}
+
+/**
+ * Resolves the variables in the container path of a Compose volume, as Docker Compose does with the `.env` file that
+ * Coolify writes. Coolify stores the result as the mount path of the storage and writes it to the Compose file,
+ * so the path must not keep a variable.
+ *
+ * @param  array<string, string>  $values  The plain values that the resource sets (composeVolumeSourceVariables())
+ *
+ * @throws Exception If a variable has no value and no default, or the result is not a safe path
+ */
+function resolveComposeVolumeTarget(string $target, array $values, string $prefix): string
+{
+    if (! str_contains($target, '${')) {
+        return $target;
+    }
+    preg_match_all(COMPOSE_VOLUME_VARIABLE_PATTERN, $target, $variables, PREG_SET_ORDER);
+    foreach ($variables as [$variable, $name]) {
+        if (str_contains(resolveComposeVolumeVariables($variable, $values, keepEmptyDefault: true), '${')) {
+            throw new Exception(
+                "{$prefix}: the container path {$target} uses the variable {$name}, which has no value. ".
+                "Set {$name} in the environment variables of the resource, or add a default, for example \${{$name}:-/data}."
+            );
+        }
+    }
+    $resolved = resolveComposeVolumeVariables($target, $values, keepEmptyDefault: true);
+    validateComposeVolumeTarget($resolved, $prefix);
+
+    return $resolved;
+}
+
+/**
+ * The container path of a Compose volume as the parsers save it as the mount path of a storage
+ * (resolveComposeVolumeTarget()), for comparison with that mount path. A variable without a value stays as written.
+ */
+function composeVolumeMountPath(?string $target, mixed $resource): ?string
+{
+    if ($target === null || ! str_contains($target, '${') || ! ($resource instanceof Application || $resource instanceof Service)) {
+        return $target;
+    }
+
+    return resolveComposeVolumeVariables($target, composeVolumeSourceVariables($resource));
+}
+
+/**
+ * A short-syntax volume with its resolved container path, so the Compose file mounts the path that Coolify saves.
+ *
+ * @param  array{source: Stringable, target: Stringable, mode: ?Stringable}  $parsed  parseDockerVolumeString()
+ */
+function composeShortVolumeWithTarget(string $volume, array $parsed, Stringable $target): string
+{
+    if ($parsed['target']->value() === $target->value()) {
+        return $volume;
+    }
+    $volume = "{$parsed['source']}:{$target}";
+
+    return $parsed['mode'] ? $volume.':'.$parsed['mode']->value() : $volume;
 }
 
 /**
@@ -1373,12 +1441,7 @@ function parseDockerVolumeString(string $volumeString): array
     $target = $parts[1] ?? $source;
     $mode = $parts[2] ?? null;
     validateComposeBindSource($source);
-    rejectComposeVolumeTargetVariable($target, 'Invalid Docker volume definition');
-    try {
-        validateShellSafePath($target, 'volume target');
-    } catch (Exception $e) {
-        throw new Exception('Invalid Docker volume definition: '.$e->getMessage(), 0, $e);
-    }
+    validateComposeVolumeTarget($target, 'Invalid Docker volume definition');
     /** Compose accepts options such as `ro`, `z`, and `nocopy`, and ignores unknown ones. */
     if ($mode !== null && preg_match('/^[A-Za-z]+(?:,[A-Za-z]+)*$/', $mode) !== 1) {
         throw new Exception('Invalid Docker volume mode.');
@@ -1883,6 +1946,10 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $source = $parsed['source'];
                     $writtenSource = $source->value();
                     $target = $parsed['target'];
+                    if (str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource, $isPullRequest);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition'));
+                    }
                     $source = composeShortVolumeVariableSource($source, $uuid, $originalResource, $resource, $isPullRequest);
                     // Mode is available in $parsed['mode'] if needed
                     $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
@@ -1917,6 +1984,11 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
                     validateComposeContentVolumeSource($volume);
+                    if ($target !== null && str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource, $isPullRequest);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition (array syntax)'));
+                        data_set($volume, 'target', $target->value());
+                    }
                     if ($target !== null && ! empty($target->value())) {
                         try {
                             validateShellSafePath($target->value(), 'volume target');
@@ -2009,6 +2081,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 } elseif ($type->value() === 'volume') {
                     if (is_string($volume)) {
                         $source = composeNamedVolumeSource($source);
+                        $volume = composeShortVolumeWithTarget($volume, $parsed, $target);
                     }
                     // A preview never mounts an external or network (NFS, CIFS) volume: two deployments
                     // that write into the same data directory (for example two databases) can corrupt it.
@@ -2045,9 +2118,6 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $name = addPreviewDeploymentSuffix($name, $pull_request_id);
                     }
                     if (is_string($volume)) {
-                        $parsed = parseDockerVolumeString($volume);
-                        $source = $parsed['source'];
-                        $target = $parsed['target'];
                         $source = $name;
                         $volume = "$source:$target";
                         if (isset($parsed['mode']) && $parsed['mode']) {
@@ -2232,7 +2302,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $split = splitOnOperatorOutsideNested($content);
 
                         if ($split !== null) {
-                            // Has default value syntax (:-,  -,  :?, or ?)
+                            // Has an operator (:-,  -,  :?,  ?,  :+, or +)
                             $varName = $split['variable'];
                             $operator = $split['operator'];
                             $defaultValue = $split['default'];
@@ -2245,7 +2315,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                     'resourceable_type' => get_class($resource),
                                     'resourceable_id' => $resource->id,
                                 ], [
-                                    'value' => $isRequired ? null : $defaultValue,
+                                    'value' => str_contains($operator, '-') ? $defaultValue : null,
                                     'is_preview' => false,
                                     'is_required' => $isRequired,
                                 ]);
@@ -2272,7 +2342,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
                                             ], [
-                                                'value' => $nestedSplit['default'],
+                                                'value' => str_contains($nestedSplit['operator'], '-') ? $nestedSplit['default'] : null,
                                                 'is_preview' => false,
                                             ]);
                                         } else {
@@ -3317,6 +3387,10 @@ function serviceParser(Service $resource): Collection
                     $source = $parsed['source'];
                     $writtenSource = $source->value();
                     $target = $parsed['target'];
+                    if (str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition'));
+                    }
                     $source = composeShortVolumeVariableSource($source, $uuid, $originalResource, $resource, false);
                     // Mode is available in $parsed['mode'] if needed
                     $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
@@ -3351,6 +3425,11 @@ function serviceParser(Service $resource): Collection
                         }
                     }
                     validateComposeContentVolumeSource($volume);
+                    if ($target !== null && str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition (array syntax)'));
+                        data_set($volume, 'target', $target->value());
+                    }
                     if ($target !== null && ! empty($target->value())) {
                         try {
                             validateShellSafePath($target->value(), 'volume target');
@@ -3433,6 +3512,7 @@ function serviceParser(Service $resource): Collection
                 } elseif ($type->value() === 'volume') {
                     if (is_string($volume)) {
                         $source = composeNamedVolumeSource($source);
+                        $volume = composeShortVolumeWithTarget($volume, $parsed, $target);
                     }
                     if (useComposeExternalVolumeAsWritten($resource, $originalResource, $topLevel->get('volumes'), $source->value(), "{$uuid}_".Str::slug($source, '-'))) {
                         // The external volume gets an external row, so it can have a backup schedule and Coolify never removes it.
@@ -3452,9 +3532,6 @@ function serviceParser(Service $resource): Collection
                     $name = "{$uuid}_{$slugWithoutUuid}";
 
                     if (is_string($volume)) {
-                        $parsed = parseDockerVolumeString($volume);
-                        $source = $parsed['source'];
-                        $target = $parsed['target'];
                         $source = $name;
                         $volume = "$source:$target";
                         if (isset($parsed['mode']) && $parsed['mode']) {
@@ -3621,7 +3698,7 @@ function serviceParser(Service $resource): Collection
                         $split = splitOnOperatorOutsideNested($content);
 
                         if ($split !== null) {
-                            // Has default value syntax (:-,  -,  :?, or ?)
+                            // Has an operator (:-,  -,  :?,  ?,  :+, or +)
                             $varName = $split['variable'];
                             $operator = $split['operator'];
                             $defaultValue = $split['default'];
@@ -3663,7 +3740,7 @@ function serviceParser(Service $resource): Collection
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
                                             ], [
-                                                'value' => $nestedSplit['default'],
+                                                'value' => str_contains($nestedSplit['operator'], '-') ? $nestedSplit['default'] : null,
                                                 'is_preview' => false,
                                             ]);
                                         } else {

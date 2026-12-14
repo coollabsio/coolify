@@ -42,6 +42,7 @@ class StartMongodb
         $this->commands = [
             "echo 'Starting database.'",
             "echo 'Creating directories.'",
+            ...closeDataDirectoryCommands($this->database->destination->server),
             "mkdir -p $this->configuration_dir",
             "echo 'Directories created successfully.'",
         ];

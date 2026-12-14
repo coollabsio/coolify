@@ -57,7 +57,7 @@ function fakeCloneArchiveServers(object $test, bool $failScp = false): void
             return Process::result(output: '', errorOutput: 'scp failed', exitCode: 1);
         }
 
-        return Process::result(output: str_contains(remoteProcessScript($process), 'docker volume inspect') ? '[]' : '');
+        return Process::result(output: str_contains(remoteProcessScript($process), 'docker volume inspect') ? json_encode([['Name' => 'source-volume', 'Driver' => 'local', 'Options' => null]]) : '');
     });
 }
 

@@ -15,6 +15,9 @@ services:
       - BARE_PASSTHROUGH
       - WITH_DEFAULT=${WITH_DEFAULT:-fallback}
       - REQUIRED=${REQUIRED:?REQUIRED must be set}
+      - ALTERNATIVE=${ALTERNATIVE_FLAG:+enabled}
+      - ALTERNATIVE_IF_SET=${ALTERNATIVE_IF_SET_FLAG+set}
+      - ALTERNATIVE_NESTED=${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}
       - NO_BRACES=$NO_BRACES_VALUE
       - NESTED=${NESTED_OUTER:-${NESTED_INNER:-inner-default}}
       - NESTED_NO_DEFAULT=${NESTED_NO_DEFAULT_OUTER:-${NESTED_NO_DEFAULT_INNER}}
@@ -143,8 +146,30 @@ services:
     deploy:
       replicas: 3
 
+  # Variables in the container path of a volume: the value of the resource, else the default. A default can have variables.
+  target-variables:
+    image: alpine:3
+    environment:
+      - TARGET_FROM_ENVIRONMENT=${TARGET_FROM_ENVIRONMENT:-/srv/from-environment}
+    volumes:
+      - target-stored:/data/${MAP_EMPTY_FROM_DATABASE}
+      - ./target-config:${TARGET_CONFIG_DIR:-/etc/target}
+      - target-environment:${TARGET_FROM_ENVIRONMENT:-/srv/default}
+      - ${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:${TARGET_REPO_DIR:-${TARGET_REPO_HOME:-/srv/repo}}:ro
+      - type: bind
+        source: ./target-long
+        target: ${TARGET_LONG_DIR:-/opt/long}
+      - type: volume
+        source: target-long-volume
+        target: /cache/${MAP_EMPTY_FROM_DATABASE}
+      - target-empty-default:/empty/${TARGET_EMPTY_SUBDIR:-}
+
 volumes:
   web-data:
+  target-stored:
+  target-environment:
+  target-long-volume:
+  target-empty-default:
   db-data:
     driver_opts:
       type: none

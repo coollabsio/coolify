@@ -845,6 +845,30 @@ it('keeps the images of each Docker Compose service separately, so a new build o
     }
 });
 
+it('applies the retention to the images of an application that pulls its image by digest', function (string $containerImage) {
+    $server = dockerCleanupReachableServer();
+    $app = dockerCleanupApplication($server);
+    $app->update(['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'ghcr.io/acme/web']);
+    $app->settings()->update(['docker_images_to_keep' => 1]);
+
+    $removals = dockerCleanupImageRemovals($server, [
+        "{$app->uuid}-123456789#{$containerImage}",
+    ], [
+        'ghcr.io/acme/web#<none>#2026-01-01 00:00:00 +0000 UTC#sha256:aaa#aaa000000000',
+        'ghcr.io/acme/web#<none>#2026-01-02 00:00:00 +0000 UTC#sha256:bbb#bbb000000000',
+        'ghcr.io/acme/web#<none>#2026-01-03 00:00:00 +0000 UTC#sha256:ccc#ccc000000000',
+        'ghcr.io/acme/web#<none>#2026-01-04 00:00:00 +0000 UTC#sha256:ddd#ddd000000000',
+        'ghcr.io/acme/web#<none>#2026-01-05 00:00:00 +0000 UTC#sha256:eee#eee000000000',
+        '<none>#<none>#2026-01-05 00:00:00 +0000 UTC#<none>#fff000000000',
+    ]);
+
+    expect($removals)->toHaveCount(1)
+        ->and($removals->first())->toContain("\ndocker rmi 'ghcr.io/acme/web@sha256:ddd' 'ghcr.io/acme/web@sha256:ccc' 'ghcr.io/acme/web@sha256:aaa' 2>/dev/null || true\n");
+})->with([
+    'listed by reference' => 'ghcr.io/acme/web@sha256:bbb',
+    'listed by image ID (containerd image store)' => 'bbb000000000',
+]);
+
 it('keeps the images of an application while it deploys, because its new images are not used by a container yet', function (string $status) {
     $server = dockerCleanupReachableServer();
     $server->settings()->update(['disable_application_image_retention' => true]);

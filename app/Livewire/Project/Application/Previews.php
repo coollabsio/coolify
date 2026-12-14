@@ -201,7 +201,6 @@ class Previews extends Component
                         'application_id' => $this->application->id,
                         'pull_request_id' => $pull_request_id,
                         'pull_request_html_url' => $pull_request_html_url,
-                        'docker_compose_domains' => $this->application->docker_compose_domains,
                     ]);
                     $this->auditPreviewEvent('ui.application.preview_created', $pull_request_id);
                     $found->recordSameRepository($this->isPullRequestFromRepository($pull_request_id));
