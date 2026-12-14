@@ -2,7 +2,10 @@
     // The www redirect hosts need DNS records too.
     $dnsHosts = $workload->dnsHostnames();
     $domainRoutes = $workload->domain_routes ?? [];
+    $internalHost = filled($workload->internal_dns_name) ? $workload->internal_dns_name.\App\Actions\Node\RenameNodeWorkloadDnsName::SUFFIX : null;
     $hasRows = $domainRoutes !== [];
+    // The internal DNS name is the first row of the table, so the table shows without public domains too.
+    $hasTable = $hasRows || $internalHost !== null;
     $hasHttpsDomains = collect($domainRoutes)->contains('scheme', 'https');
     $domainRedirect = match ($workload->www_redirect) {
         'www' => 'non-www → www',
@@ -18,7 +21,6 @@
         return query === '' || value.toLowerCase().includes(query);
     },
 }">
-    @include('livewire.project.cluster-application.partials.internal-dns-name')
     @unless ($ingressRoutesV2)
         <x-callout type="warning" title="Some domain settings are not applied yet">
             Paths, the http protocol, www redirects, search indexing, and redirect settings need the latest
@@ -26,9 +28,9 @@
             uses HTTPS when it has a certificate.
         </x-callout>
     @endunless
-    <x-application.settings-section id="cluster-application-domains" title="Domains" :flush="$hasRows">
+    <x-application.settings-section id="cluster-application-domains" title="Domains" :flush="$hasTable">
         <x-slot:actions>
-            @if ($hasRows)
+            @if ($hasTable)
                 <div class="relative w-full sm:w-64">
                     <x-reicon name="search"
                         class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
@@ -77,7 +79,7 @@
             @endcan
         </x-slot:actions>
 
-        @if ($hasRows)
+        @if ($hasTable)
             <div class="data-table-header service-domains-overview-grid">
                 <span>Domain</span>
                 <span>Protocol redirect</span>
@@ -88,6 +90,49 @@
                 <span class="text-right">Actions</span>
             </div>
             <div class="data-table w-full">
+                @if ($internalHost !== null)
+                    <div wire:key="cluster-application-internal-domain" class="env-table-item"
+                        x-show="matchesDomainSearch(@js($internalHost))">
+                        <div class="data-table-row service-domains-overview-grid">
+                            <div class="flex min-w-0 items-center gap-2">
+                                <span class="min-w-0 truncate font-mono text-[13px] text-black dark:text-fg" title="{{ $internalHost }}">{{ $internalHost }}</span>
+                                <span class="shrink-0 cursor-help rounded border border-neutral-200 px-1.5 text-[11px] text-neutral-500 dark:border-white/10 dark:text-fg-dim"
+                                    tabindex="0" data-tooltip-wrap data-tooltip="Other applications in the cluster reach this {{ $workload->kindLabel() }} on every port with this name. A change applies right away, without a redeploy.">Internal</span>
+                            </div>
+                            <div class="service-domain-detail">
+                                <span class="service-domain-detail-label">Protocol redirect</span>
+                                <span class="text-neutral-400 dark:text-fg-faint">—</span>
+                            </div>
+                            <div class="service-domain-detail">
+                                <span class="service-domain-detail-label">Domain redirect</span>
+                                <span class="text-neutral-400 dark:text-fg-faint">—</span>
+                            </div>
+                            <div class="service-domain-detail" title="Other applications in the cluster can connect to every port">
+                                <span class="service-domain-detail-label">Internal port</span>
+                                <span>All</span>
+                            </div>
+                            <div class="service-domain-detail">
+                                <span class="service-domain-detail-label">Search indexing</span>
+                                <span class="text-neutral-400 dark:text-fg-faint">—</span>
+                            </div>
+                            <div class="service-domain-mobile-summary" aria-label="Domain routing summary">
+                                <span>All ports</span>
+                            </div>
+                            <div class="service-domain-dns flex min-w-0 items-center justify-center">
+                                <span class="text-[12px] text-neutral-500 dark:text-fg-dim">Cluster only</span>
+                            </div>
+                            <div class="service-domain-actions flex items-center justify-end gap-1">
+                                @can('update', $workload)
+                                    <x-table.row-actions label="Internal DNS name actions">
+                                        <x-table.row-action x-on:click="$wire.showInternalDnsModal = true" aria-label="Edit {{ $internalHost }}">
+                                            Edit
+                                        </x-table.row-action>
+                                    </x-table.row-actions>
+                                @endcan
+                            </div>
+                        </div>
+                    </div>
+                @endif
                 @foreach ($domainRoutes as $route)
                     @php
                         $displayUrl = \App\Actions\Node\UpdateNodeWorkloadDomains::url($route);
@@ -173,7 +218,7 @@
                     </div>
                 @endforeach
             </div>
-            <div x-cloak x-show="domainSearch.trim() && !@js(collect($domainRoutes)->map(fn ($route) => \App\Actions\Node\UpdateNodeWorkloadDomains::url($route))->values()).some((domain) => matchesDomainSearch(domain))"
+            <div x-cloak x-show="domainSearch.trim() && !@js(collect($domainRoutes)->map(fn ($route) => \App\Actions\Node\UpdateNodeWorkloadDomains::url($route))->push($internalHost)->filter()->values()).some((domain) => matchesDomainSearch(domain))"
                 class="px-4 py-8">
                 <x-empty size="sm" title="No domains found" description="No domain matches your search." icon-name="search" />
             </div>
@@ -211,6 +256,31 @@
                     ]" />
             </div>
         </x-application.settings-section>
+    @endif
+
+    @if ($internalHost !== null)
+        @can('update', $workload)
+            <x-modal-input title="Internal DNS name" :closeOutside="false" :wireIgnore="false" wireOpen="showInternalDnsModal">
+                <x-slot:content><span class="hidden"></span></x-slot:content>
+                <form wire:submit="saveInternalDnsName" class="application-settings-form flex flex-col gap-4">
+                    <div class="flex items-end gap-2">
+                        <div class="min-w-0 flex-1">
+                            <x-forms.input id="internalDnsName" label="Internal DNS name" maxlength="63" required />
+                        </div>
+                        <span class="mb-2 font-mono text-xs text-neutral-500 dark:text-fg-faint">{{ \App\Actions\Node\RenameNodeWorkloadDnsName::SUFFIX }}</span>
+                    </div>
+                    <p class="text-xs text-neutral-500 dark:text-fg-dim">
+                        Applications that connect to <span class="font-mono">{{ $internalHost }}</span> must use the new name after a change.
+                        @if ($workload->stack !== null && filled($workload->stack_service))
+                            The stack address <span class="font-mono">{{ strtolower((string) $workload->stack_service) }}.{{ $workload->stack->searchDomain() }}</span> does not change.
+                        @endif
+                    </p>
+                    <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/10">
+                        <x-forms.button type="submit" wire:target="saveInternalDnsName" isHighlighted>Save</x-forms.button>
+                    </div>
+                </form>
+            </x-modal-input>
+        @endcan
     @endif
 
     @can('update', $workload)

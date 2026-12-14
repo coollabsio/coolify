@@ -178,6 +178,8 @@ class Show extends Component
 
     public bool $showEditDomainModal = false;
 
+    public bool $showInternalDnsModal = false;
+
     /** Host and path of the domain that the settings modal edits. */
     #[Locked]
     public ?array $editingRoute = null;
@@ -821,6 +823,7 @@ class Show extends Component
             $changed = RenameNodeWorkloadDnsName::run($this->workload, $this->internalDnsName, auth()->user(), 'internalDnsName');
             $this->workload->refresh();
             $this->loadDetails();
+            $this->showInternalDnsModal = false;
             $this->dispatch('success', $changed ? 'Internal DNS name updated. Update the applications that use the old name.' : 'The internal DNS name did not change.');
         } catch (ValidationException $exception) {
             throw $exception;
