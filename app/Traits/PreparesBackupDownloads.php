@@ -6,8 +6,8 @@ use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Server;
 use App\Services\FileDownloadStorageService;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 
 /**
  * Backup downloads through the instance download S3 storage: the server
@@ -20,10 +20,16 @@ use Illuminate\Support\Str;
  */
 trait PreparesBackupDownloads
 {
-    private const MAX_PENDING_S3_DOWNLOADS = 3;
-
     /** @var array<int, string> */
+    #[Locked]
     public array $pendingDownloads = [];
+
+    /**
+     * Throw unless the user may download the backups of the component's
+     * resource. The download action calls this first, and checkDownloads()
+     * calls it again before it opens a link that was prepared earlier.
+     */
+    abstract protected function authorizeBackupDownload(): void;
 
     /**
      * Authorize the user and load the backup from a record scoped to the
@@ -40,14 +46,13 @@ trait PreparesBackupDownloads
             return;
         }
 
-        if (count($this->pendingDownloads) >= self::MAX_PENDING_S3_DOWNLOADS
-            || ! RateLimiter::attempt('file-browser-s3-download:'.auth()->id(), 10, fn () => true, 3600)) {
+        $downloadId = (string) Str::uuid();
+        if (! FileDownloadStorageService::reserveDownload(auth()->id(), $downloadId)) {
             $this->dispatch('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
 
             return;
         }
 
-        $downloadId = (string) Str::uuid();
         $this->pendingDownloads[] = $downloadId;
         PrepareFileDownloadJob::dispatch($downloadId, auth()->id(), $server->id, null, $filename, false, basename($filename), $storage->id);
         $this->dispatch('info', 'Preparing '.basename($filename).'. The download starts when it is ready.');
@@ -58,6 +63,7 @@ trait PreparesBackupDownloads
      */
     public function checkDownloads(): void
     {
+        $this->authorizeBackupDownload();
         foreach ($this->pendingDownloads as $index => $downloadId) {
             $result = Cache::get(PrepareFileDownloadJob::cacheKey($downloadId));
             if (! is_array($result) || ($result['user_id'] ?? null) !== auth()->id()) {

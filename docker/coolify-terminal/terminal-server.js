@@ -1,4 +1,3 @@
-import { WebSocketServer } from 'ws';
 import http from 'http';
 import pty from 'node-pty';
 import {
@@ -8,6 +7,7 @@ import {
     TERMINAL_SESSION_CHECK_MAX_FAILURES,
     authenticateTerminalUpgrade,
     createTerminalUpgradeHandler,
+    createTerminalWebSocketServer,
     extractHereDocContent,
     extractSshArgs,
     extractTargetHost,
@@ -153,7 +153,7 @@ const verifyClient = async (req) => {
 
 // Upgrades are authenticated manually (instead of ws `verifyClient`) so a
 // rejected browser receives a readable close code rather than an opaque 1006.
-const wss = new WebSocketServer({ noServer: true, path: '/terminal/ws' });
+const wss = createTerminalWebSocketServer();
 server.on('upgrade', createTerminalUpgradeHandler({ wss, authenticate: verifyClient }));
 
 const HEARTBEAT_INTERVAL_MS = 30000;

@@ -58,7 +58,7 @@ class SwitchToResourceTeam
             return $next($request);
         }
 
-        $teamId = $this->resourceTeamId($request);
+        $teamId = self::teamOfRouteRecord($request);
         if (! is_null($teamId)
             && $teamId !== data_get(session('currentTeam'), 'id')
             && $user->teams->contains('id', $teamId)) {
@@ -68,7 +68,10 @@ class SwitchToResourceTeam
         return $next($request);
     }
 
-    private function resourceTeamId(Request $request): ?int
+    /**
+     * The team that owns the record in the route of the page, or null for a page without such a record.
+     */
+    public static function teamOfRouteRecord(Request $request): ?int
     {
         $route = $request->route();
         if (! $route) {

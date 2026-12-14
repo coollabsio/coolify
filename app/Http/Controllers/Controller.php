@@ -20,7 +20,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
 
@@ -82,17 +81,13 @@ class Controller extends BaseController
                 return response()->json(['message' => 'Transactional emails are not active'], 400);
             }
             $request->validate([Fortify::email() => 'required|email']);
-            $status = Password::broker(config('fortify.passwords'))->sendResetLink(
-                $request->only(Fortify::email())
-            );
-            if ($status == Password::RESET_LINK_SENT) {
-                return app(SuccessfulPasswordResetLinkRequestResponse::class, ['status' => $status]);
-            }
-            if ($status == Password::RESET_THROTTLED) {
-                return response('Already requested a password reset in the past minutes.', 400);
-            }
+            $credentials = $request->only(Fortify::email());
 
-            return app(FailedPasswordResetLinkRequestResponse::class, ['status' => $status]);
+            // Answer the same for every address, and send the link from the queue,
+            // so that the status, the duration, and a mail error do not reveal which addresses have an account.
+            dispatch(fn () => Password::broker(config('fortify.passwords'))->sendResetLink($credentials));
+
+            return app(SuccessfulPasswordResetLinkRequestResponse::class, ['status' => Password::RESET_LINK_SENT]);
         }
 
         return response()->json(['message' => 'Transactional emails are not active'], 400);
@@ -225,6 +220,22 @@ class Controller extends BaseController
         return is_string($storedToken) && hash_equals($storedToken, $token);
     }
 
+    /**
+     * The inviter of an account that an invitation created can open its magic link and set its password, so the
+     * login does not prove who uses the account. Until a password reset through email, such an account accepts
+     * an invitation only with the token of the link that the invitation sent.
+     */
+    private function mayAcceptInvitation(User $user, TeamInvitation $invitation): bool
+    {
+        if (! $user->created_by_invitation) {
+            return true;
+        }
+
+        $token = request()->input('token');
+
+        return is_string($token) && $token !== '' && $this->invitationLinkMatchesToken($invitation, $token);
+    }
+
     public function showInvitation()
     {
         $invitationUuid = request()->route('uuid');
@@ -240,6 +251,10 @@ class Controller extends BaseController
             abort(400, 'Set your password before you accept another invitation.');
         }
 
+        if (! $this->mayAcceptInvitation($user, $invitation)) {
+            abort(400, 'Open the invitation link that you received, or reset your password through email.');
+        }
+
         if (! $invitation->isValid()) {
             abort(400, 'Invitation expired.');
         }
@@ -251,6 +266,7 @@ class Controller extends BaseController
             'team' => $invitation->team,
             'alreadyMember' => $alreadyMember,
             'formAction' => route('team.invitation.accept', $invitation->uuid),
+            'token' => $user->created_by_invitation ? request()->query('token') : null,
         ]);
     }
 
@@ -268,6 +284,10 @@ class Controller extends BaseController
         // A magic link session accepts only the invitation of its own link, until the user sets a password.
         if ($user->force_password_reset) {
             abort(400, 'Set your password before you accept another invitation.');
+        }
+
+        if (! $this->mayAcceptInvitation($user, $invitation)) {
+            abort(400, 'Open the invitation link that you received, or reset your password through email.');
         }
 
         if (! $invitation->isValid()) {

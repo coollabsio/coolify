@@ -59,6 +59,9 @@ class Show extends Component
             if (! $this->certificateContent) {
                 throw new \Exception('Certificate content cannot be empty.');
             }
+            if (SslHelper::isFilePath($this->certificateContent)) {
+                throw new \Exception('Invalid certificate format.');
+            }
 
             $parsedCert = openssl_x509_read($this->certificateContent);
             if (! $parsedCert) {

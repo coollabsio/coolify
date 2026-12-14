@@ -317,6 +317,7 @@ class DockerCleanupJob implements ShouldBeEncrypted, ShouldQueue
                 webhookEvent: 'docker_cleanup_recovered',
                 url: base_url().'/server/'.$this->server->uuid,
                 webhookData: ['server_name' => $this->server->name, 'server_uuid' => $this->server->uuid],
+                resource: $this->server,
             ));
         }
     }

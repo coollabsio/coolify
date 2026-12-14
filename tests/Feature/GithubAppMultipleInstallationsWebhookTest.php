@@ -129,3 +129,33 @@ it('does not match a source of another GitHub App with the same installation id'
 
     expect(ApplicationDeploymentQueue::query()->count())->toBe(0);
 });
+
+it('selects the source by signature when a source of another team has the same ids', function (int $installationId) {
+    // The other source is the older row, so a lookup by the ids alone finds it first.
+    $this->personalSource->update([
+        'installation_id' => $installationId,
+        'webhook_secret' => 'secret-of-another-team',
+        'team_id' => Team::factory()->create()->id,
+    ]);
+    $application = ($this->createApplicationForSource)($this->orgSource, 222);
+
+    sendMultiInstallationGithubPush($this, 222, $installationId)
+        ->assertOk()
+        ->assertDontSee('Invalid signature.');
+
+    expect(multiInstallationDeployedApplicationIds())->toBe([$application->id]);
+})->with([
+    'the installation id of the signed source' => 22222,
+    'an installation id without a source of its own' => 99999,
+]);
+
+it('refuses a delivery that no source of the GitHub App signed', function () {
+    ($this->createApplicationForSource)($this->orgSource, 222);
+    GithubApp::all()->each->update(['webhook_secret' => 'another-secret']);
+
+    sendMultiInstallationGithubPush($this, 222, 22222)
+        ->assertOk()
+        ->assertSee('Invalid signature.');
+
+    expect(ApplicationDeploymentQueue::query()->count())->toBe(0);
+});

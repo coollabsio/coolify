@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\Concerns;
 
 use App\Http\Controllers\Api\TagsController;
 use App\Models\Tag;
+use App\Models\Team;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -93,6 +94,7 @@ trait HandlesTagsApi
             ], 422);
         }
 
+        $this->authorizeNewTags($tagNames, $teamId);
         $this->attachTagsToResource($resource, $tagNames, $teamId);
 
         return response()->json($resource->refresh()->tags->map(TagsController::serializeTag(...)))->setStatusCode(201);
@@ -159,8 +161,25 @@ trait HandlesTagsApi
         }
 
         $request->merge(['tags' => $tagNames]);
+        $this->authorizeNewTags($tagNames, getTeamIdFromToken());
 
         return null;
+    }
+
+    /**
+     * Attaching an existing team tag needs only access to the resource. A new name creates a team tag, which needs
+     * team-wide write.
+     */
+    protected function authorizeNewTags(array $tagNames, int|string|null $teamId): void
+    {
+        if ($tagNames === []) {
+            return;
+        }
+
+        $existingTagNames = Tag::query()->where('team_id', $teamId)->whereIn('name', $tagNames)->pluck('name')->all();
+        if (array_diff($tagNames, $existingTagNames) !== []) {
+            $this->authorize('create', [Tag::class, Team::find($teamId)]);
+        }
     }
 
     protected function normalizeTagNames(array $tagNames): array

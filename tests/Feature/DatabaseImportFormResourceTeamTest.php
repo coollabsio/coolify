@@ -157,3 +157,33 @@ test('a member of the database team cannot start an import after switching to a 
         ->call('runImport')
         ->assertForbidden();
 });
+
+test('the S3 storage list is empty after the database was deleted', function () {
+    $rootTeam = Team::find(0) ?? Team::forceCreate(['id' => 0, 'name' => 'Root Team', 'personal_team' => true]);
+    S3Storage::create([...$this->resourceTeamStorage->only(['region', 'key', 'secret', 'bucket', 'endpoint', 'is_usable']), 'team_id' => $rootTeam->id, 'name' => 'root-team-s3']);
+
+    $component = Livewire::test(ImportFormResourceTeamTestComponent::class, [
+        'database' => $this->database,
+        'server' => $this->server,
+    ])->assertSet('availableS3Storages', fn (array $storages): bool => count($storages) === 1);
+
+    $this->database->delete();
+
+    $component
+        ->call('loadAvailableS3Storages')
+        ->assertSet('availableS3Storages', []);
+});
+
+test('the S3 storage list is not loaded for a user who lost access to the database', function () {
+    $component = Livewire::test(ImportFormResourceTeamTestComponent::class, [
+        'database' => $this->database,
+        'server' => $this->server,
+    ]);
+
+    $this->resourceTeam->members()->detach($this->user->id);
+    $this->user->refresh();
+
+    $component
+        ->call('loadAvailableS3Storages')
+        ->assertForbidden();
+});

@@ -41,6 +41,7 @@ use Illuminate\Http\Request;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -237,16 +238,27 @@ class ApplicationsController extends Controller
     /**
      * Container names honor custom_internal_name only with consistent container naming, so reject a name sent while the request turns it off.
      */
-    private function customInternalNameValidationResponse(array $settings): ?JsonResponse
+    private function customInternalNameValidationResponse(array $settings, Server $server, ?Application $application = null): ?JsonResponse
     {
-        if (! filled($settings['custom_internal_name'] ?? null) || ($settings['is_consistent_container_name_enabled'] ?? true)) {
+        $name = $settings['custom_internal_name'] ?? null;
+        if (! filled($name)) {
             return null;
         }
+        if (! ($settings['is_consistent_container_name_enabled'] ?? true)) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['custom_internal_name' => ['Set is_consistent_container_name_enabled to true to use custom_internal_name. Coolify ignores the custom internal name while consistent container naming is turned off.']],
+            ], 422);
+        }
+        // A deployment removes the container with this name, so it must be free on the server.
+        if (is_string($name) && $name !== $application?->settings->custom_internal_name && ApplicationSetting::isContainerNamePrefixInUse($name, $server, $application?->id)) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['custom_internal_name' => ['This custom container name is already in use by another application on this server.']],
+            ], 422);
+        }
 
-        return response()->json([
-            'message' => 'Validation failed.',
-            'errors' => ['custom_internal_name' => ['Set is_consistent_container_name_enabled to true to use custom_internal_name. Coolify ignores the custom internal name while consistent container naming is turned off.']],
-        ], 422);
+        return null;
     }
 
     /**
@@ -708,7 +720,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -931,7 +943,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -1157,7 +1169,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -1380,7 +1392,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -1573,7 +1585,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -1762,7 +1774,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -2047,7 +2059,7 @@ class ApplicationsController extends Controller
         if ($prefixValidation = $this->containerNamePrefixValidationResponse($applicationSettings, $destination->server)) {
             return $prefixValidation;
         }
-        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings)) {
+        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings, $destination->server)) {
             return $internalNameValidation;
         }
         $requestedApplication = (new Application)->forceFill(['build_pack' => $requestedBuildPack, ...$request->only(['ports_mappings', 'custom_docker_run_options'])])
@@ -2603,6 +2615,7 @@ class ApplicationsController extends Controller
                 return response()->json(['message' => 'Private Key not found.'], 404);
             }
             $this->authorize('useTeamCredentials', $environment);
+            $this->authorize('useAsDeployKey', $privateKey);
 
             $application = new Application;
             removeUnnecessaryFieldsFromRequest($request);
@@ -3960,7 +3973,7 @@ class ApplicationsController extends Controller
                             'is_raw_compose_deployment_enabled' => ['type' => 'boolean', 'description' => 'Deploy the raw Docker Compose definition.'],
                             'is_log_drain_enabled' => ['type' => 'boolean', 'description' => 'Enable log drain for the application.'],
                             'is_gpu_enabled' => ['type' => 'boolean', 'description' => 'Enable GPU support.'],
-                            'gpu_driver' => ['type' => 'string', 'nullable' => true, 'description' => 'GPU driver name.'],
+                            'gpu_driver' => ['type' => 'string', 'description' => 'GPU driver name.'],
                             'gpu_count' => ['type' => 'string', 'nullable' => true, 'description' => 'Number of GPUs to allocate.'],
                             'gpu_device_ids' => ['type' => 'string', 'nullable' => true, 'description' => 'Comma-separated GPU device IDs.'],
                             'gpu_options' => ['type' => 'string', 'nullable' => true, 'description' => 'Additional GPU options.'],
@@ -4098,7 +4111,7 @@ class ApplicationsController extends Controller
             'docker_compose_domains.*.domain' => ValidationPatterns::applicationDomainRules(),
             'docker_compose_domains.*.redirect' => 'nullable|string|in:www,non-www,both',
             'custom_nginx_configuration' => 'string|nullable',
-            'is_http_basic_auth_enabled' => 'boolean|nullable',
+            'is_http_basic_auth_enabled' => 'boolean',
             'is_preview_deployments_enabled' => 'boolean|nullable',
             'http_basic_auth_username' => 'string',
             // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
@@ -4108,6 +4121,12 @@ class ApplicationsController extends Controller
             'ports_exposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
         ];
         $validationRules = array_merge(sharedDataApplications($application), $validationRules);
+        // A token without read:sensitive reads the repository URL without its credentials. Sending it back keeps them.
+        // A token that reads them gets the full URL, so the URL without credentials removes them.
+        if ($request->has('git_repository') && ! canReadResourceSecretsFromApi($application) && $request->input('git_repository') !== $application->git_repository
+            && $request->input('git_repository') === gitUrlWithoutCredentials($application->git_repository)) {
+            $request->merge(['git_repository' => $application->git_repository]);
+        }
         // A change of Gitea source checks the repository against the Gitea instance below.
         if ($request->input('git_repository') !== $application->git_repository && ! $request->has('gitea_app_uuid')) {
             $validationRules['git_repository'] = ['string', new ValidGitRepositoryUrl(allowRepositoryPath: true)];
@@ -4245,7 +4264,7 @@ class ApplicationsController extends Controller
         if ($requestedImage->isDirty(['docker_registry_image_name', 'build_pack']) && $imageNameValidation = $this->sharedImageNameValidationResponse($requestedImage)) {
             return $imageNameValidation;
         }
-        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings)) {
+        if ($internalNameValidation = $this->customInternalNameValidationResponse($applicationSettings, $application->destination->server, $application)) {
             return $internalNameValidation;
         }
         $requestedBuildPack = $request->input('build_pack', $application->build_pack);
@@ -4430,103 +4449,106 @@ class ApplicationsController extends Controller
         $isContainerLabelEscapeEnabled = $request->boolean('is_container_label_escape_enabled');
         $isPreserveRepositoryEnabled = $request->boolean('is_preserve_repository_enabled');
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
-        if (isset($useBuildServer)) {
-            $application->settings->is_build_server_enabled = $useBuildServer;
-            $application->settings->save();
-        }
-        if (isset($useBuildSecrets)) {
-            $application->settings->use_build_secrets = $useBuildSecrets;
-            $application->settings->save();
-        }
-
-        if (isset($isStatic)) {
-            $application->settings->is_static = $isStatic;
-            $application->settings->save();
-        }
-
-        if (isset($isSpa)) {
-            $application->settings->is_spa = $isSpa;
-            $application->settings->save();
-        }
-
-        if (isset($isAutoDeployEnabled)) {
-            $application->settings->is_auto_deploy_enabled = $isAutoDeployEnabled;
-            $application->settings->save();
-        }
-
-        if (isset($isForceHttpsEnabled)) {
-            $application->settings->is_force_https_enabled = $isForceHttpsEnabled;
-            $application->settings->save();
-        }
-
-        if (isset($isPreviewDeploymentsEnabled)) {
-            $application->settings->is_preview_deployments_enabled = $isPreviewDeploymentsEnabled;
-            $application->settings->save();
-        }
-
-        if (isset($connectToDockerNetwork)) {
-            $application->settings->connect_to_docker_network = $connectToDockerNetwork;
-            $application->settings->save();
-        }
-
-        if ($request->has('is_container_label_escape_enabled')) {
-            $application->settings->is_container_label_escape_enabled = $isContainerLabelEscapeEnabled;
-            $application->settings->save();
-        }
-        if ($request->has('is_preserve_repository_enabled')) {
-            $application->settings->is_preserve_repository_enabled = $isPreserveRepositoryEnabled;
-            $application->settings->save();
-        }
-        if ($request->has('include_source_commit_in_build')) {
-            $application->settings->include_source_commit_in_build = $includeSourceCommitInBuild;
-            $application->settings->save();
-        }
-        $this->applyApplicationSettings($application, $applicationSettings);
-        removeUnnecessaryFieldsFromRequest($request);
-
-        $data = $request->only($allowedFields);
-        if ($requestHasDomains && $server->isProxyShouldRun()) {
-            data_set($data, 'fqdn', $domains);
-        }
-
-        if ($dockerComposeDomainsJson->count() > 0) {
-            [$dockerComposeDomainsJson, $domainPortOverrides] = $this->normalizeDockerComposeDomainPorts(
-                $dockerComposeDomainsJson,
-                $application->domain_port_overrides,
-            );
-            data_set($data, 'docker_compose_domains', json_encode($dockerComposeDomainsJson));
-            data_set($data, 'domain_port_overrides', $domainPortOverrides);
-        }
-        $requestHasNoindexDomains = $request->has('noindex_domains');
-        data_forget($data, 'noindex_domains');
-        $application->fill($data);
-        if ($request->exists('git_https_password')) {
-            $application->git_https_password = $request->filled('git_https_password') ? $request->input('git_https_password') : null;
-            if (blank($application->git_https_password)) {
-                $application->git_https_username = null;
+        // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
+        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $giteaRepository, $requestHasHttpBasicAuth): void {
+            if (isset($useBuildServer)) {
+                $application->settings->is_build_server_enabled = $useBuildServer;
+                $application->settings->save();
             }
-        }
-        if ($newSource && ($application->source_id !== $newSource->id || $application->source_type !== $newSource->getMorphClass())) {
-            $application->source_id = $newSource->id;
-            $application->source_type = $newSource->getMorphClass();
-            // The next deployment fetches the repository ID from a GitHub App.
-            $application->repository_project_id = null;
-        }
-        if ($giteaRepository) {
-            $application->git_repository = $giteaRepository['repository'];
-            $application->repository_project_id = $giteaRepository['repository_project_id'];
-        }
-        if ($requestHasNoindexDomains) {
-            // Must run after fqdn is filled: flags are kept only for domains the app still has.
-            $application->setNoindexDomains($request->input('noindex_domains') ?? []);
-        }
-        if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty(['ports_exposes', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
-            $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
-        }
-        $application->withoutAuditLogging(fn () => $application->save());
-        if ($application->wasChanged('dockerfile')) {
-            $application->parseHealthcheckFromDockerfile($application->dockerfile);
-        }
+            if (isset($useBuildSecrets)) {
+                $application->settings->use_build_secrets = $useBuildSecrets;
+                $application->settings->save();
+            }
+
+            if (isset($isStatic)) {
+                $application->settings->is_static = $isStatic;
+                $application->settings->save();
+            }
+
+            if (isset($isSpa)) {
+                $application->settings->is_spa = $isSpa;
+                $application->settings->save();
+            }
+
+            if (isset($isAutoDeployEnabled)) {
+                $application->settings->is_auto_deploy_enabled = $isAutoDeployEnabled;
+                $application->settings->save();
+            }
+
+            if (isset($isForceHttpsEnabled)) {
+                $application->settings->is_force_https_enabled = $isForceHttpsEnabled;
+                $application->settings->save();
+            }
+
+            if (isset($isPreviewDeploymentsEnabled)) {
+                $application->settings->is_preview_deployments_enabled = $isPreviewDeploymentsEnabled;
+                $application->settings->save();
+            }
+
+            if (isset($connectToDockerNetwork)) {
+                $application->settings->connect_to_docker_network = $connectToDockerNetwork;
+                $application->settings->save();
+            }
+
+            if ($request->has('is_container_label_escape_enabled')) {
+                $application->settings->is_container_label_escape_enabled = $isContainerLabelEscapeEnabled;
+                $application->settings->save();
+            }
+            if ($request->has('is_preserve_repository_enabled')) {
+                $application->settings->is_preserve_repository_enabled = $isPreserveRepositoryEnabled;
+                $application->settings->save();
+            }
+            if ($request->has('include_source_commit_in_build')) {
+                $application->settings->include_source_commit_in_build = $includeSourceCommitInBuild;
+                $application->settings->save();
+            }
+            $this->applyApplicationSettings($application, $applicationSettings);
+            removeUnnecessaryFieldsFromRequest($request);
+
+            $data = $request->only($allowedFields);
+            if ($requestHasDomains && $server->isProxyShouldRun()) {
+                data_set($data, 'fqdn', $domains);
+            }
+
+            if ($dockerComposeDomainsJson->count() > 0) {
+                [$dockerComposeDomainsJson, $domainPortOverrides] = $this->normalizeDockerComposeDomainPorts(
+                    $dockerComposeDomainsJson,
+                    $application->domain_port_overrides,
+                );
+                data_set($data, 'docker_compose_domains', json_encode($dockerComposeDomainsJson));
+                data_set($data, 'domain_port_overrides', $domainPortOverrides);
+            }
+            $requestHasNoindexDomains = $request->has('noindex_domains');
+            data_forget($data, 'noindex_domains');
+            $application->fill($data);
+            if ($request->exists('git_https_password')) {
+                $application->git_https_password = $request->filled('git_https_password') ? $request->input('git_https_password') : null;
+                if (blank($application->git_https_password)) {
+                    $application->git_https_username = null;
+                }
+            }
+            if ($newSource && ($application->source_id !== $newSource->id || $application->source_type !== $newSource->getMorphClass())) {
+                $application->source_id = $newSource->id;
+                $application->source_type = $newSource->getMorphClass();
+                // The next deployment fetches the repository ID from a GitHub App.
+                $application->repository_project_id = null;
+            }
+            if ($giteaRepository) {
+                $application->git_repository = $giteaRepository['repository'];
+                $application->repository_project_id = $giteaRepository['repository_project_id'];
+            }
+            if ($requestHasNoindexDomains) {
+                // Must run after fqdn is filled: flags are kept only for domains the app still has.
+                $application->setNoindexDomains($request->input('noindex_domains') ?? []);
+            }
+            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty(['ports_exposes', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
+                $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
+            }
+            $application->withoutAuditLogging(fn () => $application->save());
+            if ($application->wasChanged('dockerfile')) {
+                $application->parseHealthcheckFromDockerfile($application->dockerfile);
+            }
+        });
         $dnsCleanup->queueReleaseOfRemovedHostnames($application, $previousDnsHostnames, (int) $teamId);
         app(ResourceDnsRecords::class)->queueAutomaticRecords($application, $previousDnsHostnames);
 

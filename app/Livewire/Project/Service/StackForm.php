@@ -44,13 +44,12 @@ class StackForm extends Component
             'connectToDockerNetwork' => 'nullable',
         ];
 
-        // Add dynamic field rules
-        foreach ($this->fields ?? collect() as $key => $field) {
-            if (data_get($field, 'isLocked')) {
+        // Rules of the extra fields come from the template, never from the browser.
+        foreach ($this->serviceFields() as $key => $field) {
+            if ($field['isLocked']) {
                 continue;
             }
-            $rules = data_get($field, 'rules', 'nullable');
-            $baseRules["fields.$key.value"] = $rules;
+            $baseRules["fields.$key.value"] = $field['rules'];
         }
 
         return $baseRules;
@@ -98,50 +97,69 @@ class StackForm extends Component
     public function mount()
     {
         $this->syncData(false);
-        $this->fields = collect([]);
-        $extraFields = $this->service->extraFields();
-        foreach ($extraFields as $serviceName => $fields) {
-            foreach ($fields as $fieldKey => $field) {
-                $key = data_get($field, 'key');
-                $value = data_get($field, 'value');
-                $rules = data_get($field, 'rules', 'nullable');
-                $isPassword = data_get($field, 'isPassword', false);
-                $customHelper = data_get($field, 'customHelper', false);
-                $sortOrder = data_get($field, 'sortOrder');
-                $this->fields->put($key, [
-                    'serviceName' => $serviceName,
-                    'key' => $key,
-                    'name' => $fieldKey,
-                    'value' => $value,
-                    'isPassword' => $isPassword,
-                    'rules' => $rules,
-                    'customHelper' => $customHelper,
-                    'sortOrder' => $sortOrder,
-                ]);
-
-                $this->validationAttributes["fields.$key.value"] = $fieldKey;
-            }
-        }
-        $this->fields = $this->fields->groupBy('serviceName')->map(function ($group) {
-            return $group->sortBy(function ($field) {
-                return data_get($field, 'sortOrder') ?? (data_get($field, 'isPassword') ? 1 : 0);
-            })->mapWithKeys(function ($field) {
-                return [$field['key'] => $field];
-            });
-        })->flatMap(function ($group) {
-            return $group;
-        });
-
         $this->isPasswordHiddenForMember = ! (auth()->user()?->can('manageEnvironment', $this->service) ?? false);
-        $lockedKeys = $this->lockedFieldKeys();
-        $this->fields = $this->fields->map(function ($field) use ($lockedKeys) {
-            $field['isLocked'] = $lockedKeys->contains(data_get($field, 'key'));
+        $this->fields = $this->serviceFields()->map(function (array $field) {
             if ($field['isLocked'] || $this->isPasswordHiddenForMember) {
                 $field['value'] = null;
             }
 
             return $field;
         });
+        foreach ($this->fields as $key => $field) {
+            $this->validationAttributes["fields.$key.value"] = $field['name'];
+        }
+    }
+
+    /**
+     * The extra fields of the service as the server knows them, keyed by variable name.
+     *
+     * The browser can change the public $fields property, so only the submitted values are read from it.
+     *
+     * @return Collection<string, array{serviceName: string, key: string, name: string, value: mixed, isPassword: bool, rules: mixed, customHelper: mixed, sortOrder: mixed, isLocked: bool}>
+     */
+    private function serviceFields(): Collection
+    {
+        $lockedKeys = $this->lockedFieldKeys()->map(fn ($key) => (string) $key)->all();
+        $fields = collect();
+        foreach ($this->service->extraFields() as $serviceName => $serviceFields) {
+            foreach ($serviceFields as $fieldName => $field) {
+                $key = (string) data_get($field, 'key');
+                $fields->push([
+                    'serviceName' => $serviceName,
+                    'key' => $key,
+                    'name' => $fieldName,
+                    'value' => data_get($field, 'value'),
+                    'isPassword' => data_get($field, 'isPassword', false),
+                    'rules' => data_get($field, 'rules', 'nullable'),
+                    'customHelper' => data_get($field, 'customHelper', false),
+                    'sortOrder' => data_get($field, 'sortOrder'),
+                    'isLocked' => in_array($key, $lockedKeys, true),
+                ]);
+            }
+        }
+
+        return $fields->groupBy('serviceName')
+            ->flatMap(fn (Collection $group) => $group->sortBy(
+                fn (array $field) => $field['sortOrder'] ?? ($field['isPassword'] ? 1 : 0)
+            ))
+            ->keyBy('key');
+    }
+
+    /**
+     * The editable extra fields with the values that the browser submitted.
+     *
+     * A template field that the form does not have (added after mount) keeps its stored value.
+     */
+    private function submittedFields(): Collection
+    {
+        return $this->serviceFields()
+            ->reject(fn (array $field, string $key) => $field['isLocked'] || ! $this->fields->has($key))
+            ->map(function (array $field, string $key) {
+                $value = data_get($this->fields->get($key), 'value');
+                $field['value'] = is_scalar($value) ? (string) $value : null;
+
+                return $field;
+            });
     }
 
     /**
@@ -193,10 +211,7 @@ class StackForm extends Component
             DB::transaction(function () use ($isComposeChanged) {
                 $this->service->save();
                 if (auth()->user()->can('manageEnvironment', $this->service)) {
-                    $lockedKeys = $this->lockedFieldKeys();
-                    $this->service->saveExtraFields(
-                        $this->fields->reject(fn ($field) => $lockedKeys->contains(data_get($field, 'key')))
-                    );
+                    $this->service->saveExtraFields($this->submittedFields());
                 }
                 $this->service->parse();
                 if ($isComposeChanged) {

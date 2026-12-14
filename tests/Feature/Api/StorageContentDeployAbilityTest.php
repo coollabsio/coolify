@@ -172,3 +172,106 @@ test('updating a file storage without changing its content does not write the fi
 
     Queue::assertNotPushed(ServerStorageSaveJob::class);
 })->with(['applications', 'services', 'databases']);
+
+test('write-only token cannot set content on a directory storage', function (string $type, ?string $storedContent) {
+    [$url, , $resource] = $this->targets[$type];
+    $storage = LocalFileVolume::create([
+        'fs_path' => '/data/coolify/config',
+        'mount_path' => '/config',
+        'is_directory' => true,
+        'content' => $storedContent,
+        'resource_id' => $resource->id,
+        'resource_type' => $resource->getMorphClass(),
+    ]);
+    Queue::fake();
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write']))
+        ->patchJson($url, ['uuid' => $storage->uuid, 'type' => 'file', 'content' => $storedContent === null ? 'x' : ''])
+        ->assertForbidden();
+
+    expect($storage->fresh()->content)->toBe($storedContent);
+    Queue::assertNotPushed(ServerStorageSaveJob::class);
+})->with(['applications', 'services', 'databases'])->with(['no content' => [null], 'empty content' => ['']]);
+
+function serviceComposeWithFileContent(?string $content): string
+{
+    $compose = "services:\n  web:\n    image: nginx:alpine\n    volumes:\n      - ./html:/usr/share/nginx/html\n";
+    if ($content !== null) {
+        $compose .= "      - type: bind\n        source: ./html/index.html\n        target: /unused\n        content: {$content}\n";
+    }
+
+    return base64_encode($compose);
+}
+
+test('write-only token cannot add file content through a service Compose file', function (string $content) {
+    $service = $this->targets['services'][2]->service;
+    $composeBefore = $service->docker_compose_raw;
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write']))
+        ->patchJson("/api/v1/services/{$service->uuid}", ['docker_compose_raw' => serviceComposeWithFileContent($content)])
+        ->assertForbidden()
+        ->assertJsonPath('message', 'Missing required permissions: deploy. Coolify writes the file content on the server immediately, so it needs a token with the deploy permission.');
+
+    expect($service->fresh()->docker_compose_raw)->toBe($composeBefore)
+        ->and(LocalFileVolume::query()->count())->toBe(0);
+    Queue::assertNotPushed(ServerStorageSaveJob::class);
+})->with(['text' => ['changed'], 'only white space' => ['" "']]);
+
+test('write-only token can save a service Compose file without file content', function () {
+    $service = $this->targets['services'][2]->service;
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write']))
+        ->patchJson("/api/v1/services/{$service->uuid}", ['docker_compose_raw' => serviceComposeWithFileContent(null)])
+        ->assertOk();
+
+    expect(LocalFileVolume::query()->where('mount_path', '/usr/share/nginx/html')->sole()->is_directory)->toBeTrue();
+});
+
+test('write and deploy token adds file content through a service Compose file', function () {
+    $service = $this->targets['services'][2]->service;
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
+        ->patchJson("/api/v1/services/{$service->uuid}", ['docker_compose_raw' => serviceComposeWithFileContent('changed')])
+        ->assertOk();
+
+    $storage = LocalFileVolume::query()->where('mount_path', '/unused')->sole();
+    // A new mount is written on the server by the next start of the service.
+    expect($storage->content)->toBe('changed')
+        ->and($storage->pending_initialization)->toBeTrue();
+});
+
+test('write-only token saves a service Compose file whose file content is unchanged', function () {
+    $service = $this->targets['services'][2]->service;
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
+        ->patchJson("/api/v1/services/{$service->uuid}", ['docker_compose_raw' => serviceComposeWithFileContent('first')])
+        ->assertOk();
+    app('auth')->forgetGuards();
+    Queue::fake();
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write']))
+        ->patchJson("/api/v1/services/{$service->uuid}", [
+            'name' => 'renamed-service',
+            'docker_compose_raw' => serviceComposeWithFileContent('first'),
+        ])
+        ->assertOk();
+
+    expect($service->fresh()->name)->toBe('renamed-service')
+        ->and(LocalFileVolume::query()->where('mount_path', '/unused')->sole()->content)->toBe('first');
+    Queue::assertNotPushed(ServerStorageSaveJob::class);
+});
+
+test('write-only token cannot change file content through a service Compose file', function () {
+    $service = $this->targets['services'][2]->service;
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write', 'deploy']))
+        ->patchJson("/api/v1/services/{$service->uuid}", ['docker_compose_raw' => serviceComposeWithFileContent('first')])
+        ->assertOk();
+    $composeBefore = $service->fresh()->docker_compose_raw;
+    app('auth')->forgetGuards();
+
+    $this->withHeaders(storageContentAbilityHeaders($this->user, $this->team->id, ['write']))
+        ->patchJson("/api/v1/services/{$service->uuid}", ['docker_compose_raw' => serviceComposeWithFileContent('second')])
+        ->assertForbidden();
+
+    expect($service->fresh()->docker_compose_raw)->toBe($composeBefore)
+        ->and(LocalFileVolume::query()->where('mount_path', '/unused')->sole()->content)->toBe('first');
+});

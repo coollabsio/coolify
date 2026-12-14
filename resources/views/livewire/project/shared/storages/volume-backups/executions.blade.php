@@ -117,7 +117,7 @@
                                         :type="$replica->s3_storage_deleted || $replica->s3_uploaded === null
                                             ? 'neutral'
                                             : ($replica->s3_uploaded ? 'success' : 'error')"
-                                        :title="$replica->message" />
+                                        :title="$this->canReadOutput() ? $replica->message : null" />
                                 @endforeach
                                 @if ($s3Replicas->isEmpty() && $execution->s3_uploaded !== null)
                                     <x-status-badge
@@ -189,7 +189,7 @@
                                 @endif
                             </span>
 
-                            @if ($execution->message)
+                            @if ($execution->message && $this->canReadOutput())
                                 <pre
                                     class="volume-backup-execution-message col-span-6 min-w-0 max-w-full max-h-20 overflow-y-auto overflow-x-hidden bg-transparent py-2 text-[11px] break-words whitespace-pre-wrap text-neutral-600 dark:text-fg-dim">{{ $execution->message }}</pre>
                             @endif

@@ -21,7 +21,7 @@ class ResourceCreatePolicy
             return $user->canAccess(AccessLevel::Write, $environment);
         }
 
-        $teamId = $user->currentTeam()?->id;
+        $teamId = $user->actingTeamId();
 
         return $teamId !== null && app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Write, $teamId);
     }
@@ -62,7 +62,7 @@ class ResourceCreatePolicy
     private function teamIdOf(User $user, ?Model $resource): ?int
     {
         $teamId = match (true) {
-            $resource === null => $user->currentTeam()?->id,
+            $resource === null => $user->actingTeamId(),
             $resource instanceof Environment => $resource->project?->team_id,
             default => $resource->team()?->id,
         };

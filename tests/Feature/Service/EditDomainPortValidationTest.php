@@ -152,3 +152,18 @@ it('marks noindex changes as pending configuration', function () {
 
     expect($this->service->refresh()->isConfigurationChanged())->toBeTrue();
 });
+
+it('does not save a service application domain without validation through an advanced save action', function () {
+    $this->server->settings->update(['is_logdrain_newrelic_enabled' => true, 'logdrain_newrelic_license_key' => 'license', 'logdrain_newrelic_base_uri' => 'https://log-api.newrelic.com/log/v1']);
+
+    $component = Livewire::test(Index::class, ['serviceApplication' => $this->serviceApplication->fresh(), 'embedded' => true])
+        ->set('fqdn', 'https://app.example.com/x`)||PathPrefix(`/');
+
+    try {
+        $component->call('instantSaveApplicationAdvanced');
+    } catch (Throwable) {
+        // A missing action is refused.
+    }
+
+    expect($this->serviceApplication->fresh()->fqdn)->not->toContain('PathPrefix');
+});

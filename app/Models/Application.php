@@ -339,6 +339,13 @@ class Application extends BaseModel
     ];
 
     /**
+     * Credentials that the API accepts but never returns, also not to `read:sensitive` or `root` tokens.
+     */
+    public const WRITE_ONLY_ATTRIBUTES = [
+        'git_https_password',
+    ];
+
+    /**
      * Sensitive fields hidden by default in serialized output (toArray/toJson).
      * API controllers should call makeVisible([...]) for callers with the
      * `read:sensitive` or `root` token ability. Internal serializers (deployment
@@ -347,8 +354,8 @@ class Application extends BaseModel
     protected $hidden = [
         ...self::COMMAND_AND_CONFIGURATION_ATTRIBUTES,
         'trigger_set',
+        ...self::WRITE_ONLY_ATTRIBUTES,
         'http_basic_auth_password',
-        'git_https_password',
         'manual_webhook_secret_github',
         'manual_webhook_secret_gitlab',
         'manual_webhook_secret_bitbucket',
@@ -360,6 +367,24 @@ class Application extends BaseModel
         'domain_dns_statuses',
         'domain_port_overrides',
     ];
+
+    /**
+     * The repository URL can hold credentials (`https://user:token@host/repo`). Serialized output keeps them only
+     * where the caller can read the other secrets of the application, which makes the hidden attributes visible.
+     */
+    public function attributesToArray()
+    {
+        $attributes = parent::attributesToArray();
+        if (in_array('build_command', $this->getHidden(), true)) {
+            foreach (['git_repository', 'git_full_url'] as $key) {
+                if (array_key_exists($key, $attributes)) {
+                    $attributes[$key] = gitUrlWithoutCredentials($attributes[$key]);
+                }
+            }
+        }
+
+        return $attributes;
+    }
 
     protected function casts(): array
     {
@@ -416,6 +441,10 @@ class Application extends BaseModel
             }
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
+            }
+            // The generated compose holds the shared variable values of the old scope, which the display redaction no longer knows.
+            if ($application->exists && $application->isDirty(['environment_id', 'destination_id', 'destination_type']) && ! $application->isDirty('docker_compose')) {
+                $application->docker_compose = null;
             }
             $payload = [];
             if ($application->isDirty('fqdn')) {
@@ -474,6 +503,8 @@ class Application extends BaseModel
                 if ($originalBuildPack === 'dockercompose') {
                     $application->docker_compose_domains = null;
                     $application->docker_compose_raw = null;
+                    // The generated compose holds resolved secrets and is not used by other build packs.
+                    $application->docker_compose = null;
 
                     // Remove SERVICE_FQDN_* and SERVICE_URL_* environment variables
                     $application->environment_variables()
@@ -497,6 +528,13 @@ class Application extends BaseModel
                     $application->dockerfile_target_build = null;
                     $application->custom_healthcheck_found = false;
                 }
+            }
+        });
+        static::updated(function (Application $application) {
+            // A preview knows that the branch of its pull request is in the repository only for the repository that it
+            // was recorded for (ApplicationPreview::recordSameRepository()). The next webhook records it again.
+            if ($application->wasChanged(['git_repository', 'source_id', 'source_type'])) {
+                $application->previews()->update(['is_same_repository' => false]);
             }
         });
         static::created(function ($application) {
@@ -881,14 +919,25 @@ class Application extends BaseModel
         return collect(preg_split("/\r\n|\n|\r/", $labels))
             ->map(fn (string $label) => trim($label))
             ->filter(function (string $label) {
-                $key = str($label)->before('=')->trim()->lower()->value();
+                $key = str($label)->before('=')->trim()->value();
 
-                return $key !== ''
-                    && ! str_starts_with($key, 'traefik.')
-                    && ! str_starts_with($key, 'caddy')
-                    && ! str_starts_with($key, 'coolify.');
+                return $key !== '' && ! self::isReservedContainerLabelKey($key);
             })
             ->values();
+    }
+
+    /**
+     * Whether the proxy (Traefik, Caddy) or Coolify reads a container label with this key. A preview gets these
+     * labels only from Coolify: not from the custom labels of the application, and not from an image that an
+     * untrusted pull request built.
+     */
+    public static function isReservedContainerLabelKey(string $key): bool
+    {
+        $key = str($key)->trim()->lower()->value();
+
+        return str_starts_with($key, 'traefik.')
+            || str_starts_with($key, 'caddy')
+            || str_starts_with($key, 'coolify.');
     }
 
     /**
@@ -975,6 +1024,9 @@ class Application extends BaseModel
      */
     public function additionalServersUnavailableReason(?Server $server = null): ?string
     {
+        if ($this->destination_type === SwarmDocker::class) {
+            return 'Applications on Docker Swarm cannot use multiple servers.';
+        }
         if ($this->build_pack === 'dockercompose') {
             return 'Docker Compose applications cannot use multiple servers.';
         }
@@ -1192,7 +1244,7 @@ class Application extends BaseModel
      */
     private function httpGitRepositoryUrl(): ?string
     {
-        $repository = $this->git_repository;
+        $repository = gitUrlWithoutCredentials($this->git_repository);
         if (! is_string($repository) || ! in_array(parse_url($repository, PHP_URL_SCHEME), ['http', 'https'], true)) {
             return null;
         }
@@ -3579,9 +3631,12 @@ class Application extends BaseModel
      * Reads the Compose file from the repository and saves it only after validateDockerComposeForInjection()
      * accepts it, because the parser and the deployment build shell commands from parts of it.
      *
+     * $loadedOnPageOpen is true when the user only opened a page: the file is then loaded only without new shared
+     * variable references, because the user has not seen the content that the repository author wrote.
+     *
      * @throws DeploymentException If the Compose file is not safe to use (the message is HTML-escaped)
      */
-    public function loadComposeFile($isInit = false, ?string $restoreBaseDirectory = null, ?string $restoreDockerComposeLocation = null)
+    public function loadComposeFile($isInit = false, ?string $restoreBaseDirectory = null, ?string $restoreDockerComposeLocation = null, bool $loadedOnPageOpen = false)
     {
         // Use provided restore values or capture current values as fallback
         $initialDockerComposeLocation = $restoreDockerComposeLocation ?? $this->docker_compose_location;
@@ -3645,7 +3700,7 @@ class Application extends BaseModel
             try {
                 validateDockerComposeForInjection($composeFileContent);
                 // A deployment reads the file without a logged-in user, so a new reference must be loaded by a user first.
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true);
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($this, $this->docker_compose_raw, $composeFileContent, denyWithoutUser: true, denyEveryNewReference: $loadedOnPageOpen);
             } catch (ValidationException $e) {
                 $this->docker_compose_location = $initialDockerComposeLocation;
                 $this->base_directory = $initialBaseDirectory;
@@ -3856,7 +3911,9 @@ class Application extends BaseModel
     {
         $regex = self::globToRegex($pattern);
 
-        return preg_match($regex, $path) === 1;
+        // A pattern that is still not a valid regex (e.g. the reversed range "[z-a]") matches nothing.
+        // It must not raise a warning: that would abort a webhook for every application of the push.
+        return @preg_match($regex, $path) === 1;
     }
 
     /**
@@ -3895,6 +3952,11 @@ class Application extends BaseModel
                     break;
 
                 case '[':
+                    // A bracket that is never closed is a literal character
+                    if (! $inGroup && strpos($pattern, ']', $i + 1) === false) {
+                        $regex .= '\\[';
+                        break;
+                    }
                     // Character class
                     $inGroup = true;
                     $regex .= '[';
@@ -3923,8 +3985,9 @@ class Application extends BaseModel
                 case '$':
                 case '^':
                 case '|':
+                case '#':
                 case '\\':
-                    // Escape regex special characters
+                    // Escape regex special characters and the delimiter
                     $regex .= '\\'.$c;
                     break;
 

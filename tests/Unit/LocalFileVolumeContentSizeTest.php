@@ -227,7 +227,12 @@ it('skips pending and unresolved storages and still syncs the others', function 
     $application->setRelation('destination', (object) ['server' => $server]);
     $resolved->setRelation('resource', $application);
 
-    Process::fake(fn ($process) => Process::result(output: str_contains(remoteProcessScript($process), 'empty-directory') ? remoteFileStatesOutput('missing') : ''));
+    Process::fake(fn ($process) => Process::result(output: match (true) {
+        str_contains(remoteProcessScript($process), 'empty-directory') => remoteFileStatesOutput('missing'),
+        // The path resolves inside the resource directory on the server.
+        str_contains(remoteProcessScript($process), 'base=$(resolve') => 'OK',
+        default => '',
+    }));
     getFilesystemVolumesFromServer($application, true);
 
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "mkdir -p -- '/data/application/data'"));

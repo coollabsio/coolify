@@ -303,8 +303,9 @@ function decode_remote_command_output(?ApplicationDeploymentQueue $application_d
     $is_debug_enabled = data_get($application, 'settings.is_debug_enabled');
     $serverTimezone = getServerTimezone(data_get($application, 'destination.server'));
 
-    // Debug logs can hold secrets, so only users who can change the application see them
-    if ($is_debug_enabled && auth()->check() && (is_null($application) || auth()->user()->cannot('update', $application))) {
+    // Debug logs and container logs can hold secrets, so only users who can change the application see them
+    $canReadSensitive = ! auth()->check() || (! is_null($application) && auth()->user()->can('update', $application));
+    if ($is_debug_enabled && ! $canReadSensitive) {
         $is_debug_enabled = false;
     }
 
@@ -343,6 +344,9 @@ function decode_remote_command_output(?ApplicationDeploymentQueue $application_d
     $formatted = collect($decoded);
     if (! $is_debug_enabled && ! $includeAll) {
         $formatted = $formatted->filter(fn ($i) => $i['hidden'] === false ?? false);
+    }
+    if (! $canReadSensitive) {
+        $formatted = $formatted->reject(fn ($i) => (bool) data_get($i, 'sensitive', false));
     }
 
     return $formatted

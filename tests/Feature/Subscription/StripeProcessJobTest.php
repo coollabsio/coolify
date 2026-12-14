@@ -149,6 +149,7 @@ describe('checkout.session.completed', function () {
             'type' => 'checkout.session.completed',
             'data' => [
                 'object' => [
+                    'mode' => 'subscription',
                     'client_reference_id' => $this->user->id.':'.$this->team->id,
                     'subscription' => 'sub_checkout_123',
                     'customer' => 'cus_checkout_123',
@@ -178,6 +179,7 @@ describe('checkout.session.completed', function () {
             'type' => 'checkout.session.completed',
             'data' => [
                 'object' => [
+                    'mode' => 'subscription',
                     'client_reference_id' => $this->user->id.':'.$this->team->id,
                     'subscription' => 'sub_checkout_new',
                     'customer' => 'cus_checkout_new',
@@ -193,6 +195,33 @@ describe('checkout.session.completed', function () {
         expect($subscription->stripe_subscription_id)->toBe('sub_checkout_new');
         expect($subscription->stripe_invoice_paid)->toBeTruthy();
     });
+
+    test('ignores a completed session that is not a subscription checkout of the team', function (string $mode, ?string $subscriptionId, string $reference) {
+        Queue::fake();
+        $subscription = Subscription::create([
+            'team_id' => $this->team->id,
+            'stripe_subscription_id' => 'sub_team',
+            'stripe_customer_id' => 'cus_team',
+            'stripe_invoice_paid' => true,
+        ]);
+        $reference = str_replace(['{user}', '{team}'], [$this->user->id, $this->team->id], $reference);
+
+        (new StripeProcessJob(['type' => 'checkout.session.completed', 'data' => ['object' => [
+            'mode' => $mode,
+            'client_reference_id' => $reference,
+            'subscription' => $subscriptionId,
+            'customer' => 'cus_payer',
+        ]]]))->handle();
+
+        expect($subscription->fresh()->only(['stripe_subscription_id', 'stripe_customer_id']))
+            ->toBe(['stripe_subscription_id' => 'sub_team', 'stripe_customer_id' => 'cus_team'])
+            ->and(Subscription::count())->toBe(1);
+    })->with([
+        'one-time payment with a bare reference' => ['payment', null, '{team}'],
+        'recurring link with a bare reference' => ['subscription', 'sub_link', '{team}'],
+        'one-time payment with a user and team reference' => ['payment', null, '{user}:{team}'],
+        'subscription session without a subscription' => ['subscription', null, '{user}:{team}'],
+    ]);
 });
 
 describe('customer.subscription.updated clamps quantity to subscription bounds', function () {
@@ -394,6 +423,7 @@ describe('missing subscription Stripe webhooks are ignored', function () {
 test('late repeated subscription created events preserve confirmed payment', function () {
     Queue::fake();
     $completed = ['type' => 'checkout.session.completed', 'data' => ['object' => [
+        'mode' => 'subscription',
         'client_reference_id' => $this->user->id.':'.$this->team->id,
         'subscription' => 'sub_paid', 'customer' => 'cus_paid',
     ]]];
@@ -494,6 +524,124 @@ test('an early fraud warning refunds and cancels every subscription of the email
         ->and($subscription->fresh()->ended_at)->not->toBeNull()
         ->and($endedRow->fresh()->stripe_subscription_id)->toBeNull()
         ->and($server->settings()->first()->is_usable)->toBeFalsy();
+});
+
+test('an early fraud warning keeps a same-email subscription of a team that shares no owner with the charged team', function () {
+    Server::flushIdentityMap();
+    $subscribe = fn (Team $team, string $suffix) => Subscription::create([
+        'team_id' => $team->id,
+        'stripe_customer_id' => "cus_{$suffix}",
+        'stripe_subscription_id' => "sub_{$suffix}",
+        'stripe_invoice_paid' => true,
+    ]);
+    $subscribe($this->team, 'fraud');
+    $sameOwnerTeam = Team::factory()->create();
+    $sameOwnerTeam->members()->attach($this->user->id, ['role' => 'owner']);
+    $sameOwner = $subscribe($sameOwnerTeam, 'same_owner');
+    $otherOwnerTeam = Team::factory()->create();
+    $otherOwnerTeam->members()->attach(User::factory()->create()->id, ['role' => 'owner']);
+    $otherOwner = $subscribe($otherOwnerTeam, 'other_owner');
+    $server = Server::factory()->create(['team_id' => $otherOwnerTeam->id]);
+    $server->settings()->update(['is_usable' => true]);
+    fakeOpenStripeSubscriptions([
+        ['id' => 'sub_fraud', 'customer' => 'cus_fraud', 'status' => 'active'],
+        ['id' => 'sub_same_owner', 'customer' => 'cus_same_owner', 'status' => 'active'],
+        ['id' => 'sub_other_owner', 'customer' => 'cus_other_owner', 'status' => 'active'],
+    ]);
+
+    $stripe = Mockery::mock(StripeClient::class);
+    $stripe->refunds = Mockery::mock(RefundService::class);
+    $stripe->refunds->shouldReceive('create')->once()->with(['charge' => 'ch_fraud']);
+    $stripe->paymentIntents = Mockery::mock(PaymentIntentService::class);
+    $stripe->paymentIntents->shouldReceive('retrieve')->with('pi_fraud', [])->andReturn(PaymentIntent::constructFrom(['id' => 'pi_fraud', 'customer' => 'cus_fraud']));
+    $stripe->customers = Mockery::mock(CustomerService::class);
+    $stripe->customers->shouldReceive('retrieve')->with('cus_fraud')->andReturn(Customer::constructFrom(['id' => 'cus_fraud', 'email' => 'fraud@example.com']));
+    $stripe->subscriptions = Mockery::mock(SubscriptionService::class);
+    $stripe->subscriptions->shouldReceive('retrieve')->andReturnUsing(fn (string $id) => Stripe\Subscription::constructFrom(['id' => $id, 'status' => 'active']));
+    $stripe->subscriptions->shouldReceive('cancel')->once()->with('sub_fraud', []);
+    $stripe->subscriptions->shouldReceive('cancel')->once()->with('sub_same_owner', []);
+    $stripe->subscriptions->shouldNotReceive('cancel')->with('sub_other_owner', []);
+    app()->instance(StripeClient::class, $stripe);
+
+    (new StripeProcessJob(['type' => 'radar.early_fraud_warning.created', 'data' => ['object' => [
+        'id' => 'issfr_1',
+        'charge' => 'ch_fraud',
+        'payment_intent' => 'pi_fraud',
+    ]]]))->handle();
+
+    expect($sameOwner->fresh()->stripe_invoice_paid)->toBeFalsy()
+        ->and($otherOwner->fresh()->stripe_subscription_id)->toBe('sub_other_owner')
+        ->and($otherOwner->fresh()->stripe_invoice_paid)->toBeTruthy()
+        ->and($server->settings()->first()->is_usable)->toBeTruthy();
+});
+
+test('customer.subscription.updated of another subscription does not change a paying team', function (string $status, string $customerId) {
+    Queue::fake();
+    Server::flushIdentityMap();
+    $this->team->update(['custom_server_limit' => 5]);
+    $recorded = Subscription::create([
+        'team_id' => $this->team->id,
+        'stripe_customer_id' => 'cus_team',
+        'stripe_subscription_id' => 'sub_team',
+        'stripe_plan_id' => 'price_yearly',
+        'stripe_invoice_paid' => true,
+    ]);
+    $server = Server::factory()->create(['team_id' => $this->team->id]);
+    $server->settings()->update(['is_usable' => true, 'is_reachable' => true]);
+
+    (new StripeProcessJob(['type' => 'customer.subscription.updated', 'data' => ['object' => [
+        'id' => 'sub_other',
+        'customer' => $customerId,
+        'status' => $status,
+        'cancel_at_period_end' => true,
+        'metadata' => ['team_id' => $this->team->id, 'user_id' => $this->user->id],
+        'items' => ['data' => [[
+            'subscription' => 'sub_other',
+            'plan' => ['id' => 'price_monthly'],
+            'price' => ['lookup_key' => 'dynamic-monthly'],
+            'quantity' => 2,
+        ]]],
+    ]]]))->handle();
+
+    expect($this->team->fresh()->custom_server_limit)->toBe(5)
+        ->and($recorded->fresh()->only(['stripe_subscription_id', 'stripe_plan_id']))->toBe(['stripe_subscription_id' => 'sub_team', 'stripe_plan_id' => 'price_yearly'])
+        ->and($recorded->fresh()->stripe_cancel_at_period_end)->toBeFalsy()
+        ->and($recorded->fresh()->stripe_invoice_paid)->toBeTruthy()
+        ->and($server->settings()->first()->is_usable)->toBeTruthy();
+    Queue::assertNotPushed(ServerLimitCheckJob::class);
+})->with([
+    'active on the team customer' => ['active', 'cus_team'],
+    'past due on the team customer' => ['past_due', 'cus_team'],
+    'unpaid on the team customer' => ['unpaid', 'cus_team'],
+    'unpaid on another customer with the team metadata' => ['unpaid', 'cus_other'],
+]);
+
+test('customer.subscription.updated of the recorded subscription still changes the team', function () {
+    Queue::fake();
+    $this->team->update(['custom_server_limit' => 5]);
+    $recorded = Subscription::create([
+        'team_id' => $this->team->id,
+        'stripe_customer_id' => 'cus_team',
+        'stripe_subscription_id' => 'sub_team',
+        'stripe_invoice_paid' => true,
+    ]);
+
+    (new StripeProcessJob(['type' => 'customer.subscription.updated', 'data' => ['object' => [
+        'id' => 'sub_team',
+        'customer' => 'cus_team',
+        'status' => 'active',
+        'cancel_at_period_end' => true,
+        'items' => ['data' => [[
+            'subscription' => 'sub_team',
+            'plan' => ['id' => 'price_monthly'],
+            'price' => ['lookup_key' => 'dynamic-monthly'],
+            'quantity' => 3,
+        ]]],
+    ]]]))->handle();
+
+    expect($this->team->fresh()->custom_server_limit)->toBe(3)
+        ->and($recorded->fresh()->stripe_plan_id)->toBe('price_monthly')
+        ->and($recorded->fresh()->stripe_cancel_at_period_end)->toBeTruthy();
 });
 
 describe('checkout.session.expired', function () {

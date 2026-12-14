@@ -327,7 +327,7 @@ class Analytics extends Component
         $this->resetData();
 
         foreach ($this->servers as $server) {
-            $this->authorize('view', $server);
+            $this->authorize('viewTrafficAnalytics', $server);
         }
 
         if ($this->servers->isEmpty()) {
