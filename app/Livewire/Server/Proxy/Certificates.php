@@ -7,6 +7,7 @@ use App\Actions\Proxy\DeleteTraefikCertificate;
 use App\Actions\Proxy\GetTraefikCertificates;
 use App\Actions\Proxy\ListTraefikAcmeBackups;
 use App\Actions\Proxy\RestoreTraefikAcmeBackup;
+use App\Jobs\RenewTraefikCertificateJob;
 use App\Jobs\RestartProxyJob;
 use App\Models\Server;
 use Illuminate\Contracts\View\View;
@@ -147,6 +148,39 @@ class Certificates extends Component
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
+    }
+
+    public function renewAsP384(string $certificateId, string $password = ''): void
+    {
+        try {
+            $this->authorize('manageProxy', $this->server);
+            $certificate = collect(GetTraefikCertificates::run($this->server))->firstWhere('id', $certificateId);
+            if ($certificate === null || ! $this->canRenewAsP384($certificate)) {
+                $this->dispatch('error', 'This certificate cannot be renewed as P-384.');
+
+                return;
+            }
+
+            RenewTraefikCertificateJob::dispatch($this->server, $certificateId);
+            auditLog('ui.proxy.certificate_renewed', [
+                'team_id' => $this->server->team_id,
+                'server_uuid' => $this->server->uuid,
+                'server_name' => $this->server->name,
+                'domain' => $certificate['main_domain'],
+            ]);
+            $this->dispatch('success', "The proxy restarts and requests a P-384 certificate for {$certificate['main_domain']}. Refresh this page in a few minutes.");
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /** @param array{resolver: string, in_use: ?bool, key_type: ?string} $certificate */
+    public function canRenewAsP384(array $certificate): bool
+    {
+        return $this->server->proxyRequestsP384Certificates() === true
+            && $certificate['resolver'] === 'letsencrypt'
+            && $certificate['in_use'] !== false
+            && $certificate['key_type'] !== 'ECDSA P-384';
     }
 
     /** @param array<int, array{main_domain: string, resolver: string}> $certificates */

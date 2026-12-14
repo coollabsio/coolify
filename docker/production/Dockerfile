@@ -150,6 +150,10 @@ RUN --mount=type=cache,target=/var/cache/apk \
     procps \
     vim
 
+# OpenSSH 10.6 for ML-DSA keys, until the base image uses Alpine 3.25
+RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/repositories && \
+    apk add --no-cache --upgrade openssh-client-default@v3.25 openssh-keygen@v3.25
+
 # Install PHP extensions
 # uv: Reverb uses an ext-uv event loop instead of stream_select(), which fails at 1024 open files (FD_SETSIZE)
 RUN install-php-extensions uv-${PHP_UV_VERSION}
