@@ -299,7 +299,6 @@ class Gitea extends Controller
                                     'application_id' => $application->id,
                                     'pull_request_id' => $pull_request_id,
                                     'pull_request_html_url' => $pull_request_html_url ?? '',
-                                    'docker_compose_domains' => $application->docker_compose_domains,
                                 ]);
                                 $pr_app->generate_preview_fqdn_compose();
                             } else {
@@ -572,7 +571,6 @@ class Gitea extends Controller
                                         'application_id' => $application->id,
                                         'pull_request_id' => $pull_request_id,
                                         'pull_request_html_url' => $pull_request_html_url ?? '',
-                                        'docker_compose_domains' => $application->docker_compose_domains,
                                     ]);
                                     $pr_app->generate_preview_fqdn_compose();
                                 } else {

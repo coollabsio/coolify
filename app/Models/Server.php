@@ -2846,6 +2846,10 @@ $siteAddress {
 
             return false;
         }
+        $closeDataDirectory = closeDataDirectoryCommands($this);
+        if ($closeDataDirectory !== []) {
+            instant_remote_process($closeDataDirectory, $this, false);
+        }
         $this->settings->is_reachable = true;
         $this->settings->is_usable = true;
         $this->settings->save();

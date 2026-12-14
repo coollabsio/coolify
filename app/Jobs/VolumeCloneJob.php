@@ -79,6 +79,11 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
         }
 
         $sourceConfiguration = $this->sourceVolumeConfiguration();
+        if ($sourceConfiguration === null) {
+            $this->logSkippedMissingSourceVolume();
+
+            return;
+        }
         $isHostVolume = $this->isHostVolume($sourceConfiguration);
         $targetConfiguration = $isHostVolume ? ['driver' => 'local', 'options' => []] : $sourceConfiguration;
         $createTargetVolume = $this->createTargetVolumeCommand($targetConfiguration);
@@ -103,6 +108,11 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
         $srcVol = escapeshellarg($this->sourceVolume);
         $tgtVol = escapeshellarg($this->targetVolume);
         $sourceConfiguration = $this->sourceVolumeConfiguration();
+        if ($sourceConfiguration === null) {
+            $this->logSkippedMissingSourceVolume();
+
+            return;
+        }
         $isHostVolume = $this->isHostVolume($sourceConfiguration);
         $targetConfiguration = $isHostVolume ? ['driver' => 'local', 'options' => []] : $sourceConfiguration;
         $createTargetVolume = $this->createTargetVolumeCommand($targetConfiguration);
@@ -166,18 +176,23 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * The driver and driver options of the source volume. A missing source volume gives a plain
-     * `local` volume, as Docker creates an empty source volume for the copy.
+     * The driver and driver options of the source volume, or null when the source volume does not
+     * exist (for example a storage row of a resource that was never deployed, or of a volume that the
+     * Compose file no longer has). A copy of a missing volume would make Docker create an empty source
+     * volume and an empty target volume, so the clone skips it; the deployment creates the target.
      *
-     * @return array{driver: string, options: array<string, string>}
+     * @return array{driver: string, options: array<string, string>}|null
      */
-    protected function sourceVolumeConfiguration(): array
+    protected function sourceVolumeConfiguration(): ?array
     {
         $output = instant_remote_process([
             'docker volume inspect '.escapeshellarg($this->sourceVolume)." 2>/dev/null || echo '[]'",
         ], $this->sourceServer);
         $inspected = json_decode((string) $output, true);
-        $volume = is_array($inspected) && is_array($inspected[0] ?? null) ? $inspected[0] : [];
+        if (! is_array($inspected) || ! is_array($inspected[0] ?? null)) {
+            return null;
+        }
+        $volume = $inspected[0];
 
         $driver = data_get($volume, 'Driver');
         $options = [];
@@ -273,6 +288,11 @@ class VolumeCloneJob implements ShouldBeEncrypted, ShouldQueue
 
         return array_intersect(['bind', 'rbind'], $mountOptions) !== []
             || ! in_array($type, self::PORTABLE_MOUNT_TYPES, true);
+    }
+
+    protected function logSkippedMissingSourceVolume(): void
+    {
+        \Log::info("Volume {$this->sourceVolume} does not exist on the source server. Did not create {$this->targetVolume} or copy data.");
     }
 
     /**

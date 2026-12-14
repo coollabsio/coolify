@@ -127,6 +127,47 @@ describe('POST /api/v1/applications/{uuid}/clone', function () {
 
         $response->assertNotFound();
     });
+
+    test('keeps the empty domain and the service domain ports of a docker compose application', function () {
+        $this->server->proxy->set('type', 'TRAEFIK');
+        $this->server->save();
+        $this->server->settings->update(['wildcard_domain' => 'https://apps.example.com']);
+        $this->application->forceFill([
+            'build_pack' => 'dockercompose',
+            'fqdn' => null,
+            'docker_compose_domains' => json_encode(['code-server' => ['domain' => 'https://app.example.com']]),
+            'domain_port_overrides' => ['https://app.example.com' => 8443],
+        ])->save();
+        $this->application->settings->update(['is_container_label_readonly_enabled' => true]);
+
+        $response = $this->withHeaders($this->headers)
+            ->postJson("/api/v1/applications/{$this->application->uuid}/clone", [
+                'destination_uuid' => $this->destination->uuid,
+            ]);
+
+        $response->assertCreated();
+        $cloned = Application::where('uuid', $response->json('uuid'))->firstOrFail();
+        expect($cloned->fqdn)->toBeNull()
+            ->and(json_decode($cloned->docker_compose_domains, true))->toBe(['code-server' => ['domain' => 'https://app.example.com']])
+            ->and($cloned->domain_port_overrides)->toBe(['https://app.example.com' => 8443]);
+    });
+
+    test('gives a cloned application a generated domain when its labels are readonly', function () {
+        $this->server->proxy->set('type', 'TRAEFIK');
+        $this->server->save();
+        $this->server->settings->update(['wildcard_domain' => 'https://apps.example.com']);
+        $this->application->forceFill(['fqdn' => 'https://source.example.com'])->save();
+        $this->application->settings->update(['is_container_label_readonly_enabled' => true]);
+
+        $response = $this->withHeaders($this->headers)
+            ->postJson("/api/v1/applications/{$this->application->uuid}/clone", [
+                'destination_uuid' => $this->destination->uuid,
+            ]);
+
+        $response->assertCreated();
+        $newUuid = $response->json('uuid');
+        expect(Application::where('uuid', $newUuid)->firstOrFail()->fqdn)->toBe("https://{$newUuid}.apps.example.com");
+    });
 });
 
 describe('POST /api/v1/databases/{uuid}/clone', function () {

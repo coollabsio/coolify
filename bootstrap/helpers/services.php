@@ -193,14 +193,15 @@ function extractBalancedBraceContent(string $str, int $startPos = 0): ?array
 }
 
 /**
- * Split variable expression on operators (:-,  -,  :?,  ?) while respecting nested braces.
+ * Split variable expression on operators (:-,  -,  :?,  ?,  :+,  +) while respecting nested braces.
+ * Only the `-` operators give a default value: `?` gives an error message, and `+` gives the value to use when the variable is set.
  *
  * @param  string  $content  The content to split (without outer ${...})
  * @return array|null Array with 'variable', 'operator', and 'default' keys, or null if no operator found
  */
 function splitOnOperatorOutsideNested(string $content): ?array
 {
-    $operators = [':-', '-', ':?', '?'];
+    $operators = [':-', '-', ':?', '?', ':+', '+'];
     $depth = 0;
     $len = strlen($content);
 

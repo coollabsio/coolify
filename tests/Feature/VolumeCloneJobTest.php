@@ -112,13 +112,22 @@ test('a source volume without driver options gives a plain target volume and a n
         ->and($this->volume->fresh()->ignores_compose_driver_options)->toBeTrue();
 });
 
-test('a missing source volume still creates an empty target volume', function () {
+test('a missing source volume creates no volume on the source or target server', function (bool $remote) {
+    $targetServer = $remote ? Server::factory()->create([
+        'team_id' => $this->team->id,
+        'user' => 'root',
+        'private_key_id' => $this->privateKey->id,
+    ]) : $this->server;
     fakeVolumeCloneServer(null);
 
-    (new VolumeCloneJob('clone-source', 'clone-target', $this->server, $this->server, $this->volume))->handle();
+    (new VolumeCloneJob('clone-source', 'clone-target', $this->server, $targetServer, $this->volume))->handle();
 
-    expect(volumeCloneCommands())->toContain(escapeshellarg("docker volume create 'clone-target'"));
-});
+    $commands = volumeCloneCommands();
+    expect($commands)->toContain('docker volume inspect '.escapeshellarg('clone-source'))
+        ->and($commands)->not->toContain('docker volume create')
+        ->and($commands)->not->toContain('docker run')
+        ->and($this->volume->fresh()->ignores_compose_driver_options)->toBeFalse();
+})->with(['same server' => false, 'another server' => true]);
 
 test('a bind-type source volume gets independent empty storage without copying its host folder', function () {
     fakeVolumeCloneServer([

@@ -614,12 +614,6 @@ class ServersController extends Controller
             default => ServerRole::BOTH,
         };
 
-        if ($serverRole === ServerRole::DEPLOYMENT && ! ModelsServer::buildServers($teamId)->exists()) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['server_role' => ['Add a usable build server before you set this server to deployments only.']],
-            ], 422);
-        }
         if (is_null($request->instant_validate)) {
             $request->offsetSet('instant_validate', false);
         }
@@ -900,13 +894,6 @@ class ServersController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => ['server_role' => ['Disable the GitHub runners before you set this server to deployments only.']],
-            ], 422);
-        }
-
-        if ($serverRole === ServerRole::DEPLOYMENT && ! ModelsServer::buildServers($teamId)->whereKeyNot($server->id)->exists()) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['server_role' => ['Add a usable build server before you set this server to deployments only.']],
             ], 422);
         }
 
