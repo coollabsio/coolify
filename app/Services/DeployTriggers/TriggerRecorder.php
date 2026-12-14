@@ -10,6 +10,7 @@ use App\Services\DeployTriggers\Contract\ApplicationDecision;
 use App\Services\DeployTriggers\Contract\Sha;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -80,10 +81,22 @@ class TriggerRecorder
 
     /**
      * The base moves to the deployed commit once every destination of the deployment finished.
+     *
+     * @param  bool  $everyDestinationQueued  for a parent deployment: every additional destination accepted its deployment
      */
-    public function recordSuccessfulDeployment(ApplicationDeploymentQueue $deployment): void
+    public function recordSuccessfulDeployment(ApplicationDeploymentQueue $deployment, bool $everyDestinationQueued = true): void
     {
-        $parentUuid = $deployment->parent_deployment_uuid ?? $deployment->deployment_uuid;
+        $isChild = filled($deployment->parent_deployment_uuid);
+        $parentUuid = $isChild ? $deployment->parent_deployment_uuid : $deployment->deployment_uuid;
+        // A child can finish before its parent queued every destination, so children wait for the parent's marker.
+        $marker = "deploy-triggers:destinations-queued:{$parentUuid}";
+        if ($isChild ? ! Cache::has($marker) : ! $everyDestinationQueued) {
+            return;
+        }
+        if (! $isChild) {
+            Cache::put($marker, true, now()->addDay());
+        }
+
         $group = ApplicationDeploymentQueue::query()
             ->where(fn ($query) => $query->where('deployment_uuid', $parentUuid)->orWhere('parent_deployment_uuid', $parentUuid))
             ->get(['status', 'commit', 'restart_only', 'pull_request_id', 'application_id', 'deployment_uuid']);

@@ -168,6 +168,25 @@ it('moves the base on success only after every destination finished', function (
     expect($this->application->refresh()->trigger_base_commit)->toBe(sha('d'));
 });
 
+it('does not move the base when a child finishes before the parent queued every destination', function () {
+    $parent = recorderDeployment($this->application, ['commit' => sha('d')]);
+    $child = recorderDeployment($this->application, ['commit' => sha('d'), 'parent_deployment_uuid' => $parent->deployment_uuid]);
+
+    $this->recorder->recordSuccessfulDeployment($child);
+
+    expect($this->application->refresh()->trigger_base_commit)->toBeNull();
+});
+
+it('does not move the base when a destination rejected its deployment', function () {
+    $parent = recorderDeployment($this->application, ['commit' => sha('d')]);
+    $child = recorderDeployment($this->application, ['commit' => sha('d'), 'parent_deployment_uuid' => $parent->deployment_uuid]);
+
+    $this->recorder->recordSuccessfulDeployment($parent, everyDestinationQueued: false);
+    $this->recorder->recordSuccessfulDeployment($child);
+
+    expect($this->application->refresh()->trigger_base_commit)->toBeNull();
+});
+
 it('does not move the base for restart-only, failed, or unresolved deployments', function (array $attributes) {
     $this->recorder->recordSuccessfulDeployment(recorderDeployment($this->application, $attributes));
 

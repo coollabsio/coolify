@@ -4945,10 +4945,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     /**
      * Moves the trigger base commit once every destination of this deployment finished.
      */
-    private function recordTriggerBase(): void
+    private function recordTriggerBase(bool $everyDestinationQueued = true): void
     {
         try {
-            app(TriggerRecorder::class)->recordSuccessfulDeployment($this->application_deployment_queue->refresh());
+            app(TriggerRecorder::class)->recordSuccessfulDeployment($this->application_deployment_queue->refresh(), $everyDestinationQueued);
         } catch (Throwable $e) {
             \Log::warning('Failed to record the trigger base commit for deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }
@@ -8382,20 +8382,15 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         event(new ApplicationConfigurationChanged($this->application->team()->id));
 
         if (filled($this->application_deployment_queue->parent_deployment_uuid)) {
-            if (Cache::has("deploy-triggers:destinations-queued:{$this->application_deployment_queue->parent_deployment_uuid}")) {
-                $this->recordTriggerBase();
-            }
+            $this->recordTriggerBase();
             $this->sendMultiServerDeploymentNotification($this->application_deployment_queue->parent_deployment_uuid);
 
             return;
         }
 
         $queuedAdditionalDeployments = $this->only_this_server ? 0 : $this->deploy_to_additional_destinations();
-        // The base moves only when every destination got this commit; children check the marker.
-        if (! $this->missedAdditionalDestination) {
-            Cache::put("deploy-triggers:destinations-queued:{$this->deployment_uuid}", true, now()->addDay());
-            $this->recordTriggerBase();
-        }
+        // The base moves only when every destination got this commit.
+        $this->recordTriggerBase(! $this->missedAdditionalDestination);
         if ($queuedAdditionalDeployments === 0) {
             $this->sendDeploymentNotification(DeploymentSuccess::class);
 
