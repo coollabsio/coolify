@@ -50,10 +50,14 @@
                         <div class="grid items-end gap-4 lg:grid-cols-2">
                             <x-forms.listbox id="loadBalancerStrategy" label="Strategy" :options="$strategies"
                                 canGate="update" :canResource="$application" />
-                            <div x-show="$wire.loadBalancerStrategy !== clientIp" class="-mx-2.5">
-                                <x-forms.checkbox id="isStickySessionEnabled" label="Sticky sessions"
+                            <div x-show="$wire.loadBalancerStrategy !== clientIp">
+                                <x-forms.listbox id="isStickySessionEnabled" label="Sticky sessions"
                                     helper="The proxy sets a cookie, so that the requests of one visitor go to the same replica. Use it when a replica keeps sessions in its memory."
-                                    fullWidth canGate="update" :canResource="$application" />
+                                    canGate="update" :canResource="$application"
+                                    :options="[
+                                        ['value' => false, 'label' => 'Disabled', 'description' => 'The strategy picks the replica of each request'],
+                                        ['value' => true, 'label' => 'Enabled', 'description' => 'A cookie keeps a visitor on one replica'],
+                                    ]" />
                             </div>
                             <p x-show="$wire.loadBalancerStrategy === clientIp"
                                 class="flex min-h-9 items-center text-[13px] text-neutral-500 dark:text-fg-dim">

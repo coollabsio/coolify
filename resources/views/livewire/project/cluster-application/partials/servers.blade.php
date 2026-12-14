@@ -150,10 +150,14 @@
             @endif
             <fieldset @if ($stickySessionUnsupportedServers === []) x-bind:disabled="Number($wire.replicas) < 2" @else disabled @endif
                 class="flex min-w-0 flex-col gap-4">
-                <div class="-mx-2.5 w-full sm:w-1/2">
-                    <x-forms.checkbox id="isStickySessionEnabled" label="Sticky sessions"
+                <div class="grid gap-4 lg:grid-cols-2">
+                    <x-forms.listbox id="isStickySessionEnabled" label="Sticky sessions"
                         helper="Ingress sets a cookie, so that the requests of one visitor go to the same replica. Use it when a replica keeps sessions, uploads, or WebSocket state in its memory. When the replica of a visitor stops, the visitor goes to another one."
-                        :disabled="$stickySessionUnsupportedServers !== []" fullWidth canGate="update" :canResource="$workload" />
+                        :disabled="$stickySessionUnsupportedServers !== []" canGate="update" :canResource="$workload"
+                        :options="[
+                            ['value' => false, 'label' => 'Disabled', 'description' => 'Each request goes to the next replica'],
+                            ['value' => true, 'label' => 'Enabled', 'description' => 'A cookie keeps a visitor on one replica'],
+                        ]" />
                 </div>
                 <div x-show="$wire.isStickySessionEnabled" class="grid gap-4 lg:grid-cols-2">
                     <x-forms.input id="stickySessionCookieName" label="Cookie name" placeholder="lb"
