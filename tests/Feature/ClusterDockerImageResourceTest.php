@@ -963,7 +963,7 @@ it('renders every cluster application section as its own page', function (string
     'resource limits' => ['project.cluster-application.resource-limits', 'resource-limits', ['CPU limit (cores)', 'Memory reservation (MiB)']],
     'deployments' => ['project.cluster-application.deployments', 'deployments', ['Open a deploy to see its build and deploy logs.', 'Status', 'Revision', 'Duration', 'Node', 'Failed', 'Manual']],
     'logs' => ['project.cluster-application.logs', 'logs', ['Runtime Logs', 'Find in logs']],
-    'servers' => ['project.cluster-application.servers', 'servers', ['Open cluster', 'Open server']],
+    'servers' => ['project.cluster-application.servers', 'servers', ['Runs on', 'Cluster']],
     'danger' => ['project.cluster-application.danger', 'danger', ['Danger zone', 'Delete application']],
 ]);
 
