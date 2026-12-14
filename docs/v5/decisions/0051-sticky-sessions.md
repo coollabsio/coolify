@@ -38,8 +38,13 @@ or Caddy labels of the server proxy.
   response sets a cookie with a hash of the upstream. Later requests with the
   cookie go to the same upstream.
 - **Fields.** `node_workloads` gets the v4 columns: `is_sticky_session_enabled`
-  (default false), `sticky_session_cookie_name` (null uses `lb`), and
-  `sticky_session_max_age` (seconds, null until the browser closes). The
+  (default false), `sticky_session_cookie_name`, and `sticky_session_max_age`
+  (seconds, null until the browser closes, with no default: a session cookie
+  starts a visitor on a fresh replica after a browser restart). A save that
+  turns sticky sessions on without a cookie name generates one (`lb_` and 10
+  random lowercase letters and digits), so the cookie neither names the load
+  balancer nor collides with the cookie of another application on the same
+  parent domain. An old row without a name uses `lb`. The
   Scaling page has a **Load balancer** section after **Replicas** with
   **Sticky sessions**, **Cookie name**, and **Max age**, saved with the shared
   unsaved-changes bar. The API sets them with

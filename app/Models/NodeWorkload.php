@@ -92,8 +92,14 @@ class NodeWorkload extends BaseModel
     /** The sticky session columns (decision 0051). A preview has one replica, so it does not copy them. */
     public const STICKY_SESSION_COLUMNS = ['is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'];
 
-    /** The cookie name when none is set, as the v4 default. */
+    /** The cookie name of an old row without one, as the v4 default. A save generates a name instead. */
     public const DEFAULT_STICKY_SESSION_COOKIE_NAME = 'lb';
+
+    /** A random cookie name, so the cookie does not show the load balancer or match another application. */
+    public static function generateStickySessionCookieName(): string
+    {
+        return 'lb_'.Str::lower(Str::random(10));
+    }
 
     /** The v4 default: the pull request number in front of each domain of the parent. */
     public const DEFAULT_PREVIEW_URL_TEMPLATE = '{{pr_id}}.{{domain}}';

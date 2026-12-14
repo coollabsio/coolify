@@ -149,7 +149,7 @@ class Show extends Component
     /** Sticky sessions of the load balancer (decision 0051). */
     public bool $isStickySessionEnabled = false;
 
-    public string $stickySessionCookieName = NodeWorkload::DEFAULT_STICKY_SESSION_COOKIE_NAME;
+    public string $stickySessionCookieName = '';
 
     /** Seconds. Empty keeps the cookie until the browser closes. */
     public string $stickySessionMaxAge = '';
@@ -2161,7 +2161,7 @@ class Show extends Component
         $this->selectedServerUuids = $this->workload->selectedNodes()->pluck('nodes.uuid')->all();
         $this->isOutboundEnabled = $this->workload->is_outbound_enabled !== false;
         $this->isStickySessionEnabled = (bool) $this->workload->is_sticky_session_enabled;
-        $this->stickySessionCookieName = (string) ($this->workload->sticky_session_cookie_name ?? NodeWorkload::DEFAULT_STICKY_SESSION_COOKIE_NAME);
+        $this->stickySessionCookieName = (string) $this->workload->sticky_session_cookie_name;
         $this->stickySessionMaxAge = (string) $this->workload->sticky_session_max_age;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;

@@ -160,8 +160,8 @@
                         ]" />
                 </div>
                 <div x-show="$wire.isStickySessionEnabled" class="grid gap-4 lg:grid-cols-2">
-                    <x-forms.input id="stickySessionCookieName" label="Cookie name" placeholder="lb"
-                        helper="Lowercase letters, digits, - and _, starting with a letter."
+                    <x-forms.input id="stickySessionCookieName" label="Cookie name" placeholder="Generated when you save"
+                        helper="Lowercase letters, digits, - and _, starting with a letter. Empty generates a random name."
                         canGate="update" :canResource="$workload" />
                     <x-forms.input id="stickySessionMaxAge" type="number" min="{{ \App\Models\Application::MIN_STICKY_SESSION_MAX_AGE }}"
                         max="{{ \App\Models\Application::MAX_STICKY_SESSION_MAX_AGE }}" label="Max age (seconds)"
