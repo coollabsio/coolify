@@ -3,7 +3,6 @@
 namespace App\Livewire\Node;
 
 use App\Actions\Node\CleanupNodeImages;
-use App\Actions\Node\CreateDeploymentOperation;
 use App\Actions\Node\CreateLifecycleOperation;
 use App\Actions\Node\CreateMoveOperation;
 use App\Actions\Node\DeleteNode;
@@ -15,6 +14,7 @@ use App\Actions\Node\PrepareNodeWorkloadRevision;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\ReadImageArchitectures;
 use App\Actions\Node\RepairFluxTrust;
+use App\Actions\Node\RollOutNodeWorkload;
 use App\Actions\Node\RotateSentinelToken;
 use App\Actions\Node\SetNodeBuildLimits;
 use App\Actions\Node\UpgradeSentinel;
@@ -25,7 +25,6 @@ use App\Actions\Sentinel\RenewFluxCertificate;
 use App\Enums\NodeOperationStatus;
 use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadState;
-use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MoveNodeWorkloadJob;
 use App\Jobs\UpgradeNodeSentinelJob;
@@ -287,10 +286,13 @@ class Show extends Component
             if ($revision->workload->revisions()->latest('id')->value('id') === $revision->id) {
                 $revision = PrepareNodeWorkloadRevision::run($revision->workload);
             }
-            $deployment = CreateDeploymentOperation::run($this->node, $revision, auth()->user(), 'newer', notificationGroup: (string) Str::uuid());
-            $operation = $deployment['operation'];
-            if ($deployment['created']) {
-                DeployNodeWorkloadJob::dispatch($operation->id);
+            // Every replica of the workload on this server, one after the other (decision 0042).
+            $placements = array_values(array_filter(
+                RollOutNodeWorkload::placements($revision->node_workload_id),
+                fn (array $placement): bool => $placement[0] === $this->node->id,
+            ));
+            $deployment = RollOutNodeWorkload::run($revision, $placements, auth()->user(), 'newer', (string) Str::uuid());
+            if ($deployment['operation'] !== null) {
                 $this->dispatch('success', 'Workload deployment queued.');
             } elseif ($deployment['queued']) {
                 $this->dispatch('info', 'Deployment queued. It starts after the running operation.');
@@ -319,8 +321,24 @@ class Show extends Component
                     ->whereHas('nodes', fn ($nodes) => $nodes->whereKey($this->node->id)))
                 ->latest('id')
                 ->firstOrFail();
-            $operation = CreateLifecycleOperation::run($this->node, $revision, $action, auth()->user());
-            ManageNodeWorkloadJob::dispatch($operation->id);
+            // Every replica of the workload on this server (decision 0042).
+            $instances = $this->node->workloads()->whereKey($revision->node_workload_id)->pluck('node_workload_nodes.instance');
+            // One busy replica does not stop the action on the others.
+            $failures = [];
+            foreach ($instances as $instance) {
+                try {
+                    $operation = CreateLifecycleOperation::run($this->node, $revision, $action, auth()->user(), instance: (int) $instance);
+                    ManageNodeWorkloadJob::dispatch($operation->id);
+                } catch (\Throwable $exception) {
+                    $failures[] = $exception;
+                }
+            }
+            if ($failures !== [] && count($failures) === $instances->count()) {
+                throw $failures[0];
+            }
+            if ($failures !== []) {
+                $this->dispatch('warning', 'Some replicas on this server were skipped: '.$failures[0]->getMessage());
+            }
             $kind = $revision->workload->kindLabel();
             match ($action) {
                 NodeWorkloadAction::STOP => $this->dispatch('info', 'Gracefully stopping '.$kind.'.<br/>It could take a while depending on the '.$kind.'.'),
@@ -577,7 +595,10 @@ class Show extends Component
                 'containers' => fn ($query) => $query->where('node_id', $this->node->id)->where('is_managed', true),
             ])
             ->orderBy('node_workloads.name')
-            ->get();
+            ->get()
+            // One row for each application, also when the server runs more than one replica of it (decision 0042).
+            ->unique('id')
+            ->values();
         $latestOperations = $workloads->isEmpty() ? collect() : NodeOperation::query()
             ->whereIn('id', NodeOperation::query()
                 ->selectRaw('max(id)')
@@ -751,7 +772,8 @@ class Show extends Component
         // Rows are built in render(). Only the editable form state is kept here.
         $workloads = $this->node->workloads()
             ->where('node_workloads.team_id', $this->node->team_id)
-            ->get(['node_workloads.id', 'node_workloads.uuid', 'node_workloads.internal_dns_name']);
+            ->get(['node_workloads.id', 'node_workloads.uuid', 'node_workloads.internal_dns_name'])
+            ->unique('id');
         $this->dnsNames = $workloads
             ->mapWithKeys(fn (NodeWorkload $workload): array => [$workload->uuid => $workload->internal_dns_name ?? ''])
             ->all();

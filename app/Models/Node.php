@@ -201,7 +201,7 @@ class Node extends BaseModel
 
     public function workloads(): BelongsToMany
     {
-        return $this->belongsToMany(NodeWorkload::class, 'node_workload_nodes')->withPivot('container_ip', 'next_container_ip')->withTimestamps();
+        return $this->belongsToMany(NodeWorkload::class, 'node_workload_nodes')->withPivot('container_ip', 'next_container_ip', 'instance')->withTimestamps();
     }
 
     public function containers(): HasMany

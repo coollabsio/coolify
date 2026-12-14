@@ -276,7 +276,7 @@ trait HandlesClusterResourcesApi
     /** `running:healthy`, `exited`, or the worst state of the servers, like the v4 status. */
     protected function workloadStatus(NodeWorkload $workload): string
     {
-        $states = $workload->nodes->map(fn (Node $node): NodeWorkloadState => DetermineWorkloadState::run($node, $workload));
+        $states = $workload->nodes->map(fn (Node $node): NodeWorkloadState => DetermineWorkloadState::run($node, $workload, (int) $node->pivot->instance));
         $state = $states->first(fn (NodeWorkloadState $state): bool => $state !== NodeWorkloadState::RUNNING)
             ?? $states->first()
             ?? NodeWorkloadState::UNKNOWN;
@@ -287,6 +287,20 @@ trait HandlesClusterResourcesApi
         }
 
         return $state->value;
+    }
+
+    /**
+     * The servers of the replicas, each one time, with the number of replicas that it runs (decision 0042).
+     *
+     * @return list<array{uuid: string, name: string, replicas: int}>
+     */
+    protected function workloadServers(NodeWorkload $workload): array
+    {
+        return $workload->nodes
+            ->groupBy('uuid')
+            ->map(fn ($placements): array => ['uuid' => $placements->first()->uuid, 'name' => $placements->first()->name, 'replicas' => $placements->count()])
+            ->values()
+            ->all();
     }
 
     /** @return array<string, mixed> */
@@ -369,7 +383,7 @@ trait HandlesClusterResourcesApi
             'project_uuid' => $workload->project?->uuid,
             'environment_uuid' => $workload->environment?->uuid,
             'cluster_uuid' => $cluster?->uuid,
-            'servers' => $workload->nodes->map(fn (Node $node): array => ['uuid' => $node->uuid, 'name' => $node->name])->values()->all(),
+            'servers' => $this->workloadServers($workload),
             'created_at' => $workload->created_at,
             'updated_at' => $workload->updated_at,
         ];

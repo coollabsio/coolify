@@ -31,7 +31,9 @@ class VerifyDeploymentConvergence
             ->where('node_workload_id', $operation->node_workload_id)
             ->where('node_workload_revision_id', $operation->node_workload_revision_id)
             ->where('is_managed', true)
-            ->get();
+            ->get()
+            // Another replica of the workload on the Node can run the same revision (decision 0042).
+            ->filter(fn (NodeContainer $container): bool => $container->instance() === $operation->instance());
         // During a rolling deploy the old container can run the same revision.
         $container = $containers->firstWhere('runtime_id', data_get($operation->result, 'runtime_id'))
             ?? $containers->first(fn ($container): bool => $container->image === $operation->revision->image && $container->state === 'running')

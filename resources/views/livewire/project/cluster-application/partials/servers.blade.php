@@ -27,9 +27,15 @@
                         <x-reicon name="servers" class="size-5" />
                     </div>
                     <div class="min-w-0">
-                        <h4 class="truncate text-sm font-semibold text-black dark:text-fg">{{ $server->name }}</h4>
+                        @php($serverReplicaCount = $serverReplicas[$server->uuid] ?? 1)
+                        <h4 class="truncate text-sm font-semibold text-black dark:text-fg">
+                            {{ $server->name }}
+                            @if ($serverReplicaCount > 1)
+                                <span class="font-normal text-neutral-500 dark:text-fg-dim">· {{ $serverReplicaCount }} replicas</span>
+                            @endif
+                        </h4>
                         @if (\App\Actions\Node\NotifyNodeReachability::isOffline($server))
-                            <p class="mt-1 text-xs text-error">{{ $servers->count() > 1 ? 'Offline. The other replicas keep serving.' : 'Offline. Move the application to another server to recover it.' }}</p>
+                            <p class="mt-1 text-xs text-error">{{ count($placements) > $serverReplicaCount ? 'Offline. The replicas on other servers keep serving.' : ($serverReplicaCount > 1 ? 'Offline. Change the replicas or the selection to run them on another server.' : 'Offline. Move the application to another server to recover it.') }}</p>
                         @endif
                         @if ($server->ip)
                             <p class="mt-1 font-mono text-xs text-neutral-500 dark:text-fg-dim">{{ $server->ip }}</p>
@@ -48,20 +54,20 @@
 @if (! $workload->isDatabase() && ! $workload->isPreview())
     @php($replicasBlockedReason = $workload->replicas > 1 ? null : $workload->replicasBlockedReason())
     <x-application.settings-section id="cluster-application-replicas" title="Replicas"
-        helper="Coolify runs one replica on each server and sends traffic to every healthy replica, without sticky sessions. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
+        helper="Coolify spreads the replicas over the servers first: a server runs a second replica only when each allowed server runs one. Traffic goes to every healthy replica, without sticky sessions. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
         <form wire:submit="saveReplicas" class="flex flex-col gap-4">
             <div class="w-full sm:w-1/2">
                 <x-forms.input id="replicas" type="number" min="1" max="{{ \App\Actions\Node\ScaleNodeWorkload::MAX_REPLICAS }}"
                     label="Replicas" canGate="update" :canResource="$workload" :disabled="$replicasBlockedReason !== null"
                     :helper="$workload->node_stack_id !== null
-                        ? 'The deploy.replicas of the Compose file sets it. A value that you save here stays until the file changes deploy.replicas. A new replica goes to the least loaded server that does not run one yet.'
-                        : 'A new replica goes to the least loaded server that does not run one yet, and deploys the current version without a build. A removed replica stops after its open requests end.'" />
+                        ? 'The deploy.replicas of the Compose file sets it. A value that you save here stays until the file changes deploy.replicas. A new replica goes to the server with the fewest replicas, the least loaded one on a tie.'
+                        : 'A new replica goes to the server with the fewest replicas, the least loaded one on a tie, and deploys the current version without a build. A removed replica stops after its open requests end.'" />
             </div>
             @if ($replicaServerOptions !== [])
                 <div class="flex flex-col gap-1">
                     <p class="text-sm font-medium text-black dark:text-fg">Servers for the replicas</p>
                     <p class="text-xs text-neutral-500 dark:text-fg-dim">Select none to let Coolify use any server of the cluster.
-                        With a selection, scaling, moves, and automatic failover use only the selected servers.</p>
+                        With a selection, scaling, moves, and automatic failover use only the selected servers. One server can run more than one replica.</p>
                     <div class="grid gap-1 sm:grid-cols-2">
                         @foreach ($replicaServerOptions as $option)
                             <x-forms.checkbox wire:key="replica-server-{{ $option['uuid'] }}" id="replicaServer-{{ $option['uuid'] }}"
@@ -83,10 +89,10 @@
         </form>
         @if ($replicasBlockedReason !== null)
             <p class="mt-3 text-sm text-neutral-500 dark:text-fg-dim">{{ $replicasBlockedReason }}</p>
-        @elseif ($servers->count() !== $workload->replicas)
-            <p class="mt-3 text-sm text-warning">{{ $servers->count() }} servers run replicas, {{ $workload->replicas }} {{ $workload->replicas === 1 ? 'is' : 'are' }} set.
-                @if ($servers->count() < $workload->replicas)
-                    No other server can run one now.
+        @elseif (count($placements) !== $workload->replicas)
+            <p class="mt-3 text-sm text-warning">{{ count($placements) }} {{ count($placements) === 1 ? 'replica runs' : 'replicas run' }}, {{ $workload->replicas }} {{ $workload->replicas === 1 ? 'is' : 'are' }} set.
+                @if (count($placements) < $workload->replicas)
+                    No server can run another one now.
                 @endif
             </p>
         @endif

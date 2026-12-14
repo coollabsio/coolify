@@ -33,8 +33,8 @@
 
         @if ($multipleServers)
             <div class="px-4 pt-4">
-                <x-callout type="warning" title="The application runs on more than one server">
-                    A volume lives on one server. Run the application on one server to add a volume.
+                <x-callout type="warning" title="The application runs more than one replica">
+                    A volume lives on one server and has one writer. Set the replicas to 1 to add a volume.
                 </x-callout>
             </div>
         @endif

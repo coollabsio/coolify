@@ -3,7 +3,6 @@
 namespace App\Actions\Node;
 
 use App\Enums\NodeOperationStatus;
-use App\Models\Node;
 use App\Models\NodeOperation;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -60,10 +59,10 @@ class TransitionOperation
                 $attributes['pending_deployment'] = null;
             }
             // The other replicas of a rollout (decision 0042). A newer queued deploy replaces the rest of this one.
-            $rollout = $status->isFinal() ? array_values(array_map('intval', data_get($operation->request, 'rollout_node_ids') ?? [])) : [];
+            $rollout = $status->isFinal() ? RollOutNodeWorkload::normalize(data_get($operation->request, 'rollout_placements') ?? []) : [];
             $continuesRollout = $rollout !== [] && $pending === null && $status === NodeOperationStatus::SUCCEEDED;
             if ($rollout !== [] && $pending === null && ! $continuesRollout) {
-                $names = Node::query()->whereKey($rollout)->orderBy('id')->pluck('name')->implode(', ');
+                $names = RollOutNodeWorkload::placementNames($rollout);
                 $attributes['error'] = trim(($attributes['error'] ?? $operation->error ?? '').' The deploy stopped here. The replicas on '.$names.' keep the previous version.');
             }
 
@@ -72,11 +71,12 @@ class TransitionOperation
                 DB::afterCommit(fn () => DeployPendingRevision::dispatch($operation->node_id, $pending));
             }
             if ($continuesRollout) {
-                DB::afterCommit(fn () => DeployPendingRevision::dispatch($rollout[0], [
+                DB::afterCommit(fn () => DeployPendingRevision::dispatch($rollout[0][0], [
                     'revision_id' => $operation->node_workload_revision_id,
                     'pull_policy' => data_get($operation->request, 'pull_policy') === 'newer' ? 'newer' : 'missing',
                     'requested_by' => $operation->requested_by_id,
-                    'rollout_node_ids' => array_slice($rollout, 1),
+                    'instance' => $rollout[0][1],
+                    'rollout_placements' => array_slice($rollout, 1),
                     'notification_group' => $operation->notification_group,
                     'notification_group_size' => $operation->notification_group_size,
                 ]));

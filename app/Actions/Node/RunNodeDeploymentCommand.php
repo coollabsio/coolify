@@ -89,7 +89,8 @@ class RunNodeDeploymentCommand
             return;
         }
         $slot = NodeContainerSlot::tryFrom((string) data_get($first->request, 'container.slot'));
-        $container = $slot?->containerName($workload);
+        // The new container of the first placement of the deploy (decision 0042).
+        $container = $slot?->containerName($workload, $first->instance());
         $result = $container === null || $first->node === null
             ? ['status' => 'failed', 'error' => 'Coolify did not find the new container.']
             : ['server' => $first->node->name, 'container' => $container, ...self::run($workload, $first->node, $container, $command, self::timeout($workload))];

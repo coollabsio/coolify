@@ -97,7 +97,7 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
                 DeployNodeStack::run($stack, $user);
                 $this->waitUntilStackDeployed($stack);
             } elseif ($build !== null) {
-                RollOutNodeWorkload::run($build->revision, RollOutNodeWorkload::nodeIds($workload->id), $user, 'missing', (string) Str::uuid());
+                RollOutNodeWorkload::run($build->revision, RollOutNodeWorkload::placements($workload->id), $user, 'missing', (string) Str::uuid());
             } else {
                 DeployNodeWorkload::run($workload, $user);
             }

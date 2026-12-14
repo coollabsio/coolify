@@ -14,7 +14,11 @@ class EnsureNodeAcceptsDeployment
 {
     use AsAction;
 
-    public function handle(Node $node, ?NodeWorkloadRevision $revision = null): void
+    /**
+     * @param  int|null  $plannedInstances  For a replica that is not placed yet: the replicas of the workload that
+     *                                      the Node will run besides it (decision 0042). Null: the deployment of a placed replica.
+     */
+    public function handle(Node $node, ?NodeWorkloadRevision $revision = null, ?int $plannedInstances = null): void
     {
         if ($node->role !== null && ! $node->role->runsWorkloads()) {
             throw new DomainException("Server {$node->name} is a controller and does not run workloads.");
@@ -56,7 +60,7 @@ class EnsureNodeAcceptsDeployment
         $this->rejectAtLimit('disk', (($diskTotal - min($diskAvailable, $diskTotal)) / $diskTotal) * 100, $cluster->disk_pressure_threshold, $node);
 
         if ($revision !== null) {
-            $this->ensureReservationsFit($node, $revision, $memoryTotal);
+            $this->ensureReservationsFit($node, $revision, $memoryTotal, $plannedInstances);
         }
     }
 
@@ -85,19 +89,24 @@ class EnsureNodeAcceptsDeployment
         }
     }
 
-    private function ensureReservationsFit(Node $node, NodeWorkloadRevision $revision, float $memoryTotal): void
+    private function ensureReservationsFit(Node $node, NodeWorkloadRevision $revision, float $memoryTotal, ?int $plannedInstances): void
     {
         $requested = data_get($revision->configuration, 'resources', []);
         $cpuReservation = (float) data_get($requested, 'cpu_reservation', 0);
         $memoryReservation = (int) data_get($requested, 'memory_reservation_bytes', 0);
-        // Every workload on the Node reserves capacity, also those that the access grants of the user hide.
-        $workloads = app(AccessResolver::class)->withoutVisibilityScope(fn () => $node->workloads()
-            ->whereKeyNot($revision->node_workload_id)
-            ->where('desired_state', 'running')
+        // Every placement on the Node reserves capacity, also those that the access grants of the user hide. The relation
+        // has one row for each replica (decision 0042).
+        $placements = app(AccessResolver::class)->withoutVisibilityScope(fn () => $node->workloads()
+            ->where(fn ($query) => $query->where('desired_state', 'running')->orWhere('node_workloads.id', $revision->node_workload_id))
             ->with(['revisions' => fn ($query) => $query->latest('id')->limit(1)])
             ->get());
-        foreach ($workloads as $workload) {
-            $resources = data_get($workload->revisions->first()?->configuration, 'resources', []);
+        // The other replicas of this workload on the Node reserve what this revision requests, because the rollout
+        // updates them to it. The replica of this deployment is the requested reservation above.
+        $ownOthers = $plannedInstances ?? max(0, $placements->where('id', $revision->node_workload_id)->count() - 1);
+        $cpuReservation += $ownOthers * (float) data_get($requested, 'cpu_reservation', 0);
+        $memoryReservation += $ownOthers * (int) data_get($requested, 'memory_reservation_bytes', 0);
+        foreach ($placements->reject(fn ($placement): bool => $placement->id === $revision->node_workload_id) as $placement) {
+            $resources = data_get($placement->revisions->first()?->configuration, 'resources', []);
             $cpuReservation += (float) data_get($resources, 'cpu_reservation', 0);
             $memoryReservation += (int) data_get($resources, 'memory_reservation_bytes', 0);
         }

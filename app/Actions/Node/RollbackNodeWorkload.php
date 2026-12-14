@@ -58,7 +58,7 @@ class RollbackNodeWorkload
         // The rollback revision becomes the latest revision, which reconciliation deploys later anyway. Check every
         // server first, so a rollback that reports an error does not run afterwards. The rollback keeps the
         // current settings, so the current revision has its resource reservations.
-        foreach ($nodes as $node) {
+        foreach ($nodes->unique('id') as $node) {
             EnsureNodeAcceptsDeployment::run($node->fresh(['cluster']), $current);
         }
 
@@ -69,7 +69,7 @@ class RollbackNodeWorkload
         $rollback = PrepareNodeWorkloadRevision::run($workload, $image);
         // One replica at a time (decision 0042). The image is pinned by digest, or is the tag that the
         // earlier revision ran; a pull of a newer tag would not roll back.
-        $rollout = RollOutNodeWorkload::run($rollback, $nodes->modelKeys(), $user, 'missing', (string) Str::uuid());
+        $rollout = RollOutNodeWorkload::run($rollback, RollOutNodeWorkload::placements($workload->id), $user, 'missing', (string) Str::uuid());
         $operation = $rollout['operation'];
         $queued = $rollout['queued'];
         if ($operation === null && ! $queued) {

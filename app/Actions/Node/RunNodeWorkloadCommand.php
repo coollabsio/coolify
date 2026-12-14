@@ -30,9 +30,11 @@ class RunNodeWorkloadCommand
     private const POLL_MARGIN_SECONDS = 60;
 
     /**
-     * The running containers of the workload, one per Node, from the container inventory.
+     * The running containers of the workload, one for each replica, from the container inventory.
+     * The prefix ends with `-` and a uuid has none, so it matches only the containers of this
+     * workload: `coolify-<uuid>-<slot>` and `coolify-<uuid>-<n>-<slot>` (decision 0042).
      *
-     * @return Collection<int, array{node: Node, container: string}>
+     * @return Collection<int, array{node: Node, container: string, instance: int}>
      */
     public static function runningContainers(NodeWorkload $workload): Collection
     {
@@ -46,8 +48,8 @@ class RunNodeWorkloadCommand
             ->orderByRaw('runtime_created_at DESC NULLS LAST')
             ->get()
             ->filter(fn ($container): bool => $container->node !== null && $container->node->team_id === $workload->team_id)
-            ->unique('node_id')
-            ->map(fn ($container): array => ['node' => $container->node, 'container' => $container->name])
+            ->unique(fn ($container): string => $container->node_id.':'.$container->instance())
+            ->map(fn ($container): array => ['node' => $container->node, 'container' => $container->name, 'instance' => $container->instance()])
             ->values();
     }
 

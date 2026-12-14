@@ -1,11 +1,12 @@
-{{-- The v4 service log page: one block for each container, collapsed when there are several. --}}
+{{-- The v4 service log page: one block for each container, collapsed when there are several. A server with more than one replica of a service names each with #n. --}}
 <div class="flex w-full flex-col gap-4">
-    @php($blocks = collect($services)->flatMap(fn (array $service): array => collect($service['servers'])->map(fn ($server): array => ['service' => $service, 'server' => $server])->all()))
+    @php($blocks = collect($services)->flatMap(fn (array $service): array => collect($service['placements'])->map(fn (array $placement): array => ['service' => $service, 'placement' => $placement])->all()))
     @forelse ($blocks as $block)
-        <livewire:project.shared.get-logs wire:key="cluster-stack-logs-{{ $block['service']['uuid'] }}-{{ $block['server']->uuid }}"
-            :server="$block['server']" :resource="$workloads->firstWhere('uuid', $block['service']['uuid'])"
-            :container="'coolify-'.$block['service']['uuid'].'-main'"
-            :displayName="$block['service']['service'].(collect($services)->sum(fn ($service) => count($service['servers'])) > count($services) ? ' ('.$block['server']->name.')' : '')"
+        @php($blockWorkload = $workloads->firstWhere('uuid', $block['service']['uuid']))
+        <livewire:project.shared.get-logs wire:key="cluster-stack-logs-{{ $block['service']['uuid'] }}-{{ $block['placement']['node']->uuid }}-{{ $block['placement']['instance'] }}"
+            :server="$block['placement']['node']" :resource="$blockWorkload" :instance="$block['placement']['instance']"
+            :container="$blockWorkload->containerNameOn($block['placement']['node'], $block['placement']['instance'])"
+            :displayName="$block['service']['service'].($blocks->count() > count($services) ? ' ('.$block['placement']['label'].')' : '')"
             :expandByDefault="$blocks->count() === 1" />
     @empty
         <x-empty size="lg" title="Runtime logs unavailable"

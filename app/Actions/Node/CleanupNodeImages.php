@@ -137,7 +137,10 @@ class CleanupNodeImages
             ->pluck('id');
 
         $inSet = $node->supportsCapability(SyncNodeWorkloadSet::CAPABILITY) === true
-            ? NodeWorkloadSetEntry::query()->where('node_id', $node->id)->pluck('node_workload_revision_id', 'node_workload_id')
+            // Each replica on the Node has an entry; a rollout can leave them on different revisions (decision 0042).
+            ? NodeWorkloadSetEntry::query()->where('node_id', $node->id)->get(['node_workload_id', 'node_workload_revision_id'])
+                ->groupBy('node_workload_id')
+                ->map(fn ($entries) => $entries->pluck('node_workload_revision_id')->unique()->values()->all())
             : collect();
         $keep = collect();
         foreach ($workloadIds as $workloadId) {

@@ -390,22 +390,23 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Deploys a service on each server of its replicas, one at a time (decision 0042). The
-     * replicas that `deploy.replicas` adds get their servers first, and removed ones drain. The first replica that fails
-     * stops the deploy; its operation is returned.
+     * Deploys a service on each of its replicas, one at a time (decision 0042). The replicas that
+     * `deploy.replicas` adds get their servers first, and removed ones drain. The first replica that
+     * fails stops the deploy; its operation is returned.
      */
     private function deploy(NodeWorkload $workload, ?User $requestedBy, Carbon $deadline): NodeOperation
     {
         if ($workload->nodes()->count() !== (int) $workload->replicas) {
             ScaleNodeWorkload::run($workload, (int) $workload->replicas, $requestedBy ?? $this->stackActor($workload), partial: true);
         }
-        $nodes = ScaleNodeWorkload::keptNodes($workload);
-        if ($nodes->isEmpty()) {
+        $placements = ScaleNodeWorkload::keptPlacements($workload);
+        if ($placements->isEmpty()) {
             throw new RuntimeException("The service {$workload->stack_service} has no server.");
         }
         $revision = PrepareNodeWorkloadRevision::run($workload);
-        foreach ($nodes as $node) {
-            $deployment = CreateDeploymentOperation::run($node, $revision, $requestedBy, 'newer');
+        foreach ($placements as $node) {
+            $instance = (int) $node->pivot->instance;
+            $deployment = CreateDeploymentOperation::run($node, $revision, $requestedBy, 'newer', instance: $instance);
             if ($deployment['created']) {
                 (new DeployNodeWorkloadJob($deployment['operation']->id, $deadline))->handle();
             }
@@ -414,8 +415,8 @@ class DeployNodeStackJob implements ShouldBeUnique, ShouldQueue
                 Sleep::for(1)->second();
             }
             if ($operation->status !== NodeOperationStatus::SUCCEEDED) {
-                if ($nodes->count() > 1) {
-                    $operation->error = trim(($operation->error ?? '')." The replicas after {$node->name} keep the previous version.");
+                if ($placements->count() > 1) {
+                    $operation->error = trim(($operation->error ?? '').' The replicas after '.ScaleNodeWorkload::placementLabel($node, $instance).' keep the previous version.');
                 }
 
                 return $operation;

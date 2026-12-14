@@ -28,10 +28,11 @@ class DeployPendingRevision
     use AsAction;
 
     /**
-     * Also the next replica of a rollout (RollOutNodeWorkload): then `rollout_node_ids` has the
-     * servers after this one, and the deploy keeps the notification group of the rollout.
+     * Also the next replica of a rollout (RollOutNodeWorkload): then `rollout_placements` has the
+     * placements `[node_id, instance]` after this one, and the deploy keeps the notification group
+     * of the rollout. `instance` is the replica on this server (decision 0042).
      *
-     * @param  array{revision_id: int, pull_policy: 'missing'|'newer', requested_by: int|null, rollout_node_ids?: list<int>, notification_group?: string|null, notification_group_size?: int}  $pending
+     * @param  array{revision_id: int, pull_policy: 'missing'|'newer', requested_by: int|null, instance?: int, rollout_placements?: list<array{0: int, 1: int}>, notification_group?: string|null, notification_group_size?: int}  $pending
      */
     public function handle(int $nodeId, array $pending): void
     {
@@ -41,17 +42,18 @@ class DeployPendingRevision
             return;
         }
         $requestedBy = $pending['requested_by'] === null ? null : User::query()->find($pending['requested_by']);
-        $rollout = array_values($pending['rollout_node_ids'] ?? []);
+        $instance = max(1, (int) ($pending['instance'] ?? 1));
+        $rollout = RollOutNodeWorkload::normalize($pending['rollout_placements'] ?? []);
         $notificationGroup = $pending['notification_group'] ?? (string) Str::uuid();
         try {
-            RollOutNodeWorkload::run($revision, [$node->id, ...$rollout], $requestedBy, $pending['pull_policy'], $notificationGroup, $pending['notification_group_size'] ?? null);
+            RollOutNodeWorkload::run($revision, [[$node->id, $instance], ...$rollout], $requestedBy, $pending['pull_policy'], $notificationGroup, $pending['notification_group_size'] ?? null);
         } catch (Throwable $exception) {
-            $this->recordFailure($node, $revision, $requestedBy, $pending['pull_policy'], $notificationGroup, $exception, $rollout);
+            $this->recordFailure($node, $revision, $requestedBy, $pending['pull_policy'], $notificationGroup, $exception, $rollout, $instance);
         }
     }
 
-    /** @param list<int> $rollout */
-    private function recordFailure(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy, string $pullPolicy, string $notificationGroup, Throwable $exception, array $rollout): void
+    /** @param list<array{0: int, 1: int}> $rollout */
+    private function recordFailure(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy, string $pullPolicy, string $notificationGroup, Throwable $exception, array $rollout, int $instance): void
     {
         // The guards of a deploy refuse with a message for the user. Anything else is a bug.
         $expected = $exception instanceof DomainException
@@ -72,11 +74,12 @@ class DeployPendingRevision
             // A deleted application has no deployment history and nobody to notify.
             return;
         }
-        if (NodeOperation::query()->where('notification_group', $notificationGroup)->where('node_id', $node->id)->exists()) {
+        if (NodeOperation::query()->where('notification_group', $notificationGroup)->where('node_id', $node->id)->get()
+            ->contains(fn (NodeOperation $operation): bool => $operation->instance() === $instance)) {
             // The error came after the operation existed. The stale operation recovery dispatches it again.
             return;
         }
-        $stopped = $rollout === [] ? '' : ' The deploy stopped here. The replicas on '.Node::query()->whereKey($rollout)->orderBy('id')->pluck('name')->implode(', ').' keep the previous version.';
+        $stopped = $rollout === [] ? '' : ' The deploy stopped here. The replicas on '.RollOutNodeWorkload::placementNames($rollout).' keep the previous version.';
         $error = $workload->redactLogText("The queued deployment did not start: {$reason}{$stopped}");
         try {
             NodeOperation::query()->create([
@@ -87,7 +90,7 @@ class DeployPendingRevision
                 'command_type' => 'workload.deploy.v1',
                 'idempotency_key' => "deploy:{$node->uuid}:{$revision->uuid}:".Str::uuid(),
                 'status' => NodeOperationStatus::FAILED,
-                'request' => ['revision_uuid' => $revision->uuid, 'configuration_hash' => $revision->configuration_hash, 'pull_policy' => $pullPolicy],
+                'request' => ['revision_uuid' => $revision->uuid, 'configuration_hash' => $revision->configuration_hash, 'pull_policy' => $pullPolicy, 'instance' => $instance],
                 'error' => $error,
                 'completed_at' => now(),
                 'notification_group' => $notificationGroup,

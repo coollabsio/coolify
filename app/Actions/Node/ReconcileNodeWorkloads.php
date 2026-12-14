@@ -8,6 +8,7 @@ use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadDesiredState;
 use App\Jobs\DeployNodeWorkloadJob;
 use App\Jobs\ManageNodeWorkloadJob;
+use App\Jobs\RemoveNodeWorkloadReplicaJob;
 use App\Models\Node;
 use App\Models\NodeContainer;
 use App\Models\NodeOperation;
@@ -15,6 +16,8 @@ use App\Models\NodeVolume;
 use App\Models\NodeWorkload;
 use App\Models\NodeWorkloadRevision;
 use App\Models\NodeWorkloadSetEntry;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Throwable;
 
@@ -28,6 +31,7 @@ class ReconcileNodeWorkloads
     /** A failed deployment of the same revision on a Node is not retried before this many minutes. */
     private const FAILED_DEPLOYMENT_BACKOFF_MINUTES = 10;
 
+    /** Each placement `(workload, instance)` of the Node converges on its own (decision 0042). */
     public function handle(Node $node): int
     {
         $workloads = $node->workloads()
@@ -38,7 +42,7 @@ class ReconcileNodeWorkloads
                     ->where('is_managed', true),
             ])
             ->get();
-        $busyWorkloadIds = NodeOperation::query()
+        $busyPlacements = NodeOperation::query()
             ->where('node_id', $node->id)
             ->whereIn('node_workload_id', $workloads->modelKeys())
             ->whereIn('command_type', ['workload.deploy.v1', 'workload.lifecycle.v1'])
@@ -49,8 +53,9 @@ class ReconcileNodeWorkloads
                 NodeOperationStatus::VERIFYING,
                 NodeOperationStatus::UNCERTAIN,
             ])
-            ->distinct()
-            ->pluck('node_workload_id')
+            ->get(['node_workload_id', 'request'])
+            ->map(fn (NodeOperation $operation): string => "{$operation->node_workload_id}:{$operation->instance()}");
+        $busyWorkloadIds = collect()
             // A move assigns its target before it deploys there. The move is stored on the source
             // Node, so it blocks the workload on every Node until it finishes.
             // A move of a volume group (decision 0024) blocks every service of the group.
@@ -66,20 +71,24 @@ class ReconcileNodeWorkloads
         // Sentinel converges the workloads of its desired set itself (decision 0026).
         $convergesHere = $node->supportsCapability(SyncNodeWorkloadSet::CAPABILITY) === true;
         $inSet = $convergesHere
-            ? NodeWorkloadSetEntry::query()->where('node_id', $node->id)->pluck('node_workload_id')
+            ? NodeWorkloadSetEntry::query()->where('node_id', $node->id)->get(['node_workload_id', 'instance'])
+                ->map(fn (NodeWorkloadSetEntry $entry): string => "{$entry->node_workload_id}:{$entry->instance}")
             : collect();
         $adopted = [];
 
         foreach ($workloads as $workload) {
-            if ($inSet->contains($workload->id)) {
+            $instance = (int) $workload->pivot->instance;
+            $placement = "{$workload->id}:{$instance}";
+            if ($inSet->contains($placement)) {
                 continue;
             }
             // An uncertain operation stays here until the stale operation recovery or a manual Recover closes it.
-            if ($busyWorkloadIds->contains($workload->id)) {
+            if ($busyPlacements->contains($placement) || $busyWorkloadIds->contains($workload->id)
+                || Cache::has(RemoveNodeWorkloadReplicaJob::leavingKey($workload->id, $node->id, $instance))) {
                 continue;
             }
-            if ($convergesHere && $this->adopt($node, $workload)) {
-                $adopted[] = $workload->id;
+            if ($convergesHere && $this->adopt($node, $workload, $instance)) {
+                $adopted[] = $workload->setId($instance);
 
                 continue;
             }
@@ -94,7 +103,7 @@ class ReconcileNodeWorkloads
 
             // One workload that cannot be reconciled (pressure, capability, a racing operation) must not block the rest.
             try {
-                $operationCount += $this->reconcileWorkload($node, $workload, $revision);
+                $operationCount += $this->reconcileWorkload($node, $workload, $revision, $instance);
             } catch (Throwable $exception) {
                 report($exception);
             }
@@ -104,7 +113,7 @@ class ReconcileNodeWorkloads
             try {
                 SyncNodeWorkloadSet::run($node, $adopted);
                 // The other Nodes forward its published ports to the mesh address of this Node now (decision 0037).
-                if ($node->cluster !== null && $workloads->whereIn('id', $adopted)->contains(fn (NodeWorkload $workload): bool => $workload->publishedPorts()->exists())) {
+                if ($node->cluster !== null && $workloads->contains(fn (NodeWorkload $workload): bool => in_array($workload->setId((int) $workload->pivot->instance), $adopted, true) && $workload->publishedPorts()->exists())) {
                     QueueNodeClusterNetworkRevision::run($node->cluster);
                 }
             } catch (Throwable $exception) {
@@ -120,7 +129,7 @@ class ReconcileNodeWorkloads
      * Sentinel can converge it (decision 0026). Sentinel adopts the running container; no operation
      * is created.
      */
-    private function adopt(Node $node, NodeWorkload $workload): bool
+    private function adopt(Node $node, NodeWorkload $workload, int $instance): bool
     {
         $revision = $workload->deployedRevision();
         // A newer revision that did not deploy yet stays with the command path until a deploy.
@@ -129,17 +138,17 @@ class ReconcileNodeWorkloads
             || ! SyncNodeWorkloadSet::converges($node, $workload)) {
             return false;
         }
-        $container = $workload->containers
+        $container = $this->containersOf($workload, $instance)
             ->where('node_workload_revision_id', $revision->id)
             ->where('state', 'running')
             ->first();
         $slot = $container === null ? null : collect(NodeContainerSlot::cases())
-            ->first(fn (NodeContainerSlot $slot): bool => $slot->containerName($workload) === $container->name);
+            ->first(fn (NodeContainerSlot $slot): bool => $slot->containerName($workload, $instance) === $container->name);
         if ($slot === null) {
             return false;
         }
         NodeWorkloadSetEntry::query()->firstOrCreate(
-            ['node_id' => $node->id, 'node_workload_id' => $workload->id],
+            ['node_id' => $node->id, 'node_workload_id' => $workload->id, 'instance' => $instance],
             [
                 'node_workload_revision_id' => $revision->id,
                 'desired_state' => NodeWorkloadDesiredState::RUNNING,
@@ -151,12 +160,24 @@ class ReconcileNodeWorkloads
         return true;
     }
 
+    /**
+     * The managed containers of the replica `$instance` on the Node. The eager load has the
+     * containers of every replica of the workload there.
+     *
+     * @return Collection<int, NodeContainer>
+     */
+    private function containersOf(NodeWorkload $workload, int $instance): Collection
+    {
+        return $workload->containers->filter(fn (NodeContainer $container): bool => $container->instance() === $instance)->values();
+    }
+
     private function reconcileWorkload(
         Node $node,
         NodeWorkload $workload,
         NodeWorkloadRevision $latestRevision,
+        int $instance,
     ): int {
-        $containers = $workload->containers;
+        $containers = $this->containersOf($workload, $instance);
         $currentContainer = $containers->firstWhere('node_workload_revision_id', $latestRevision->id);
         $container = $currentContainer ?? $containers->first();
 
@@ -166,13 +187,14 @@ class ReconcileNodeWorkloads
                 $latestRevision,
                 $currentContainer,
                 $containers->contains('state', 'running'),
+                $instance,
             ),
             NodeWorkloadDesiredState::STOPPED => $container !== null
                 && ! in_array($container->state, self::NOT_RUNNING_STATES, true)
-                    ? $this->dispatchLifecycle($node, $container, $latestRevision, NodeWorkloadAction::STOP)
+                    ? $this->dispatchLifecycle($node, $container, $latestRevision, NodeWorkloadAction::STOP, $instance)
                     : 0,
             NodeWorkloadDesiredState::REMOVED => $container !== null
-                ? $this->dispatchLifecycle($node, $container, $latestRevision, NodeWorkloadAction::REMOVE)
+                ? $this->dispatchLifecycle($node, $container, $latestRevision, NodeWorkloadAction::REMOVE, $instance)
                 : 0,
         };
     }
@@ -182,6 +204,7 @@ class ReconcileNodeWorkloads
         NodeWorkloadRevision $latestRevision,
         ?NodeContainer $currentContainer,
         bool $olderRevisionRuns,
+        int $instance,
     ): int {
         if ($currentContainer?->state === 'running') {
             return 0;
@@ -193,11 +216,11 @@ class ReconcileNodeWorkloads
         if ($currentContainer !== null) {
             // Podman restarts a crashing container itself, and between two restarts the inventory shows it stopped.
             // Without a backoff, Coolify sends a start every minute too.
-            if ((int) $currentContainer->restart_count > 0 && $this->recentlyStarted($node, $latestRevision)) {
+            if ((int) $currentContainer->restart_count > 0 && $this->recentlyStarted($node, $latestRevision, $instance)) {
                 return 0;
             }
 
-            return $this->dispatchLifecycle($node, $currentContainer, $latestRevision, NodeWorkloadAction::START);
+            return $this->dispatchLifecycle($node, $currentContainer, $latestRevision, NodeWorkloadAction::START, $instance);
         }
         // A failed rolling deploy removes its new container and keeps the old one serving. Like v4, it is not retried.
         if ($olderRevisionRuns && NodeOperation::query()
@@ -205,7 +228,8 @@ class ReconcileNodeWorkloads
             ->where('node_workload_revision_id', $latestRevision->id)
             ->where('command_type', 'workload.deploy.v1')
             ->where('status', NodeOperationStatus::FAILED)
-            ->exists()) {
+            ->get(['request'])
+            ->contains(fn (NodeOperation $operation): bool => $operation->instance() === $instance)) {
             return 0;
         }
 
@@ -216,12 +240,13 @@ class ReconcileNodeWorkloads
             ->where('command_type', 'workload.deploy.v1')
             ->whereIn('status', [NodeOperationStatus::FAILED, NodeOperationStatus::TIMED_OUT])
             ->where('completed_at', '>=', now()->subMinutes(self::FAILED_DEPLOYMENT_BACKOFF_MINUTES))
-            ->exists();
+            ->get(['request'])
+            ->contains(fn (NodeOperation $operation): bool => $operation->instance() === $instance);
         if ($recentlyFailed) {
             return 0;
         }
 
-        $deployment = CreateDeploymentOperation::run($node, $latestRevision);
+        $deployment = CreateDeploymentOperation::run($node, $latestRevision, instance: $instance);
         if (! $deployment['created']) {
             return 0;
         }
@@ -231,7 +256,7 @@ class ReconcileNodeWorkloads
         return 1;
     }
 
-    private function recentlyStarted(Node $node, NodeWorkloadRevision $revision): bool
+    private function recentlyStarted(Node $node, NodeWorkloadRevision $revision, int $instance): bool
     {
         return NodeOperation::query()
             ->where('node_id', $node->id)
@@ -239,7 +264,8 @@ class ReconcileNodeWorkloads
             ->where('command_type', 'workload.lifecycle.v1')
             ->where('request->action', NodeWorkloadAction::START->value)
             ->where('created_at', '>=', now()->subMinutes(self::FAILED_DEPLOYMENT_BACKOFF_MINUTES))
-            ->exists();
+            ->get(['request'])
+            ->contains(fn (NodeOperation $operation): bool => $operation->instance() === $instance);
     }
 
     private function dispatchLifecycle(
@@ -247,11 +273,12 @@ class ReconcileNodeWorkloads
         NodeContainer $container,
         NodeWorkloadRevision $fallbackRevision,
         NodeWorkloadAction $action,
+        int $instance,
     ): int {
         $revision = $container->node_workload_revision_id === null
             ? $fallbackRevision
             : NodeWorkloadRevision::query()->find($container->node_workload_revision_id) ?? $fallbackRevision;
-        $operation = CreateLifecycleOperation::run($node, $revision, $action);
+        $operation = CreateLifecycleOperation::run($node, $revision, $action, instance: $instance);
         ManageNodeWorkloadJob::dispatch($operation->id);
 
         return 1;

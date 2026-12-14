@@ -3,6 +3,7 @@
 namespace App\Actions\Node;
 
 use App\Enums\NodeWorkloadAction;
+use App\Models\NodeContainer;
 use App\Models\NodeOperation;
 use Lorisleiva\Actions\Concerns\AsAction;
 use RuntimeException;
@@ -23,7 +24,9 @@ class VerifyWorkloadLifecycleConvergence
         $containers = $operation->node->containers()
             ->where('node_workload_id', $operation->node_workload_id)
             ->where('is_managed', true)
-            ->get();
+            ->get()
+            // Another replica of the workload on the Node has its own containers (decision 0042).
+            ->filter(fn (NodeContainer $container): bool => $container->instance() === $operation->instance());
         $name = data_get($operation->request, 'container_name');
         $container = is_string($name)
             ? $containers->firstWhere('name', $name)

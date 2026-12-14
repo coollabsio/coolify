@@ -1,6 +1,6 @@
 # Decision 0042: Run more than one replica of a workload
 
-**Status: Accepted, built (2026-12-10, stacks and server selection 2026-12-14)**
+**Status: Accepted, built (2026-12-10, stacks, server selection, and more than one replica on a Node 2026-12-14)**
 
 **Date: 2026-12-07**
 
@@ -25,7 +25,7 @@ Most parts for replicas exist:
 - **Field.** A workload gets `replicas` (default 1). The application page and
   the API (decision 0029) show it. A stack service reads it from
   `deploy.replicas` of the Compose file.
-- **One replica on each Node.** A replica is a row of `node_workload_nodes`.
+- **One replica on each Node** (changed on 2026-12-14: see "More than one replica on one Node"). A replica is a row of `node_workload_nodes`.
   The number of replicas is at most the number of allowed Nodes. The user can
   select the Nodes, or Coolify adds the least loaded allowed Nodes.
 - **Only without volume data.** A workload with a writable volume, every
@@ -62,8 +62,8 @@ Most parts for replicas exist:
 
 ## Not decided here
 
-- More than one replica on one Node. It needs a new key for
-  `node_workload_nodes`.
+- More than one replica on one Node: decided on 2026-12-14, see the section
+  below.
 - Published ports with more than one replica.
 - Autoscaling.
 - Shared or replicated volumes (roadmap P5).
@@ -118,3 +118,75 @@ Checked on dev cluster 1 (Nodes `node-1` and `node-2`, Go Sentinel build) on 202
 - The **Servers** page of an application and of a stack service renders the replicas field and one checkbox for each server. The Livewire save stores the selection and shows the selection error under the servers.
 
 Not checked live: a failover that starts a replica on a free selected Node (needs a third Node and a power-off), the database refusal (the dev instance has no cluster database), and a click on the checkboxes in a browser.
+
+## More than one replica on one Node (2026-12-14)
+
+A process that uses one CPU (for example Node.js) can use more CPUs of a Node
+only with more containers. So the number of replicas is no longer limited by
+the number of Nodes.
+
+### Decision
+
+- **One field.** `replicas` stays the only field. Coolify spreads the replicas
+  over the allowed Nodes (the selection, else every allowed Node) first: a new
+  replica goes to the allowed Node with the fewest replicas of the workload,
+  and on a tie to the least loaded one (`placementNode()`). Only when every
+  allowed Node runs one, a Node gets a second one, and so on. The selection
+  needs at least one server, not one for each replica.
+- **Instance.** A replica is a placement `(workload, Node, instance)`. The
+  `instance` is 1, 2, ... for each Node. `node_workload_nodes` and
+  `node_workload_set_entries` get the `instance` column (default 1) in their
+  key. A deployment, lifecycle, or removal operation keeps it in
+  `request.instance` (default 1). A rollout keeps its next placements in
+  `request.rollout_placements` (a list of `[node_id, instance]`).
+- **Names.** Instance 1 keeps the names of today: containers
+  `coolify-<uuid>-main` and `coolify-<uuid>-next`, desired-set ID `<uuid>`.
+  Instance *n* > 1 uses `coolify-<uuid>-<n>-main`, `coolify-<uuid>-<n>-next`,
+  and the desired-set ID `<uuid>-<n>`. The uuid has no `-`, so the ID parses
+  back. So nothing changes for a workload with one replica on each Node.
+- **Labels.** Sentinel finds the containers of a set entry by the label
+  `coolify.workload`, which must be the set ID. A container of instance *n* >
+  1 also gets `coolify.replica-of=<uuid>`. Sentinel publishes the endpoint of
+  a container under `coolify.replica-of` when it has one, else under
+  `coolify.workload`. So ingress, internal DNS, and the drain see every
+  instance as an endpoint of the same workload.
+- **Capability.** Sentinel reports `workload.instances.v1` when it publishes
+  `coolify.replica-of`. Coolify places an instance above 1 only on a Node that
+  reports it.
+- **Capacity.** Each instance counts its memory reservation and limit on its
+  Node, like a workload of its own.
+- **Scale down.** A placement outside the selection goes first, then the
+  placements of offline Nodes, then the highest instance of the Node with the
+  most instances, then the newest. So the instances of a Node stay 1..*k*.
+- **Failover.** A workload with more than 1 replica does not move: Coolify
+  removes the placements of the lost Node and places the missing replicas by
+  the spread rule above, also on a Node that runs one already. A workload with
+  1 replica moves as before. When the lost Node comes back, the replicas stay
+  where they are; there is no rebalance.
+- **Move.** A **Move** from a Node that runs more than one instance of the
+  workload is refused. Change the replicas or the selection instead.
+- **Logs and metrics.** Each placement is one block, named with the server and
+  `#n` when the server runs more than one instance.
+
+### Implementation (2026-12-14)
+
+| # | Work | State |
+| --- | --- | --- |
+| 18 | Migration `2026_12_14_090436_add_instance_to_node_workload_placements`: `instance` in the primary key of `node_workload_nodes` and in the unique key of `node_workload_set_entries`. `NodeWorkload::setId()` and `parseSetId()`, `NodeContainerSlot::containerName($workload, $instance)`, `NodeOperation::instance()`, `NodeContainer::instance()` (from the name). | Done |
+| 19 | The deploy path works on a placement: `request.instance`, `request.rollout_placements`, the set entries and their IDs, the labels (`coolify.replica-of`), the addresses, the status events, the inventory, the reconciler, the fence, and the convergence checks. Instance 1 keeps its names, set ID, and entry hash. | Done |
+| 20 | `ScaleNodeWorkload`: the spread rule (`placementNode()` with the replicas of each Node, and the reservations of the replicas that the Node runs and gets), the remove order, `workload.instances.v1` for an instance above 1. `RemoveNodeWorkloadReplicaJob` removes one placement, counts only the replicas that stay as serving, and marks the placement as leaving, so the reconciler does not deploy it again before the detach. | Done |
+| 21 | Failover of a workload with more than 1 replica: new placements by the spread rule, then only the replaced placements of the lost Node go. Their deploys count as active failover work. | Done, not checked live |
+| 22 | **Move** from a Node with more than one instance is refused. The **Servers** page groups the replicas by server, **Logs** and **Metrics** show each placement, the Node page shows each application once and acts on all its instances there. The API lists each server once with `replicas`; the logs endpoint takes `instance`. | Done |
+| 23 | Sentinel `ddcc68b` (Rust and Go): endpoints under `coolify.replica-of`, the drain count with the same ID, the capability `workload.instances.v1`. Coolify grants it in the Flux credential. | On Sentinel `main`, not pushed, not released. The dev Nodes run a Go build with it |
+
+Checked on dev cluster 1 (Nodes `node-1` and `node-2`, Go Sentinel build `2a51f38`) with the `traefik/whoami` application, with requests through both ingress Nodes during each step:
+
+- Scale 1 to 4: node-2 #1, then node-1 #2, then node-2 #2. All 4 replicas served the same share. 1296 requests, all 200.
+- A deploy with 4 replicas: one replica at a time, each to the other slot. 1772 requests, all 200.
+- Scale 4 to 1: node-2 #2, node-1 #2, node-2 #1 were removed. 1064 requests, all 200.
+- Only node-2 selected, 2 replicas, then 4: both new replicas, then 4, ran on node-2, and node-1 was removed after they served. 1334 requests with 1 failed request (a time-out while the first replica on node-2 started), then 764 requests, all 200.
+- Back to 1 replica without a selection, and a second 1 to 4 to 1 cycle after the review fixes: 968 and 1646 requests, all 200. Before the fix of the leaving placement, the reconciler deployed a removed replica again (the deploy failed).
+- The **Servers**, **Logs**, and **Metrics** pages render each replica (`node-1 · 2 replicas`, `node-1 #2`). The logs of node-1 #1 and #2 come from the two containers.
+- A **Move** from node-1 with 2 replicas is refused with the reason.
+
+Not checked live: the failover of a workload with more than 1 replica, a stack service with more replicas than servers, and the Node page actions with more than one instance.

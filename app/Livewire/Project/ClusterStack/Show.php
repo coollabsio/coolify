@@ -6,6 +6,7 @@ use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\ManageNodeDatabaseBackups;
 use App\Actions\Node\QueueNodeWorkloadLifecycle;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Node\SyncNodeStackCompose;
 use App\Actions\Node\UpdateNodeWorkloadDomains;
 use App\Actions\Node\UpdateNodeWorkloadSettings;
@@ -304,7 +305,7 @@ class Show extends Component
                     ? '/'.ltrim(trim((string) $workload->base_directory, '/').'/'.($workload->dockerfile_location ?: 'Dockerfile'), '/').(filled($workload->build_target) ? " (target {$workload->build_target})" : '')
                     : null,
                 'server' => $workload->nodes->first()?->name,
-                'servers' => $workload->nodes,
+                'placements' => ScaleNodeWorkload::labelledPlacements($workload->nodes),
                 'mountsContainerSocket' => $workload->mountsContainerSocket(),
                 'running' => $container?->state === 'running',
                 'status' => $container === null ? 'not deployed' : trim(($workload->isRunning() && $container->isRestarting() ? 'restarting' : $container->state).' '.($container->health_status && $container->health_status !== 'unknown' ? "({$container->health_status})" : '')),

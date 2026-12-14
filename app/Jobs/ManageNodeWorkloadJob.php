@@ -62,7 +62,7 @@ class ManageNodeWorkloadJob implements ShouldQueue
         }
         NodeOperationHeartbeat::beat([$operation->id]);
 
-        $entry = NodeWorkloadSetEntry::query()->where('node_id', $operation->node_id)->where('node_workload_id', $operation->node_workload_id)->first();
+        $entry = NodeWorkloadSetEntry::query()->where('node_id', $operation->node_id)->where('node_workload_id', $operation->node_workload_id)->where('instance', $operation->instance())->first();
         $action = NodeWorkloadAction::tryFrom((string) data_get($operation->request, 'action'));
         if ($entry !== null && in_array($action, [NodeWorkloadAction::STOP, NodeWorkloadAction::START, NodeWorkloadAction::REMOVE], true)
             && $operation->node->supportsCapability(SyncNodeWorkloadSet::CAPABILITY) === true) {
@@ -167,7 +167,7 @@ class ManageNodeWorkloadJob implements ShouldQueue
                     'redeploy' => false,
                 ]);
             }
-            $sync = SyncNodeWorkloadSet::run($operation->node, [$operation->node_workload_id]);
+            $sync = SyncNodeWorkloadSet::run($operation->node, [$operation->workload->setId($operation->instance())]);
             $operation->refresh();
             $result = [...($operation->result ?? []), 'command_id' => $operation->uuid, 'converged_by' => 'sentinel', 'workload_set_generation' => $sync['generation']];
             if (! $sync['sent']) {

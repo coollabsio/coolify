@@ -70,7 +70,7 @@
             @can('deploy', $workload)
                 <x-cluster-applications.deployment-actions id="cluster-application-mobile-actions"
                     :is-running="$isRunning" :container-present="$containerPresent" :is-database="$workload->isDatabase()" class="mb-3 flex w-full">
-                    @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
+                    @if ($moveTargetOptions !== [] && $moveSourceOptions !== [] && auth()->user()->can('update', $workload))
                         <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>
                         <button type="button" class="listbox-option justify-start! gap-2.5!"
                             @click="open = false; document.getElementById('cluster-application-move-trigger')?.click()"
@@ -105,7 +105,7 @@
                         <button id="cluster-application-restart-trigger" type="button">Restart</button>
                     </x-slot:trigger>
                 </x-modal-confirmation>
-                @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
+                @if ($moveTargetOptions !== [] && $moveSourceOptions !== [] && auth()->user()->can('update', $workload))
                     @can('update', $workload)
                         <x-modal-input title="Move to another server" :subtitle="$workload->name" :wireIgnore="false">
                             <x-slot:content>
@@ -177,7 +177,7 @@
                         @can('deploy', $workload)
                             <x-cluster-applications.deployment-actions id="cluster-application-desktop-actions"
                                 :is-running="$isRunning" :container-present="$containerPresent" :is-database="$workload->isDatabase()">
-                                @if ($moveTargetOptions !== [] && auth()->user()->can('update', $workload))
+                                @if ($moveTargetOptions !== [] && $moveSourceOptions !== [] && auth()->user()->can('update', $workload))
                                     <div class="my-1 border-t border-neutral-200 first:hidden dark:border-white/[0.08]" role="separator"></div>
                                     <button type="button" class="listbox-option justify-start! gap-2.5!"
                                         @click="open = false; document.getElementById('cluster-application-move-trigger')?.click()"

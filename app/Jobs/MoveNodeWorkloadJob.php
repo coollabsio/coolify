@@ -169,7 +169,7 @@ class MoveNodeWorkloadJob implements ShouldQueue
                         'target_attached' => true,
                         'target_attached_ids' => array_values(array_unique([...(data_get($operation->refresh()->result, 'target_attached_ids') ?? []), $workload->id])),
                     ]);
-                    $target->workloads()->attach($workload);
+                    $target->workloads()->attach($workload, ['instance' => 1]);
                 }
             }
             $cluster = $target->cluster;
@@ -250,7 +250,7 @@ class MoveNodeWorkloadJob implements ShouldQueue
             }
 
             foreach ($workloads as $workload) {
-                $operation->node->workloads()->detach($workload);
+                $operation->node->workloads()->wherePivot('instance', 1)->detach($workload);
             }
             if ($operation->node->cluster !== null && $workloads->contains(fn (NodeWorkload $workload): bool => $workload->receivesClusterTraffic())) {
                 // The source container IP is gone: drop its firewall allow on every Node.
@@ -476,7 +476,7 @@ class MoveNodeWorkloadJob implements ShouldQueue
             // The target runs on the data already: nothing to roll back. The source placement goes,
             // so no reconciler starts the old container on the retained copy.
             $detached = self::movingGroup($operation)->pluck('workload')
-                ->filter(fn (NodeWorkload $workload): bool => $operation->node->workloads()->detach($workload) > 0);
+                ->filter(fn (NodeWorkload $workload): bool => $operation->node->workloads()->wherePivot('instance', 1)->detach($workload) > 0);
             if ($operation->node->cluster !== null && $detached->contains(fn (NodeWorkload $workload): bool => $workload->receivesClusterTraffic())) {
                 QueueNodeClusterNetworkRevision::run($operation->node->cluster, $operation->requestedBy);
             }
@@ -713,7 +713,7 @@ class MoveNodeWorkloadJob implements ShouldQueue
             if (! data_get($operation->result, 'target_removed') && $target->workloads()->whereKey($workload->id)->exists()) {
                 self::queueTargetRemoval($operation, $target, $workload, $revision);
             }
-            if ($target->workloads()->detach($workload) > 0 && $workload->receivesClusterTraffic()) {
+            if ($target->workloads()->wherePivot('instance', 1)->detach($workload) > 0 && $workload->receivesClusterTraffic()) {
                 $released = true;
             }
         }

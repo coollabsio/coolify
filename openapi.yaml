@@ -5741,7 +5741,7 @@ paths:
       tags:
         - 'Cluster Applications'
       summary: Move
-      description: 'Move a cluster application from one of its servers to another server of the same cluster (decision 0014). With volumes, Coolify copies the data first and stops the application only for the final copy. A move from an offline server is possible only without volume data, because Coolify never restores data from a backup.'
+      description: 'Move a cluster application from one of its servers to another server of the same cluster (decision 0014). With volumes, Coolify copies the data first and stops the application only for the final copy. A move from an offline server is possible only without volume data, because Coolify never restores data from a backup. A server that runs more than one replica of the application cannot be the source: change the replicas or the selection instead.'
       operationId: move-cluster-application
       parameters:
         -
@@ -5817,6 +5817,15 @@ paths:
           required: false
           schema:
             type: string
+        -
+          name: instance
+          in: query
+          description: 'The replica on the server, when the server runs more than one (decision 0042).'
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
       responses:
         '200':
           description: 'The logs.'
@@ -6003,12 +6012,12 @@ paths:
                   description: 'Fetch only the commit (--depth=1), not the history. Only for a Git application. Default: true.'
                   type: boolean
                 replicas:
-                  description: 'One replica on each server (decision 0042). A new replica goes to the least loaded allowed server and deploys the current version. A removed replica drains first. Only for an application without volumes and published ports. Needs the deploy ability.'
+                  description: 'The number of replicas (decision 0042). A new replica goes to the allowed server with the fewest replicas of the application, the least loaded one on a tie, so a server runs a second replica only when each allowed server runs one. It deploys the current version. A removed replica drains first. Only for an application without volumes and published ports. Needs the deploy ability.'
                   type: integer
                   maximum: 50
                   minimum: 1
                 selected_server_uuids:
-                  description: 'The servers for the replicas (decision 0042). Scaling, moves, and automatic failover use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.'
+                  description: 'The servers for the replicas (decision 0042). One server is enough: a server can run more than one replica. Scaling, moves, and automatic failover use only these servers. An empty list lets Coolify use any server of the cluster. Needs the deploy ability.'
                   type: array
                   items: { type: string }
                 is_failover_enabled:
@@ -8623,12 +8632,12 @@ paths:
             schema:
               properties:
                 replicas:
-                  description: 'One replica on each server. Only for a service without volumes and published ports.'
+                  description: 'Coolify spreads the replicas over the allowed servers first, then a server runs more than one. Only for a service without volumes and published ports.'
                   type: integer
                   maximum: 50
                   minimum: 1
                 selected_server_uuids:
-                  description: 'The servers for the replicas. An empty list lets Coolify use any server of the cluster.'
+                  description: 'The servers for the replicas. One server is enough: a server can run more than one replica. An empty list lets Coolify use any server of the cluster.'
                   type: array
                   items: { type: string }
               type: object
@@ -26771,6 +26780,7 @@ components:
             - string
             - 'null'
         servers:
+          description: 'The servers of the replicas, each one time.'
           type: array
           items:
             properties:
@@ -26778,6 +26788,9 @@ components:
                 type: string
               name:
                 type: string
+              replicas:
+                description: 'The replicas that the server runs.'
+                type: integer
             type: object
         created_at:
           type: string
@@ -26972,6 +26985,7 @@ components:
             - string
             - 'null'
         servers:
+          description: 'The servers of the replicas, each one time.'
           type: array
           items:
             properties:
@@ -26979,6 +26993,9 @@ components:
                 type: string
               name:
                 type: string
+              replicas:
+                description: 'The replicas that the server runs.'
+                type: integer
             type: object
         created_at:
           type: string
@@ -27112,9 +27129,10 @@ components:
               status:
                 type: string
               servers:
+                description: 'The servers of the replicas, each one time.'
                 type: array
                 items:
-                  properties: { uuid: { type: string }, name: { type: string } }
+                  properties: { uuid: { type: string }, name: { type: string }, replicas: { description: 'The replicas that the server runs.', type: integer } }
                   type: object
             type: object
         created_at:

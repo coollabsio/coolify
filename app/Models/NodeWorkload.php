@@ -913,7 +913,7 @@ class NodeWorkload extends BaseModel
         if (! $hasContainer && $this->isExited()) {
             return 'exited';
         }
-        $states = $nodes->map(fn (Node $node): NodeWorkloadState => DetermineWorkloadState::run($node, $this));
+        $states = $nodes->map(fn (Node $node): NodeWorkloadState => DetermineWorkloadState::run($node, $this, (int) $node->pivot->instance));
         $state = $states->first(fn (NodeWorkloadState $state): bool => $state !== NodeWorkloadState::RUNNING)
             ?? $states->first()
             ?? NodeWorkloadState::UNKNOWN;
@@ -1001,9 +1001,35 @@ class NodeWorkload extends BaseModel
         ];
     }
 
+    /** One row for each placement `(Node, instance)`, so a Node is in it once for each replica that it runs (decision 0042). */
     public function nodes(): BelongsToMany
     {
-        return $this->belongsToMany(Node::class, 'node_workload_nodes')->withPivot('container_ip', 'next_container_ip')->withTimestamps();
+        return $this->belongsToMany(Node::class, 'node_workload_nodes')->withPivot('container_ip', 'next_container_ip', 'instance')->withTimestamps();
+    }
+
+    /** Whether the Node runs the replica `$instance` of this workload. */
+    public function isPlacedOn(Node $node, int $instance = 1): bool
+    {
+        return $this->nodes()->whereKey($node->id)->wherePivot('instance', $instance)->exists();
+    }
+
+    /**
+     * The ID of the placement in the desired set of a Node and the `coolify.workload` label of its
+     * containers: `<uuid>` for instance 1, `<uuid>-<n>` for instance n > 1 (decision 0042).
+     */
+    public function setId(int $instance = 1): string
+    {
+        return $instance > 1 ? "{$this->uuid}-{$instance}" : $this->uuid;
+    }
+
+    /**
+     * The workload uuid and the instance of a set ID. The uuid has no `-`.
+     *
+     * @return array{0: string, 1: int}
+     */
+    public static function parseSetId(string $id): array
+    {
+        return preg_match('/^([^-]+)-([1-9]\d*)$/', $id, $matches) === 1 ? [$matches[1], (int) $matches[2]] : [$id, 1];
     }
 
     /** The servers that the user selected for the replicas (decision 0042). None: any allowed server. */
@@ -1051,9 +1077,9 @@ class NodeWorkload extends BaseModel
      * The slot of the container of this workload on the Node, from the inventory: the running
      * container, else the newest. A rolling deploy alternates the slots (decision 0022).
      */
-    public function containerSlotOn(Node $node): NodeContainerSlot
+    public function containerSlotOn(Node $node, int $instance = 1): NodeContainerSlot
     {
-        $slots = collect(NodeContainerSlot::cases())->keyBy(fn (NodeContainerSlot $slot): string => $slot->containerName($this));
+        $slots = collect(NodeContainerSlot::cases())->keyBy(fn (NodeContainerSlot $slot): string => $slot->containerName($this, $instance));
         $name = $this->containers()
             ->where('node_id', $node->id)
             ->whereIn('name', $slots->keys())
@@ -1065,9 +1091,19 @@ class NodeWorkload extends BaseModel
         return $name === null ? NodeContainerSlot::MAIN : $slots->get($name);
     }
 
-    public function containerNameOn(Node $node): string
+    public function containerNameOn(Node $node, int $instance = 1): string
     {
-        return $this->containerSlotOn($node)->containerName($this);
+        return $this->containerSlotOn($node, $instance)->containerName($this, $instance);
+    }
+
+    /**
+     * The names of both container slots of the replica `$instance`.
+     *
+     * @return list<string>
+     */
+    public function containerNames(int $instance = 1): array
+    {
+        return array_map(fn (NodeContainerSlot $slot): string => $slot->containerName($this, $instance), NodeContainerSlot::cases());
     }
 
     public function operations(): HasMany

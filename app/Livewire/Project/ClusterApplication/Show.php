@@ -51,6 +51,7 @@ use App\Support\NodeImages;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -133,7 +134,7 @@ class Show extends Component
 
     public bool $isFailoverEnabled = true;
 
-    /** One replica on each server (decision 0042). */
+    /** Spread over the allowed servers first, then more than one on a server (decision 0042). */
     public int $replicas = 1;
 
     /** @var list<string> The servers that the user selected for the replicas. Empty: any allowed server. */
@@ -786,6 +787,7 @@ class Show extends Component
                     'server' => $copy->node?->name,
                     'deleteAfter' => $copy->delete_after,
                 ]))->values()->all(),
+            // More than one replica, also on one server: a volume has one writer.
             'multipleServers' => $this->workload->nodes->count() > 1,
         ];
     }
@@ -893,19 +895,20 @@ class Show extends Component
     }
 
     /**
-     * Servers the application can move from and to. Targets are servers of the same cluster that run workloads
-     * and do not run this application yet.
+     * Servers the application can move from and to. A source runs one replica of it: a server with
+     * more needs a change of the replicas or the selection (decision 0042). Targets are servers of
+     * the same cluster that run workloads and do not run this application yet.
      *
      * @return array{moveSourceOptions: list<array{value: string, label: string}>, moveTargetOptions: list<array{value: string, label: string, description: ?string, disabled: bool}>}
      */
     private function moveOptions(): array
     {
-        $sources = $this->workload->nodes->sortBy('name')->values();
-        $clusterIds = $sources->pluck('node_cluster_id')->filter()->unique()->values();
+        $sources = $this->moveSources();
+        $clusterIds = $this->workload->nodes->pluck('node_cluster_id')->filter()->unique()->values();
         $targets = $clusterIds->isEmpty() ? collect() : Node::query()
             ->where('team_id', $this->workload->team_id)
             ->whereIn('node_cluster_id', $clusterIds)
-            ->whereKeyNot([...$sources->modelKeys(), ...$this->workload->unselectedNodeIds()])
+            ->whereKeyNot([...$this->workload->nodes->modelKeys(), ...$this->workload->unselectedNodeIds()])
             ->orderBy('name')
             ->get()
             ->filter(fn (Node $node): bool => $node->role->runsWorkloads() && Gate::allows('placeResource', $node));
@@ -919,6 +922,36 @@ class Show extends Component
             // The services that share stack volumes with this one move with it (decision 0024).
             'moveGroup' => $this->workload->volumeGroup()->slice(1)->pluck('stack_service')->filter()->values()->all(),
             'moveImage' => $this->moveImage($sources->firstWhere('uuid', $this->moveSource) ?? $sources->first(), $targets->firstWhere('uuid', $this->moveTarget) ?? $targets->first()),
+        ];
+    }
+
+    /**
+     * The servers that run exactly one replica of the application, by name.
+     *
+     * @return Collection<int, Node>
+     */
+    private function moveSources(): Collection
+    {
+        return $this->workload->nodes->groupBy('id')
+            ->filter(fn (Collection $placements): bool => $placements->count() === 1)
+            ->map(fn (Collection $placements): Node => $placements->first())
+            ->sortBy('name')
+            ->values();
+    }
+
+    /**
+     * The servers of the replicas, each one time with the number of replicas that it runs, and one
+     * row for each replica with its label: the server, with `#n` when the server runs more than one
+     * (decision 0042).
+     *
+     * @return array{servers: Collection<int, Node>, serverReplicas: array<string, int>, placements: list<array{node: Node, instance: int, label: string}>}
+     */
+    private function placementData(): array
+    {
+        return [
+            'servers' => $this->workload->nodes->unique('id')->sortBy('name')->values(),
+            'serverReplicas' => $this->workload->nodes->countBy('uuid')->all(),
+            'placements' => ScaleNodeWorkload::labelledPlacements($this->workload->nodes),
         ];
     }
 
@@ -1076,6 +1109,7 @@ class Show extends Component
                 ['value' => 'status:other', 'label' => 'Cancelled or uncertain'],
             ],
             'server' => $this->workload->nodes
+                ->unique('id')
                 ->map(fn (Node $node): array => ['value' => 'server:'.$node->uuid, 'label' => $node->name])
                 ->values()
                 ->all(),
@@ -1206,10 +1240,10 @@ class Show extends Component
             ...($this->section === 'storage' ? $this->storageData() : []),
             ...($this->section === 'ports' ? $this->publishedPortsData() : []),
             ...$this->moveOptions(),
-            'servers' => $this->workload->nodes->sortBy('name')->values(),
+            ...$this->placementData(),
             'replicaServerOptions' => $this->section === 'servers' ? $this->replicaServerOptions() : [],
             'imageArchitectureWarning' => ReadImageArchitectures::warning($this->workload),
-            'containerSocketServers' => $this->workload->node_stack_id !== null && $this->workload->mountsContainerSocket() ? $this->workload->nodes->pluck('name')->sort()->values()->all() : null,
+            'containerSocketServers' => $this->workload->node_stack_id !== null && $this->workload->mountsContainerSocket() ? $this->workload->nodes->pluck('name')->unique()->sort()->values()->all() : null,
             'registryCredentialOptions' => $this->section === 'general' ? $this->registryCredentialOptions() : [],
             'deploymentHistory' => in_array($this->section, ['deployments', 'deployment', 'build'], true) ? $this->deploymentHistory() : null,
             'deploymentFilterOptions' => in_array($this->section, ['deployments', 'deployment', 'build'], true) ? $this->deploymentFilterOptions() : null,
@@ -1885,8 +1919,9 @@ class Show extends Component
             'operations' => fn ($query) => $query->latest('id')->limit(20),
         ]);
         $this->node = $this->workload->nodes->first();
-        if ($this->workload->nodes->where('uuid', $this->moveSource)->isEmpty()) {
-            $this->moveSource = $this->node?->uuid ?? '';
+        $sources = $this->moveSources();
+        if ($sources->where('uuid', $this->moveSource)->isEmpty()) {
+            $this->moveSource = $sources->first()?->uuid ?? '';
         }
         [$state, $health] = array_pad(explode(':', $this->workload->statusSummary(), 2), 2, null);
         // Like v4: "Running (healthy)".

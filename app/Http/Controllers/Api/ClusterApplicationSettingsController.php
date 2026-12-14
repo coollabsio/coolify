@@ -279,7 +279,7 @@ class ClusterApplicationSettingsController extends Controller
 
     #[OA\Post(
         summary: 'Move',
-        description: 'Move a cluster application from one of its servers to another server of the same cluster (decision 0014). With volumes, Coolify copies the data first and stops the application only for the final copy. A move from an offline server is possible only without volume data, because Coolify never restores data from a backup.',
+        description: 'Move a cluster application from one of its servers to another server of the same cluster (decision 0014). With volumes, Coolify copies the data first and stops the application only for the final copy. A move from an offline server is possible only without volume data, because Coolify never restores data from a backup. A server that runs more than one replica of the application cannot be the source: change the replicas or the selection instead.',
         path: '/cluster-applications/{uuid}/move',
         operationId: 'move-cluster-application',
         security: [['bearerAuth' => []]],
@@ -343,6 +343,7 @@ class ClusterApplicationSettingsController extends Controller
             new OA\Parameter(name: 'uuid', in: 'path', description: 'UUID of the cluster application or database.', required: true, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'lines', in: 'query', description: 'Number of lines, from 1 to 10000.', required: false, schema: new OA\Schema(type: 'integer', default: 100)),
             new OA\Parameter(name: 'server_uuid', in: 'query', description: 'The server. Default: the first server of the application.', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'instance', in: 'query', description: 'The replica on the server, when the server runs more than one (decision 0042).', required: false, schema: new OA\Schema(type: 'integer', default: 1, minimum: 1)),
         ],
         responses: [
             new OA\Response(response: 200, description: 'The logs.', content: new OA\JsonContent(type: 'object', properties: [
@@ -363,6 +364,7 @@ class ClusterApplicationSettingsController extends Controller
         $this->authorize('update', $workload);
         $node = $workload->nodes()
             ->when($request->filled('server_uuid'), fn ($query) => $query->where('nodes.uuid', (string) $request->query('server_uuid')))
+            ->wherePivot('instance', max(1, (int) $request->query('instance', 1)))
             ->orderBy('nodes.id')
             ->first();
         if ($node === null) {
@@ -370,7 +372,7 @@ class ClusterApplicationSettingsController extends Controller
         }
 
         return $this->runClusterAction(function () use ($request, $workload, $node): JsonResponse {
-            $result = FetchContainerLogs::run($node, $workload, (int) $request->query('lines', 100));
+            $result = FetchContainerLogs::run($node, $workload, (int) $request->query('lines', 100), instance: (int) $node->pivot->instance);
 
             return response()->json(['logs' => $result['logs'], 'truncated' => $result['truncated']]);
         });

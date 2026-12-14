@@ -26,11 +26,12 @@ class CreateDeploymentOperation
      * @param  'missing'|'newer'  $pullPolicy  Use `newer` for user redeploys so mutable tags get the latest image.
      * @param  string|null  $notificationGroup  The same value for the deployment on each server of one deploy, which then sends one deploy notification (NotifyNodeDeployment). Null sends none.
      * @param  int  $notificationGroupSize  The number of servers of the deploy. The caller calls NotifyNodeDeployment::finishGroup() after the last server.
-     * @param  list<int>  $rolloutNodeIds  The Nodes of the other replicas that deploy after this one, in order (decision 0042, RollOutNodeWorkload).
+     * @param  list<array{0: int, 1: int}>  $rolloutPlacements  The placements `[node_id, instance]` of the other replicas that deploy after this one, in order (decision 0042, RollOutNodeWorkload).
+     * @param  int  $instance  The replica of the workload on the Node (decision 0042).
      * @return array{operation: NodeOperation, created: bool, queued: bool} `queued` when another revision was requested while an
      *                                                                      operation is active: the returned one, after which DeployPendingRevision deploys it.
      */
-    public function handle(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy = null, string $pullPolicy = 'missing', bool $partOfMove = false, ?string $notificationGroup = null, int $notificationGroupSize = 1, array $rolloutNodeIds = []): array
+    public function handle(Node $node, NodeWorkloadRevision $revision, ?User $requestedBy = null, string $pullPolicy = 'missing', bool $partOfMove = false, ?string $notificationGroup = null, int $notificationGroupSize = 1, array $rolloutPlacements = [], int $instance = 1): array
     {
         $node->ensureCapability('workload.deploy.v1');
         if (! in_array($pullPolicy, ['missing', 'newer'], true)) {
@@ -46,11 +47,11 @@ class CreateDeploymentOperation
             $pullPolicy = 'missing';
         }
 
-        $deployment = DB::transaction(function () use ($node, $revision, $requestedBy, $pullPolicy, $partOfMove, $notificationGroup, $notificationGroupSize, $rolloutNodeIds): array {
+        $deployment = DB::transaction(function () use ($node, $revision, $requestedBy, $pullPolicy, $partOfMove, $notificationGroup, $notificationGroupSize, $rolloutPlacements, $instance): array {
             $workload = NodeWorkload::query()
                 ->whereKey($revision->node_workload_id)
                 ->where('team_id', $node->team_id)
-                ->whereHas('nodes', fn ($nodes) => $nodes->whereKey($node->id))
+                ->whereHas('nodes', fn ($nodes) => $nodes->whereKey($node->id)->where('node_workload_nodes.instance', $instance))
                 ->lockForUpdate()
                 ->firstOrFail();
             $revision = NodeWorkloadRevision::query()
@@ -69,6 +70,7 @@ class CreateDeploymentOperation
             if ($elsewhere !== null) {
                 throw new RuntimeException(DispatchWorkloadDeployment::volumeElsewhereMessage($elsewhere, $workload));
             }
+            // Each replica on the Node has its own operations (decision 0042).
             $active = NodeOperation::query()
                 ->where('node_id', $node->id)
                 ->where('node_workload_id', $workload->id)
@@ -82,7 +84,8 @@ class CreateDeploymentOperation
                 ])
                 ->latest('id')
                 ->lockForUpdate()
-                ->first();
+                ->get()
+                ->first(fn (NodeOperation $operation): bool => $operation->instance() === $instance);
             if ($active !== null && ($partOfMove || $active->node_workload_revision_id === $revision->id)) {
                 return ['operation' => $active, 'created' => false, 'queued' => false];
             }
@@ -137,9 +140,10 @@ class CreateDeploymentOperation
                         'revision_id' => $revision->id,
                         'pull_policy' => $pullPolicy,
                         'requested_by' => $requestedBy?->id,
+                        'instance' => $instance,
                         // The rollout goes on from this server when the queued deploy succeeds.
-                        ...($rolloutNodeIds === [] ? [] : [
-                            'rollout_node_ids' => array_values($rolloutNodeIds),
+                        ...($rolloutPlacements === [] ? [] : [
+                            'rollout_placements' => array_values($rolloutPlacements),
                             'notification_group' => $notificationGroup,
                             'notification_group_size' => max(1, $notificationGroupSize),
                         ]),
@@ -163,8 +167,9 @@ class CreateDeploymentOperation
                     'revision_uuid' => $revision->uuid,
                     'configuration_hash' => $revision->configuration_hash,
                     'pull_policy' => $pullPolicy,
+                    'instance' => $instance,
                     ...($partOfMove ? ['part_of_move' => true] : []),
-                    ...($rolloutNodeIds === [] ? [] : ['rollout_node_ids' => array_values($rolloutNodeIds)]),
+                    ...($rolloutPlacements === [] ? [] : ['rollout_placements' => array_values($rolloutPlacements)]),
                 ],
                 $requestedBy,
             );

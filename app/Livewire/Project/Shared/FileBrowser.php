@@ -615,7 +615,7 @@ class FileBrowser extends Component
     protected function resolveContainers(): array
     {
         if ($this->type === 'cluster') {
-            // One container per Node, the newest of the two slots, like the cluster terminal.
+            // One container per replica, the newest of the two slots, like the cluster terminal.
             $this->clusterTargets = RunNodeWorkloadCommand::runningContainers($this->resource)
                 ->filter(fn (array $target): bool => $target['node']->is_reachable && $target['node']->is_usable
                     && ValidationPatterns::isValidContainerName($target['container']))

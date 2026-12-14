@@ -19,6 +19,7 @@ class CreateLifecycleOperation
 {
     use AsAction;
 
+    /** @param  int  $instance  The replica of the workload on the Node (decision 0042). */
     public function handle(
         Node $node,
         NodeWorkloadRevision $revision,
@@ -27,6 +28,7 @@ class CreateLifecycleOperation
         bool $updateDesiredState = true,
         bool $partOfMove = false,
         ?int $stopTimeoutSeconds = null,
+        int $instance = 1,
     ): NodeOperation {
         $node->ensureCapability('workload.lifecycle.v1');
         // The Compose `stop_grace_period` of the service, unless the caller needs another time.
@@ -38,11 +40,11 @@ class CreateLifecycleOperation
             $node->ensureReportedCapability('workload.stop_timeout.v1');
         }
 
-        return DB::transaction(function () use ($node, $revision, $action, $requestedBy, $updateDesiredState, $partOfMove, $stopTimeoutSeconds): NodeOperation {
+        return DB::transaction(function () use ($node, $revision, $action, $requestedBy, $updateDesiredState, $partOfMove, $stopTimeoutSeconds, $instance): NodeOperation {
             $workload = NodeWorkload::query()
                 ->whereKey($revision->node_workload_id)
                 ->where('team_id', $node->team_id)
-                ->whereHas('nodes', fn ($nodes) => $nodes->whereKey($node->id))
+                ->whereHas('nodes', fn ($nodes) => $nodes->whereKey($node->id)->where('node_workload_nodes.instance', $instance))
                 ->lockForUpdate()
                 ->first();
             if ($workload === null) {
@@ -66,7 +68,9 @@ class CreateLifecycleOperation
                     NodeOperationStatus::VERIFYING,
                     NodeOperationStatus::UNCERTAIN,
                 ])
-                ->exists();
+                ->get()
+                // Each replica on the Node has its own operations (decision 0042).
+                ->contains(fn (NodeOperation $operation): bool => $operation->instance() === $instance);
             if ($active) {
                 throw new RuntimeException('This workload already has an active operation.');
             }
@@ -89,13 +93,14 @@ class CreateLifecycleOperation
             return CreateOperation::run(
                 $node,
                 'workload.lifecycle.v1',
-                "lifecycle:{$node->uuid}:{$workload->uuid}:".Str::uuid(),
+                "lifecycle:{$node->uuid}:{$workload->setId($instance)}:".Str::uuid(),
                 $workload,
                 $revision,
                 [
                     'revision_uuid' => $revision->uuid,
                     'action' => $action->value,
-                    'container_name' => $workload->containerNameOn($node),
+                    'instance' => $instance,
+                    'container_name' => $workload->containerNameOn($node, $instance),
                     ...($stopTimeoutSeconds === null ? [] : ['stop_timeout_seconds' => $stopTimeoutSeconds]),
                 ],
                 $requestedBy,

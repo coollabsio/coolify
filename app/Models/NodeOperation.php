@@ -115,6 +115,12 @@ class NodeOperation extends BaseModel
         return array_values(array_map('intval', array_column((array) data_get($this->request, 'group', []), 'workload_id')));
     }
 
+    /** The replica of the workload on the Node that this operation changes (decision 0042). */
+    public function instance(): int
+    {
+        return max(1, (int) data_get($this->request, 'instance', 1));
+    }
+
     protected function casts(): array
     {
         return [

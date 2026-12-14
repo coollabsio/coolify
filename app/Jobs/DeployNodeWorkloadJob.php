@@ -102,7 +102,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
             return;
         }
         // The command path deploys it now, so Sentinel must not converge it to an older entry.
-        rescue(fn () => SyncNodeWorkloadSet::release($operation->node, $operation->workload));
+        rescue(fn () => SyncNodeWorkloadSet::release($operation->node, $operation->workload, $operation->instance()));
 
         try {
             if ($operation->status === NodeOperationStatus::UNCERTAIN) {
@@ -242,8 +242,9 @@ class DeployNodeWorkloadJob implements ShouldQueue
             }
             $prepared = DispatchWorkloadDeployment::make()->prepare($operation);
             SyncNodeWorkloadSet::rememberEntry($operation);
+            $instance = $operation->instance();
             NodeWorkloadSetEntry::query()->updateOrCreate(
-                ['node_id' => $operation->node_id, 'node_workload_id' => $operation->node_workload_id],
+                ['node_id' => $operation->node_id, 'node_workload_id' => $operation->node_workload_id, 'instance' => $instance],
                 [
                     'node_workload_revision_id' => $operation->node_workload_revision_id,
                     'node_operation_id' => $operation->id,
@@ -255,7 +256,8 @@ class DeployNodeWorkloadJob implements ShouldQueue
                     'redeploy' => true,
                 ],
             );
-            $sync = SyncNodeWorkloadSet::run($operation->node, [$operation->node_workload_id], [$operation->node_workload_id => $prepared]);
+            $setId = $operation->workload->setId($instance);
+            $sync = SyncNodeWorkloadSet::run($operation->node, [$setId], [$setId => $prepared]);
             $operation->refresh();
             $result = [...($operation->result ?? []), 'command_id' => $operation->uuid, 'converged_by' => 'sentinel', 'workload_set_generation' => $sync['generation'], 'name' => $prepared['name']];
             if (! $sync['sent']) {
@@ -328,7 +330,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
                 report($exception);
             }
         }
-        $name = $plan['replaces']->containerName($operation->workload);
+        $name = $plan['replaces']->containerName($operation->workload, $operation->instance());
         try {
             DispatchWorkloadLifecycle::send($operation->node, "{$operation->uuid}-retire", $name, NodeWorkloadAction::REMOVE, $operation->revision?->stopTimeoutSecondsFor($operation->node));
             $retired = ['replaced_container' => $name];
@@ -349,7 +351,7 @@ class DeployNodeWorkloadJob implements ShouldQueue
             return '';
         }
         try {
-            DispatchWorkloadLifecycle::send($operation->node, "{$operation->uuid}-discard", $plan['slot']->containerName($operation->workload), NodeWorkloadAction::REMOVE, $operation->revision?->stopTimeoutSecondsFor($operation->node));
+            DispatchWorkloadLifecycle::send($operation->node, "{$operation->uuid}-discard", $plan['slot']->containerName($operation->workload, $operation->instance()), NodeWorkloadAction::REMOVE, $operation->revision?->stopTimeoutSecondsFor($operation->node));
         } catch (Throwable $exception) {
             report($exception);
         }

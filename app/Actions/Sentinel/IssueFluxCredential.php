@@ -65,6 +65,7 @@ class IssueFluxCredential
             'workload.secrets.v1',
             'workload.secrets.owner.v1',
             'workload.rolling_deploy.v1',
+            'workload.instances.v1',
             'workload.dns_search.v1',
             'workload.files.v1',
             'workload.container_socket.v1',

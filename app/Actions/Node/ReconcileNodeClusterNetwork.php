@@ -164,7 +164,7 @@ class ReconcileNodeClusterNetwork
                     $node->refresh();
                 }
                 foreach ($node->workloads as $workload) {
-                    EnsureNodeWorkloadAddress::run($node, $workload);
+                    EnsureNodeWorkloadAddress::run($node, $workload, instance: (int) $workload->pivot->instance);
                 }
             }
             $cluster->refresh();
@@ -625,14 +625,16 @@ class ReconcileNodeClusterNetwork
 
         return NodePublishedPort::query()
             ->where('node_cluster_id', $cluster->id)
-            ->with(['workload.nodes' => fn ($query) => $query->where('nodes.node_cluster_id', $cluster->id)->orderBy('nodes.id')])
+            // The lowest instance first: a Node forwards a published port to one container, of instance 1 (decision 0042).
+            ->with(['workload.nodes' => fn ($query) => $query->where('nodes.node_cluster_id', $cluster->id)->orderBy('nodes.id')->orderBy('node_workload_nodes.instance')])
             ->orderBy('protocol')
             ->orderBy('host_port')
             ->get()
             ->map(fn (NodePublishedPort $port): array => [
                 'port' => $port,
-                'addresses' => $port->workload->nodes->mapWithKeys(function (Node $node) use ($port, $leaving, &$local): array {
-                    $slot = $port->workload->containerSlotOn($node);
+                'addresses' => $port->workload->nodes->unique('id')->mapWithKeys(function (Node $node) use ($port, $leaving, &$local): array {
+                    $instance = (int) $node->pivot->instance;
+                    $slot = $port->workload->containerSlotOn($node, $instance);
                     $address = $node->pivot->{$slot->addressColumn()} ?: $node->pivot->{$slot->other()->addressColumn()};
                     if (blank($address)) {
                         return [];
@@ -642,7 +644,7 @@ class ReconcileNodeClusterNetwork
                         && ! isset($leaving[$node->id][$port->node_workload_id])
                         && $port->workload->containers()
                             ->where('node_id', $node->id)
-                            ->where('name', $slot->containerName($port->workload))
+                            ->where('name', $slot->containerName($port->workload, $instance))
                             ->where('state', 'running')
                             ->exists();
 

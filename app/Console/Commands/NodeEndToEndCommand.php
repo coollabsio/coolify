@@ -150,7 +150,7 @@ class NodeEndToEndCommand extends Command
                 'desired_state' => $workload->desired_state?->value,
                 'node_uuids' => $workload->nodes()->pluck('nodes.uuid')->all(),
                 'container_ips' => $workload->nodes()->get()
-                    ->map(fn ($node) => $node->pivot->{$workload->containerSlotOn($node)->addressColumn()})
+                    ->map(fn ($node) => $node->pivot->{$workload->containerSlotOn($node, (int) $node->pivot->instance)->addressColumn()})
                     ->filter()->values()->all(),
                 'domains' => $workload->domains ?? [],
                 'domain_routes' => $workload->domain_routes ?? [],

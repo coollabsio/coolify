@@ -31,7 +31,7 @@ class RecordNodeWorkloadStatus
     private const MAX_LOG_LINES = 50;
 
     /**
-     * @param  array<string, mixed>  $status  `workload_id`, `revision_id`, `operation_id`, `status`, `reason`, `runtime_id`, `autonomous`, `observed_at_unix_ms`, and the `event_id` of an event.
+     * @param  array<string, mixed>  $status  `workload_id` (the set ID of the placement, decision 0042), `revision_id`, `operation_id`, `status`, `reason`, `runtime_id`, `autonomous`, `observed_at_unix_ms`, and the `event_id` of an event.
      */
     public function handle(Node $node, array $status, bool $fromEvent = true): void
     {
@@ -39,8 +39,9 @@ class RecordNodeWorkloadStatus
         if (! in_array($value, ['progressing', 'healthy', 'failed', 'stopped', 'removed'], true)) {
             return;
         }
-        $workload = $node->workloads()->withoutGlobalScopes()->where('node_workloads.uuid', (string) ($status['workload_id'] ?? ''))->first()
-            ?? NodeWorkload::query()->withoutGlobalScopes()->where('team_id', $node->team_id)->where('uuid', (string) ($status['workload_id'] ?? ''))->first();
+        [$uuid, $instance] = NodeWorkload::parseSetId((string) ($status['workload_id'] ?? ''));
+        $workload = $node->workloads()->withoutGlobalScopes()->where('node_workloads.uuid', $uuid)->first()
+            ?? NodeWorkload::query()->withoutGlobalScopes()->where('team_id', $node->team_id)->where('uuid', $uuid)->first();
         if ($workload === null) {
             return;
         }
@@ -48,13 +49,13 @@ class RecordNodeWorkloadStatus
             ? Carbon::createFromTimestampMs((int) $status['observed_at_unix_ms'])
             : now();
         $reason = $workload->redactLogText(mb_substr((string) ($status['reason'] ?? ''), 0, 2000));
-        $entry = NodeWorkloadSetEntry::query()->with('revision')->where('node_id', $node->id)->where('node_workload_id', $workload->id)->first();
+        $entry = NodeWorkloadSetEntry::query()->with('revision')->where('node_id', $node->id)->where('node_workload_id', $workload->id)->where('instance', $instance)->first();
         $revisionId = (string) ($status['revision_id'] ?? '');
         if ($entry !== null && $entry->revision?->uuid === $revisionId && ($entry->status_at === null || $observedAt->gte($entry->status_at))) {
             $entry->forceFill(['status' => $value, 'status_reason' => $reason === '' ? null : $reason, 'status_at' => $observedAt])->saveQuietly();
         }
 
-        $operation = $this->operation($node, $workload, $status, $value);
+        $operation = $this->operation($node, $workload, $instance, $status, $value);
         if ($operation !== null) {
             $this->updateOperation($operation, $value, $reason, $status, $observedAt);
         } elseif ($fromEvent && ($status['autonomous'] ?? false) && filled($status['event_id'] ?? null)) {
@@ -68,7 +69,7 @@ class RecordNodeWorkloadStatus
             ]);
             // Sentinel could not start the container again by itself: like a v4 resource that stopped.
             if ($value === 'failed' && $event->wasRecentlyCreated) {
-                NotifyNodeWorkloadStoppedJob::dispatch($node->id, $workload->id);
+                NotifyNodeWorkloadStoppedJob::dispatch($node->id, $workload->id, $instance);
             }
         }
         if (in_array($value, ['healthy', 'failed', 'stopped', 'removed'], true)) {
@@ -77,11 +78,11 @@ class RecordNodeWorkloadStatus
     }
 
     /** @param array<string, mixed> $status */
-    private function operation(Node $node, NodeWorkload $workload, array $status, string $value): ?NodeOperation
+    private function operation(Node $node, NodeWorkload $workload, int $instance, array $status, string $value): ?NodeOperation
     {
         $active = [NodeOperationStatus::DISPATCHED, NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING, NodeOperationStatus::UNCERTAIN];
         if ($value === 'removed') {
-            // The removed entry has no operation: the active removal of the workload on this Node ends.
+            // The removed entry has no operation: the active removal of the placement on this Node ends.
             return NodeOperation::query()
                 ->where('node_id', $node->id)
                 ->where('node_workload_id', $workload->id)
@@ -89,7 +90,8 @@ class RecordNodeWorkloadStatus
                 ->where('request->action', NodeWorkloadAction::REMOVE->value)
                 ->whereIn('status', $active)
                 ->latest('id')
-                ->first();
+                ->get()
+                ->first(fn (NodeOperation $operation): bool => $operation->instance() === $instance);
         }
         $uuid = (string) ($status['operation_id'] ?? '');
         if ($uuid === '' || ($status['autonomous'] ?? false)) {

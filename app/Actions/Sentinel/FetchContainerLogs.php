@@ -29,14 +29,15 @@ class FetchContainerLogs
     public const CAPABILITY_MISSING_MESSAGE = 'Upgrade Sentinel on this server to view logs.';
 
     /**
+     * @param  int  $instance  The replica of the workload on the Node (decision 0042).
      * @return array{logs: string, truncated: bool, observed_at_unix_ms: int}
      */
-    public function handle(Node $node, NodeWorkload $workload, int $lines, ?int $sinceUnixSeconds = null): array
+    public function handle(Node $node, NodeWorkload $workload, int $lines, ?int $sinceUnixSeconds = null, int $instance = 1): array
     {
         if ($lines < 1 || $lines > self::MAX_LINES) {
             throw new InvalidArgumentException('The number of log lines must be between 1 and '.self::MAX_LINES.'.');
         }
-        if ($node->team_id !== $workload->team_id || ! $workload->nodes()->whereKey($node->id)->exists()) {
+        if ($node->team_id !== $workload->team_id || ! $workload->isPlacedOn($node, $instance)) {
             throw new RuntimeException('The application is not placed on this server.');
         }
         if ($node->supportsCapability(self::CAPABILITY) === false) {
@@ -48,7 +49,7 @@ class FetchContainerLogs
             throw new RuntimeException('Flux is not configured, so logs cannot be read.');
         }
 
-        $name = $workload->containerNameOn($node);
+        $name = $workload->containerNameOn($node, $instance);
         $payload = [
             'server_id' => $node->uuid,
             'command_id' => (string) Str::uuid(),

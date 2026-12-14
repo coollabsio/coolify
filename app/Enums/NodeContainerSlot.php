@@ -13,9 +13,13 @@ enum NodeContainerSlot: string
     case MAIN = 'main';
     case NEXT = 'next';
 
-    public function containerName(NodeWorkload $workload): string
+    /**
+     * Instance 1 keeps the name of a single replica: `coolify-<uuid>-<slot>`. Instance n > 1 on the
+     * same Node is `coolify-<uuid>-<n>-<slot>` (decision 0042).
+     */
+    public function containerName(NodeWorkload $workload, int $instance = 1): string
     {
-        return 'coolify-'.$workload->uuid.'-'.$this->value;
+        return 'coolify-'.$workload->uuid.($instance > 1 ? '-'.$instance : '').'-'.$this->value;
     }
 
     public function other(): self

@@ -13,7 +13,11 @@ class EnsureNodeWorkloadAddress
 {
     use AsAction;
 
-    public function handle(Node $node, NodeWorkload $workload, NodeContainerSlot $slot = NodeContainerSlot::MAIN): string
+    /**
+     * Assigns the workload address of a slot of the placement `(workload, Node, instance)` once, and
+     * returns it. A missing placement is attached.
+     */
+    public function handle(Node $node, NodeWorkload $workload, NodeContainerSlot $slot = NodeContainerSlot::MAIN, int $instance = 1): string
     {
         $node->refresh();
         if ($node->team_id !== $workload->team_id || $node->node_cluster_id === null || blank($node->workload_cidr)) {
@@ -22,11 +26,15 @@ class EnsureNodeWorkloadAddress
 
         $column = $slot->addressColumn();
 
-        return DB::transaction(function () use ($node, $workload, $column): string {
+        return DB::transaction(function () use ($node, $workload, $column, $instance): string {
             $node = Node::query()->lockForUpdate()->findOrFail($node->id);
-            $assignment = $node->workloads()->whereKey($workload->id)->first();
-            if (filled($assignment?->pivot->{$column})) {
-                return $assignment->pivot->{$column};
+            $placement = DB::table('node_workload_nodes')
+                ->where('node_id', $node->id)
+                ->where('node_workload_id', $workload->id)
+                ->where('instance', $instance);
+            $assignment = (clone $placement)->first();
+            if (filled($assignment?->{$column})) {
+                return $assignment->{$column};
             }
 
             [$network] = explode('/', $node->workload_cidr);
@@ -45,7 +53,12 @@ class EnsureNodeWorkloadAddress
                 throw new DomainException('No workload address is available on this server.');
             }
 
-            $node->workloads()->syncWithoutDetaching([$workload->id => [$column => $address]]);
+            // Keyed by the instance, so the address of another replica on this Node stays.
+            if ($assignment === null) {
+                $node->workloads()->attach($workload->id, [$column => $address, 'instance' => $instance]);
+            } else {
+                $placement->update([$column => $address, 'updated_at' => now()]);
+            }
 
             return $address;
         });

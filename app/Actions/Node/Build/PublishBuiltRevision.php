@@ -53,7 +53,7 @@ class PublishBuiltRevision
             return $revision;
         }
         // One replica at a time (decision 0042).
-        RollOutNodeWorkload::run($revision, RollOutNodeWorkload::nodeIds($build->workload->id), $build->requestedBy, 'missing', NotifyNodeDeployment::buildGroup($build));
+        RollOutNodeWorkload::run($revision, RollOutNodeWorkload::placements($build->workload->id), $build->requestedBy, 'missing', NotifyNodeDeployment::buildGroup($build));
 
         return $revision;
     }

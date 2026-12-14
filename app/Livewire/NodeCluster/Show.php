@@ -470,7 +470,7 @@ class Show extends Component
         $search = mb_strtolower(trim($this->resourceSearch));
         $resources = $workloads
             ->map(function (NodeWorkload $workload): array {
-                $states = $workload->nodes->map(fn (Node $node) => DetermineWorkloadState::run($node, $workload));
+                $states = $workload->nodes->map(fn (Node $node) => DetermineWorkloadState::run($node, $workload, (int) $node->pivot->instance));
                 $state = $states->first(fn (NodeWorkloadState $state): bool => $state !== NodeWorkloadState::RUNNING)
                     ?? $states->first()
                     ?? NodeWorkloadState::UNKNOWN;
@@ -487,7 +487,7 @@ class Show extends Component
                     'project' => $project?->name,
                     'environment' => $workload->environment?->name,
                     'image' => $workload->revisions->first()?->image,
-                    'servers' => $workload->nodes->pluck('name')->all(),
+                    'servers' => $workload->nodes->pluck('name')->unique()->values()->all(),
                     'domains' => $workload->hasIngressRoutes() ? array_values($workload->domains) : [],
                     'status' => str($state->value)->title()->toString(),
                     'statusType' => $state->badgeType(),

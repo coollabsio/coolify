@@ -15,9 +15,9 @@
                     <x-external-link />
                 </a>
             </x-slot:actions>
-            @if ($nodes->count() > 1)
+            @if (count($placementOptions) > 1)
                 <div class="mb-4 max-w-xs">
-                    <x-forms.listbox id="nodeUuid" label="Server" live :options="$nodes->map(fn ($option) => ['value' => $option->uuid, 'label' => $option->name])->all()" />
+                    <x-forms.listbox id="placement" label="Server" live :options="$placementOptions" />
                 </div>
             @endif
             <x-empty size="sm" title="Metrics are not enabled"
@@ -34,8 +34,8 @@
                 <x-live-toggle :active="$live" storageKey="resource-metrics-live" />
             </x-slot:actions>
             <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
-                @if ($nodes->count() > 1)
-                    <x-forms.listbox id="nodeUuid" label="Server" live :options="$nodes->map(fn ($option) => ['value' => $option->uuid, 'label' => $option->name])->all()" />
+                @if (count($placementOptions) > 1)
+                    <x-forms.listbox id="placement" label="Server" live :options="$placementOptions" />
                 @endif
                 <x-forms.listbox id="interval" label="Time range" onChange="setInterval" :options="[
                     ['value' => 5, 'label' => 'Last 5 minutes'],

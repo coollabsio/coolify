@@ -59,6 +59,10 @@ class GetLogs extends Component
     #[Locked]
     public ?string $container = null;
 
+    /** The replica of a cluster application on the Node (decision 0042). */
+    #[Locked]
+    public int $instance = 1;
+
     /**
      * Containers of one service. Empty keeps the single-container log command.
      *
@@ -563,7 +567,7 @@ class GetLogs extends Component
             : null;
 
         try {
-            $result = FetchContainerLogs::run($this->server, $this->resource, $lines, $sinceUnixSeconds ?: null);
+            $result = FetchContainerLogs::run($this->server, $this->resource, $lines, $sinceUnixSeconds ?: null, $this->instance);
         } catch (\RuntimeException $exception) {
             $this->logsUnavailableMessage = $exception->getMessage();
 
@@ -578,7 +582,7 @@ class GetLogs extends Component
     private function exportClusterLogs(int $lines, int $maxBytes): string
     {
         try {
-            $result = FetchContainerLogs::run($this->server, $this->resource, $lines);
+            $result = FetchContainerLogs::run($this->server, $this->resource, $lines, instance: $this->instance);
         } catch (\RuntimeException $exception) {
             $this->dispatch('error', $exception->getMessage());
 

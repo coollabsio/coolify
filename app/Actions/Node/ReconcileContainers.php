@@ -116,10 +116,16 @@ class ReconcileContainers
             return $this->ownership(NodeContainerManagementState::UNRECOGNIZED);
         }
 
+        // `coolify.workload` is the set ID of the placement: `<uuid>`, or `<uuid>-<n>` for instance n (decision 0042).
+        [$uuid, $instance] = NodeWorkload::parseSetId((string) ($labels['coolify.workload'] ?? ''));
+        $replicaOf = $labels['coolify.replica-of'] ?? null;
+        if ($instance > 1 && $replicaOf !== $uuid) {
+            return $this->ownership(NodeContainerManagementState::UNRECOGNIZED);
+        }
         $workload = NodeWorkload::query()
-            ->where('uuid', $labels['coolify.workload'] ?? null)
+            ->where('uuid', $uuid)
             ->where('team_id', $node->team_id)
-            ->whereHas('nodes', fn ($query) => $query->whereKey($node->id))
+            ->whereHas('nodes', fn ($query) => $query->whereKey($node->id)->where('node_workload_nodes.instance', $instance))
             ->first();
         if ($workload === null) {
             return $this->ownership(NodeContainerManagementState::UNRECOGNIZED);

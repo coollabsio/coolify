@@ -6,6 +6,7 @@ use App\Actions\Node\Build\FetchNodeImage;
 use App\Actions\Node\Build\StartNodeBuild;
 use App\Enums\NodeOperationStatus;
 use App\Jobs\MoveNodeWorkloadJob;
+use App\Jobs\SyncNodeWorkloadSetJob;
 use App\Models\Node;
 use App\Models\NodeBuild;
 use App\Models\NodeOperation;
@@ -22,7 +23,10 @@ use Throwable;
 /**
  * Automatic failover (decision 0039): moves the cluster applications and stack services without
  * volume data off a Node that stays offline, with the recovery move of decision 0014. Fencing
- * removes the old containers when the Node comes back (FenceRecoveredNodeWorkloads).
+ * removes the old containers when the Node comes back (FenceRecoveredNodeWorkloads). A workload
+ * with more than 1 replica does not move (decision 0042): its placements on the Node go, and
+ * ScaleNodeWorkload places the missing replicas by the spread rule, also on servers that run one
+ * already. The desired set of the Node no longer has them when it comes back.
  *
  * `nodes.failover_state` is null, `witnessed` (another Node still sees the Node, so only the
  * connection to Coolify is down; checked again after WITNESS_RECHECK_SECONDS), `running`, or
@@ -229,7 +233,17 @@ class FailOverNode
         $builds = NodeBuild::query()->where('failover_source_node_id', $node->id)->where('created_at', '>=', $since)->get();
         $active = $moves->filter(fn (NodeOperation $move): bool => ! $move->status->isFinal())->count()
             + $builds->filter(fn (NodeBuild $build): bool => ! $build->status->isFinal())->count();
-        $attempted = $moves->pluck('node_workload_id')
+        // The deploys of the replicas that replace lost ones (replaceReplicas()) are active work too.
+        $replacedIds = array_keys(self::replaced($node));
+        $active += $replacedIds === [] ? 0 : NodeOperation::query()
+            ->whereIn('node_workload_id', $replacedIds)
+            ->where('command_type', 'workload.deploy.v1')
+            ->whereNull('requested_by_id')
+            ->where('created_at', '>=', $since)
+            ->get(['id', 'status'])
+            ->reject(fn (NodeOperation $operation): bool => $operation->status->isFinal())
+            ->count();
+        $attempted = collect($replacedIds)->merge($moves->pluck('node_workload_id'))
             ->merge($moves->flatMap(fn (NodeOperation $move): array => $move->groupWorkloadIds()))
             ->merge($builds->pluck('node_workload_id'))
             ->merge(array_keys(self::failures($node)))
@@ -246,6 +260,11 @@ class FailOverNode
                 continue;
             }
             try {
+                if ((int) $workload->replicas > 1) {
+                    self::replaceReplicas($node, $workload);
+
+                    continue;
+                }
                 self::startFor($node, $workload);
                 $active++;
             } catch (Throwable $exception) {
@@ -262,6 +281,57 @@ class FailOverNode
         $this->finish($node, $since);
 
         return null;
+    }
+
+    /**
+     * Replaces the replicas of a workload with more than 1 replica on the offline Node (decision
+     * 0042): new placements on the other allowed servers by the spread rule, one at a time, then
+     * the placements on the Node go. They stay when no other replica would remain, so the workload
+     * keeps its servers until one is free.
+     */
+    private static function replaceReplicas(Node $source, NodeWorkload $workload): void
+    {
+        $lost = $workload->nodes()->whereKey($source->id)->count();
+        $added = collect();
+        $error = null;
+        for ($index = 0; $index < $lost; $index++) {
+            try {
+                $placement = ScaleNodeWorkload::make()->addReplicas($workload, 1, null, [$source->id]);
+            } catch (Throwable $exception) {
+                $error = $exception->getMessage();
+                break;
+            }
+            if ($placement->isEmpty()) {
+                break;
+            }
+            $added = $added->concat($placement);
+        }
+        $others = $workload->nodes()->whereKeyNot($source->id)->count();
+        // Only the replaced placements go, the highest instances first. The others come back with the Node.
+        $gone = $others > 0
+            ? $workload->nodes()->whereKey($source->id)->orderByPivot('instance', 'desc')->get()->take($added->count())
+            : collect();
+        foreach ($gone as $placement) {
+            ScaleNodeWorkload::detachPlacement($workload, $source, (int) $placement->pivot->instance);
+        }
+        if ($gone->isNotEmpty()) {
+            SyncNodeWorkloadSetJob::dispatch($source->id);
+            if ($workload->receivesClusterTraffic()) {
+                // The addresses of the lost replicas are gone: drop their firewall allows.
+                QueueNodeClusterNetworkRevision::run($source->cluster);
+            }
+        }
+        if ($added->isNotEmpty()) {
+            $replaced = self::replaced($source);
+            $replaced[$workload->id] = [
+                'name' => $workload->name,
+                'target' => $added->map(fn (array $placement): string => ScaleNodeWorkload::placementLabel($placement['node'], $placement['instance']))->implode(', '),
+            ];
+            Cache::put(self::replacedKey($source), $replaced, now()->addDay());
+        }
+        if ($added->count() < $lost) {
+            self::recordFailure($source, $workload, trim(($error ?? 'No other server can run its replicas.')." It runs with {$others} of {$workload->replicas} replicas until a server is free."));
+        }
     }
 
     /** Starts the recovery move, or a build of the same commit when the target cannot get the local image without the offline Node. */
@@ -321,6 +391,8 @@ class FailOverNode
                 'name' => $move->workload->name,
                 'target' => (string) Node::query()->where('uuid', data_get($move->request, 'target_node_uuid'))->value('name'),
             ])->values()->all();
+        // The replicas that new placements replaced (decision 0042).
+        $moved = [...$moved, ...array_values(self::replaced($node))];
         $failures = self::failures($node);
         foreach ($moves as $move) {
             if ($move->status->isFinal() && $move->status !== NodeOperationStatus::SUCCEEDED && $move->workload !== null) {
@@ -337,6 +409,7 @@ class FailOverNode
             ->map(fn (NodeWorkload $workload): array => ['name' => $workload->name, 'reason' => self::skipReason($workload) ?? 'The server came back before the move.'])
             ->values()->all();
         Cache::forget(self::failureKey($node));
+        Cache::forget(self::replacedKey($node));
         $node->team?->notify(Failover::finished($node, $moved, [...array_values($failures), ...$manual]));
     }
 
@@ -356,5 +429,16 @@ class FailOverNode
     private static function failureKey(Node $node): string
     {
         return "node-failover-failures:{$node->id}:".($node->failover_started_at?->timestamp ?? 0);
+    }
+
+    /** @return array<int, array{name: string, target: string}> */
+    private static function replaced(Node $node): array
+    {
+        return Cache::get(self::replacedKey($node), []);
+    }
+
+    private static function replacedKey(Node $node): string
+    {
+        return "node-failover-replicas:{$node->id}:".($node->failover_started_at?->timestamp ?? 0);
     }
 }

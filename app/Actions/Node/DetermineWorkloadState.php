@@ -16,9 +16,10 @@ class DetermineWorkloadState
 {
     use AsAction;
 
-    public function handle(Node $node, NodeWorkload $workload): NodeWorkloadState
+    /** The state of the replica `$instance` of the workload on the Node (decision 0042). */
+    public function handle(Node $node, NodeWorkload $workload, int $instance = 1): NodeWorkloadState
     {
-        if ($node->team_id !== $workload->team_id || ! $node->workloads()->whereKey($workload->id)->exists()) {
+        if ($node->team_id !== $workload->team_id || ! $workload->isPlacedOn($node, $instance)) {
             throw new RuntimeException('The workload is not assigned to this Node.');
         }
 
@@ -28,7 +29,9 @@ class DetermineWorkloadState
             fn (): Collection => $workload->containers()
                 ->where('node_id', $node->id)
                 ->where('is_managed', true)
-                ->get(['node_workload_revision_id', 'state', 'restart_count', 'runtime_started_at']),
+                ->get(['name', 'node_workload_revision_id', 'state', 'restart_count', 'runtime_started_at'])
+                ->filter(fn (NodeContainer $container): bool => $container->instance() === $instance)
+                ->values(),
             $workload->isRunning(),
         );
     }

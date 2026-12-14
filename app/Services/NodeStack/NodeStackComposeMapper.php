@@ -328,8 +328,8 @@ class NodeStackComposeMapper
     }
 
     /**
-     * The `deploy.replicas` of a service (decision 0042): one replica on each server, so a
-     * service with a volume or a published port keeps 1.
+     * The `deploy.replicas` of a service (decision 0042). A volume lives on one server with one
+     * writer and a published port forwards to one container, so a service with either keeps 1.
      *
      * @param  array<string, string>  $variables
      *

@@ -105,8 +105,10 @@ class CreateClusterDockerImageWorkload
      * @param  list<string>|null  $architectures  Null when they are unknown: every Node fits.
      * @param  ?User  $placedBy  The user of the placement. Automatic placement uses only servers where this user may place resources.
      * @param  list<int>  $exceptNodeIds  Servers that automatic placement skips, such as the offline source of a failover.
+     * @param  array<int, int>  $placementCounts  The replicas of the workload by Node ID (decision 0042). Automatic placement takes a Node with the fewest first, then the most free memory.
+     * @param  ?NodeWorkloadRevision  $replicaOf  For a new replica: the revision whose reservations must fit on the Node, with its other replicas there.
      */
-    public static function placementNode(NodeCluster $cluster, ?Node $targetNode, ?array $architectures = null, ?User $placedBy = null, array $exceptNodeIds = []): Node
+    public static function placementNode(NodeCluster $cluster, ?Node $targetNode, ?array $architectures = null, ?User $placedBy = null, array $exceptNodeIds = [], array $placementCounts = [], ?NodeWorkloadRevision $replicaOf = null): Node
     {
         $availableNodes = $cluster->nodes()
             ->whereKeyNot($exceptNodeIds)
@@ -125,12 +127,16 @@ class CreateClusterDockerImageWorkload
         } else {
             $available = $availableNodes->get();
             $available = NodePlacementMemory::rank($available, NodePlacementMemory::scores($available));
+            if ($placementCounts !== []) {
+                $available = $available->sortBy(fn (Node $candidate, int $rank): array => [$placementCounts[$candidate->id] ?? 0, $rank])->values();
+            }
             $matching = $available
                 ->filter(fn (Node $candidate): bool => CpuArchitecture::mismatch($candidate, $architectures) === null);
             $fitting = $matching->filter(fn (Node $candidate): bool => $placedBy === null || Gate::forUser($placedBy)->allows('placeResource', $candidate));
-            $node = $fitting->first(function (Node $candidate): bool {
+            $node = $fitting->first(function (Node $candidate) use ($replicaOf, $placementCounts): bool {
                 try {
-                    EnsureNodeAcceptsDeployment::run($candidate);
+                    // A new replica must also fit the reservations of the replicas that the server runs or gets (decision 0042).
+                    EnsureNodeAcceptsDeployment::run($candidate, $replicaOf, $replicaOf === null ? null : $placementCounts[$candidate->id] ?? 0);
 
                     return true;
                 } catch (\DomainException) {

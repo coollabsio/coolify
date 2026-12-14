@@ -23,14 +23,15 @@ class NodePlacementMemory
 
     /**
      * @param  Collection<int, Node>  $nodes
-     * @return array<int, array{free_bytes: ?int, available_bytes: ?int, claimed_bytes: int, unstarted_workloads: int, workloads: int}> By Node ID. `free_bytes` is null when the Node reported no memory data.
+     * @return array<int, array{free_bytes: ?int, available_bytes: ?int, claimed_bytes: int, unstarted_workloads: int, workloads: int}> By Node ID. `free_bytes` is null when the Node reported no memory data. `workloads` counts placements (replicas).
      */
     public static function scores(Collection $nodes): array
     {
         $scores = [];
         $moves = self::activeMoves($nodes);
         foreach ($nodes as $node) {
-            // Every workload on the Node claims memory, also those that the access grants of the user hide.
+            // Every placement on the Node claims memory, also those that the access grants of the user hide. The relation
+            // has one row for each replica, so a workload with two replicas on the Node claims two times (decision 0042).
             $workloads = app(AccessResolver::class)->withoutVisibilityScope(fn () => $node->workloads()
                 ->with(['revisions' => fn ($query) => $query->latest('id')->limit(1)])
                 ->get());

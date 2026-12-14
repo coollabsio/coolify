@@ -34,7 +34,7 @@ class CreateNodeVolume
         return DB::transaction(function () use ($workload, $name, $path): NodeVolume {
             $workload = NodeWorkload::query()->lockForUpdate()->findOrFail($workload->id);
             if ($workload->nodes()->count() > 1 || $workload->replicas > 1) {
-                throw ValidationException::withMessages(['mount_path' => 'This application runs on more than one server. A volume lives on one server, so set the replicas to 1 first.']);
+                throw ValidationException::withMessages(['mount_path' => 'This application runs more than one replica. A volume lives on one server and has one writer, so set the replicas to 1 first.']);
             }
             if ($workload->hasActiveMove()) {
                 throw ValidationException::withMessages(['mount_path' => 'Wait until the move of this application finishes.']);

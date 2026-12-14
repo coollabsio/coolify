@@ -24,7 +24,8 @@ class DispatchWorkloadLifecycle
             throw new RuntimeException('The workload lifecycle operation is incomplete.');
         }
 
-        $name = data_get($operation->request, 'container_name') ?? $operation->workload->containerNameOn($operation->node);
+        $instance = $operation->instance();
+        $name = data_get($operation->request, 'container_name') ?? $operation->workload->containerNameOn($operation->node, $instance);
         $stopTimeout = data_get($operation->request, 'stop_timeout_seconds');
         $stopTimeout = is_int($stopTimeout) ? $stopTimeout : null;
         $result = self::send($operation->node, $operation->uuid, $name, $action, $stopTimeout);
@@ -32,8 +33,8 @@ class DispatchWorkloadLifecycle
         if ($action === NodeWorkloadAction::REMOVE && $operation->node->supportsCapability(DispatchWorkloadDeployment::ROLLING_CAPABILITY) === true) {
             // A rolling deploy that stopped halfway can leave a container in the other slot.
             foreach (NodeContainerSlot::cases() as $slot) {
-                if ($slot->containerName($operation->workload) !== $name) {
-                    self::send($operation->node, "{$operation->uuid}-{$slot->value}", $slot->containerName($operation->workload), $action, $stopTimeout);
+                if ($slot->containerName($operation->workload, $instance) !== $name) {
+                    self::send($operation->node, "{$operation->uuid}-{$slot->value}", $slot->containerName($operation->workload, $instance), $action, $stopTimeout);
                 }
             }
         }

@@ -6,9 +6,11 @@ use App\Actions\Node\CreateLifecycleOperation;
 use App\Actions\Node\DeleteNodeVolumes;
 use App\Actions\Node\QueueNodeClusterNetworkRevision;
 use App\Actions\Node\RemoveNodePreview;
+use App\Actions\Node\ScaleNodeWorkload;
 use App\Actions\Shared\DeleteScheduledVolumeBackup;
 use App\Enums\NodeOperationStatus;
 use App\Enums\NodeWorkloadAction;
+use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\NodeFirewallRule;
 use App\Models\NodeOperation;
@@ -180,16 +182,19 @@ class DeleteNodeWorkloadJob implements ShouldBeUnique, ShouldQueue
         }
 
         $failures = [];
-        foreach ($workload->nodes->sortBy('id') as $node) {
+        // One removal for each replica, also for each instance on one server (decision 0042).
+        foreach ($workload->nodes->sortBy(fn (Node $node): array => [$node->id, (int) $node->pivot->instance]) as $node) {
+            $instance = (int) $node->pivot->instance;
+            $label = ScaleNodeWorkload::placementLabel($node, $instance);
             try {
-                $operation = CreateLifecycleOperation::run($node, $revision, NodeWorkloadAction::REMOVE, $requestedBy);
+                $operation = CreateLifecycleOperation::run($node, $revision, NodeWorkloadAction::REMOVE, $requestedBy, instance: $instance);
                 (new ManageNodeWorkloadJob($operation->id))->handle();
                 $operation->refresh();
                 if ($operation->status !== NodeOperationStatus::SUCCEEDED) {
-                    $failures[] = "{$node->name}: ".($operation->error ?? 'The container could not be removed.');
+                    $failures[] = "{$label}: ".($operation->error ?? 'The container could not be removed.');
                 }
             } catch (Throwable $exception) {
-                $failures[] = "{$node->name}: {$exception->getMessage()}";
+                $failures[] = "{$label}: {$exception->getMessage()}";
             }
         }
 
@@ -310,7 +315,7 @@ class DeleteNodeWorkloadJob implements ShouldBeUnique, ShouldQueue
             'failures' => $failures,
         ]);
 
-        $servers = $workload->nodes->pluck('name')->implode("', '");
+        $servers = $workload->nodes->pluck('name')->unique()->implode("', '");
         Team::query()->find($workload->team_id)?->notify(new GeneralNotification(
             "Application deletion failed for '{$workload->name}'. Its container may still exist on server '{$servers}'. "
             ."You can retry the deletion or select 'Remove from Coolify only' in the deletion dialog. Error: ".implode(' ', $failures),

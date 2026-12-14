@@ -26,7 +26,7 @@ class NotifyNodeWorkloadStoppedJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public function __construct(public int $nodeId, public int $workloadId)
+    public function __construct(public int $nodeId, public int $workloadId, public int $instance = 1)
     {
         $this->onQueue('high');
         $this->delay(now()->addSeconds(NotifyResourceStoppedJob::CONFIRMATION_DELAY_SECONDS));
@@ -38,12 +38,13 @@ class NotifyNodeWorkloadStoppedJob implements ShouldQueue
         if ($workload === null || $workload->desired_state !== NodeWorkloadDesiredState::RUNNING) {
             return;
         }
-        $status = NodeWorkloadSetEntry::query()->where('node_id', $this->nodeId)->where('node_workload_id', $workload->id)->value('status');
+        $status = NodeWorkloadSetEntry::query()->where('node_id', $this->nodeId)->where('node_workload_id', $workload->id)->where('instance', $this->instance)->value('status');
         $operationRuns = NodeOperation::query()
             ->where('node_id', $this->nodeId)
             ->where('node_workload_id', $workload->id)
             ->whereIn('status', [NodeOperationStatus::QUEUED, NodeOperationStatus::DISPATCHED, NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING, NodeOperationStatus::UNCERTAIN])
-            ->exists();
+            ->get()
+            ->contains(fn (NodeOperation $operation): bool => $operation->instance() === $this->instance);
         if ($status !== 'failed' || $operationRuns) {
             return;
         }

@@ -46,6 +46,12 @@ class NodeContainer extends BaseModel
             && $this->runtime_started_at->isAfter(now()->subSeconds(self::RESTART_WINDOW_SECONDS));
     }
 
+    /** The replica of its workload on the Node, from the name: `coolify-<uuid>-<n>-<slot>` is instance n, any other name 1 (decision 0042). */
+    public function instance(): int
+    {
+        return preg_match('/^coolify-[^-]+-([1-9]\d*)-(main|next)$/', (string) $this->name, $matches) === 1 ? (int) $matches[1] : 1;
+    }
+
     public function node(): BelongsTo
     {
         return $this->belongsTo(Node::class);

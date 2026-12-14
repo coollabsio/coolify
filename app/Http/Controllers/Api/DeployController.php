@@ -747,7 +747,7 @@ class DeployController extends Controller
             } else {
                 $revision = PrepareNodeWorkloadRevision::run($workload);
                 // One replica at a time (decision 0042).
-                $rollout = RollOutNodeWorkload::run($revision, $nodes->modelKeys(), auth()->user(), 'newer', (string) Str::uuid());
+                $rollout = RollOutNodeWorkload::run($revision, RollOutNodeWorkload::placements($workload->id), auth()->user(), 'newer', (string) Str::uuid());
                 $operationUuid = $rollout['operation']?->uuid;
                 $queued = $rollout['queued'];
                 if ($operationUuid === null) {

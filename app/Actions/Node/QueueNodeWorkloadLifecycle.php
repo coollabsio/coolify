@@ -31,13 +31,15 @@ class QueueNodeWorkloadLifecycle
         $revision = $workload->revisions()->latest('id')->firstOrFail();
         $operations = [];
         $failures = [];
-        foreach ($workload->nodes()->orderBy('nodes.id')->get() as $node) {
+        // Each replica (decision 0042): a server can run more than one.
+        foreach ($workload->nodes()->orderBy('nodes.id')->orderBy('node_workload_nodes.instance')->get() as $node) {
+            $instance = (int) $node->pivot->instance;
             try {
-                $operation = CreateLifecycleOperation::run($node, $revision, $action, $user);
+                $operation = CreateLifecycleOperation::run($node, $revision, $action, $user, instance: $instance);
                 ManageNodeWorkloadJob::dispatch($operation->id);
                 $operations[] = $operation;
             } catch (RuntimeException $exception) {
-                $failures[] = "{$node->name}: {$exception->getMessage()}";
+                $failures[] = $node->name.($instance > 1 ? " #{$instance}" : '').": {$exception->getMessage()}";
             }
         }
 

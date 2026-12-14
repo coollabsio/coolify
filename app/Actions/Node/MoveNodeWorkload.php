@@ -16,7 +16,8 @@ use RuntimeException;
  * Moves a cluster application from one of its servers to another server of the same cluster
  * (decision 0014). The user must be allowed to place resources on the target. A move from an
  * offline server is a recovery move. It is possible only without volume data, because Coolify
- * never restores data from a backup. The caller authorizes `update` on the workload.
+ * never restores data from a backup. A server that runs more than one replica of the workload
+ * cannot be the source (decision 0042). The caller authorizes `update` on the workload.
  */
 class MoveNodeWorkload
 {
@@ -28,6 +29,7 @@ class MoveNodeWorkload
     public function handle(NodeWorkload $workload, string $sourceUuid, string $targetUuid, User $user): array
     {
         $source = $workload->nodes()->where('nodes.uuid', $sourceUuid)->firstOrFail();
+        CreateMoveOperation::ensureOneInstance($workload, $source);
         $target = Node::query()
             ->where('uuid', $targetUuid)
             ->where('team_id', $workload->team_id)

@@ -133,19 +133,21 @@ class TerminalSessionService
      */
     public function clusterWorkload(User $user, Node $node, string $container): NodeWorkload
     {
-        $workload = ValidationPatterns::isValidContainerName($container)
+        $inventory = ValidationPatterns::isValidContainerName($container)
             ? NodeContainer::query()
                 ->where('node_id', $node->id)
                 ->where('name', $container)
                 ->where('state', 'running')
-                ->first()?->workload
+                ->first()
             : null;
+        $workload = $inventory?->workload;
 
         if (! nodesEnabled()
             || ! $workload instanceof NodeWorkload
             || $workload->team_id !== $node->team_id
             || ! str_starts_with($container, 'coolify-'.$workload->uuid.'-')
-            || ! $workload->nodes()->whereKey($node->id)->exists()
+            // The replica of the container must still be placed on the Node (decision 0042).
+            || ! $workload->isPlacedOn($node, $inventory->instance())
             || ! $user->can('update', $workload)
             || ($workload->team()?->is_two_factor_required && blank($user->two_factor_confirmed_at))
             || ! $node->is_reachable

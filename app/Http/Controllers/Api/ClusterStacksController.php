@@ -116,8 +116,8 @@ class ClusterStacksController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(
             type: 'object',
             properties: [
-                'replicas' => new OA\Property(property: 'replicas', type: 'integer', minimum: 1, maximum: 50, description: 'One replica on each server. Only for a service without volumes and published ports.'),
-                'selected_server_uuids' => new OA\Property(property: 'selected_server_uuids', type: 'array', items: new OA\Items(type: 'string'), description: 'The servers for the replicas. An empty list lets Coolify use any server of the cluster.'),
+                'replicas' => new OA\Property(property: 'replicas', type: 'integer', minimum: 1, maximum: 50, description: 'Coolify spreads the replicas over the allowed servers first, then a server runs more than one. Only for a service without volumes and published ports.'),
+                'selected_server_uuids' => new OA\Property(property: 'selected_server_uuids', type: 'array', items: new OA\Items(type: 'string'), description: 'The servers for the replicas. One server is enough: a server can run more than one replica. An empty list lets Coolify use any server of the cluster.'),
             ],
         )),
         responses: [
@@ -629,7 +629,7 @@ class ClusterStacksController extends Controller
                 'service' => $workload->stack_service,
                 'name' => $workload->name,
                 'status' => $this->workloadStatus($workload),
-                'servers' => $workload->nodes->map(fn ($node): array => ['uuid' => $node->uuid, 'name' => $node->name])->values()->all(),
+                'servers' => $this->workloadServers($workload),
             ])->values()->all()] : []),
             'created_at' => $stack->created_at,
             'updated_at' => $stack->updated_at,

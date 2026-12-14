@@ -36,7 +36,7 @@ class DeployNodeWorkload
         }
         $revision = PrepareNodeWorkloadRevision::run($workload);
         // One replica at a time (decision 0042).
-        $rollout = RollOutNodeWorkload::run($revision, RollOutNodeWorkload::nodeIds($workload->id), $user, 'newer', (string) Str::uuid());
+        $rollout = RollOutNodeWorkload::run($revision, RollOutNodeWorkload::placements($workload->id), $user, 'newer', (string) Str::uuid());
 
         return ['operation' => $rollout['operation'] ?? $rollout['active'], 'build' => null, 'queued' => $rollout['queued']];
     }

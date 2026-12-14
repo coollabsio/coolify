@@ -52,6 +52,12 @@ class DispatchWorkloadDeployment
     /** Sentinel sets the uid, gid, and mode of a secret file (decision 0008 amendment). */
     public const SECRET_OWNER_CAPABILITY = 'workload.secrets.owner.v1';
 
+    /**
+     * Sentinel publishes the endpoint of a container under `coolify.replica-of`, so a Node can run
+     * more than one replica of a workload (decision 0042).
+     */
+    public const INSTANCES_CAPABILITY = 'workload.instances.v1';
+
     /** @return array{command_id: string, observed_at_unix_ms: int, runtime_id: string, name: string, image: string} */
     public function handle(NodeOperation $operation): array
     {
@@ -63,7 +69,7 @@ class DispatchWorkloadDeployment
         // The command journal of Sentinel refuses a command ID with another request, so a replay sends the stored body.
         $body = $operation->sent_request;
         if (is_string($body)) {
-            if (! $operation->node->workloads()->whereKey($operation->workload->id)->exists()) {
+            if (! $operation->workload->isPlacedOn($operation->node, $operation->instance())) {
                 throw new RuntimeException('The workload is no longer assigned to this server.');
             }
             $name = (string) data_get(json_decode($body, true), 'name');
@@ -121,8 +127,13 @@ class DispatchWorkloadDeployment
             throw new RuntimeException('The deployment operation is incomplete.');
         }
         // A replayed or late deployment must not recreate a container on a server that lost the placement (failed move, removal).
-        if (! $operation->node->workloads()->whereKey($operation->workload->id)->exists()) {
+        $instance = $operation->instance();
+        if (! $operation->workload->isPlacedOn($operation->node, $instance)) {
             throw new RuntimeException('The workload is no longer assigned to this server.');
+        }
+        if ($instance > 1) {
+            // An older Sentinel publishes the endpoint under the set ID, so internal DNS and ingress would not find it.
+            $operation->node->ensureReportedCapability(self::INSTANCES_CAPABILITY);
         }
 
         $revisionConfiguration = $operation->revision->configuration ?? [];
@@ -196,9 +207,9 @@ class DispatchWorkloadDeployment
         $containerIp = null;
         $networkRevision = 0;
         if ($operation->node->node_cluster_id !== null) {
-            $hadAddress = filled($operation->node->workloads()->whereKey($operation->workload->id)->first()?->pivot->{$plan['slot']->addressColumn()});
+            $hadAddress = filled($operation->workload->nodes()->whereKey($operation->node->id)->wherePivot('instance', $instance)->first()?->pivot->{$plan['slot']->addressColumn()});
             $hadDnsName = filled($operation->workload->internal_dns_name);
-            $containerIp = EnsureNodeWorkloadAddress::run($operation->node, $operation->workload, $plan['slot']);
+            $containerIp = EnsureNodeWorkloadAddress::run($operation->node, $operation->workload, $plan['slot'], $instance);
             EnsureNodeWorkloadDnsNames::run($operation->node);
             $operation->workload->refresh();
             if ((! $hadAddress || ! $hadDnsName) && $operation->node->cluster !== null) {
@@ -214,7 +225,7 @@ class DispatchWorkloadDeployment
                 }
             }
         }
-        $name = $plan['slot']->containerName($operation->workload);
+        $name = $plan['slot']->containerName($operation->workload, $instance);
         $command = $configuration['command'] ?? [];
         if ($operation->workload->isDatabase()) {
             if (isset($configuration['database_config'])) {
@@ -230,7 +241,7 @@ class DispatchWorkloadDeployment
             'command' => $command,
             'environment' => $environment === [] ? (object) [] : $environment,
             'ports' => [],
-            'labels' => BuildContainerLabels::run($operation->workload, $operation->revision, 'main'),
+            'labels' => BuildContainerLabels::run($operation->workload, $operation->revision, 'main', $instance),
             'restart_policy' => $configuration['restart_policy'] ?? 'unless-stopped',
             'pull_policy' => data_get($operation->request, 'pull_policy', 'missing'),
             'network_name' => $containerIp === null ? '' : 'coolify-'.$operation->node->uuid,
@@ -303,7 +314,8 @@ class DispatchWorkloadDeployment
             ];
         }
 
-        $current = $operation->workload->containerSlotOn($operation->node);
+        $instance = $operation->instance();
+        $current = $operation->workload->containerSlotOn($operation->node, $instance);
         // A GPU workload stops before it starts again: two copies often do not fit in the memory of the GPU (decision 0032).
         $rolling = $operation->node->node_cluster_id !== null
             && blank(data_get($operation->revision?->configuration, 'gpu'))
@@ -311,7 +323,7 @@ class DispatchWorkloadDeployment
             && ! collect($mounts)->contains(fn (array $mount): bool => ! $mount['read_only'])
             && $operation->node->containers()
                 ->where('node_workload_id', $operation->workload->id)
-                ->where('name', $current->containerName($operation->workload))
+                ->where('name', $current->containerName($operation->workload, $instance))
                 ->where('state', 'running')
                 ->exists();
         $plan = ['slot' => $rolling ? $current->other() : $current, 'replaces' => $rolling ? $current : null];

@@ -23,7 +23,7 @@ class Unreachable extends CustomEmailNotification
     {
         $this->onQueue('high');
         $this->ingressDown = $node->is_ingress && $node->cluster?->hasNoOnlineIngressNode($node) === true;
-        $this->applications = $node->workloads()->orderBy('name')->get(['node_workloads.name', 'node_workloads.uuid'])
+        $this->applications = $node->workloads()->orderBy('name')->get(['node_workloads.name', 'node_workloads.uuid'])->unique('uuid')->values()
             ->map(fn ($workload): array => ['name' => $workload->name, 'uuid' => $workload->uuid])
             ->all();
     }

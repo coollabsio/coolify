@@ -25,6 +25,17 @@ class CreateMoveOperation
     use AsAction;
 
     /**
+     * A move takes instance 1 of the workload from the source. With more instances on the source,
+     * the user changes the replicas or the selection instead (decision 0042).
+     */
+    public static function ensureOneInstance(NodeWorkload $workload, Node $source): void
+    {
+        if ($workload->nodes()->whereKey($source->id)->count() > 1) {
+            throw new RuntimeException("Server {$source->name} runs more than one replica of this {$workload->kindLabel()}, so it cannot move. Change the replicas or the selection instead.");
+        }
+    }
+
+    /**
      * @param  bool  $recovery  A recovery move from an offline server (decision 0014): nothing runs on the source, and the
      *                          source container is removed when the server comes back. Only a workload without volume data
      *                          can recover, because Coolify never restores data from a backup.
@@ -60,6 +71,7 @@ class CreateMoveOperation
                 ->whereKey($revision->id)
                 ->where('node_workload_id', $workload->id)
                 ->firstOrFail();
+            self::ensureOneInstance($workload, $source);
             // The services that share stack volumes with this one move with it (decision 0024).
             $group = self::group($workload, $source, $revision);
             foreach ($group as $member) {

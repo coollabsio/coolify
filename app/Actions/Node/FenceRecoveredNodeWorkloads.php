@@ -2,12 +2,12 @@
 
 namespace App\Actions\Node;
 
-use App\Enums\NodeContainerSlot;
 use App\Enums\NodeVolumeCopyState;
 use App\Enums\NodeWorkloadAction;
 use App\Jobs\ManageNodeWorkloadJob;
 use App\Jobs\MoveNodeWorkloadJob;
 use App\Models\Node;
+use App\Models\NodeContainer;
 use App\Models\NodeOperation;
 use App\Models\NodeVolumeCopy;
 use Illuminate\Support\Str;
@@ -63,9 +63,18 @@ class FenceRecoveredNodeWorkloads
             return;
         }
 
-        $running = $group->filter(fn (array $member): bool => $node->containers()
-            ->whereIn('name', array_map(fn (NodeContainerSlot $slot): string => $slot->containerName($member['workload']), NodeContainerSlot::cases()))
-            ->exists());
+        // Every replica on this server (decision 0042): instance 1 is `coolify-<uuid>-<slot>`, instance n `coolify-<uuid>-<n>-<slot>`.
+        $running = $group
+            ->map(fn (array $member): array => [...$member, 'instances' => $node->containers()
+                ->where('name', 'like', "coolify-{$member['workload']->uuid}-%")
+                ->get(['name'])
+                ->filter(fn (NodeContainer $container): bool => in_array($container->name, $member['workload']->containerNames($container->instance()), true))
+                ->map(fn (NodeContainer $container): int => $container->instance())
+                ->unique()
+                ->sort()
+                ->values()
+                ->all()])
+            ->filter(fn (array $member): bool => $member['instances'] !== []);
         if ($running->isEmpty()) {
             $ids = $group->pluck('workload.id')->all();
             NodeVolumeCopy::query()
@@ -86,17 +95,18 @@ class FenceRecoveredNodeWorkloads
             return;
         }
         $removals = [];
-        foreach ($running as ['workload' => $workload, 'revision' => $revision]) {
-            // CreateLifecycleOperation needs a placement on this server, which the move removed.
-            $removal = CreateOperation::run(
-                $node,
-                'workload.lifecycle.v1',
-                "fence:{$node->uuid}:{$workload->uuid}:".Str::uuid(),
-                $workload,
-                $revision,
-                ['revision_uuid' => $revision->uuid, 'action' => NodeWorkloadAction::REMOVE->value, 'container_name' => $workload->containerNameOn($node)],
-            );
-            $removals[] = $removal;
+        foreach ($running as ['workload' => $workload, 'revision' => $revision, 'instances' => $instances]) {
+            foreach ($instances as $instance) {
+                // CreateLifecycleOperation needs a placement on this server, which the move removed.
+                $removals[] = CreateOperation::run(
+                    $node,
+                    'workload.lifecycle.v1',
+                    "fence:{$node->uuid}:{$workload->setId($instance)}:".Str::uuid(),
+                    $workload,
+                    $revision,
+                    ['revision_uuid' => $revision->uuid, 'action' => NodeWorkloadAction::REMOVE->value, 'instance' => $instance, 'container_name' => $workload->containerNameOn($node, $instance)],
+                );
+            }
         }
         $this->record($move, [
             'fence' => 'removing',
