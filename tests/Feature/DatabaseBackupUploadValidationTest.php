@@ -233,6 +233,59 @@ test('file scanner allows ordinary gzipped dumps', function () {
     expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution($gzClean))->toBeFalse();
 });
 
+/**
+ * Writes the dump in a compressed backup format that the import accepts.
+ *
+ * @param  array<string, string>  $extraZipFiles
+ */
+function writeCompressedScanPayload(string $format, string $content, array $extraZipFiles = []): string
+{
+    $path = writeScanPayload($format === 'zip-gz' ? gzencode($content) : $content);
+    if (in_array($format, ['zip', 'zip-gz'], true)) {
+        $zip = new ZipArchive;
+        $zip->open($path.'.zip', ZipArchive::CREATE);
+        $zip->addFromString('dump.sql', (string) file_get_contents($path));
+        foreach ($extraZipFiles as $name => $extra) {
+            $zip->addFromString($name, $extra);
+        }
+        $zip->close();
+        rename($path.'.zip', $path);
+    } else {
+        Process::run([$format === 'bz2' ? 'bzip2' : 'xz', '-f', $path])->throw();
+        rename($path.($format === 'bz2' ? '.bz2' : '.xz'), $path);
+    }
+
+    return $path;
+}
+
+test('file scanner reads zip backups as the restore reads them', function (string $format, string $dump, bool $blocked) {
+    expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution(writeCompressedScanPayload($format, $dump)))->toBe($blocked);
+})->with(['zip', 'zip-gz'])->with([
+    'program statement' => ["CREATE TABLE x();\nCOPY x TO PROGRAM 'id';\n", true],
+    'ordinary dump' => ["CREATE TABLE x();\nCOPY x FROM stdin;\n1\tto program\n\\.\n", false],
+]);
+
+test('file scanner leaves zip backups with several files to the restore', function () {
+    $zip = writeCompressedScanPayload('zip', "SELECT 1;\n", ['other.sql' => "COPY x TO PROGRAM 'id';\n"]);
+
+    expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution($zip))->toBeFalse();
+});
+
+test('file scanner reads bz2 backups when php can decompress them', function () {
+    $bz2 = writeCompressedScanPayload('bz2', "COPY x TO PROGRAM 'id';\n");
+
+    expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution($bz2))->toBeTrue();
+})->skip(! function_exists('bzopen'), 'The bz2 extension is not installed.');
+
+test('remote postgresql scanner blocks compressed backups after the decompression', function (string $format) {
+    $builder = new DatabaseImportCommandBuilder;
+    $source = writeCompressedScanPayload($format, "CREATE TABLE x();\nCOPY x TO PROGRAM 'id';\n");
+    $normalized = $source.'.restore';
+
+    expect(Process::run(['sh', '-c', $builder->buildNormalizeScript($source, $normalized)])->successful())->toBeTrue()
+        ->and(scannerBlocks(postgresScanScript($normalized)))->toBeTrue();
+})->with(['zip', 'zip-gz', 'bz2', 'xz']);
+
 test('file scanner defers custom format archives to pg_restore inspection', function () {
     $archive = writeScanPayload("PGDMP\0binary COPY records FROM PROGRAM payload");
 

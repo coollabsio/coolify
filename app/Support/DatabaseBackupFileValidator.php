@@ -3,9 +3,12 @@
 namespace App\Support;
 
 use Illuminate\Http\UploadedFile;
+use ZipArchive;
 
 class DatabaseBackupFileValidator
 {
+    private const BACKUP_SCAN_BYTES = 50 * 1024 * 1024;
+
     public const ALLOWED_EXTENSIONS = [
         'sql',
         'sql.gz',
@@ -80,12 +83,14 @@ class DatabaseBackupFileValidator
     }
 
     /**
-     * Scan a stored backup file (decompressing gzip on the fly) for PostgreSQL
-     * restore directives that lead to OS command execution.
+     * Scan a stored backup file for PostgreSQL restore directives that lead to OS command
+     * execution. The file is read as the restore reads it (see readBackupText()). A file that
+     * cannot be read here returns false: the restore scan in the database container still
+     * reads it after the decompression.
      */
     public static function fileContainsPostgresqlProgramExecution(string $path): bool
     {
-        $contents = self::readPossiblyGzippedText($path);
+        $contents = self::readBackupText($path);
 
         if ($contents === null) {
             return false;
@@ -411,11 +416,67 @@ class DatabaseBackupFileValidator
         };
     }
 
+    /**
+     * Reads the first BACKUP_SCAN_BYTES of a backup as the restore reads it: bz2, xz and
+     * single-file zip are decompressed first (DatabaseImportCommandBuilder::buildNormalizeScript()),
+     * then one gzip layer (the "gunzip -cf" of the restore). Returns null when PHP cannot
+     * decompress the file (xz, or bz2 without the bz2 extension) or the zip does not hold exactly
+     * one file, which the restore rejects.
+     */
+    private static function readBackupText(string $path): ?string
+    {
+        $magic = (string) @file_get_contents($path, false, null, 0, 6);
+        if (str_starts_with($magic, "\xfd7zXZ\x00") || (str_starts_with($magic, 'BZh') && ! function_exists('bzopen'))) {
+            return null;
+        }
+        if (! str_starts_with($magic, 'BZh') && ! str_starts_with($magic, "PK\x03\x04")) {
+            return self::readPossiblyGzippedText($path);
+        }
+
+        $source = str_starts_with($magic, 'BZh') ? @fopen('compress.bzip2://'.$path, 'rb') : self::openSingleZipEntry($path);
+        if (! is_resource($source)) {
+            return null;
+        }
+        $decompressed = tempnam(sys_get_temp_dir(), 'coolify-backup-scan-');
+        try {
+            $target = fopen($decompressed, 'wb');
+            $copied = stream_copy_to_stream($source, $target, self::BACKUP_SCAN_BYTES);
+            fclose($target);
+
+            return $copied === false ? null : self::readPossiblyGzippedText($decompressed);
+        } finally {
+            fclose($source);
+            @unlink($decompressed);
+        }
+    }
+
+    /**
+     * @return resource|null
+     */
+    private static function openSingleZipEntry(string $path)
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($path, ZipArchive::RDONLY) !== true) {
+            return null;
+        }
+
+        $files = [];
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $name = (string) $zip->getNameIndex($index);
+            if (! str_ends_with($name, '/')) {
+                $files[] = $name;
+            }
+        }
+        $stream = count($files) === 1 ? $zip->getStream($files[0]) : false;
+
+        return $stream === false ? null : $stream;
+    }
+
     private static function readPossiblyGzippedText(string $path): ?string
     {
         // Cap the scan so a huge legitimate dump cannot exhaust memory; the
         // remote pre-restore scanner inspects the full file as a second layer.
-        $maxBytes = 50 * 1024 * 1024;
+        $maxBytes = self::BACKUP_SCAN_BYTES;
 
         $handle = @fopen($path, 'rb');
         if ($handle === false) {
