@@ -3,8 +3,6 @@
 @php
     $activeKey = in_array($section, ['deployment', 'build'], true) ? 'deployments' : $section;
     $canAccessTerminal = auth()->user()?->can('canAccessTerminal') ?? false;
-    // Volume backups (decision 0009) need a volume to back up.
-    $hasVolumes = $workload->volumes()->whereNull('detached_at')->exists();
     // A preview or a service of a stack is cloned and moved with its application or stack.
     $ownsResourceOperations = ! $workload->isPreview() && $workload->node_stack_id === null;
 
@@ -32,7 +30,7 @@
             'Automation' => [
                 ['key' => 'scheduled-tasks', 'label' => 'Scheduled Tasks', 'icon' => 'calendar'],
                 ['key' => 'webhooks', 'label' => 'Webhooks', 'icon' => 'webhook'],
-                ['key' => $hasVolumes ? 'backups' : null, 'label' => 'Backups', 'icon' => 'database'],
+                ['key' => 'backups', 'label' => 'Backups', 'icon' => 'database'],
                 // Import from a file (decision 0034). ClickHouse has no dump engine.
                 ['key' => 'import', 'label' => 'Import Backup', 'icon' => 'upload', 'visible' => \App\Actions\Node\ImportNodeDatabase::supports($workload)],
             ],
@@ -74,7 +72,7 @@
                 ['key' => 'scheduled-tasks', 'label' => 'Scheduled Tasks', 'icon' => 'calendar'],
                 // A preview is not a webhook target (decision 0025).
                 ['key' => 'webhooks', 'label' => 'Webhooks', 'icon' => 'webhook', 'visible' => ! $workload->isPreview()],
-                ['key' => $hasVolumes ? 'backups' : null, 'label' => 'Backups', 'icon' => 'database'],
+                ['key' => 'backups', 'label' => 'Backups', 'icon' => 'database'],
             ],
             'Operations' => [
                 ['key' => $ownsResourceOperations ? 'resource-operations' : null, 'label' => 'Resource Operations', 'icon' => 'server-update'],

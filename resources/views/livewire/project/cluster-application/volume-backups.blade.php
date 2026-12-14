@@ -99,6 +99,16 @@
                         </a>
                     @endforeach
                 </div>
+            @elseif (! $hasVolumes)
+                <x-empty size="sm" title="No volume to back up"
+                    description="Backups copy the volumes of this application to S3. Add a volume in Persistent Storage first."
+                    icon-name="storages">
+                    <x-slot:contents>
+                        <a href="{{ route('project.cluster-application.storage', $routeParameters) }}" {{ wireNavigate() }} class="button">
+                            Open Persistent Storage
+                        </a>
+                    </x-slot:contents>
+                </x-empty>
             @else
                 <x-empty size="sm" title="No scheduled backups"
                     description="Add a volume backup schedule to protect the data of this application."

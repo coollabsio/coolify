@@ -225,6 +225,7 @@ class VolumeBackups extends Component
 
         return view('livewire.project.cluster-application.volume-backups', [
             'backup' => $backup,
+            'hasVolumes' => $volumes->isNotEmpty(),
             'schedules' => $schedules,
             'newVolumeOptions' => $volumes
                 ->reject(fn (NodeVolume $volume): bool => $schedules->contains('backupable_id', $volume->id))
