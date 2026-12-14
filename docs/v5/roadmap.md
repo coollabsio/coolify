@@ -23,7 +23,7 @@ are in each item below.
 | 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
 | 3 | B17 | Replicas: a live failover that starts a lost replica on a free third Node, and a live failover of a workload with more than one replica on a Node | [0042](decisions/0042-node-workload-replicas.md) |
 | 4 | L25 | Release Sentinel with CertMagic (built in Sentinel `7153214`, not released), then pin it | [0049](decisions/0049-certmagic-for-cluster-certificates.md) |
-| 5 | L24 | Accept or reject compose-go for stack Compose files (tested: rejection recommended), and fix the template defects that the test found in `executor`, `gramps-web`, and `langfuse` | [0043](decisions/0043-parse-compose-with-compose-go.md) (proposed, tested) |
+| 5 | L24 | Fix the template defects that the compose-go test found in `executor`, `gramps-web`, and `langfuse` (on `main`) | [0043](decisions/0043-parse-compose-with-compose-go.md) (rejected) |
 | 6 | S6 | **Move to cluster**: live tests of managed DNS records and of a Compose application with `build:` services | [0041](decisions/0041-move-v4-resources-to-clusters.md) |
 | 7 | L26 | gVisor runtime for workloads | [0045](decisions/0045-node-container-engine-and-runtimes.md) |
 | 8 | V1 | Start the Go application (v5.0) when Laravel Go has 2FA, passkeys, global scopes, and email verification | [0050](decisions/0050-v5-is-the-go-application.md) |

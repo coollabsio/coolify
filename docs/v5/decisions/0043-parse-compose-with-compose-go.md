@@ -1,6 +1,6 @@
 # Decision 0043: Parse Compose files with compose-go
 
-**Status: Proposed, tested 2026-12-14. Recommendation: reject for the PHP application (see "Test result")**
+**Status: Rejected for the PHP application on 2026-12-14 (see "Test result"). Test again in the Go application (decision 0050).**
 
 **Date: 2026-12-07**
 
