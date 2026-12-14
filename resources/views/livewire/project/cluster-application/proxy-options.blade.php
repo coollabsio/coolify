@@ -14,10 +14,13 @@
             @enderror
 
             <div class="flex flex-col gap-3">
-                {{-- A flex row keeps the checkbox at the width of its label. --}}
-                <div class="flex">
-                    <x-forms.checkbox id="basicAuthEnabled" label="Basic auth" canGate="update" :canResource="$workload"
-                        helper="Ingress asks for a username and a password before a request reaches the application. Coolify sends only a bcrypt hash of the password to the servers." />
+                <div class="grid gap-4 lg:grid-cols-2">
+                    <x-forms.listbox id="basicAuthEnabled" label="Basic auth" canGate="update" :canResource="$workload"
+                        helper="Ingress asks for a username and a password before a request reaches the application. Coolify sends only a bcrypt hash of the password to the servers."
+                        :options="[
+                            ['value' => false, 'label' => 'None'],
+                            ['value' => true, 'label' => 'HTTP Basic Authentication'],
+                        ]" />
                 </div>
                 <div class="grid gap-4 lg:grid-cols-2" x-show="$wire.basicAuthEnabled" x-cloak>
                     <x-forms.input id="basicAuthUsername" label="Username" autocomplete="off" canGate="update"
@@ -50,12 +53,19 @@
                     helper="One Name: Value on each line, at most 16. Ingress sets them on each response, also when the application sets the same header." />
             </div>
 
-            <div class="grid justify-items-start gap-2 lg:grid-cols-2">
-                <x-forms.checkbox id="gzipEnabled" label="Compression" canGate="update" :canResource="$workload"
-                    helper="Ingress compresses responses with zstd or gzip when the client accepts it." />
-                <x-forms.checkbox id="stripPrefixEnabled" label="Strip the path prefix" canGate="update"
-                    :canResource="$workload"
-                    helper="For a domain with a path, like /api, ingress removes the path before the request reaches the application." />
+            <div class="grid gap-4 lg:grid-cols-2">
+                <x-forms.listbox id="gzipEnabled" label="Compression" canGate="update" :canResource="$workload"
+                    helper="Ingress compresses responses with zstd or gzip when the client accepts it."
+                    :options="[
+                        ['value' => true, 'label' => 'Enabled'],
+                        ['value' => false, 'label' => 'Disabled'],
+                    ]" />
+                <x-forms.listbox id="stripPrefixEnabled" label="Path prefixes" canGate="update" :canResource="$workload"
+                    helper="For a domain with a path, like /api, ingress removes the path before the request reaches the application."
+                    :options="[
+                        ['value' => true, 'label' => 'Strip prefixes'],
+                        ['value' => false, 'label' => 'Keep paths as-is'],
+                    ]" />
             </div>
 
             @can('update', $workload)
