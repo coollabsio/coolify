@@ -420,7 +420,7 @@ it('blocks the deploy when the image has a problem that attackers are using', fu
         ->and($queue->status)->toBe(ApplicationDeploymentStatus::FAILED->value)
         ->and($queue->scan_gate_result['blocked'])->toBeTrue()
         ->and($queue->scan_gate_result['count'])->toBe(1)
-        ->and($queue->scan_gate_result['action'] ?? null)->toBe(['sentence' => 'Upgrade openssl to 3.0.15 or later, then redeploy.', 'button' => false])
+        ->and($queue->scan_gate_result['action'] ?? null)->toEqual(['sentence' => 'Upgrade openssl to 3.0.15 or later, then redeploy.', 'button' => false])
         ->and(deployGateLogs())->toContain(DEPLOY_GATE_HEADLINE)
         ->toContain('CVE-2026-1234  Critical  openssl 3.0.13  used by attackers')
         ->and(collect($job->commands)->contains(fn (string $command) => str_contains($command, ' up ')))->toBeFalse();
@@ -670,6 +670,14 @@ function deployGateScanWithServerLock(): void
     });
 }
 
+/**
+ * A deployment with 30 minutes for the lock wait after the time that the gate keeps for its own scan.
+ */
+function deployGateLockWaitJob(): DeploymentGateTestJob
+{
+    return deployGateJob(['timeout' => ScanImage::gateScanReserveSeconds(test()->server) + 1800]);
+}
+
 it('waits for a background scan that holds the server lock longer than one lock wait', function () {
     deployGatePolicy(onScanError: 'block');
     deployGateScanWithServerLock();
@@ -683,7 +691,7 @@ it('waits for a background scan that holds the server lock longer than one lock 
         }
     });
 
-    expect(deployGateReachesStart(deployGateJob()))->toBeTrue()
+    expect(deployGateReachesStart(deployGateLockWaitJob()))->toBeTrue()
         ->and(test()->queue->fresh()->scan_gate_result)->toMatchArray(['blocked' => false, 'error' => null])
         ->and(deployGateLogs())->toContain('Another image scan is running on main-server.');
 });
@@ -694,7 +702,7 @@ it('stops waiting for the server lock before the deployment times out', function
     expect(ScanImage::serverLock($this->server)->get())->toBeTrue();
     $startedAt = now();
     Sleep::fake(syncWithCarbon: true);
-    $job = deployGateJob();
+    $job = deployGateLockWaitJob();
 
     expect(deployGateBlocked($job)->getMessage())->toBe('Deploy blocked: '.ImageScanErrorCode::LockBusy->message(['server' => 'main-server']))
         ->and((int) $startedAt->diffInSeconds(now()))->toBeLessThanOrEqual($job->timeout - ScanImage::gateScanReserveSeconds($this->server) + 1);
@@ -712,7 +720,7 @@ it('stops waiting for the server lock when the deployment is cancelled', functio
         }
     });
 
-    expect(deployGateBlocked(deployGateJob())->getCode())->toBe(69420)
+    expect(deployGateBlocked(deployGateLockWaitJob())->getCode())->toBe(69420)
         ->and(test()->queue->fresh()->scan_gate_result)->toBeNull();
 });
 
@@ -1178,7 +1186,11 @@ it('keeps the link of a reused scan for a preview deployment', function () {
     ScanImage::shouldRun()->never();
     test()->queue->update(['pull_request_id' => 3]);
 
-    expect(deployGateReachesStart(deployGateJob(['pull_request_id' => 3])))->toBeTrue()
+    $job = deployGateJob(['pull_request_id' => 3]);
+    // The labels of the preview image, which the job reads before the gate.
+    $job->outputs = ['{{json .Config.Labels}}' => '{}', ...$job->outputs];
+
+    expect(deployGateReachesStart($job))->toBeTrue()
         ->and($scan->fresh()->deployment_queue_id)->toBe($previous->id);
 });
 
@@ -1726,6 +1738,6 @@ describe('Compose images set with a variable', function () {
         $this->application->update(['docker_compose' => $this->variableCompose]);
 
         expect(ResourceScans::composeServiceNames($this->application->fresh()))
-            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db']);
+            ->toBe(['ghcr.io/example/app' => 'app', 'mariadb' => 'db', 'ghcr.io/zammad/zammad' => 'zammad']);
     });
 });

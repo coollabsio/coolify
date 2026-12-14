@@ -368,7 +368,19 @@ it('rechecks resource access before file operations', function (string $action, 
     ['saveEditor', []],
     ['deleteEntry', ['config.yml']],
     ['download', ['config.yml']],
+    ['_startUpload', ['upload', [['name' => 'a.bin', 'size' => 1, 'type' => 'application/octet-stream']], false]],
 ]);
+
+it('signs the file browser upload limit into the upload URL', function () {
+    Process::fake(['*' => Process::result(output: '')]);
+    $database = fbRunningDatabase($this->environment, $this->destination);
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(FileBrowser::class, ['resource' => $database])
+        ->call('_startUpload', 'upload', [['name' => 'a.bin', 'size' => 1, 'type' => 'application/octet-stream']], false)
+        ->assertDispatched('upload:generatedSignedUrl', fn (string $event, array $params) => str_contains($params['url'], 'max_kb=256000') && str_contains($params['url'], 'signature='));
+});
 
 it('rejects a client attempt to replace the editor path', function () {
     Process::fake(['*' => Process::result(output: '')]);
@@ -441,7 +453,9 @@ it('renames and deletes files with apostrophes', function () {
 });
 
 it('uploads a file and clears the upload state', function () {
-    Process::fake(['*' => Process::result(output: '')]);
+    Process::fake(fn ($process) => Process::result(
+        output: str_contains(remoteProcessScript($process), 'mktemp -d') ? '/tmp/coolify-upload-Ab3dE6gH9k' : '',
+    ));
     $database = fbRunningDatabase($this->environment, $this->destination);
     $this->actingAs($this->admin);
     session(['currentTeam' => $this->team]);
@@ -791,6 +805,40 @@ it('limits how many S3 downloads a user can start', function () {
     expect($component->get('pendingDownloads'))->toHaveCount(3);
     Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 3);
     $component->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
+});
+
+it('counts the pending S3 downloads of a user on all pages together', function () {
+    Bus::fake([PrepareFileDownloadJob::class]);
+    fbConfigureDownloadStorage();
+    Process::fake(['*' => Process::sequence()
+        ->push(Process::result(output: '/data'))
+        ->push(Process::result(output: ''))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: '/data'))
+        ->push(Process::result(output: ''))
+        ->push(Process::result(output: 'file 10'))
+        ->push(Process::result(output: 'file 10'))]);
+    $database = fbRunningDatabase($this->environment, $this->destination);
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $firstPage = Livewire::test(FileBrowser::class, ['resource' => $database])->call('loadFiles');
+    foreach (range(1, 3) as $attempt) {
+        $firstPage->call('download', 'a.txt');
+    }
+
+    $secondPage = Livewire::test(FileBrowser::class, ['resource' => $database])
+        ->call('loadFiles')
+        ->call('download', 'a.txt')
+        ->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.')
+        ->assertSet('pendingDownloads', []);
+    Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 3);
+
+    // The slot is free again when one of the jobs ends.
+    Bus::dispatched(PrepareFileDownloadJob::class)->first()->failed(null);
+    $secondPage->call('download', 'a.txt')->assertCount('pendingDownloads', 1);
+    Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 4);
 });
 
 it('blocks navigation before a container is selected', function (string $action, array $arguments) {

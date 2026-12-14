@@ -453,7 +453,7 @@ class GitlabController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitLab app not found',
+                'message' => 'GitLab app not found.',
             ], 404);
         }
     }
@@ -541,7 +541,7 @@ class GitlabController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitLab app not found',
+                'message' => 'GitLab app not found.',
             ], 404);
         }
     }

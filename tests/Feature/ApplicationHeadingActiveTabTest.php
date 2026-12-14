@@ -1,6 +1,5 @@
 <?php
 
-use App\Livewire\Project\Application\Heading as ApplicationHeading;
 use App\Livewire\Project\Application\Status as ApplicationStatus;
 use App\Models\Application;
 use App\Models\InstanceSettings;
@@ -68,17 +67,6 @@ beforeEach(function () {
         'destination_type' => $this->destination->getMorphClass(),
         'status' => 'running',
     ]);
-});
-
-it('keeps activeRouteName when request is not an application page route', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    $component = Livewire::test(ApplicationHeading::class, ['application' => $this->application]);
-    $component->set('activeRouteName', 'project.application.webhooks');
-
-    $component->call('$refresh')
-        ->assertSet('activeRouteName', 'project.application.webhooks');
 });
 
 it('refreshes the breadcrumb application status after it changes', function () {

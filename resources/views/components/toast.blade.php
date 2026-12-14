@@ -83,7 +83,11 @@
                     this.toasts = this.toasts.filter(item => item.id !== id);
                 }, 150);
             },
-        }" @toast-show.window="addToast($event)"
+        }" @toast-show.window="addToast($event)" role="region" aria-label="Notifications"
+            {{-- x-trap.inert of an open modal sets aria-hidden on every child of body, this list too. Remove it, so that
+                 screen readers still announce the toasts that a modal action shows. The focus trap stays. --}}
+            x-init="new MutationObserver(() => $el.hasAttribute('aria-hidden') && $el.removeAttribute('aria-hidden'))
+                .observe($el, { attributes: true, attributeFilter: ['aria-hidden'] })"
             class="fixed z-9999 flex w-[calc(100%-2rem)] gap-2.5 sm:max-w-[26rem]"
             :class="{
                 'right-4 top-4 flex-col': position === 'top-right',
@@ -95,7 +99,7 @@
             }"
             x-cloak>
             <template x-for="toast in toasts" :key="toast.id">
-                <li x-show="toast.visible"
+                <li x-show="toast.visible" :role="toast.type === 'danger' ? 'alert' : 'status'" aria-atomic="true"
                     x-transition:enter="transition ease-out duration-200"
                     x-transition:enter-start="translate-y-2 opacity-0"
                     x-transition:enter-end="translate-y-0 opacity-100"

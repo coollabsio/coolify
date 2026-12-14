@@ -288,3 +288,33 @@ YAML]);
         ->and($storages->get('/etc/searxng/limiter.toml')->is_directory)->toBeFalse()
         ->and($storages->get('/var/data')->is_directory)->toBeTrue();
 });
+
+test('cloning a service reads a configuration file without saved content from the source server', function () {
+    $this->service->update(['docker_compose_raw' => file_get_contents(base_path('templates/compose/seaweedfs.yaml'))]);
+    $this->service->parse();
+    $sourceFile = $this->service->applications()->where('name', 'seaweedfs-master')->sole()->fileStorages()->sole();
+    $serverContent = rtrim($sourceFile->content);
+    $sourceFile->content = null;
+    $sourceFile->save();
+    Process::fake(function ($process) use ($sourceFile, $serverContent) {
+        $command = remoteProcessScript($process);
+
+        return match (true) {
+            str_contains($command, 'readlink -f') => Process::result(output: 'OK'),
+            str_contains($command, 'test -f '.escapeshellarg($sourceFile->fs_path)) => Process::result(output: 'OK'),
+            str_contains($command, 'stat -c%s') => Process::result(output: (string) strlen($serverContent)),
+            str_contains($command, 'head -c') && str_contains($command, $this->service->uuid) => Process::result(output: $serverContent),
+            default => Process::result(output: ''),
+        };
+    });
+
+    Livewire::test(ResourceOperations::class, ['resource' => $this->service])
+        ->call('cloneTo', $this->destination->uuid)
+        ->assertHasNoErrors();
+
+    $clone = Service::query()->whereKeyNot($this->service->id)->sole();
+    expect($clone->applications()->where('name', 'seaweedfs-master')->sole()->fileStorages()->sole())
+        ->is_directory->toBeFalse()
+        ->content->toBe($serverContent)
+        ->and($sourceFile->fresh()->content)->toBe($serverContent);
+});

@@ -112,13 +112,22 @@ test('a source volume without driver options gives a plain target volume and a n
         ->and($this->volume->fresh()->ignores_compose_driver_options)->toBeTrue();
 });
 
-test('a missing source volume still creates an empty target volume', function () {
+test('a missing source volume creates no volume on the source or target server', function (bool $remote) {
+    $targetServer = $remote ? Server::factory()->create([
+        'team_id' => $this->team->id,
+        'user' => 'root',
+        'private_key_id' => $this->privateKey->id,
+    ]) : $this->server;
     fakeVolumeCloneServer(null);
 
-    (new VolumeCloneJob('clone-source', 'clone-target', $this->server, $this->server, $this->volume))->handle();
+    (new VolumeCloneJob('clone-source', 'clone-target', $this->server, $targetServer, $this->volume))->handle();
 
-    expect(volumeCloneCommands())->toContain(escapeshellarg("docker volume create 'clone-target'"));
-});
+    $commands = volumeCloneCommands();
+    expect($commands)->toContain('docker volume inspect '.escapeshellarg('clone-source'))
+        ->and($commands)->not->toContain('docker volume create')
+        ->and($commands)->not->toContain('docker run')
+        ->and($this->volume->fresh()->ignores_compose_driver_options)->toBeFalse();
+})->with(['same server' => false, 'another server' => true]);
 
 test('a bind-type source volume gets independent empty storage without copying its host folder', function () {
     fakeVolumeCloneServer([
@@ -223,3 +232,46 @@ test('an application clone creates the target volume with the Compose labels of 
         "docker volume create --label 'com.docker.compose.project={$application->uuid}' --label 'com.docker.compose.volume=clone-target' 'clone-target'"
     ));
 });
+
+test('a remote clone of a source volume on host storage gets independent empty storage without copying', function (array $options) {
+    $targetServer = Server::factory()->create([
+        'team_id' => $this->team->id,
+        'user' => 'root',
+        'private_key_id' => $this->privateKey->id,
+    ]);
+    fakeVolumeCloneServer(['Name' => 'clone-source', 'Driver' => 'local', 'Options' => $options]);
+
+    (new VolumeCloneJob('clone-source', 'clone-target', $this->server, $targetServer, $this->volume))->handle();
+
+    $commands = volumeCloneCommands();
+    expect($commands)->toContain(escapeshellarg("docker volume create 'clone-target'"))
+        ->and($commands)->not->toContain('--opt')
+        ->and($commands)->not->toContain('tar czf')
+        ->and($commands)->not->toContain('tar xzf');
+})->with([
+    'rbind' => [['type' => 'none', 'o' => 'rbind', 'device' => '/root/.ssh']],
+    'bind with a network type' => [['type' => 'nfs', 'o' => 'bind', 'device' => '/root/.ssh']],
+    'bind with a file system type' => [['type' => 'ext4', 'o' => 'rw,bind', 'device' => '/root/.ssh']],
+    'block device' => [['type' => 'ext4', 'device' => '/dev/sda1']],
+    'device without type' => [['device' => '/dev/sda1']],
+    'overlay of host folders' => [['type' => 'overlay', 'o' => 'lowerdir=/etc,upperdir=/srv/u,workdir=/srv/w', 'device' => 'overlay']],
+]);
+
+test('a clone refuses a source volume option name that Docker would read as another option', function (string $optionName) {
+    $targetServer = Server::factory()->create([
+        'team_id' => $this->team->id,
+        'user' => 'root',
+        'private_key_id' => $this->privateKey->id,
+    ]);
+    fakeVolumeCloneServer([
+        'Name' => 'clone-source',
+        'Driver' => 'local',
+        'Options' => ['type' => 'nfs', 'device' => '/root/.ssh', $optionName => '1'],
+    ]);
+
+    expect(fn () => (new VolumeCloneJob('clone-source', 'clone-target', $this->server, $targetServer, $this->volume))->handle())
+        ->toThrow(RuntimeException::class);
+
+    expect(volumeCloneCommands())->not->toContain('docker volume create')
+        ->and(volumeCloneCommands())->not->toContain('tar xzf');
+})->with(['o=bind,x', 'type=none,o=bind,x']);

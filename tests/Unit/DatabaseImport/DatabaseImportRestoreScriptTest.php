@@ -664,6 +664,21 @@ test('restores MariaDB backups into a container that sets only the MYSQL variabl
     'all databases' => [true, '-u root -proot_pass app'],
 ]);
 
+test('restores one MySQL or MariaDB database as root when the container has no application user', function (string $engine, array $env, string $arguments) {
+    $run = restoreScriptRun($engine, restoreScriptFixture('mysql-sql'), env: $env + [
+        'MYSQL_USER' => null,
+        'MYSQL_PASSWORD' => null,
+        'MARIADB_USER' => null,
+        'MARIADB_PASSWORD' => null,
+    ]);
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(end($run['calls'])['args'])->toBe($arguments);
+})->with(['mysql', 'mariadb'])->with([
+    'root password' => [[], '-u root -proot_pass app'],
+    'linuxserver.io root without a password' => [['STUB_FAIL_MATCH' => '-proot_pass -N -e SELECT 1'], '-u root app'],
+]);
+
 test('restores MySQL and MariaDB backups containing all databases after checking the format', function (string $engine, string $fixture) {
     $run = restoreScriptRun($engine, restoreScriptFixture($fixture), dumpAll: true);
 
@@ -728,6 +743,51 @@ test('restores the MySQL and MariaDB system databases of an all-databases backup
 
     expect($run['exit'])->toBe(0, $run['stderr'])
         ->and(end($run['calls'])['stdin'])->toBe(mysqlAllDatabasesDump());
+})->with(['mysql', 'mariadb']);
+
+dataset('mysql account changes outside the system databases', [
+    'system table named while another database is selected' => "USE `app`;\nREPLACE INTO mysql.global_priv VALUES ('localhost','root','{}');",
+    'quoted system table' => "UPDATE `mysql` . `user` SET authentication_string='' WHERE User='root';",
+    'switch to mysql after SQL on one line' => "SELECT 1; USE mysql;\nINSERT INTO `user` VALUES ('%','root','');",
+    'ALTER USER' => "ALTER USER 'root'@'%' IDENTIFIED BY 'other';",
+    'CREATE USER in a versioned comment' => "/*!50701 CREATE USER IF NOT EXISTS 'extra'@'%' */;",
+    'CREATE OR REPLACE USER' => "CREATE OR REPLACE USER 'root'@'%' IDENTIFIED BY 'other';",
+    'GRANT after SQL on one line' => "SELECT 1; GRANT ALL ON *.* TO 'extra'@'%';",
+    'REVOKE' => "REVOKE ALL PRIVILEGES ON *.* FROM 'root'@'%';",
+    'DROP USER' => "DROP USER 'root'@'%';",
+    'RENAME USER' => "RENAME USER 'root'@'%' TO 'old'@'%';",
+    'SET PASSWORD' => "set password for 'root'@'%' = PASSWORD('other');",
+    'SET PASSWORD without a space' => "SET PASSWORD='other';",
+    'ALTER USER over two lines' => "ALTER\nUSER 'root'@'%' IDENTIFIED BY 'other';",
+    'USE of mysql over two lines' => "USE\nmysql;\nINSERT INTO `user` VALUES ('%','root','');",
+    'GRANT after a comment line' => "-- add the reader\nGRANT ALL ON *.* TO 'extra'@'%';",
+    'GRANT after an escaped quote' => "INSERT INTO `orders` VALUES ('it\\'s'); GRANT ALL ON *.* TO 'extra'@'%';",
+    'GRANT after a custom delimiter' => "DELIMITER //\nSELECT 1 // GRANT ALL ON *.* TO 'extra'@'%' //\nDELIMITER ;",
+]);
+
+test('refuses an all-databases MySQL or MariaDB backup that changes users outside the system databases unless users are restored', function (string $engine, string $statement) {
+    $dump = str_replace("INSERT INTO `orders` VALUES (7);\n", "INSERT INTO `orders` VALUES (7);\n{$statement}\n", mysqlAllDatabasesDump());
+
+    $run = restoreScriptRun($engine, $dump, dumpAll: true);
+
+    expect($run['exit'])->toBe(1)
+        ->and($run['stderr'])->toContain('users, passwords, or privileges')->toContain('Nothing was changed.')
+        ->and($run['calls'])->toBe([]);
+
+    $run = restoreScriptRun($engine, $dump, dumpAll: true, restoreMysqlUsers: true);
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(end($run['calls'])['stdin'])->toBe($dump);
+})->with(['mysql', 'mariadb'])->with('mysql account changes outside the system databases');
+
+test('restores an all-databases MySQL or MariaDB backup whose data only mentions users and the mysql system database', function (string $engine) {
+    $data = "INSERT INTO `orders` VALUES ('Use the Create User button, then grant access to the team'),('dev.mysql.com'),('mysql.com/user'),('mysql.user'),('first; grant access'),('it\\'s; GRANT ALL'),('two\nlines; ALTER USER');\n-- grant access to mysql.user\n";
+    $dump = str_replace("INSERT INTO `orders` VALUES (7);\n", $data, mysqlAllDatabasesDump());
+
+    $run = restoreScriptRun($engine, $dump, dumpAll: true);
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(end($run['calls'])['stdin'])->toContain($data)->not->toContain('global_priv');
 })->with(['mysql', 'mariadb']);
 
 test('fails an all-databases MySQL restore before dropping anything when awk is missing', function () {

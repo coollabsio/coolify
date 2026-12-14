@@ -130,6 +130,8 @@ class Destination extends Component
 
     public function stop($serverId)
     {
+        abort_unless($this->resource instanceof Application, 404);
+
         try {
             $this->authorize('deploy', $this->resource);
             $server = $this->resourceServers()->findOrFail((int) $serverId);
@@ -152,6 +154,8 @@ class Destination extends Component
 
     public function redeploy(int $network_id, int $server_id)
     {
+        abort_unless($this->resource instanceof Application, 404);
+
         try {
             $this->authorize('deploy', $this->resource);
             if ($this->resource->additional_servers->count() > 0 && str($this->resource->docker_registry_image_name)->isEmpty()) {
@@ -204,6 +208,12 @@ class Destination extends Component
             $this->authorize('update', $this->resource);
             $server = $this->findUsableServer($server_id, 'Failed to promote.');
             if (! $server) {
+                return;
+            }
+            // The primary destination becomes an additional network, and those are standalone Docker networks only.
+            if ($this->resource->destination_type !== StandaloneDocker::class) {
+                $this->dispatch('error', 'Failed to promote.', 'The primary server uses Docker Swarm, so it cannot become an additional server.');
+
                 return;
             }
             $network = StandaloneDocker::query()->where('server_id', $server->id)->findOrFail($network_id);

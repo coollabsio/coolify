@@ -26,7 +26,7 @@ class DeployServiceApplication
 
         $service->parse();
         StartService::queueFileStorageSync($service);
-        $service->saveComposeConfigs();
+        $service->saveComposeConfigs(forStart: true);
         $service->isConfigurationChanged(save: true);
 
         $workdir = $service->workdir();
@@ -79,7 +79,7 @@ class DeployServiceApplication
             $commands->push('docker start '.escapeshellarg("{$composeServiceName}-{$service->uuid}").' >/dev/null');
         }
 
-        $commands->push("docker network connect {$safeProjectName} coolify-proxy >/dev/null 2>&1 || true");
+        $commands->push(dockerProxyNetworkConnectCommand($service->uuid));
 
         $activity = remote_process($commands->toArray(), $service->server, type_uuid: $service->uuid, callEventOnFinish: 'ServiceStartFinished', callEventData: ServiceStartFinished::dataFor($service), queue: deployment_queue());
         ScanResourceImagesJob::dispatchAfterStart($service);

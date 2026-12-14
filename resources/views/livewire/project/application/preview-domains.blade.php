@@ -57,7 +57,7 @@
                 </x-slot:content>
                 <form wire:submit="addDomain" class="application-settings-form flex flex-col gap-4">
                     @if ($isCompose && count($composeServices) > 0)
-                        <x-forms.listbox id="newDomainService" label="Service" required
+                        <x-forms.listbox id="newDomainService" htmlId="{{ $this->getId() }}-newDomainService" label="Service" required
                             :options="collect($composeServices)->map(fn ($service) => ['value' => $service, 'label' => $service])->all()" />
                     @endif
                     <x-forms.domain-input id="newDomainParts" />
@@ -220,10 +220,10 @@
         <div x-show="editOpen" x-cloak class="fixed inset-0 z-99 overflow-y-auto">
             <div class="absolute inset-0 bg-black/50 backdrop-blur-[2px]" @click="closeEditDomain()"></div>
             <div class="relative flex min-h-full items-center justify-center p-4">
-                <div x-show="editOpen" x-trap.inert.noscroll="editOpen"
+                <div x-show="editOpen" x-trap.inert.noscroll="editOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-domain-settings-title"
                     data-preview-domain-dialog class="application-settings-form application-settings-section relative w-full max-w-3xl">
                     <header>
-                        <h3>Domain settings</h3>
+                        <h3 id="{{ $this->getId() }}-domain-settings-title">Domain settings</h3>
                         <button type="button" @click="closeEditDomain()" class="icon-button" aria-label="Close">
                             <x-reicon name="x" class="size-4" />
                         </button>
@@ -232,9 +232,9 @@
                         <form x-ref="editForm" wire:submit="updateDomain" class="flex flex-col gap-4">
                             <div x-show="editingServiceLabel" x-cloak>
                                 <div class="mb-1.5 flex h-4 items-center">
-                                    <label class="mb-0! leading-4">Service</label>
+                                    <label for="{{ $this->getId() }}-service" class="mb-0! leading-4">Service</label>
                                 </div>
-                                <input type="text" class="input" readonly x-bind:value="editingServiceLabel" />
+                                <input id="{{ $this->getId() }}-service" type="text" class="input" readonly x-bind:value="editingServiceLabel" />
                             </div>
                             <x-forms.domain-input id="editingDomainParts" />
                             <div class="grid grid-cols-1 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-2 dark:border-white/10">
@@ -270,11 +270,11 @@
                 <div x-show="modalOpen"
                     class="fixed inset-0 z-99 flex min-h-full items-center justify-center overflow-y-auto p-4" x-cloak>
                     <div class="absolute inset-0 bg-black/50 backdrop-blur-[2px]"></div>
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-use-a-different-port-title"
                         class="application-settings-form application-settings-section relative w-full lg:min-w-[36rem] lg:max-w-2xl"
                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                         <header>
-                            <h3>Use a different port?</h3>
+                            <h3 id="{{ $this->getId() }}-use-a-different-port-title">Use a different port?</h3>
                             <button type="button"
                                 @click="modalOpen = false; $wire.call('cancelUseUnknownPort')"
                                 class="icon-button" aria-label="Close">

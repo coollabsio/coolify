@@ -242,48 +242,20 @@ it('renders a selection checkbox only for selectable rows that the user may edit
         ->assertDontSeeHtml($checkbox);
 });
 
-it('wires the bulk availability controls into the environment variables table', function () {
-    $all = file_get_contents(resource_path('views/livewire/project/shared/environment-variable/all.blade.php'));
-    $show = file_get_contents(resource_path('views/livewire/project/shared/environment-variable/show.blade.php'));
-    $hardcoded = file_get_contents(resource_path('views/livewire/project/shared/environment-variable/show-hardcoded.blade.php'));
-    $checkbox = file_get_contents(resource_path('views/components/table/checkbox.blade.php'));
-    $css = file_get_contents(resource_path('css/app.css'));
+it('shows the bulk availability controls only to users who may edit the variables', function () {
+    $selectAll = 'Select all environment variables on this page';
+    $rowCheckbox = 'data-env-select-id="'.$this->first->id.'"';
 
-    expect($all)
-        ->toContain('x-on:'.All::SELECTION_RESET_EVENT.'.window="selectedIds = []"')
-        ->toContain('$canBulkEdit = auth()->user()?->can(\'manageEnvironment\', $resource) ?? false;')
-        ->toContain('this.$wire.bulkUpdateAvailability(field, value, this.selectedIds)')
-        ->toContain('<x-table.checkbox label="Select all environment variables on this page"')
-        ->toContain('x-effect="$el.indeterminate = someSelected"')
-        ->toContain('<span>Mass update</span>')
-        ->toContain("applyAvailability('is_buildtime', true)")
-        ->toContain("applyAvailability('is_buildtime', false)")
-        ->toContain("applyAvailability('is_runtime', true)")
-        ->toContain("applyAvailability('is_runtime', false)")
-        ->toContain('x-show="selectedIds.length > 0"')
-        ->toContain(':selectable="$canBulkEdit"')
-        ->toContain('nextEnvironmentVariablePage,bulkUpdateAvailability"');
+    Livewire::test(All::class, ['resource' => $this->application])
+        ->call('loadEnvironmentVariables')
+        ->assertSeeHtml($selectAll)
+        ->assertSeeHtml('this.$wire.bulkUpdateAvailability(field, value, this.selectedIds)')
+        ->assertSeeHtml($rowCheckbox);
 
-    expect($show)
-        ->toContain('$isSelectable = $selectable && $canUpdate && $showBuildtime && $showRuntime;')
-        ->toContain('<x-table.checkbox label="Select {{ $env->key }}" data-env-select-id="{{ $env->id }}"')
-        ->toContain("{{ \$selectable ? 'env-table-grid-selectable' : '' }}");
+    $this->actingAs($this->member);
 
-    expect($hardcoded)
-        ->toContain("{{ \$selectable ? 'env-table-grid-selectable' : '' }}")
-        ->toMatch('/@if \(\$selectable\)\s*<span><\/span>\s*@endif/');
-
-    expect($checkbox)
-        ->toContain('type="checkbox"')
-        ->not->toContain('<label')
-        ->toContain('peer-checked:bg-coollabs')
-        ->toContain('dark:peer-checked:bg-warning')
-        ->toContain('peer-indeterminate:opacity-100');
-
-    expect($css)
-        ->toContain('.env-table-grid.env-table-grid-selectable {')
-        ->toContain('grid-template-columns: 1.125rem minmax(14rem, 2.5fr) 4.8rem 6rem 4rem 4.5rem 4.8rem 4.2rem 3rem;')
-        ->toContain('grid-template-columns: 1.125rem minmax(14rem, 2.5fr) 4.8rem 4rem 4.5rem 4.8rem 4.2rem 3rem;')
-        ->toContain('.data-table-row.env-table-grid.env-table-grid-selectable > :nth-child(2)')
-        ->toMatch('/@media \(max-width: 768px\) \{[\s\S]*?\.environment-table-scroll \.env-table-grid\.env-table-grid-selectable \{\s*min-width: 0;/');
+    Livewire::test(All::class, ['resource' => $this->application])
+        ->call('loadEnvironmentVariables')
+        ->assertDontSeeHtml($selectAll)
+        ->assertDontSeeHtml($rowCheckbox);
 });

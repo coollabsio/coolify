@@ -1172,6 +1172,48 @@ it('keeps custom compose preview domains on redeploy and fills empty services', 
     expect(json_decode($preview->fresh()->docker_compose_domains, true)['frontend']['domain'])->toBe('https://6539.app.example.com');
 });
 
+it('replaces an application domain on a compose preview at redeploy', function () {
+    $this->application->update([
+        'build_pack' => 'dockercompose',
+        'preview_url_template' => '{{pr_id}}.{{domain}}',
+        'docker_compose_raw' => "services:\n  web:\n    image: nginx:alpine\n  api:\n    image: nginx:alpine\n",
+        'docker_compose_domains' => json_encode([
+            'web' => ['domain' => 'https://app.example.com'],
+            'api' => ['domain' => 'https://api.example.com'],
+        ]),
+    ]);
+    // A webhook created the preview with the application domains, and a deployment ran before they were replaced.
+    $preview = createPreviewForPortTests($this->application->fresh(), 189, [
+        'docker_compose_domains' => json_encode([
+            'web' => ['domain' => 'https://APP.example.com:8080/'],
+            'api' => ['domain' => 'https://api.example.com,https://custom.example.com'],
+        ]),
+    ]);
+
+    $preview->generate_preview_fqdn_compose(keepExistingDomains: true);
+    $preview->refresh();
+
+    expect(json_decode($preview->docker_compose_domains, true))->toBe([
+        'web' => ['domain' => 'https://189.app.example.com'],
+        'api' => ['domain' => 'https://custom.example.com'],
+    ])
+        ->and($preview->fqdn)->toBe('https://189.app.example.com,https://custom.example.com');
+});
+
+it('replaces an application domain on a preview at redeploy', function () {
+    $this->application->update([
+        'fqdn' => 'https://app.example.com,https://www.example.com',
+        'preview_url_template' => '{{pr_id}}.{{domain}}',
+    ]);
+    $preview = createPreviewForPortTests($this->application, 190, [
+        'fqdn' => 'http://www.example.com:3000',
+    ]);
+
+    $preview->generate_preview_fqdn(keepExistingDomains: true);
+
+    expect($preview->fresh()->fqdn)->toBe('https://190.app.example.com');
+});
+
 it('replaces a custom preview domain when the generate action runs', function () {
     $this->application->update([
         'fqdn' => 'https://app.example.com',

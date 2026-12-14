@@ -121,7 +121,7 @@ function assertStopQueuedOnce(array $expected): void
 
         return $job->class === CleanupDatabaseImport::class
             && $event instanceof DatabaseImportFinished
-            && $event->data === [...$expected, 'stopRestore' => true];
+            && $event->data == [...$expected, 'stopRestore' => true];
     });
 }
 

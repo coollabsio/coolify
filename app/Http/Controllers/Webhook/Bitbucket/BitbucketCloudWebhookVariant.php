@@ -19,7 +19,7 @@ class BitbucketCloudWebhookVariant implements BitbucketWebhookVariant
             return true;
         }
 
-        $payload = $request->collect();
+        $payload = $this->webhookBodyPayload($request);
 
         return filled(data_get($payload, 'repository.full_name'))
             || filled(data_get($payload, 'push.changes'));
@@ -48,18 +48,24 @@ class BitbucketCloudWebhookVariant implements BitbucketWebhookVariant
 
     public function parse(Request $request): ?BitbucketWebhookContext
     {
-        $payload = $request->collect();
+        $payload = $this->webhookBodyPayload($request);
         $rawEvent = $this->eventKey($request);
         $repositoryIdentifiers = BitbucketRepositoryIdentifiers::fromPayload($payload);
 
         if ($rawEvent === 'repo:push') {
             // A push of several branches sends one change for each branch. A
             // deleted branch has no "new" state and is ignored. Bitbucket sends
-            // up to 5 commits for each change, so a larger push is checked for
+            // repo:push for tags too, with the tag name in "new.name": only a
+            // change of type "branch" is a branch, because a tag can have the
+            // name of a branch but does not move it. Bitbucket sends up to 5
+            // commits for each change, so a larger push is checked for
             // [skip ci] / [skip cd] only on the 5 commits that it sends.
             $changes = data_get($payload, 'push.changes');
             $pushedBranches = [];
             foreach (is_array($changes) ? $changes : [] as $index => $change) {
+                if (data_get($change, 'new.type') !== 'branch') {
+                    continue;
+                }
                 $branch = $this->webhookString(data_get($change, 'new.name'));
                 if ($branch === null || isset($pushedBranches[$branch])) {
                     continue;

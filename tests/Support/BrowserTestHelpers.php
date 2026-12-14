@@ -244,7 +244,7 @@ function serviceConfigurationUrl(Project $project, $environment, Service $servic
 /**
  * Choose an option from a Coolify Alpine listbox (`x-forms.listbox`).
  *
- * Opens the trigger `#{$id}-trigger`, then clicks the option whose label matches
+ * Opens the trigger `#{$id}-trigger` (or `#<component>-{$id}-trigger`), then clicks the option whose label matches
  * within that listbox only (avoids matching same labels on other listboxes, e.g.
  * Build strategy "Static" vs Site type "Static").
  *
@@ -259,7 +259,8 @@ function selectListboxOption(mixed $page, string $id, string $optionLabel, float
     $opened = $page->script(<<<JS
         (() => {
             const id = {$escapedId};
-            const trigger = document.querySelector('#' + id + '-trigger');
+            // A listbox in a repeated Livewire component has the component id before the field id.
+            const trigger = document.getElementById(id + '-trigger') ?? document.querySelector('[id$="-' + id + '-trigger"]');
             if (!trigger) {
                 return 'missing-trigger';
             }
@@ -278,7 +279,8 @@ function selectListboxOption(mixed $page, string $id, string $optionLabel, float
         (() => {
             const id = {$escapedId};
             const label = {$escapedLabel};
-            const trigger = document.querySelector('#' + id + '-trigger');
+            // A listbox in a repeated Livewire component has the component id before the field id.
+            const trigger = document.getElementById(id + '-trigger') ?? document.querySelector('[id$="-' + id + '-trigger"]');
             if (!trigger) {
                 return 'missing-trigger';
             }

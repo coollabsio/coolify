@@ -1,8 +1,11 @@
 <?php
 
+use App\Jobs\ConfigureDnsRecordJob;
 use App\Livewire\Project\New\DockerCompose;
+use App\Models\DnsProviderZone;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\IntegrationToken;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
@@ -23,7 +26,8 @@ beforeEach(function () {
     $team = Team::factory()->create();
     $user->teams()->attach($team, ['role' => 'owner']);
 
-    $server = Server::factory()->create(['team_id' => $team->id]);
+    $this->team = $team;
+    $this->server = $server = Server::factory()->create(['team_id' => $team->id]);
     $project = Project::factory()->create(['team_id' => $team->id]);
     $this->environment = Environment::factory()->create(['project_id' => $project->id]);
     $this->destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
@@ -69,3 +73,20 @@ test('compose without services creates no service', function (string $compose) {
     'empty services' => "services: {}\n",
     'services is a list' => "services:\n  - nginx\n",
 ]);
+
+test('a new service queues dns records for its generated domains when automatic dns is on', function () {
+    $this->server->update(['ip' => '203.0.113.10']);
+    $this->server->settings->update(['wildcard_domain' => 'https://apps.example.com']);
+    Server::flushIdentityMap();
+    $token = IntegrationToken::factory()->for($this->team)->create(['provider' => 'cloudflare', 'token' => 'cf-secret-value', 'capabilities' => ['dns']]);
+    DnsProviderZone::factory()->for($token)->create(['provider_zone_id' => 'zone-1', 'name' => 'example.com']);
+
+    newDockerComposeComponent()
+        ->set('dockerComposeRaw', "services:\n  web:\n    image: nginx:alpine\n    environment:\n      - SERVICE_FQDN_WEB\n")
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    $hostname = parse_url(Service::query()->sole()->applications()->sole()->fqdn, PHP_URL_HOST);
+    expect($hostname)->toEndWith('.apps.example.com');
+    Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === $hostname);
+});

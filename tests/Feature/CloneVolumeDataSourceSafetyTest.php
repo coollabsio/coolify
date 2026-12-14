@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Notifications\Internal\GeneralNotification;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Support\Facades\Artisan;
@@ -50,10 +51,10 @@ YAML;
 beforeEach(function () {
     $this->withoutVite();
     Server::flushIdentityMap();
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     config(['constants.ssh.mux_enabled' => false]);
     Notification::fake();
-    Process::fake(['*' => Process::result(output: '')]);
+    Process::fake(fn (PendingProcess $process) => cloneSafetyServerReply($process));
 
     $this->user = User::factory()->create();
     $this->team = Team::factory()->create();
@@ -107,12 +108,20 @@ function cloneSafetyWorkQueue(): void
     Artisan::call('queue:work', ['connection' => 'database', '--stop-when-empty' => true, '--queue' => 'high', '--sleep' => 0, '--memory' => 4096]);
 }
 
+/** The source volume exists (`docker volume inspect` lists it), and every other remote command works without output. */
+function cloneSafetyServerReply(PendingProcess $process): FakeProcessResult
+{
+    return str_contains(remoteProcessScript($process), 'docker volume inspect')
+        ? Process::result(output: json_encode([['Name' => 'source-volume', 'Driver' => 'local', 'Options' => null]]))
+        : Process::result(output: '');
+}
+
 /** The volume copy (`cp -a` in a helper container) fails like on a full disk; every other remote command works. */
 function cloneSafetyFailVolumeCopy(): void
 {
     Process::fake(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'cp -a')
         ? Process::result(errorOutput: 'No space left on device', exitCode: 1)
-        : Process::result(output: ''));
+        : cloneSafetyServerReply($process));
 }
 
 /** `docker ps` (running containers only) lists the given container names; every other remote command works. */
@@ -120,7 +129,7 @@ function cloneSafetyListRunningContainers(string ...$names): void
 {
     Process::fake(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'docker ps --filter')
         ? Process::result(output: implode("\n", $names))
-        : Process::result(output: ''));
+        : cloneSafetyServerReply($process));
 }
 
 function cloneSafetyMarkServiceRunning(Service $service): void
@@ -219,7 +228,7 @@ test('a failed start of the stopped containers of a partly stopped source servic
     Process::fake(fn (PendingProcess $process) => match (true) {
         str_contains(remoteProcessScript($process), 'docker ps --filter') => Process::result(output: 'web-'.$this->service->uuid),
         str_contains(remoteProcessScript($process), 'up -d --no-recreate') => Process::result(errorOutput: 'Cannot connect to the Docker daemon', exitCode: 1),
-        default => Process::result(output: ''),
+        default => cloneSafetyServerReply($process),
     });
     StopService::shouldRun()->once()->andReturn(null);
     StartService::shouldRun()->never();
@@ -508,7 +517,7 @@ function cloneSafetyListRunningContainersBeforeAndAfterStop(array $before, array
     $listings = 0;
     Process::fake(function (PendingProcess $process) use (&$listings, $before, $after) {
         if (! str_contains(remoteProcessScript($process), 'docker ps --filter')) {
-            return Process::result(output: '');
+            return cloneSafetyServerReply($process);
         }
 
         return Process::result(output: implode("\n", $listings++ === 0 ? $before : $after));

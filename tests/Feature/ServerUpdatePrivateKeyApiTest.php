@@ -135,33 +135,7 @@ it('accepts the deprecated build server API field as a server role', function ()
     expect($this->server->settings->fresh()->server_role->value)->toBe('build');
 });
 
-it('requires a dedicated build server before selecting deployment only', function () {
-    patchServerUpdatePrivateKeyApi($this, $this->server, $this->bearerToken, [
-        'server_role' => 'deployment',
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors('server_role');
-
-    $combinedServer = Server::factory()->create(['team_id' => $this->team->id]);
-    $combinedServer->settings()->update([
-        'is_reachable' => true,
-        'is_usable' => true,
-        'server_role' => 'both',
-        'is_build_server' => false,
-    ]);
-
-    patchServerUpdatePrivateKeyApi($this, $this->server, $this->bearerToken, [
-        'server_role' => 'deployment',
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors('server_role');
-
-    $buildServer = Server::factory()->create(['team_id' => $this->team->id]);
-    $buildServer->settings()->update([
-        'is_reachable' => true,
-        'is_usable' => true,
-        'server_role' => 'build',
-        'is_build_server' => true,
-    ]);
-
+it('selects deployment only without a build server in the team', function () {
     patchServerUpdatePrivateKeyApi($this, $this->server, $this->bearerToken, [
         'server_role' => 'deployment',
     ])->assertCreated();

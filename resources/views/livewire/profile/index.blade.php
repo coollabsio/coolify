@@ -149,12 +149,12 @@
             <div x-show="emailModalOpen" x-cloak
                 class="fixed inset-0 z-99 flex h-screen w-screen items-center justify-center p-4">
                 <div class="absolute inset-0 h-full w-full bg-black/55 backdrop-blur-[3px]"></div>
-                <div x-show="emailModalOpen" x-trap.inert.noscroll="emailModalOpen"
+                <div x-show="emailModalOpen" x-trap.inert.noscroll="emailModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-email-title"
                     class="application-settings-form application-settings-section relative w-full max-w-xl overflow-hidden"
                     style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                     <header>
                         <div>
-                            <h3>{{ $show_verification ? 'Verify new email' : 'Change email' }}</h3>
+                            <h3 id="{{ $this->getId() }}-email-title">{{ $show_verification ? 'Verify new email' : 'Change email' }}</h3>
                             <p class="mt-1 text-xs text-neutral-500 dark:text-fg-dim">
                                 @if ($show_verification)
                                     Code sent to {{ $new_email ?: auth()->user()->pending_email }}.
@@ -202,7 +202,9 @@
                 <div class="application-settings-section-header">
                     <div>
                         <h2>Password</h2>
-                        <p>Changing your password signs out every active session.</p>
+                        <p>Changing your password signs out every active session. Your API tokens keep working, so check
+                            them on the <a class="underline" href="{{ route('security.api-tokens') }}" wire:navigate>API
+                                tokens</a> page and revoke the ones that you do not know.</p>
                     </div>
                     <x-forms.button type="submit">Change password</x-forms.button>
                 </div>
@@ -225,10 +227,9 @@
                 @if (request()->user()->two_factor_confirmed_at)
                     <x-status-badge status="Enabled" type="success" />
                 @elseif (session('status') !== 'two-factor-authentication-enabled')
-                    <form action="/user/two-factor-authentication" method="POST">
-                        @csrf
-                        <x-forms.button type="submit">Configure 2FA</x-forms.button>
-                    </form>
+                    <x-modal-confirmation title="Configure two-factor authentication?" buttonTitle="Configure 2FA"
+                        submitAction="enableTwoFactor" :confirmWithText="false" alwaysConfirmPassword
+                        :actions="['Create a secret for your authenticator app. Two-factor authentication starts after you validate a code.']" />
                 @endif
             </div>
             <div class="application-settings-section-body">
@@ -255,9 +256,9 @@
                             </form>
                             <div x-data="{ showCode: false }">
                                 <div x-cloak x-show="showCode" class="space-y-2 pb-3">
-                                    <x-forms.copy-input
+                                    <x-forms.copy-input label="Setup key"
                                         :text="decrypt(request()->user()->two_factor_secret)" />
-                                    <x-forms.copy-input :text="request()->user()->twoFactorQrCodeUrl()" />
+                                    <x-forms.copy-input label="Setup URL" :text="request()->user()->twoFactorQrCodeUrl()" />
                                 </div>
                                 <x-forms.button type="button" x-on:click="showCode = !showCode">
                                     <span x-text="showCode ? 'Hide manual setup' : 'Show manual setup'"></span>
@@ -268,24 +269,21 @@
                 @elseif (request()->user()->two_factor_confirmed_at)
                     <div class="flex flex-col gap-4">
                         <div class="flex flex-wrap items-center justify-end gap-2">
-                            <form action="/user/two-factor-recovery-codes" method="POST">
-                                @csrf
-                                <x-forms.button type="submit">Regenerate recovery codes</x-forms.button>
-                            </form>
-                            <form action="/user/two-factor-authentication" method="POST">
-                                @csrf
-                                @method('DELETE')
-                                <x-forms.button type="submit" isError>Disable 2FA</x-forms.button>
-                            </form>
+                            <x-modal-confirmation title="Regenerate recovery codes?" buttonTitle="Regenerate recovery codes"
+                                submitAction="regenerateRecoveryCodes" :confirmWithText="false" alwaysConfirmPassword
+                                :actions="['Replace your recovery codes. The old codes stop working.']" />
+                            <x-modal-confirmation title="Disable two-factor authentication?" buttonTitle="Disable 2FA"
+                                isErrorButton submitAction="disableTwoFactor" :confirmWithText="false" alwaysConfirmPassword
+                                :actions="['Remove the authenticator secret and the recovery codes. Sign-in no longer asks for a one-time code.']" />
                         </div>
                         @if (session('status') === 'two-factor-authentication-confirmed'
                                 || session('status') === 'recovery-codes-generated')
-                            <div
+                            <ul aria-label="Recovery codes"
                                 class="grid gap-2 rounded-lg border border-neutral-200 bg-neutral-50 p-4 font-mono text-xs text-neutral-700 sm:grid-cols-2 dark:border-white/[0.07] dark:bg-white/[0.05] dark:text-fg-dim">
                                 @foreach (request()->user()->recoveryCodes() as $code)
-                                    <div>{{ $code }}</div>
+                                    <li>{{ $code }}</li>
                                 @endforeach
-                            </div>
+                            </ul>
                         @endif
                     </div>
                 @else

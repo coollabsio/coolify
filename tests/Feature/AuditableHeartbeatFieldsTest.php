@@ -58,7 +58,7 @@ function createAuditedResourceForHeartbeatTest(string $model, Environment $envir
         StandaloneDragonfly::class => ['dragonfly_password' => 'review-fix-e-password'],
         StandaloneClickhouse::class => ['clickhouse_admin_password' => 'review-fix-e-password'],
         StandaloneInfluxdb::class => ['influxdb_admin_password' => 'review-fix-e-password', 'influxdb_admin_token' => 'review-fix-e-token'],
-        StandaloneSqlite::class => [],
+        StandaloneSqlite::class => ['image' => 'peakimages/sqlite:3.54.1-v0.2.0'],
     ];
 
     return $model::create([

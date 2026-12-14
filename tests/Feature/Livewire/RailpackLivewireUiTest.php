@@ -92,7 +92,7 @@ uZx9iFkCELtxrh31QJ68AAAAEXNhaWxANzZmZjY2ZDJlMmRkAQIDBA==
             'static_image' => 'nginx:alpine',
             'base_directory' => '/',
             'is_http_basic_auth_enabled' => false,
-            'redirect' => 'no',
+            'redirect' => 'both',
         ]);
         $application->settings->update(['is_container_label_readonly_enabled' => false]);
 

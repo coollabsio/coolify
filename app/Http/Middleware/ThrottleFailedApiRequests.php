@@ -15,7 +15,7 @@ use Throwable;
 /**
  * Slow down API clients that keep sending requests that fail (401, 403, and 404 without a token).
  *
- * Global middleware, so requests to API routes that do not exist count too.
+ * Global middleware, so requests to API routes that do not exist count too. The MCP endpoint counts too.
  * Each failed request counts for its bearer token (or the source IP without a token).
  * A 404 counts only without a token: a client with a token often checks if a resource exists.
  * When a client reaches the limit in one minute, all its requests get 429. The block is
@@ -36,7 +36,7 @@ class ThrottleFailedApiRequests
     public function handle(Request $request, Closure $next): Response
     {
         $limit = (int) config('api.failed_request_rate_limit');
-        if ($limit <= 0 || ! $request->is('api/*') || $request->is('api/health', 'api/v1/health')) {
+        if ($limit <= 0 || ! $request->is('api/*', 'mcp') || $request->is('api/health', 'api/v1/health')) {
             return $next($request);
         }
 

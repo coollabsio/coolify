@@ -78,7 +78,7 @@ it('keeps keyboard-interactive authentication available after the public key', f
     if (trim((string) shell_exec('command -v ssh')) === '') {
         $this->markTestSkipped('ssh client is not installed.');
     }
-    config(['constants.ssh.mux_enabled' => false]);
+    config(['constants.ssh.mux_enabled' => false, 'constants.ssh.host_key_checking' => 'off']);
 
     $command = SshMultiplexingHelper::generateSshStdinCommand(makeSshOptionsTestServer(), 'true');
     $resolved = resolveSshCommand($command);
@@ -90,13 +90,17 @@ it('keeps keyboard-interactive authentication available after the public key', f
 });
 
 it('ends option parsing directly before the destination in every ssh and scp command', function () {
-    config(['constants.ssh.mux_enabled' => false]);
+    config(['constants.ssh.mux_enabled' => false, 'constants.ssh.host_key_checking' => 'off']);
     $server = makeSshOptionsTestServer(['ip' => '10.0.0.5']);
 
     expectFixedOptionsBefore(SshMultiplexingHelper::generateSshCommand($server, 'echo ok'), "'root'@'10.0.0.5' 'sh -c");
     expectFixedOptionsBefore(SshMultiplexingHelper::generateSshStdinCommand($server, 'cat'), "'root'@'10.0.0.5' 'cat'");
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpCommand($server, '/tmp/a', '/tmp/b'), "'/tmp/a' 'root'@'10.0.0.5':'/tmp/b'");
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpDownloadCommand($server, '/tmp/b', '/tmp/a'), "'root'@'10.0.0.5':'/tmp/b' '/tmp/a'");
+
+    $portServer = makeSshOptionsTestServer(['ip' => '10.0.0.5', 'port' => 2222]);
+    expect(SshMultiplexingHelper::generateSshCommand($portServer, 'echo ok'))->toContain(" -p '2222' ")
+        ->and(SshMultiplexingHelper::generateScpCommand($portServer, '/tmp/a', '/tmp/b'))->toContain(" -P '2222' ");
 
     $ipv6Server = makeSshOptionsTestServer(['ip' => '2001:db8::1']);
     expectFixedOptionsBefore(SshMultiplexingHelper::generateScpCommand($ipv6Server, '/tmp/a', '/tmp/b'), "'/tmp/a' 'root'@['2001:db8::1']:'/tmp/b'");

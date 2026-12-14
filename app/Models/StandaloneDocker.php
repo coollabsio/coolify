@@ -56,9 +56,7 @@ class StandaloneDocker extends BaseModel
 
     public function proxyConnectCommand(): string
     {
-        $safeNetwork = escapeshellarg($this->network);
-
-        return "docker network connect {$safeNetwork} coolify-proxy >/dev/null 2>&1 || true";
+        return dockerProxyNetworkConnectCommand($this->network);
     }
 
     public function setNetworkAttribute(string $value): void

@@ -9,6 +9,7 @@ use App\Support\ValidationPatterns;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -170,7 +171,11 @@ class Resources extends Component
         $this->activeTab = 'unmanaged';
         try {
             $this->authorize('view', $this->server);
-            $this->unmanagedContainers = $this->server->loadUnmanagedContainers()->toArray();
+            // The page state goes to the browser: keep the table columns, not the labels.
+            $this->unmanagedContainers = $this->server->loadUnmanagedContainers()
+                ->map(fn ($container): array => Arr::only((array) $container, ['ID', 'Names', 'Image', 'State']))
+                ->values()
+                ->toArray();
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

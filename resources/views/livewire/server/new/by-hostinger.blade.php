@@ -116,8 +116,8 @@
                     <x-application.settings-section title="Advanced options"
                         description="Provider backups, account SSH keys, and post-install automation.">
                         <div class="flex flex-col gap-4">
-                            <div class="-mx-2.5 grid gap-3 lg:grid-cols-2">
-                                <x-forms.checkbox id="enable_backups" label="Enable weekly Hostinger backups (extra cost)" fullWidth
+                            <div class="-mx-2.5 grid justify-items-start gap-3 lg:grid-cols-2">
+                                <x-forms.checkbox id="enable_backups" label="Enable weekly Hostinger backups (extra cost)"
                                     helper="Hostinger charges extra for backups. Check the price in hPanel before you enable them." />
                             </div>
                             <x-forms.listbox label="Extra SSH keys" id="selected_public_key_ids"

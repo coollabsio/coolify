@@ -315,6 +315,14 @@ it('pushes the custom page and falls back to the default page after a reset', fu
         ->not->toContain($this->team->name);
 });
 
+it('stages proxy files in /tmp readable only by the SSH user', function () {
+    $this->server->uploadProxyFile('/data/coolify/proxy/error-pages/503.html', '<h1>Maintenance</h1>');
+
+    // scp gives the new file in /tmp the mode of the local file.
+    expect($GLOBALS['proxyFileUploadModes'])->toHaveCount(1)
+        ->and(array_values($GLOBALS['proxyFileUploadModes']))->toBe([0600]);
+});
+
 it('leaves the 404 to Traefik on Swarm servers, without a catch-all or a page container', function (string $swarmSetting) {
     $server = useErrorPageProxy($this->server, ProxyTypes::TRAEFIK->value);
     $server->settings->update([$swarmSetting => true]);
@@ -404,12 +412,16 @@ it('does not let a member or another team change the custom error page', functio
     $this->actingAs(errorPageUser($team, $who === 'member' ? 'member' : 'owner'));
     session(['currentTeam' => $team]);
 
-    Livewire::test('server.proxy', ['server' => $server])
-        ->set('customErrorPage', '<h1>Hacked</h1>')
-        ->call('submit')
-        ->assertDispatched('error')
-        ->call('resetCustomErrorPage')
-        ->assertDispatched('error');
+    $component = Livewire::test('server.proxy', ['server' => $server]);
+    if ($who === 'member') {
+        $component->set('customErrorPage', '<h1>Hacked</h1>')
+            ->call('submit')
+            ->assertDispatched('error')
+            ->call('resetCustomErrorPage')
+            ->assertDispatched('error');
+    } else {
+        $component->set('customErrorPage', '<h1>Hacked</h1>')->assertForbidden();
+    }
 
     expect($server->fresh()->proxy_error_page)->toBe('<h1>Original</h1>');
     Process::assertNothingRan();

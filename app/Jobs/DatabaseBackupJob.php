@@ -682,7 +682,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $escapedContainerName = escapeshellarg($this->container_name);
             $escapedBackupLocation = escapeshellarg($this->backup_location);
             if ($databaseWithCollections === 'all') {
-                $commands = $this->backupDirectoryCommands();
+                $commands = backupDirectoryCommands($this->backup_dir, $this->server);
                 if (str($this->database->image)->startsWith('mongo:4')) {
                     $commands[] = "docker exec {$escapedContainerName} mongodump --uri=$escapedUrl --gzip --archive > {$escapedBackupLocation}";
                 } else {
@@ -696,7 +696,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                     $databaseName = $databaseWithCollections;
                     $collectionsToExclude = collect();
                 }
-                $commands = $this->backupDirectoryCommands();
+                $commands = backupDirectoryCommands($this->backup_dir, $this->server);
 
                 // Validate and escape database name to prevent command injection
                 validateShellSafePath($databaseName, 'database name');
@@ -758,7 +758,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
     private function backup_standalone_postgresql(string $database): void
     {
         try {
-            $commands = $this->backupDirectoryCommands();
+            $commands = backupDirectoryCommands($this->backup_dir, $this->server);
             $backupCommand = 'docker exec';
             if ($this->postgres_password) {
                 $backupCommand .= ' -e PGPASSWORD='.escapeshellarg($this->postgres_password);
@@ -851,7 +851,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
     private function backup_standalone_mysql(string $database): void
     {
         try {
-            $commands = $this->backupDirectoryCommands();
+            $commands = backupDirectoryCommands($this->backup_dir, $this->server);
             $login = $this->mysqlDumpLoginArguments($this->database->mysql_root_password);
             $escapedContainerName = escapeshellarg($this->container_name);
             $escapedBackupLocation = escapeshellarg($this->backup_location);
@@ -874,7 +874,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
     private function backup_standalone_mariadb(string $database): void
     {
         try {
-            $commands = $this->backupDirectoryCommands();
+            $commands = backupDirectoryCommands($this->backup_dir, $this->server);
             $login = $this->mysqlDumpLoginArguments($this->database->mariadb_root_password);
             $escapedContainerName = escapeshellarg($this->container_name);
             $escapedBackupLocation = escapeshellarg($this->backup_location);
@@ -899,7 +899,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         $archiveName = ltrim($this->backup_file, '/');
 
         try {
-            $commands = [...$this->backupDirectoryCommands(), ...ClickhouseBackupCommand::make(
+            $commands = [...backupDirectoryCommands($this->backup_dir, $this->server), ...ClickhouseBackupCommand::make(
                 containerName: $this->container_name,
                 database: $database,
                 archiveName: $archiveName,
@@ -921,7 +921,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         $archiveName = ltrim($this->backup_file, '/');
 
         try {
-            $commands = [...$this->backupDirectoryCommands(), ...InfluxdbBackupCommand::make(
+            $commands = [...backupDirectoryCommands($this->backup_dir, $this->server), ...InfluxdbBackupCommand::make(
                 containerName: $this->container_name,
                 bucket: $bucket,
                 archiveName: $archiveName,
@@ -944,7 +944,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             if (! preg_match(StandaloneSqlite::DATABASES_PATTERN, $database)) {
                 throw new \Exception("Invalid database file name: {$database}");
             }
-            $commands = $this->backupDirectoryCommands();
+            $commands = backupDirectoryCommands($this->backup_dir, $this->server);
             $script = 'f=$(mktemp) && sqlite3 -readonly '.escapeshellarg(StandaloneSqlite::DATA_DIRECTORY.'/'.$database).' \'.timeout 10000\' "VACUUM INTO \'$f\'" && cat "$f"; s=$?; rm -f "$f"; exit $s';
             $dumpCommand = 'docker exec '.escapeshellarg($this->container_name).' sh -c '.escapeshellarg($script);
             $commands[] = $this->buildCompressedDumpCommand($dumpCommand, escapeshellarg($this->backup_location));
@@ -1157,24 +1157,6 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Creates the backup directory. On a server with a non-root SSH user, the directory gets the ownership step
-     * that the sudo parser adds only to unquoted paths: the SSH user owns it (backup downloads read it over SFTP
-     * as that user) and other users cannot read the dumps in it.
-     *
-     * @return array<int, string>
-     */
-    private function backupDirectoryCommands(): array
-    {
-        $backupDirectory = escapeshellarg($this->backup_dir);
-        $commands = ['mkdir -p '.$backupDirectory];
-        if ($this->server->isNonRoot()) {
-            $commands[] = ownershipCommand($backupDirectory, $this->server);
-        }
-
-        return $commands;
-    }
-
-    /**
      * The SSH user's shell opens a `>` redirect. For a non-root SSH user, the dump and the redirect into
      * the backup directory must run in one root shell, so each line that writes the backup file becomes
      * one `sh -c` script. The exit status of the dump stays the exit status of the line.
@@ -1286,6 +1268,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                 webhookEvent: 'backup_recovered',
                 url: $this->database->link() ?? base_url(),
                 webhookData: ['database_name' => $this->database->name, 'database_uuid' => $this->database->uuid, 'backup_uuid' => $this->backup->uuid],
+                resource: $this->database,
             ));
         } catch (Throwable $e) {
             Log::channel('scheduled-errors')->warning('Failed to send backup recovery notification', [

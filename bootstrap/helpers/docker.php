@@ -7,6 +7,8 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use App\Models\StandaloneDocker;
+use App\Models\SwarmDocker;
 use App\Rules\ValidIpAllowlist;
 use App\Support\DomainPortOverrides;
 use App\Support\ServiceEndpoint;
@@ -14,6 +16,7 @@ use App\Support\ServiceEndpoints;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Spatie\Url\Url;
@@ -130,7 +133,7 @@ function resolveContainerOwner(Collection $resources, Collection|array|string $l
  * @param  array<string, int>|null  $applicationIdsByUuid  Owners outside $applications, preloaded with
  *                                                         containerApplicationIdsByUuid(); null queries per call.
  */
-function resolveContainerApplicationId(Collection $applications, Collection|array|string $labels, ?array $applicationIdsByUuid = null): ?int
+function resolveContainerApplicationId(Server $server, Collection $applications, Collection|array|string $labels, ?array $applicationIdsByUuid = null): ?int
 {
     $labels = is_string($labels) ? format_docker_labels_to_json($labels) : collect($labels);
 
@@ -147,9 +150,7 @@ function resolveContainerApplicationId(Collection $applications, Collection|arra
         return $applicationIdsByUuid[$uuid] ?? null;
     }
 
-    $id = Application::withTrashed()->where('uuid', $uuid)->value('id');
-
-    return $id !== null ? (int) $id : null;
+    return applicationIdsOnServerByUuid($server, [$uuid])[$uuid] ?? null;
 }
 
 /**
@@ -160,7 +161,7 @@ function resolveContainerApplicationId(Collection $applications, Collection|arra
  * @param  iterable<Collection|array|string>  $containerLabels
  * @return array<string, int>
  */
-function containerApplicationIdsByUuid(Collection $applications, iterable $containerLabels): array
+function containerApplicationIdsByUuid(Server $server, Collection $applications, iterable $containerLabels): array
 {
     $uuids = [];
     foreach ($containerLabels as $labels) {
@@ -176,8 +177,24 @@ function containerApplicationIdsByUuid(Collection $applications, iterable $conta
         return [];
     }
 
+    return applicationIdsOnServerByUuid($server, array_keys($uuids));
+}
+
+/**
+ * Ids of the applications (including trashed ones) with the given UUIDs that deploy to $server, as primary
+ * or additional destination, keyed by UUID. Container labels are not trusted: a container on one server
+ * must not resolve to an application of another server or team.
+ *
+ * @param  array<int, string>  $uuids
+ * @return array<string, int>
+ */
+function applicationIdsOnServerByUuid(Server $server, array $uuids): array
+{
     return Application::withTrashed()
-        ->whereIn('uuid', array_keys($uuids))
+        ->whereIn('uuid', $uuids)
+        ->where(fn ($query) => $query
+            ->whereHasMorph('destination', [StandaloneDocker::class, SwarmDocker::class], fn ($destination) => $destination->where('server_id', $server->id))
+            ->orWhereIn('id', DB::table('additional_destinations')->where('server_id', $server->id)->select('application_id')))
         ->pluck('id', 'uuid')
         ->map(fn ($id) => (int) $id)
         ->all();
@@ -215,15 +232,24 @@ function resolveServiceContainerOwner(Collection $services, Collection|array $fl
     $subType = $labels->get('coolify.service.subType');
     $parts = $subType === 'database' ? $service->databases : $service->applications;
     $subUuid = $labels->get('coolify.service.subUuid');
-    if (filled($subUuid)) {
-        return [$service, $subType, $parts->firstWhere('uuid', $subUuid)];
+    $part = filled($subUuid) ? $parts->firstWhere('uuid', $subUuid) : null;
+    if ($part) {
+        return [$service, $subType, $part];
     }
 
+    // No UUID label, or the part was converted (application <-> database) after the container started:
+    // the compose service name stays the same, while the UUID and type labels change only on a restart.
+    $composeServiceName = $labels->get('com.docker.compose.service');
+    $otherParts = $subType === 'database' ? $service->applications : $service->databases;
     $legacySubId = $labels->get('coolify.service.subId');
-    $part = $parts->firstWhere('name', $labels->get('com.docker.compose.service'))
-        ?? (is_numeric($legacySubId) ? $parts->first(fn ($part) => (int) $part->id === (int) $legacySubId) : null);
+    $part = $parts->firstWhere('name', $composeServiceName)
+        ?? $otherParts->firstWhere('name', $composeServiceName)
+        ?? (blank($subUuid) && is_numeric($legacySubId) ? $parts->first(fn ($part) => (int) $part->id === (int) $legacySubId) : null);
+    if (! $part) {
+        return [$service, $subType, null];
+    }
 
-    return [$service, $subType, $part];
+    return [$service, $part instanceof ServiceDatabase ? 'database' : 'application', $part];
 }
 
 /**
@@ -279,6 +305,22 @@ function containerIdsByOwnerScript(string $type, string $uuid, array $extraFilte
     return 'container_ids=$({ '.implode('; ', $commands).'; } | sort -u)';
 }
 
+/**
+ * The pull requests (other than 0) that the `coolify.pullRequestId` labels of a container name, read from the
+ * comma-joined labels of `docker ps`. Coolify sets this label on every container that it starts, but a container
+ * also gets the labels of its image: an image can add a key that ends with `coolify.pullRequestId`, and a label value
+ * can contain `,coolify.pullRequestId=0`, because `docker ps` does not escape commas. So a container counts as a
+ * preview when any of these labels names a pull request.
+ *
+ * @return list<int>
+ */
+function containerPreviewPullRequestIds(string $labels): array
+{
+    preg_match_all('/(?:^|,)coolify\.pullRequestId=(\d+)/', $labels, $matches);
+
+    return array_values(array_unique(array_filter(array_map('intval', $matches[1]), fn (int $id) => $id !== 0)));
+}
+
 function oneContainerPerComposeService(Collection $containers): Collection
 {
     return $containers->unique(function ($container): string {
@@ -309,18 +351,10 @@ function getCurrentApplicationContainerStatus(Server $server, Application $appli
         $containers = containersOwnedBy($server, 'application', $application);
 
         $containers = $containers->map(function ($container) use ($pullRequestId, $includePullrequests) {
-            $labels = data_get($container, 'Labels');
-            $containerName = data_get($container, 'Names');
-            $hasPrLabel = str($labels)->contains('coolify.pullRequestId=');
-            $prLabelValue = null;
-
-            if ($hasPrLabel) {
-                preg_match('/coolify\.pullRequestId=(\d+)/', $labels, $matches);
-                $prLabelValue = $matches[1] ?? null;
-            }
+            $previewPullRequestIds = containerPreviewPullRequestIds((string) data_get($container, 'Labels'));
 
             // Treat pullRequestId=0 or missing label as base deployment (convention: 0 = no PR)
-            $isBaseDeploy = ! $hasPrLabel || (int) $prLabelValue === 0;
+            $isBaseDeploy = $previewPullRequestIds === [];
 
             // If we're looking for a specific PR and this is a base deployment, exclude it
             if ($pullRequestId !== null && $pullRequestId !== 0 && $isBaseDeploy) {
@@ -335,7 +369,7 @@ function getCurrentApplicationContainerStatus(Server $server, Application $appli
             if ($includePullrequests) {
                 return $container;
             }
-            if ($pullRequestId !== null && $pullRequestId !== 0 && (int) $prLabelValue === $pullRequestId) {
+            if ($pullRequestId !== null && $pullRequestId !== 0 && in_array($pullRequestId, $previewPullRequestIds, true)) {
                 return $container;
             }
 
@@ -1389,6 +1423,7 @@ function generateLabelsApplication(Application $application, ?ApplicationPreview
                             http_basic_auth_bcrypt_cost: $application->http_basic_auth_bcrypt_cost,
                             ip_allowlist: $application->ip_allowlist,
                             noindex_domains: $noindexDomains,
+                            escape_redirect_replacement_for_compose: false,
                             domainPortOverrides: $application->domain_port_overrides ?? [],
                             is_retry_enabled: true,
                             certificate_resolver: $application->destination->server->traefikCertificateResolver($application->settings?->traefik_certificate_resolver),
@@ -2205,10 +2240,20 @@ function escapeBashDoubleQuoted(?string $value): string
     //   - $0-$9 (positional parameters)
     // Invalid patterns to escape: $&, $#, $$, $*, $@, $!, $(, etc.
 
+    // Every other ${...} is escaped too. Bash evaluates the value of a variable, and runs the command
+    // substitutions in it, for ${VAR@P}, ${!VAR}, ${VAR:offset} and ${VAR[index]}, and runs a process
+    // substitution in a word. ${VAR:=word} assigns another variable. A brace that the value does not close
+    // would take the lines after it in the sourced file as its word.
+    // The word of ${VAR:-word}, ${VAR:+word} and ${VAR:?word} (with or without the colon, the forms that Docker
+    // Compose also interpolates) is plain text plus $VAR and ${VAR}: no backslash (by now every quote and
+    // backtick has one), single quote, brace, <( or >(.
+    $name = '[a-zA-Z_][a-zA-Z0-9_]*';
+    $word = '(?:[^\\\\\'${}<>]++|[<>](?!\()|\$[a-zA-Z_0-9]|\$\{'.$name.'\})*+';
+
     // Match $ followed by anything that's NOT a valid variable start
-    // Valid variable starts: letter, underscore, digit (for $0-$9), or open brace
+    // Valid variable starts: letter, underscore, digit (for $0-$9), or a complete brace expansion
     $escaped = preg_replace(
-        '/\$(?![a-zA-Z_0-9{])/',
+        '/\$(?![a-zA-Z_0-9]|\{'.$name.'(?::?[-+?]'.$word.')?\})/',
         '\\\$',
         $escaped
     );
@@ -2299,6 +2344,26 @@ function injectDockerComposeFlags(string $command, string $composeFilePath, stri
 
     // Replace only first occurrence to avoid modifying comments/strings/chained commands
     return preg_replace('/docker\s+compose/', $dockerComposeReplacement, $command, 1);
+}
+
+/**
+ * Whether a custom Docker Compose command reads only the Compose file and the .env file that
+ * injectDockerComposeFlags() adds: one `docker compose` command, not chained, without its own file, env file
+ * or project directory option. Quotes are ignored, as the shell removes them.
+ */
+function dockerComposeCommandReadsOnlyInjectedFiles(string $command): bool
+{
+    $words = preg_split('/\s+/', trim(str_replace(['"', "'"], ' ', $command)));
+    if (array_slice($words, 0, 2) !== ['docker', 'compose'] || str_contains($command, '&&') || str_contains($command, '||')) {
+        return false;
+    }
+    foreach ($words as $word) {
+        if (preg_match('/^(?:-[^-]*f|--(?:file|env-file|project-directory)(?:=|$))/', $word) === 1) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**

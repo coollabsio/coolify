@@ -45,7 +45,7 @@ beforeEach(function () {
 function fakeServer(string $dockerPs, string $archiveList): void
 {
     Process::fake(function (PendingProcess $process) use ($dockerPs, $archiveList) {
-        if (str_contains($process->command, 'container-logs')) {
+        if (str_contains(remoteProcessScript($process), 'container-logs')) {
             return Process::result(output: $archiveList);
         }
 
@@ -102,8 +102,8 @@ it('reads an archived container from the archive file, not docker logs', functio
         ->assertReturned("2026-10-27T10:00:00.000000000Z boom\n2026-10-27T10:00:01.000000000Z [coolify] Container exited with code 3");
 
     $path = "/data/coolify/sentinel/container-logs/{$this->application->uuid}/app-b.bbbbbbbbbbbb.log";
-    Process::assertRan(fn ($process) => str_contains($process->command, "cat '{$path}.1' '{$path}' 2>/dev/null | tail -n 100"));
-    Process::assertDidntRun(fn ($process) => str_contains($process->command, 'docker logs'));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "cat '{$path}.1' '{$path}' 2>/dev/null | tail -n 100"));
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'docker logs'));
 });
 
 it('does not let the client replace the archive file', function () {

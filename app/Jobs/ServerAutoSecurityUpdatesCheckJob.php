@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Saves the last finished run of the automatic security updates and notifies the team about a new run that
- * installed packages or failed.
+ * installed packages or failed. After a run that installed packages, it checks the server for updates again, so
+ * the patches page does not list the installed packages until the next scheduled check.
  *
  * Without a saved run (the feature was just turned on, or the server existed before this check), the job saves
  * the current run, or an empty run when there is none, and sends nothing. Then only later runs notify.
@@ -73,6 +74,9 @@ class ServerAutoSecurityUpdatesCheckJob implements ShouldBeEncrypted, ShouldQueu
         }
 
         $settings->update(['auto_security_updates_last_run' => $run]);
+        if ($run['packages'] !== []) {
+            ServerPatchCheckJob::dispatch($this->server, true);
+        }
         if ($run['failed'] || $run['packages'] !== []) {
             $team->notify(new AutomaticSecurityUpdatesFinished($this->server, $run));
         }

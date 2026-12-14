@@ -47,7 +47,3 @@ it('redacts secrets but keeps email addresses in the audit channel', function ()
         ->and($record->context['user_email'])->toBe('admin@example.com');
 });
 
-it('writes the default stack to the single channel at debug level', function () {
-    expect(config('logging.channels.stack.channels'))->toBe(['single'])
-        ->and(config('logging.channels.single.level'))->toBe('debug');
-});

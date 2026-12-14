@@ -14,6 +14,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Notifications\Container\ContainerRestarted;
+use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
@@ -27,7 +28,7 @@ class StartDatabaseProxy
      * Version of the generated proxy configuration. Raise it when the configuration changes, so the
      * status checks recreate proxies that an older Coolify version started with the old configuration.
      */
-    public const CONFIG_VERSION = '2';
+    public const CONFIG_VERSION = '3';
 
     public const CONFIG_VERSION_LABEL = 'coolify.databaseProxyConfigVersion';
 
@@ -51,6 +52,12 @@ class StartDatabaseProxy
 
     public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|ServiceDatabase $database)
     {
+        // Without a public port there is nothing to publish. The server status checks run this for
+        // every database marked public, so a row without a port must not fail them.
+        if (blank($database->public_port)) {
+            return;
+        }
+
         $databaseType = $database->database_type;
         $network = data_get($database, 'destination.network');
         $server = data_get($database, 'destination.server');
@@ -63,6 +70,10 @@ class StartDatabaseProxy
             $network = $database->service->uuid;
             $server = data_get($database, 'service.destination.server');
             $containerName = "{$database->name}-{$database->service->uuid}";
+            // The name goes into nginx.conf. A server import stored names without a check before.
+            if (! ValidationPatterns::isValidContainerName($containerName)) {
+                throw new \Exception('The database name is not a valid container name.');
+            }
         }
         $internalPort = match ($databaseType) {
             'standalone-mariadb', 'standalone-mysql' => 3306,
@@ -85,9 +96,11 @@ class StartDatabaseProxy
         $timeoutConfig = $this->buildProxyTimeoutConfig($database->public_port_timeout);
         $listenConfig = $this->buildListenConfig($database->public_port, $this->isNetworkIpv6Enabled($network, $server));
         $upstreamConfig = $this->buildUpstreamConfig($containerName, $internalPort);
+        // A fixed worker count: `auto` starts one worker per host CPU, and each worker reserves Linux
+        // AIO events, so many proxies on a large host use up fs.aio-max-nr (shared with MySQL/InnoDB).
         $nginxconf = <<<EOF
     user  nginx;
-    worker_processes  auto;
+    worker_processes  2;
 
     error_log  /var/log/nginx/error.log;
 

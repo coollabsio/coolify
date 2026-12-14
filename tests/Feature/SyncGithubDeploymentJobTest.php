@@ -347,3 +347,14 @@ it('stays not ready until the installation approves the deployments permission',
     expect($this->githubApp->fresh()->deployments)->toBeNull()
         ->and($this->githubApp->fresh()->canSyncDeployments())->toBeFalse();
 });
+
+it('sends the host of manually managed labels as the environment URL', function () {
+    $this->application->update(['custom_labels' => base64_encode("traefik.http.routers.app.rule=Host(`new.shop.example.com`)\ntraefik.http.routers.app.tls=true")]);
+    $this->application->settings()->update(['is_container_label_readonly_enabled' => false]);
+    $deployment = githubDeployment($this->application->fresh());
+    $deployment->update(['status' => ApplicationDeploymentStatus::FINISHED->value]);
+
+    syncGithubDeployment($deployment);
+
+    expect(githubRequests('/deployments/555/statuses')[0]['environment_url'])->toBe('https://new.shop.example.com');
+});

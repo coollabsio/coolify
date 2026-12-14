@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use OpenApi\Attributes as OA;
 
 #[OA\Schema(
@@ -85,6 +86,8 @@ class Service extends BaseModel
     private ?string $listedStatus = null;
 
     protected $casts = [
+        'connect_to_docker_network' => 'boolean',
+        'is_container_label_escape_enabled' => 'boolean',
         'include_coolify_default_variables' => 'boolean',
         'redact_all_env_values_in_logs' => 'boolean',
     ];
@@ -123,9 +126,42 @@ class Service extends BaseModel
         });
         static::saving(function ($service) {
             if ($service->isDirty('docker_compose_raw')) {
-                EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw, 'docker_compose_raw');
+                EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw);
+            }
+            // The generated compose holds the shared variable values of the old scope, which the display redaction no longer knows.
+            if ($service->exists && $service->isDirty(['environment_id', 'server_id']) && ! $service->isDirty('docker_compose')) {
+                $service->keepSavedLegacyRoutingPorts();
+                $service->docker_compose = null;
             }
         });
+    }
+
+    /**
+     * Clears the generated compose of the services, which the next parse writes again. Routing ports that only the
+     * cleared files know are kept first.
+     */
+    public static function forgetGeneratedCompose(Builder $services): void
+    {
+        $services->whereNotNull('docker_compose');
+        (clone $services)
+            ->where(fn (Builder $query) => $query->whereNull('service_type')->orWhere('service_type', ''))
+            ->get()
+            ->each->keepSavedLegacyRoutingPorts();
+        $services->update(['docker_compose' => null]);
+    }
+
+    /**
+     * Keeps the routing ports that only the generated compose knows, before it is cleared.
+     */
+    public function keepSavedLegacyRoutingPorts(): void
+    {
+        if (filled($this->service_type) || blank($this->docker_compose)) {
+            return;
+        }
+        foreach ($this->applications()->get() as $application) {
+            $application->setRelation('service', $this);
+            $application->keepSavedLegacyRoutingPort();
+        }
     }
 
     public function isConfigurationChanged(bool $save = false)
@@ -158,26 +194,8 @@ class Service extends BaseModel
             ksort($scopes);
             $newConfigHash .= json_encode($scopes);
         }
-        $newConfigHash = md5($newConfigHash);
-        $oldConfigHash = data_get($this, 'config_hash');
-        if ($oldConfigHash === null) {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
 
-            return true;
-        }
-        if ($oldConfigHash === $newConfigHash) {
-            return false;
-        } else {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
-
-            return true;
-        }
+        return updateResourceConfigurationHash($this, $newConfigHash, $save);
     }
 
     protected function serverStatus(): Attribute
@@ -1766,7 +1784,11 @@ class Service extends BaseModel
         }
     }
 
-    public function saveComposeConfigs()
+    /**
+     * @param  bool  $forStart  Also write pending mounts outside the resource directory. Only a start or a
+     *                          deployment writes them: a token that can only save the Compose file must not.
+     */
+    public function saveComposeConfigs(bool $forStart = false)
     {
         // Guard against null or empty docker_compose
         if (! $this->docker_compose) {
@@ -1776,7 +1798,7 @@ class Service extends BaseModel
         $workdir = $this->workdir();
         // Absolute paths and tee, no cd or scp: a non-root SSH user cannot enter /data/coolify on the Coolify host.
         // File content goes over SSH stdin: inline in the command, a compose over ~96 KB exceeds the argument limit.
-        instant_remote_process(["mkdir -p $workdir"], $this->server);
+        instant_remote_process([...closeDataDirectoryCommands($this->server), "mkdir -p $workdir"], $this->server);
         instant_remote_write_file($this->server, "$workdir/docker-compose.yml", $this->docker_compose);
         $environmentFile = "$workdir/".new_public_id().'.env.tmp';
 
@@ -1826,6 +1848,26 @@ class Service extends BaseModel
             $moves[] = 'mv '.escapeshellarg($serviceEnvironmentFile).' '.escapeshellarg("$workdir/".composeServiceEnvironmentFile($serviceName));
         }
         instant_remote_process($moves, $this->server);
+
+        /** Write new file mounts now, so `docker compose up` does not create directories in their place. */
+        foreach ($this->applications()->get()->concat($this->databases()->get()) as $resource) {
+            foreach ($resource->fileStorages()->where('pending_initialization', true)->get() as $fileStorage) {
+                if (! $forStart && $fileStorage->isOutsideResourceDirectory()) {
+                    continue;
+                }
+                $error = $fileStorage->initializeOnServer();
+                if ($error !== null) {
+                    Log::warning("Could not prepare storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+            /** From now on, the storage mounts the host path that Docker Compose resolves for this start. */
+            foreach ($resource->fileStorages()->get() as $fileStorage) {
+                $error = $fileStorage->pinComposeHostPath();
+                if ($error !== null) {
+                    Log::warning("Could not save the host path of storage {$fileStorage->mount_path} for service {$this->uuid}: {$error}");
+                }
+            }
+        }
     }
 
     /**

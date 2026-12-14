@@ -1,13 +1,13 @@
 <div>
     <form wire:submit="login" class="flex flex-col gap-3">
         @if ($server === null)
-            <x-forms.listbox id="selectedServers" label="Servers" required multiple searchable portal
+            <x-forms.listbox id="selectedServers" htmlId="{{ $this->getId() }}-selectedServers" label="Servers" required multiple searchable portal
                 :placeholder="$serverOptions->isEmpty() ? 'No reachable server to log in to' : 'Select servers'"
                 searchPlaceholder="Search servers…" :disabled="$serverOptions->isEmpty()"
                 :options="$serverOptions->map(fn ($option) => ['value' => $option->uuid, 'label' => $option->name])->values()->all()" />
         @endif
         @if ($editRegistry === null)
-            <x-forms.listbox id="provider" label="Provider" live portal :options="$providerOptions" />
+            <x-forms.listbox id="provider" htmlId="{{ $this->getId() }}-provider" label="Provider" live portal :options="$providerOptions" />
         @endif
         @if ($preset['hint'])
             <p class="text-[12px] text-neutral-500 dark:text-fg-dim">{{ $preset['hint'] }}</p>

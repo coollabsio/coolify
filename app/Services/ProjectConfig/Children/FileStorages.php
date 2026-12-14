@@ -33,8 +33,11 @@ class FileStorages implements ChildRecords
             Field::managed('chmod', 'files.*.chmod'),
             Field::managed('is_preview_suffix_enabled', 'files.*.preview_suffix', true, 'boolean'),
             Field::derived('fs_path', 'Coolify chooses the path on the server from the resource.'),
+            Field::derived('fs_path_hash', 'Coolify computes it from fs_path.'),
+            Field::derived('compose_status', 'Coolify marks a file mount that the Compose file no longer uses.'),
             Field::derived('variable_fs_path', 'The Compose parser sets it from the variable of a short-syntax bind.'),
             Field::derived('is_based_on_git', 'Coolify sets it for files that come from the repository.'),
+            Field::derived('pending_initialization', 'Coolify sets it until a deployment or start writes the file on the server.'),
         ], ['local_file_volumes' => ['resource_type', 'resource_id']]);
     }
 

@@ -1084,6 +1084,36 @@ test('list_github_branches rejects private apps missing installation credentials
     Http::assertNothingSent();
 });
 
+test('list_github_repositories and list_github_branches do not use the installation token for a read-only member', function (string $tool, array $arguments) {
+    $privateApp = GithubApp::create([
+        'name' => 'Private App',
+        'uuid' => 'github-private-member',
+        'team_id' => $this->team->id,
+        'api_url' => 'https://api.github.com',
+        'html_url' => 'https://github.com',
+        'custom_user' => 'git',
+        'custom_port' => 22,
+        'app_id' => 12345,
+        'installation_id' => 67890,
+        'private_key_id' => $this->server->private_key_id,
+        'is_public' => false,
+        'is_system_wide' => false,
+    ]);
+    $this->user = User::factory()->create();
+    $this->team->members()->attach($this->user->id, ['role' => 'member']);
+
+    Http::fake();
+
+    $response = mcpReadCall($tool, ['github_app_uuid' => $privateApp->uuid] + $arguments);
+    $response->assertOk();
+    expect($response->json('result.isError'))->toBeTrue();
+    expect($response->json('result.content.0.text'))->toContain('write access on the whole team to use team credentials');
+    Http::assertNothingSent();
+})->with([
+    'list_github_repositories' => ['list_github_repositories', []],
+    'list_github_branches' => ['list_github_branches', ['owner' => 'coollabsio', 'repo' => 'coolify']],
+]);
+
 test('list_github_branches rejects owner or repo path segment injection', function () {
     $publicApp = GithubApp::create([
         'name' => 'Public Source Path Check',
@@ -1727,7 +1757,7 @@ test('team members cannot retrieve logs with sensitive read ability', function (
         ->toMatch('/more access than you have/');
 });
 
-test('get_logs returns structured next_tools when application is not running', function () {
+test('get_logs returns structured next_tools when the server of the application is not reachable', function () {
     $this->application->update(['status' => 'exited:unhealthy']);
 
     $response = mcpSensitiveReadCall('get_logs', [
@@ -1738,7 +1768,7 @@ test('get_logs returns structured next_tools when application is not running', f
     $body = mcpReadJson($response);
 
     expect($body['data']['ok'])->toBeFalse();
-    expect($body['data']['reason'])->toBe('not_running');
+    expect($body['data']['reason'])->toBe('server_unreachable');
     expect($body['data']['next_tools'])->not->toBeEmpty();
     expect(collect($body['data']['next_tools'])->pluck('tool'))->toContain('list_deployments', 'list_unhealthy_resources')
         ->not->toContain('control');

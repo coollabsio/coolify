@@ -5,7 +5,9 @@ Database backup for {{ $name }} @if($database_name)(db:{{ $database_name }})@end
 Trigger: {{ $trigger }}
 @endisset
 
+@isset($s3_error)
 Storage Error: {{ $s3_error }}
+@endisset
 
 @if($s3_storage_url)
 Check Storage Configuration: {{ $s3_storage_url }}

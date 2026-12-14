@@ -1,12 +1,17 @@
 <?php
 
+use App\Enums\ApplicationDeploymentStatus;
 use App\Jobs\VolumeBackupJob;
+use App\Livewire\Project\Application\Deployment\Show as DeploymentShow;
 use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Shared\GetLogs;
 use App\Livewire\Project\Shared\Storages\VolumeBackups;
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\EnvironmentConfigLink;
 use App\Models\EnvironmentVariable;
 use App\Models\LocalPersistentVolume;
+use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\Service;
@@ -16,6 +21,7 @@ use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -160,6 +166,53 @@ it('still shows commands of a managed resource to a team admin, but not to a mem
     Livewire::test(General::class, ['application' => $this->managed->fresh()])->assertSet('installCommand', 'npm ci && echo marker9731');
     $this->actingAs($member);
     Livewire::test(General::class, ['application' => $this->managed->fresh()])->assertSet('installCommand', null);
+});
+
+it('shows runtime logs of a managed resource to a team admin, but not to a member', function () {
+    $this->fx['server']->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->fx['team']->id])->id]);
+    $this->fx['server']->settings->fill(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false])->save();
+    $member = User::factory()->create();
+    $this->fx['team']->members()->attach($member->id, ['role' => 'member']);
+    $logs = fn () => Livewire::test(GetLogs::class, [
+        'server' => $this->fx['server']->fresh(),
+        'resource' => $this->managed->fresh(),
+        'container' => 'api-container',
+    ]);
+
+    Process::fake(['*' => Process::result(output: "2026-12-09T10:00:00Z marker4417\n")]);
+    $this->actingAs($member);
+    $logs()->call('getLogs')->assertReturned('Unauthorized.');
+    Process::assertNothingRan();
+
+    $this->actingAs($this->fx['user']);
+    expect($logs()->call('getLogs')->effects['returns'][0])->toContain('marker4417');
+});
+
+it('lets a team admin, but not a member, download the full deployment log of a managed application', function () {
+    $member = User::factory()->create();
+    $this->fx['team']->members()->attach($member->id, ['role' => 'member']);
+    $deployment = ApplicationDeploymentQueue::create([
+        'application_id' => $this->managed->id,
+        'deployment_uuid' => 'deploy-managed',
+        'server_id' => $this->fx['server']->id,
+        'status' => ApplicationDeploymentStatus::FINISHED->value,
+        'logs' => json_encode([[
+            'command' => null, 'output' => 'debug marker5512', 'type' => 'stdout', 'timestamp' => now()->toISOString(),
+            'hidden' => true, 'batch' => 1, 'order' => 1,
+        ]], JSON_THROW_ON_ERROR),
+    ]);
+    $page = fn () => Livewire::test(DeploymentShow::class, [
+        'project_uuid' => $this->fx['project']->uuid,
+        'environment_uuid' => $this->fx['environment']->uuid,
+        'application_uuid' => $this->managed->uuid,
+        'deployment_uuid' => $deployment->deployment_uuid,
+    ]);
+
+    $this->actingAs($this->fx['user']);
+    expect($page()->call('downloadAllLogs')->effects['returns'][0])->toContain('[DEBUG] debug marker5512');
+
+    $this->actingAs($member);
+    $page()->call('downloadAllLogs')->assertForbidden();
 });
 
 function managedVolume($resource): LocalPersistentVolume

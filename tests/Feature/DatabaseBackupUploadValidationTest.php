@@ -233,6 +233,63 @@ test('file scanner allows ordinary gzipped dumps', function () {
     expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution($gzClean))->toBeFalse();
 });
 
+/**
+ * Writes the dump in a compressed backup format that the import accepts.
+ *
+ * @param  array<string, string>  $extraZipFiles
+ */
+function writeCompressedScanPayload(string $format, string $content, array $extraZipFiles = []): string
+{
+    $path = writeScanPayload($format === 'zip-gz' ? gzencode($content) : $content);
+    if (in_array($format, ['zip', 'zip-gz'], true)) {
+        $zip = new ZipArchive;
+        $zip->open($path.'.zip', ZipArchive::CREATE);
+        $zip->addFromString('dump.sql', (string) file_get_contents($path));
+        foreach ($extraZipFiles as $name => $extra) {
+            $zip->addFromString($name, $extra);
+        }
+        $zip->close();
+        rename($path.'.zip', $path);
+    } else {
+        Process::run([$format === 'bz2' ? 'bzip2' : 'xz', '-f', $path])->throw();
+        rename($path.($format === 'bz2' ? '.bz2' : '.xz'), $path);
+    }
+
+    return $path;
+}
+
+test('file scanner reads zip backups as the restore reads them', function (string $format, string $dump, bool $blocked) {
+    expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution(writeCompressedScanPayload($format, $dump)))->toBe($blocked);
+})->with(['zip', 'zip-gz'])->with([
+    'program statement' => ["CREATE TABLE x();\nCOPY x TO PROGRAM 'id';\n", true],
+    'ordinary dump' => ["CREATE TABLE x();\nCOPY x FROM stdin;\n1\tto program\n\\.\n", false],
+]);
+
+test('file scanner leaves zip backups with several files to the restore', function () {
+    $zip = writeCompressedScanPayload('zip', "SELECT 1;\n", ['other.sql' => "COPY x TO PROGRAM 'id';\n"]);
+
+    expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution($zip))->toBeFalse();
+});
+
+test('file scanner reads bz2 backups when php can decompress them', function () {
+    $bz2 = writeCompressedScanPayload('bz2', "COPY x TO PROGRAM 'id';\n");
+
+    expect(DatabaseBackupFileValidator::fileContainsPostgresqlProgramExecution($bz2))->toBeTrue();
+})->skip(! function_exists('bzopen'), 'The bz2 extension is not installed.');
+
+test('remote postgresql scanner blocks compressed backups after the decompression', function (string $format) {
+    $builder = new DatabaseImportCommandBuilder;
+    $source = writeCompressedScanPayload($format, "CREATE TABLE x();\nCOPY x TO PROGRAM 'id';\n");
+    $normalized = $source.'.restore';
+
+    expect(Process::run(['sh', '-c', $builder->buildNormalizeScript($source, $normalized)])->successful())->toBeTrue();
+
+    $scan = Process::run(['sh', '-c', postgresScanScript($normalized)]);
+
+    expect($scan->exitCode())->toBe(1)
+        ->and($scan->output())->toContain('the backup contains a COPY ... PROGRAM');
+})->with(['zip', 'zip-gz', 'bz2', 'xz']);
+
 test('file scanner defers custom format archives to pg_restore inspection', function () {
     $archive = writeScanPayload("PGDMP\0binary COPY records FROM PROGRAM payload");
 
@@ -267,6 +324,27 @@ dataset('postgresql copy data rows', [
     'escaped tab before backquotes' => ["COPY public.notes (id, body) FROM stdin;\n1\ttab\\t `backticks` here\n\\.\n"],
     'null row before text' => ["COPY a (x) FROM stdin;\n\\N\nfrom program\n\\.\n"],
     'several blocks' => ["COPY a (x) FROM stdin;\nfrom program\n\\.\n\nCOPY b (y) FROM stdin;\n\\.\nCOPY c (z) FROM stdin;\nto program\n\\.\nSELECT 1;\n"],
+    'block after the functions, strings, comments and meta-commands of a pg_dump' => [<<<'SQL'
+        SET standard_conforming_strings = on;
+        SELECT pg_catalog.set_config('search_path', '', false);
+        \connect -reuse-previous=on "dbname='app'"
+        \restrict k3y
+        CREATE FUNCTION public.f() RETURNS trigger LANGUAGE plpgsql AS $_$
+        BEGIN
+          -- it's /* no comment
+          RETURN NEW;
+        END;
+        $_$;
+        COMMENT ON TABLE public.notes IS 'Notes -- with ''quotes'', /* and \d+';
+        CREATE TABLE public."odd""name" (id integer DEFAULT nextval('public.s'::regclass), body text CHECK (body ~ '^\d+$'));
+        /* a /* nested */ comment */
+        COPY public."odd""name" (id, body) FROM stdin;
+        1	how to program
+        \.
+        \unrestrict k3y
+
+        SQL],
+    'block after non-ASCII text' => ["COMMENT ON TABLE t IS 'Donn\u{e9}es caf\u{e9}s';\nCOPY t (x) FROM stdin;\nto program\n\\.\n"],
 ]);
 
 dataset('postgresql statements around copy data', [
@@ -274,6 +352,17 @@ dataset('postgresql statements around copy data', [
     'shell command after a copy block' => ["COPY notes FROM stdin;\n1\tok\n\\.\n\\! id\n"],
     'copy header that is not alone on its line' => ["SELECT 1; COPY notes FROM stdin;\nCOPY x FROM PROGRAM 'id';\n\\.\n"],
     'program statement before a copy block' => ["COPY x TO PROGRAM 'id';\nCOPY notes FROM stdin;\n1\tok\n\\.\n"],
+    'copy line in a block comment' => ["/*\nCOPY public.demo FROM stdin;\n*/\nCOPY x TO PROGRAM 'id';\n"],
+    'copy line in a block comment before a data end' => ["/*\nCOPY public.demo FROM stdin;\n*/\n\\! id\n/*\n\\.\n*/\n"],
+    'copy line in nested block comments' => ["/* /* */\nCOPY t FROM stdin;\n*/\nCOPY x TO PROGRAM 'id';\n\\.\n"],
+    'copy line in a string' => ["SELECT '\nCOPY public.demo FROM stdin;\n';\nCOPY x TO PROGRAM 'id';\n"],
+    'copy line in a quoted identifier' => ["SELECT 1 AS \"\nCOPY t FROM stdin;\n\";\nALTER SYSTEM SET work_mem = '1MB';\n"],
+    'copy line in a dollar quote' => ["SELECT \$q\$\nCOPY public.demo FROM stdin;\n\$q\$;\n\\! id\n"],
+    'copy data end with a carriage return' => ["COPY t FROM stdin;\n\\.\r\nCOPY x TO PROGRAM 'id';\n/*\n\\.\n*/\n"],
+    'copy statement that is not a pg_dump header' => ["copy t from stdin;\n'\n\\.\nSELECT 1;\n'\nCOPY t FROM stdin;\n' \\! id\n\\.\n"],
+    'copy line after a psql variable' => ["SELECT '/*' AS c \\gset\n:c\nCOPY t FROM stdin;\n*/ COPY x TO PROGRAM 'id';\n\\.\n"],
+    'copy line after a backslash before a quote' => ["SET standard_conforming_strings = off;\nSELECT 'a\\';\nCOPY t FROM stdin;\n';\nCOPY x TO PROGRAM 'id';\n\\.\n"],
+    'copy line after a multibyte backslash' => ["SET client_encoding = 'SJIS';\nSELECT 1 AS x\x95\\connect /*\nCOPY t FROM stdin;\n*/ COPY x TO PROGRAM 'id';\n\\.\n"],
     'commented-out program statement' => ["-- COPY x FROM PROGRAM 'id'\nSELECT 1;\n"],
     'program statement in a block comment' => ["/* COPY x TO PROGRAM 'id' */\nSELECT 1;\n"],
 ]);
@@ -305,6 +394,53 @@ test('postgresql backup safety scanner blocks program execution hidden in dynami
     'lo_import' => ["SELECT lo_import('/etc/passwd');"],
     'alter system' => ["ALTER SYSTEM SET archive_command = 'id';"],
     'mid-statement psql shell' => ["SELECT 1; \\! id\n"],
+]);
+
+// Separators between the tokens: whitespace, block comments (one may end at any later comment
+// end) and line comments (one needs a line end).
+test('postgresql backup safety scanner follows the separators between tokens', function (string $payload, bool $blocked) {
+    expect(DatabaseBackupFileValidator::containsPostgresqlProgramExecution($payload))->toBe($blocked);
+})->with([
+    'block comment that ends at a later comment end' => ["COPY t TO /* a */ x /* b */ PROGRAM 'id';", true],
+    'comment end that overlaps a second comment start' => ["COPY t TO /* a */ COPY t TO /*/ PROGRAM 'id';", true],
+    'comment start that overlaps its comment end' => ["COPY t TO /*/ PROGRAM 'id';", false],
+    'unclosed block comment' => ["COPY t TO /* PROGRAM 'id';", false],
+    'line comments on the following lines' => ["COPY t TO -- a\n  -- b\r\n\n PROGRAM 'id';", true],
+    'line comment without a line end' => ["COPY t TO -- PROGRAM 'id'", false],
+    'statement inside the line comment of another' => ["SELECT 1 FROM -- COPY t TO PROGRAM 'id'\nt;", true],
+    'program after the line comments of two keywords' => ["SELECT 1 FROM -- a TO -- b\nPROGRAM;", true],
+    'keyword at the end of a line comment' => ["SELECT 1 FROM -- a TO\nPROGRAM;", true],
+    'line comment inside a block comment' => ["COPY t TO /* a -- b */\nPROGRAM 'id';", true],
+    'large object export behind comments' => ["SELECT lo_export /* a */ -- b\n (1, '/tmp/x');", true],
+    'alter system behind comments' => ["ALTER /* a */ SYSTEM -- b\nRESET ALL;", true],
+    'alter system without a separator' => ['ALTER SYSTEMSET x = 1; ALTERSYSTEM SET x = 1;', false],
+    'alter table' => ['ALTER TABLE system SET (fillfactor = 70);', false],
+    'psql copy program on the line after a psql copy' => ["\\copy a from 'x'\n\\copy b from program 'id'\n", true],
+    'psql copy program after a psql copy on the same line' => ["\\copy a from 'x' \\copy b from program 'id'\n", true],
+    'psql copy program after an escaped backslash' => ["\\copy a from 'x\\\\copy b' program 'id'\n", true],
+    'psql copy program after words that start with p' => ["\\copy public.pets (paws) from program 'id'\n", true],
+    'psql copy before a line with program' => ["\\copy a from 'x'\nSELECT 'program';\n", false],
+]);
+
+// The scan has to stay linear: from every keyword, a regex read the rest of the input (or of
+// the line) again for the end of a comment or for "program", so 320 KB took many seconds.
+test('postgresql backup safety scanner reads repeated keywords in linear time', function (string $repeated) {
+    $sql = str_repeat($repeated, intdiv(320_000, strlen($repeated)));
+
+    $started = hrtime(true);
+    $blocked = DatabaseBackupFileValidator::containsPostgresqlProgramExecution($sql);
+    $seconds = (hrtime(true) - $started) / 1e9;
+
+    expect($blocked)->toBeFalse()
+        ->and($seconds)->toBeLessThan(2.0);
+})->with([
+    'unclosed block comments' => ["to/*\n"],
+    'closed block comments' => ["to/**/\n"],
+    'line comments on one line' => ['from--'],
+    'line comments on every line' => ["--to--\n"],
+    'large object calls' => ['lo_import/*'],
+    'alter system' => ['alter system/*'],
+    'psql copy on one line' => ['\\copy x '],
 ]);
 
 // The upload does not know the target database type, so it does not run the PostgreSQL scan:

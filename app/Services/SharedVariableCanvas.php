@@ -319,8 +319,8 @@ class SharedVariableCanvas
 
         return [
             'scopes' => $scopes,
-            'recent' => $rows->sortByDesc('updated_at')->take(6)->values(),
-            'used' => $rows->where('resources', '>', 0)->sortByDesc('resources')->take(6)->values(),
+            'recent' => $rows->sortBy([['updated_at', 'desc'], ['key', 'asc']])->take(6)->values(),
+            'used' => $rows->where('resources', '>', 0)->sortBy([['resources', 'desc'], ['key', 'asc']])->take(6)->values(),
             'unused' => $rows->where('resources', 0)->sortBy('key')->values(),
             'missing' => count($missing),
         ];

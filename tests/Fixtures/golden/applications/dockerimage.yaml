@@ -1,0 +1,28 @@
+# Deploy an application from a Docker image (the Deploy button, or GET /api/v1/deploy?uuid=...).
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldenimage0000000000001
+  name: golden-image
+  build_pack: dockerimage
+  docker_registry_image_name: nginx
+  docker_registry_image_tag: alpine
+  ports_exposes: '80'
+  ports_mappings: '8080:80'
+  domains: 'https://image.example.com'
+  limits_memory: 256m
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+variants:
+  non-root:
+    server: { user: ubuntu }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /home/ubuntu }

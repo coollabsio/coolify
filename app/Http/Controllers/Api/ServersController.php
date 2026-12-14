@@ -52,6 +52,8 @@ class ServersController extends Controller
                 'sentinel_token',
                 'sentinel_custom_url',
                 'logdrain_config',
+                'patch_check_result',
+                'patch_check_error',
             ]);
         }
 
@@ -597,7 +599,7 @@ class ServersController extends Controller
         if (! $request->name) {
             $request->offsetSet('name', generate_random_name());
         }
-        if (! $request->user) {
+        if (! $request->filled('user')) {
             $request->offsetSet('user', 'root');
         }
         if (is_null($request->port)) {
@@ -613,12 +615,6 @@ class ServersController extends Controller
             default => ServerRole::BOTH,
         };
 
-        if ($serverRole === ServerRole::DEPLOYMENT && ! ModelsServer::buildServers($teamId)->exists()) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['server_role' => ['Add a usable build server before you set this server to deployments only.']],
-            ], 422);
-        }
         if (is_null($request->instant_validate)) {
             $request->offsetSet('instant_validate', false);
         }
@@ -904,13 +900,6 @@ class ServersController extends Controller
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => ['server_role' => ['Disable the GitHub runners before you set this server to deployments only.']],
-            ], 422);
-        }
-
-        if ($serverRole === ServerRole::DEPLOYMENT && ! ModelsServer::buildServers($teamId)->whereKeyNot($server->id)->exists()) {
-            return response()->json([
-                'message' => 'Validation failed.',
-                'errors' => ['server_role' => ['Add a usable build server before you set this server to deployments only.']],
             ], 422);
         }
 
@@ -1361,6 +1350,8 @@ class ServersController extends Controller
                 'message' => 'This server was transferred to another Coolify instance.',
             ], 422);
         }
+        // The reset ends with a connection check, which logs in to the server like a validation.
+        ModelsServer::throttleValidation($teamId, $server->ip);
 
         $validator = customApiValidator($request->all(), [
             'ssh_host_key' => 'string|nullable|max:16384',

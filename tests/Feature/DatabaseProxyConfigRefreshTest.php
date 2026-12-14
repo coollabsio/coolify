@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Database\StartDatabaseProxy;
+use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Docker\GetContainersStatus;
 use App\Jobs\PushServerUpdateJob;
 use App\Models\Environment;
@@ -120,6 +121,42 @@ it('keeps a current TCP proxy in the SSH status check', function () {
     statusCheckWithProxy($this->server, $this->database, [
         StartDatabaseProxy::CONFIG_VERSION_LABEL => StartDatabaseProxy::CONFIG_VERSION,
     ]);
+});
+
+it('starts a missing TCP proxy once when a push repeats the database container', function () {
+    $container = [
+        'name' => $this->database->uuid,
+        'state' => 'running',
+        'health_status' => 'healthy',
+        'labels' => ['coolify.managed' => true, 'com.docker.compose.service' => $this->database->uuid],
+    ];
+
+    (new PushServerUpdateJob($this->server, [
+        'containers' => array_fill(0, 5, $container),
+        'filesystem_usage_root' => ['used_percentage' => 10],
+    ]))->handle();
+
+    StartDatabaseProxy::assertPushed(1);
+});
+
+it('stops an orphaned TCP proxy once when a push repeats the database container', function () {
+    $this->database->update(['is_public' => false]);
+    $container = [
+        'name' => $this->database->uuid,
+        'state' => 'running',
+        'health_status' => 'healthy',
+        'labels' => ['coolify.managed' => true, 'com.docker.compose.service' => $this->database->uuid],
+    ];
+
+    (new PushServerUpdateJob($this->server, [
+        'containers' => [
+            ...array_fill(0, 5, $container),
+            ['name' => "{$this->database->uuid}-proxy", 'state' => 'running', 'health_status' => 'healthy', 'labels' => []],
+        ],
+        'filesystem_usage_root' => ['used_percentage' => 10],
+    ]))->handle();
+
+    StopDatabaseProxy::assertPushed(1);
 });
 
 it('labels a new TCP proxy with the current configuration and removes the old one only after the pull', function () {

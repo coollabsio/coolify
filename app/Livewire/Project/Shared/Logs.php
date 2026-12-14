@@ -17,6 +17,7 @@ use App\Models\StandaloneSqlite;
 use App\Support\ContainerLogArchive;
 use App\Support\RuntimeLogTargets;
 use App\Traits\ListensToTeamChannel;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
@@ -167,7 +168,11 @@ class Logs extends Component
             };
 
             if ($containers && $containers->count() > 0) {
-                return $containers->sort()->toArray();
+                // The page state goes to the browser, so keep only what the log selection reads.
+                return $containers->sort()
+                    ->filter(fn ($container): bool => is_array($container))
+                    ->map(fn (array $container): array => RuntimeLogTargets::containerFields($container))
+                    ->toArray();
             }
 
             return [];
@@ -271,7 +276,7 @@ class Logs extends Component
                 $this->type = 'database';
                 $resource = getResourceByUuid($this->parameters['database_uuid'], data_get(auth()->user()->currentTeam(), 'id'));
                 if (is_null($resource)) {
-                    abort(404);
+                    throw new ModelNotFoundException;
                 }
                 $this->resource = $resource;
                 $this->status = $this->resource->status;

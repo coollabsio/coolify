@@ -65,6 +65,39 @@ it('rejects link-local targets even when allowlisted', function () {
     expect($validator->fails())->toBeTrue();
 });
 
+it('rejects cloud metadata addresses outside the link-local ranges even when allowlisted', function (string $url, array $resolvedIps) {
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
+        'webhook_allowed_internal_hosts' => ['100.64.0.0/10', 'fc00::/7', '168.63.129.16', 'metadata.example.test'],
+    ]));
+
+    $validator = Validator::make(['url' => $url], ['url' => new SafeWebhookUrl(fn (string $host): array => $resolvedIps)]);
+
+    expect($validator->fails())->toBeTrue("Expected rejection: {$url}");
+})->with([
+    'Alibaba Cloud' => ['http://100.100.100.200/latest/meta-data', []],
+    'AWS IPv6' => ['http://[fd00:ec2::254]/latest/meta-data', []],
+    'Google Cloud IPv6' => ['http://[fd20:ce::254]/computeMetadata/v1', []],
+    'Oracle Cloud IPv6' => ['http://[fd00:c1::a9fe:a9fe]/opc/v2/instance', []],
+    'Scaleway IPv6' => ['http://[fd00:42::42]/conf', []],
+    'Akamai IPv6' => ['http://[fd00:a9fe:a9fe::1]/v1/instance', []],
+    'Azure WireServer' => ['http://168.63.129.16/machine?comp=goalstate', []],
+    'allowlisted hostname to a metadata IP' => ['http://metadata.example.test/', ['100.100.100.200']],
+]);
+
+it('still allows allowlisted CGNAT and unique local addresses next to the metadata addresses', function (string $url) {
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
+        'webhook_allowed_internal_hosts' => ['100.64.0.0/10', 'fc00::/7'],
+    ]));
+
+    $validator = Validator::make(['url' => $url], ['url' => new SafeWebhookUrl]);
+
+    expect($validator->passes())->toBeTrue("Expected valid: {$url}");
+})->with([
+    'CGNAT neighbor' => 'http://100.100.100.201/',
+    'unique local neighbor' => 'http://[fd00:ec3::254]/',
+    'Google Cloud unique local neighbor' => 'http://[fd20:ce::253]/',
+]);
+
 it('rejects hostnames that resolve to blocked addresses', function (string $url, array $resolvedIps) {
     $rule = new SafeWebhookUrl(fn (string $host): array => $resolvedIps);
 
@@ -142,6 +175,8 @@ it('rejects private and reserved network targets by default', function (string $
 ]);
 
 it('rejects hostname forms that resolve to loopback', function (string $url) {
+    // The system resolver reads these number forms without a DNS query.
+    SafeWebhookUrl::resolveHostsUsing(null);
     $rule = new SafeWebhookUrl;
 
     $validator = Validator::make(['url' => $url], ['url' => $rule]);
@@ -297,6 +332,19 @@ it('rejects trailing-dot hostnames to avoid DNS pinning mismatch', function () {
         ->toThrow(RuntimeException::class, 'trailing dot');
 });
 
+it('refuses to pin URLs with URI template braces that the HTTP client would expand into another host or port', function (string $url) {
+    expect(fn () => SafeWebhookUrl::httpClientOptions($url, resolver: fn (string $host): array => ['93.184.216.34']))
+        ->toThrow(RuntimeException::class, 'Webhook URL is invalid.');
+
+    $validator = Validator::make(['url' => $url], ['url' => new SafeWebhookUrl(fn (string $host): array => ['93.184.216.34'])]);
+    expect($validator->fails())->toBeTrue("Expected the URL to be refused on save: {$url}");
+})->with([
+    'host moved into the userinfo' => 'https://public.example:1{/}@127.0.0.1:8443/internal/path#',
+    'port changed' => 'https://public.example:4{/}43',
+    'template in the path' => 'https://public.example/hooks/{id}',
+    'unbalanced brace' => 'https://public.example/hooks/}',
+]);
+
 it('rejects reserved IPv6 ranges by default', function (string $url) {
     $rule = new SafeWebhookUrl;
 
@@ -350,6 +398,9 @@ it('keeps public IPv6 allowed and NAT64 well-known prefix blocked', function () 
 });
 
 it('falls back to system DNS when custom DNS returns no answers', function () {
+    // This test checks the resolution code of the rule, so it turns off the fake resolver of TestCase.
+    SafeWebhookUrl::resolveHostsUsing(null);
+
     InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
         'custom_dns_servers' => '1.1.1.1',
         'webhook_allowed_internal_hosts' => ['coolify-minio'],
@@ -423,6 +474,9 @@ it('does not fall back to system DNS when custom DNS returns answers', function 
 });
 
 it('still rejects private targets after system DNS fallback when host is not allowlisted', function () {
+    // This test checks the resolution code of the rule, so it turns off the fake resolver of TestCase.
+    SafeWebhookUrl::resolveHostsUsing(null);
+
     InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], [
         'custom_dns_servers' => '1.1.1.1',
         'webhook_allowed_internal_hosts' => [],
@@ -557,4 +611,15 @@ it('does not retry custom dns lookups over TCP for other UDP failures', function
             [DnsResolver::TYPE_A, 'udp'],
             [DnsResolver::TYPE_AAAA, 'udp'],
         ]);
+});
+
+it('refuses to pin URLs whose host is not a plain host name', function () {
+    SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => ['93.184.216.34']);
+
+    try {
+        expect(fn () => SafeWebhookUrl::pinnedAddress('ftps://x%2ey.example.com:2121/backups', ['ftps']))
+            ->toThrow(RuntimeException::class, 'Webhook URL host is invalid.');
+    } finally {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    }
 });

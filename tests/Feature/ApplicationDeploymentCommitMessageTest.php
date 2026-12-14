@@ -4,6 +4,7 @@ use App\Exceptions\DeploymentException;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\Server;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -22,6 +23,12 @@ class CommitMessageDeploymentJob extends ApplicationDeploymentJob
     {
         foreach ($commands as $command) {
             $commandText = $command[0] ?? $command['command'];
+            // The base directory is a folder inside the checkout.
+            if (str_contains($commandText, 'echo inside')) {
+                (new ReflectionProperty(ApplicationDeploymentJob::class, 'saved_outputs'))->getValue($this)->put($command['save'], "inside\n");
+
+                continue;
+            }
             if (! str_contains($commandText, 'git log')) {
                 continue;
             }
@@ -62,6 +69,7 @@ beforeEach(function () {
         'saved_outputs' => collect(),
         'use_build_server' => false,
         'configuration_dir' => '/data/coolify/applications/app-uuid',
+        'server' => new Server(['user' => 'root']),
     ] as $property => $value) {
         (new ReflectionProperty(ApplicationDeploymentJob::class, $property))->setValue($this->job, $value);
     }

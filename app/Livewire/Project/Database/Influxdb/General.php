@@ -6,6 +6,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneInfluxdb;
+use App\Rules\DockerImageFormat;
 use App\Support\ValidationPatterns;
 use App\Traits\ListensToTeamChannel;
 use Exception;
@@ -96,7 +97,7 @@ class General extends Component
             'influxdbBucket' => ValidationPatterns::databaseIdentifierRules(
                 enforcePattern: $this->influxdbBucket !== $this->database->influxdb_bucket,
             ),
-            'image' => 'required|string',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'portsMappings' => ValidationPatterns::portMappingRules(),
             'isPublic' => 'nullable|boolean',
             'publicPort' => 'nullable|integer|min:1|max:65535',

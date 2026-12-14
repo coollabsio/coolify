@@ -570,7 +570,7 @@ it('broadcasts DockerCleanupDone without the cleanup log so large logs fit the R
     $execution = DockerCleanupExecution::create([
         'server_id' => $server->id,
         'status' => 'success',
-        'cleanup_log' => str_repeat('x', 50_000),
+        'cleanup_log' => json_encode([['command' => 'docker image prune -af', 'output' => str_repeat('x', 50_000)]]),
     ]);
     $event = new DockerCleanupDone($execution);
     $event->broadcastOn();
@@ -845,6 +845,30 @@ it('keeps the images of each Docker Compose service separately, so a new build o
     }
 });
 
+it('applies the retention to the images of an application that pulls its image by digest', function (string $containerImage) {
+    $server = dockerCleanupReachableServer();
+    $app = dockerCleanupApplication($server);
+    $app->update(['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'ghcr.io/acme/web']);
+    $app->settings()->update(['docker_images_to_keep' => 1]);
+
+    $removals = dockerCleanupImageRemovals($server, [
+        "{$app->uuid}-123456789#{$containerImage}",
+    ], [
+        'ghcr.io/acme/web#<none>#2026-01-01 00:00:00 +0000 UTC#sha256:aaa#aaa000000000',
+        'ghcr.io/acme/web#<none>#2026-01-02 00:00:00 +0000 UTC#sha256:bbb#bbb000000000',
+        'ghcr.io/acme/web#<none>#2026-01-03 00:00:00 +0000 UTC#sha256:ccc#ccc000000000',
+        'ghcr.io/acme/web#<none>#2026-01-04 00:00:00 +0000 UTC#sha256:ddd#ddd000000000',
+        'ghcr.io/acme/web#<none>#2026-01-05 00:00:00 +0000 UTC#sha256:eee#eee000000000',
+        '<none>#<none>#2026-01-05 00:00:00 +0000 UTC#<none>#fff000000000',
+    ]);
+
+    expect($removals)->toHaveCount(1)
+        ->and($removals->first())->toContain("\ndocker rmi 'ghcr.io/acme/web@sha256:ddd' 'ghcr.io/acme/web@sha256:ccc' 'ghcr.io/acme/web@sha256:aaa' 2>/dev/null || true\n");
+})->with([
+    'listed by reference' => 'ghcr.io/acme/web@sha256:bbb',
+    'listed by image ID (containerd image store)' => 'bbb000000000',
+]);
+
 it('keeps the images of an application while it deploys, because its new images are not used by a container yet', function (string $status) {
     $server = dockerCleanupReachableServer();
     $server->settings()->update(['disable_application_image_retention' => true]);
@@ -973,3 +997,29 @@ it('does not fail a cleanup again when it finished after the stale lookup read i
         ->and($finishesMeanwhile->fresh()->only(['status', 'message']))->toBe(['status' => 'success', 'message' => 'done']);
     Event::assertDispatchedTimes(DockerCleanupDone::class, 1);
 });
+
+it('keeps the current rclone image of storage transfers, so each SFTP backup does not pull it again', function (string $configured, string $listed) {
+    config(['constants.coolify.rclone_image' => $configured]);
+    $commands = dockerCleanupFakeProcesses();
+
+    CleanupDocker::run(dockerCleanupReachableServer());
+
+    $pruneCommand = $commands->first(fn (string $command) => str_contains($command, 'docker images --digests'));
+    $remoteScript = str($pruneCommand)->after("\n")->toString();
+    $output = dockerCleanupRunImageCommand($remoteScript, [
+        $listed,
+        'rclone/rclone@sha256:0000000000000000000000000000000000000000000000000000000000000000',
+        'rclone/rclone:1.70.0',
+        'postgres:16',
+    ]);
+
+    expect(explode("\n", $output))->toBe([
+        'rmi rclone/rclone@sha256:0000000000000000000000000000000000000000000000000000000000000000',
+        'rmi rclone/rclone:1.70.0',
+        'rmi postgres:16',
+    ]);
+})->with([
+    'default image from Docker Hub' => ['docker.io/rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5', 'rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5'],
+    'default image from GitHub Container Registry' => ['ghcr.io/rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5', 'ghcr.io/rclone/rclone@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5'],
+    'custom image by tag' => ['registry.example.com/mirror/rclone:1.75.2', 'registry.example.com/mirror/rclone:1.75.2'],
+]);

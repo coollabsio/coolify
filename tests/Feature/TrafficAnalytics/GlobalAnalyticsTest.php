@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -174,10 +175,12 @@ it('renders the full analytics page with a lazy placeholder before data loads', 
 
     // Full-page #[Lazy]: the initial HTTP response is the skeleton placeholder plus the
     // x-intersect __lazyLoad trigger; the Sentinel round-trips run only on the deferred call.
-    $this->get(route('analytics'))
+    $response = $this->get(route('analytics'))
         ->assertOk()
-        ->assertSee('Analytics')
-        ->assertSee('__lazyLoad', escape: false);
+        ->assertSee('Analytics');
+
+    // The layout lazy-loads its create modals before <main>, so check only the page content.
+    expect(Str::after($response->getContent(), '<main'))->toContain('__lazyLoad');
 });
 
 it('shows path domains, links top apps to analytics, groups by project, and surfaces AI agents', function () {

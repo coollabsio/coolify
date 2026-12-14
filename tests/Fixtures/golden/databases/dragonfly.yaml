@@ -1,0 +1,24 @@
+# Start a standalone Dragonfly database (the Start button, or GET /api/v1/databases/{uuid}/start).
+operation: database.start
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+database:
+  type: dragonfly
+  uuid: goldendragonfly000000001
+  name: golden-dragonfly
+  image: 'docker.dragonflydb.io/dragonflydb/dragonfly'
+  dragonfly_password: fixture-dragonfly-password
+variants:
+  ssl:
+    database: { enable_ssl: true }
+    server_replies:
+      # The certificate files are missing on the server, so Coolify writes them.
+      - { match: 'for path in "$@"', stdout: "1:missing\n2:missing" }
+      # The certificate paths stay inside the configuration directory of the database.
+      - { match: 'resolve() {', stdout: OK }
+  public:
+    database: { is_public: true, public_port: 16381 }
+  non-root:
+    server: { user: ubuntu }

@@ -23,13 +23,13 @@ class Scaling extends Component
     public Application $application;
 
     #[Validate(['required', 'integer', 'min:1', 'max:'.Application::MAX_REPLICAS])]
-    public int $replicas = 1;
+    public int|string $replicas = 1;
 
     public LoadBalancerStrategy $loadBalancerStrategy = LoadBalancerStrategy::RoundRobin;
 
     public bool $isStickySessionEnabled = false;
 
-    #[Validate(['required', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN], message: ['regex' => 'Use lowercase letters, digits, - and _, and start with a letter.'])]
+    #[Validate(['required', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN], message: ['max' => 'Use at most 64 characters.', 'regex' => 'Use lowercase letters, digits, - and _, and start with a letter.'])]
     public string $stickySessionCookieName = '';
 
     #[Validate(['nullable', 'integer', 'min:'.Application::MIN_STICKY_SESSION_MAX_AGE, 'max:'.Application::MAX_STICKY_SESSION_MAX_AGE])]
@@ -49,7 +49,11 @@ class Scaling extends Component
     public function submit(): void
     {
         $this->authorize('update', $this->application);
+        if (! $this->usesStickySessionCookie()) {
+            $this->stickySessionCookieName = $this->application->sticky_session_cookie_name;
+        }
         $this->validate();
+        $this->replicas = (int) $this->replicas;
 
         try {
             $reason = $this->application->replicasUnavailableReason();
@@ -80,6 +84,16 @@ class Scaling extends Component
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
+    }
+
+    /**
+     * The cookie name field is hidden or disabled when this is false, so its value must not block a save.
+     */
+    private function usesStickySessionCookie(): bool
+    {
+        return (int) $this->replicas > 1
+            && $this->isStickySessionEnabled
+            && $this->loadBalancerStrategy !== LoadBalancerStrategy::ClientIp;
     }
 
     public function render()

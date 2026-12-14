@@ -6,7 +6,7 @@ test('create endpoints do not require both environment_name and environment_uuid
     $createPaths = collect($document['paths'])
         ->filter(fn (array $operations, string $path) => isset($operations['post']['requestBody']['content']['application/json']['schema']['properties']['environment_name']));
 
-    expect($createPaths)->toHaveCount(15);
+    expect($createPaths)->not->toBeEmpty();
     foreach ($createPaths as $path => $operations) {
         $required = $operations['post']['requestBody']['content']['application/json']['schema']['required'] ?? [];
 

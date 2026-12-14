@@ -290,7 +290,7 @@ class VolumeBackupsController extends Controller
         Model $resource,
     ): JsonResponse {
         $existing = $storage->scheduledBackups()->first();
-        $newStorageIds = $existing ? $existing->newS3StorageIds($s3Storages->pluck('id')) : $s3Storages->pluck('id');
+        $newStorageIds = $existing ? $existing->newS3StorageIds($s3Storages->pluck('id'), $saveToS3) : $s3Storages->pluck('id');
         if ($newStorageIds->isNotEmpty()) {
             $this->authorize('useTeamCredentials', $resource);
         }

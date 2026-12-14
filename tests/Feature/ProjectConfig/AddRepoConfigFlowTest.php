@@ -4,12 +4,15 @@ use App\Data\RepositoryDetectionResult;
 use App\Jobs\PlanEnvironmentConfigJob;
 use App\Livewire\Project\New\PublicGitRepository;
 use App\Models\Application;
+use App\Models\ApplicationSetting;
 use App\Models\EnvironmentConfigLink;
+use App\Models\PrivateKey;
 use App\Models\User;
 use App\Services\ProjectConfig\RepositoryFile;
 use App\Services\ProjectConfig\RepositoryFileReader;
 use App\Services\RepositoryDetector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -55,13 +58,20 @@ function addRepoForm(object $test, User $user, string $component = PublicGitRepo
 }
 
 it('finds coolify.json in the scan output', function () {
-    $detector = new ReflectionClass(RepositoryDetector::class);
-    $parse = $detector->getMethod('parseOutput');
-    $instance = $detector->newInstanceWithoutConstructor();
+    $scan = json_encode(['dockerfiles' => ['Dockerfile'], 'dockerComposeFiles' => [], 'envFiles' => [], 'dockerfilePorts' => [], 'configFile' => 'coolify.json']);
+    fakeRemoteProcesses(['*git*ls-tree*' => Process::result("Cloning into '/tmp/scan'...\n{$scan}\n")]);
+    $application = (new Application)->forceFill(['git_repository' => 'https://github.com/acme/web', 'git_branch' => 'main', 'git_commit_sha' => 'HEAD']);
+    $application->setRelation('settings', (new ApplicationSetting)->forceFill(['is_git_shallow_clone_enabled' => true, 'is_git_submodules_enabled' => false]));
+    $application->setRelation('source', null);
+    $application->setRelation('private_key', null);
 
-    $result = $parse->invoke($instance, json_encode(['dockerfiles' => ['Dockerfile'], 'dockerComposeFiles' => [], 'envFiles' => [], 'dockerfilePorts' => [], 'configFile' => 'coolify.json']));
+    $server = $this->fx['server'];
+    $server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $server->team_id])->id]);
 
-    expect($result->configFile)->toBe('coolify.json');
+    $result = (new RepositoryDetector($application, '/', $server->fresh()))->detect();
+
+    expect($result->configFile)->toBe('coolify.json')
+        ->and($result->dockerfiles)->toBe(['Dockerfile']);
 });
 
 it('shows the plan of the file before linking', function () {

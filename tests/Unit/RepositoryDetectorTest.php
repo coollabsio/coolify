@@ -6,6 +6,9 @@ use App\Models\ApplicationSetting;
 use App\Models\Server;
 use App\Services\RepositoryDetector;
 use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+uses(TestCase::class);
 
 function repositoryDetector(string $repository = 'https://github.com/test/repo', string $baseDirectory = '/'): RepositoryDetector
 {
@@ -31,7 +34,7 @@ function runRepositoryScan(RepositoryDetector $detector, string $uuid, bool $thr
             ->map(fn (string $line) => preg_replace('/(^|\s)sudo /', '$1', $line))
             ->map(fn (string $line) => preg_replace('/ && chown .*$/', '', $line));
     }
-    $process = Process::fromShellCommandline("set -e\n".$commands->implode("\n"));
+    $process = Process::fromShellCommandline("set -e\n".localServerScript($commands, "/tmp/{$uuid}-ssh"));
     $process->run();
 
     return $process;
@@ -206,7 +209,8 @@ test('scanner reads only regular Git blobs and honors build directory', function
     try {
         $detector = repositoryDetector($repo, '/app');
         $process = runRepositoryScan($detector, $uuid, $throughSudoParser);
-        expect($process->isSuccessful())->toBeTrue($process->getErrorOutput());
+        expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+            ->and(fileperms("/tmp/{$uuid}") & 0777)->toBe(0700);
         $result = (new ReflectionMethod($detector, 'parseOutput'))->invoke($detector, $process->getOutput());
         expect($result->dockerfiles)->toBe(['Dockerfile', 'services/Dockerfile.worker'])
             ->and($result->dockerComposeFiles)->toBe(['compose.yaml'])
@@ -216,7 +220,7 @@ test('scanner reads only regular Git blobs and honors build directory', function
         $failure = runRepositoryScan(repositoryDetector($repo.'-missing'), $uuid.'-missing', $throughSudoParser);
         expect($failure->isSuccessful())->toBeFalse();
     } finally {
-        Process::fromShellCommandline('rm -rf -- '.escapeshellarg($repo).' /tmp/'.$uuid.' /tmp/'.$uuid.'-missing')->mustRun();
+        Process::fromShellCommandline('rm -rf -- '.escapeshellarg($repo)." /tmp/{$uuid} /tmp/{$uuid}-missing /tmp/{$uuid}-ssh /tmp/{$uuid}-missing-ssh")->mustRun();
     }
 })->with(['root server' => false, 'non-root server' => true]);
 

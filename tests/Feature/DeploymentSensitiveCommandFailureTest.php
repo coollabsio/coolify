@@ -549,9 +549,13 @@ it('mounts the Docker config with the registry logins into the helper', function
 ]);
 
 it('shows the helper container command when no build secrets are passed', function () {
-    [$job, $reflection] = makeSensitiveCommandFailureJob();
+    [$job, $reflection, $queue, $application] = makeSensitiveCommandFailureJob();
+    $application->settings()->update(['use_build_secrets' => false]);
     $server = readSensitiveFailureJobProperty($job, $reflection, 'server');
-    setSensitiveFailureJobProperties($job, $reflection, ['destination' => $server->standaloneDockers()->firstOrFail()]);
+    setSensitiveFailureJobProperties($job, $reflection, [
+        'application' => $application->fresh(),
+        'destination' => $server->standaloneDockers()->firstOrFail(),
+    ]);
 
     Process::fake(function (PendingProcess $process) {
         if (str_contains(remoteProcessScript($process), 'docker run -d')) {

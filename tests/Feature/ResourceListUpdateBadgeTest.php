@@ -1,6 +1,5 @@
 <?php
 
-use App\Livewire\Project\Resource\Index;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -8,6 +7,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 
@@ -16,6 +16,10 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     InstanceSettings::forceCreate(['id' => 0]);
     $this->team = Team::factory()->create();
+    $this->user = User::factory()->create();
+    $this->user->teams()->attach($this->team, ['role' => 'owner']);
+    $this->actingAs($this->user);
+    session(['currentTeam' => $this->team]);
     $this->server = Server::factory()->create(['team_id' => $this->team->id]);
     $this->destination = StandaloneDocker::where('server_id', $this->server->id)->first()
         ?? StandaloneDocker::factory()->create(['server_id' => $this->server->id]);
@@ -30,9 +34,9 @@ beforeEach(function () {
     ]);
 });
 
-it('marks services with an available template update in the serialized payload', function () {
+it('marks services with an available template update on the resource list', function (string $serviceType, bool $updateAvailable) {
     $service = Service::factory()->create([
-        'service_type' => 'demo',
+        'service_type' => $serviceType,
         'environment_id' => $this->environment->id,
         'server_id' => $this->server->id,
         'destination_id' => $this->destination->id,
@@ -40,11 +44,17 @@ it('marks services with an available template update in the serialized payload',
         'template_reference_hash' => 'stale',
     ]);
 
-    $method = new ReflectionMethod(Index::class, 'toSearchableArray');
-    $method->setAccessible(true);
-    $component = new Index;
-    $component->environment = $this->environment;
-    $payload = $method->invoke($component, collect([$service->load('destination.server')]), 'service', 'Service');
+    $html = $this->get(route('project.resource.index', [
+        'project_uuid' => $this->project->uuid,
+        'environment_uuid' => $this->environment->uuid,
+    ]))->assertOk()->getContent();
 
-    expect($payload[0]['updateAvailable'])->toBeTrue();
-});
+    // @js() embeds the list as JSON with unicode-escaped quotes.
+    $entry = str_replace('"', '\u0022', '"uuid":"'.$service->uuid.'"');
+    $flag = str_replace('"', '\u0022', '"updateAvailable":'.($updateAvailable ? 'true' : 'false'));
+    expect($html)->toContain($entry)
+        ->and(str($html)->after($entry)->before('}')->value())->toContain($flag);
+})->with([
+    'template changed since the service was created' => ['demo', true],
+    'no template of this type' => ['custom', false],
+]);

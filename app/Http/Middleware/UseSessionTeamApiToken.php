@@ -37,6 +37,11 @@ class UseSessionTeamApiToken
         }
         $teamId = (int) $teamId;
 
+        // RequireTeamTwoFactor has checked the session team. The canvas works on this team instead.
+        if (RequireTeamTwoFactor::blocks($user, [$teamId])) {
+            return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);
+        }
+
         $abilities = ['read', 'write', 'deploy', 'read:sensitive'];
         $memberGrants = app(AccessResolver::class)->memberGrants($user, $teamId);
         if ($memberGrants !== null) {

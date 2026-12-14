@@ -9,6 +9,7 @@ use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class BackupSuccess extends CustomEmailNotification
@@ -26,6 +27,11 @@ class BackupSuccess extends CustomEmailNotification
 
         $this->name = $database->name;
         $this->frequency = $backup->frequency;
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->database instanceof Model ? $this->database : null;
     }
 
     public function via(object $notifiable): array

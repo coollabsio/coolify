@@ -7089,6 +7089,20 @@ html.dark.is-scrolled:not([data-nav-style="floating"]) .app-topbar > div:not(.ap
         padding-top: 0;
     }
 
+    /* The dashboard canvas is the only canvas page with an in-flow element
+       (its tab strip) above the canvas. Main has no top padding here, so
+       move the strip below the fixed top bar (3rem) to keep it clickable. */
+    html:not([data-nav-style="floating"]) .app-main-full .dashboard-canvas-tabs {
+        margin-top: 3rem;
+    }
+
+    /* Floating navigation: main also drops its left margin for the canvas,
+       so keep the strip below the top bar and beside the floating sidebar. */
+    html[data-nav-style="floating"] .app-main-full .dashboard-canvas-tabs {
+        margin-top: var(--floating-top);
+        margin-left: calc(var(--sidebar-w, 14rem) + var(--floating-gap) * 2);
+    }
+
     /* The deploy canvas Steps panel starts below the top bar, and its canvas
        runs up under the top bar. */
     html:not([data-nav-style="floating"]) .app-main-full .cv-root {

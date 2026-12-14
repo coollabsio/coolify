@@ -100,7 +100,7 @@ it('floats the backup target listbox over the new backup modal instead of scroll
         ->assertSee('New scheduled backup')
         ->assertScript(<<<'JS'
             () => {
-                document.querySelector('#targetKey-trigger').click();
+                document.querySelector('[id$="-targetKey-trigger"]').click();
 
                 return true;
             }
@@ -108,14 +108,14 @@ it('floats the backup target listbox over the new backup modal instead of scroll
         ->wait(0.3)
         ->assertScript(<<<'JS'
             () => {
-                const panel = document.querySelector('#targetKey-panel');
+                const panel = document.querySelector('[id$="-targetKey-panel"]');
                 const modalBody = panel.closest('.application-settings-section-body');
                 const panelRect = panel.getBoundingClientRect();
 
                 return modalBody.scrollHeight <= modalBody.clientHeight
                     && panelRect.bottom > modalBody.getBoundingClientRect().bottom
                     && panelRect.bottom <= window.innerHeight
-                    && document.elementFromPoint(panelRect.left + 10, panelRect.bottom - 10)?.closest('#targetKey-panel') === panel;
+                    && document.elementFromPoint(panelRect.left + 10, panelRect.bottom - 10)?.closest('[id$="-targetKey-panel"]') === panel;
             }
             JS)
         ->screenshot(filename: 'application-backup-target-listbox');
@@ -123,7 +123,7 @@ it('floats the backup target listbox over the new backup modal instead of scroll
     selectListboxOption($page, 'targetKey', 'Volume: '.$this->application->uuid.'-data-6');
 
     $page->assertScript(<<<'JS'
-        () => document.querySelector('#targetKey-trigger').textContent.includes('-data-6')
+        () => document.querySelector('[id$="-targetKey-trigger"]').textContent.includes('-data-6')
         JS)
         ->assertNoJavaScriptErrors();
 });

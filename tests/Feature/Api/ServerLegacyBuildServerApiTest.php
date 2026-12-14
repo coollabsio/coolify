@@ -104,6 +104,12 @@ describe('create', function () {
         'regular flag with build role' => [false, 'build'],
     ]);
 
+    it('creates a deployments only server without a build server in the team', function () {
+        $response = createLegacyBuildServer($this, ['server_role' => 'deployment'])->assertCreated();
+
+        expect(Server::whereUuid($response->json('uuid'))->firstOrFail()->settings->server_role->value)->toBe('deployment');
+    });
+
     it('rejects a non-boolean is_build_server', function () {
         createLegacyBuildServer($this, ['is_build_server' => 'yes please'])
             ->assertUnprocessable()

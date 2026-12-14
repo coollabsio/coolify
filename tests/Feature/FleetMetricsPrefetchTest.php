@@ -23,7 +23,7 @@ beforeEach(function () {
 function prefetchServer($team, $privateKey): Server
 {
     $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => $privateKey->id]);
-    $server->settings->forceFill(['is_metrics_enabled' => true])->saveQuietly();
+    $server->settings->forceFill(['is_metrics_enabled' => true, 'is_ssh_host_key_check_disabled' => true])->saveQuietly();
 
     return $server->refresh();
 }

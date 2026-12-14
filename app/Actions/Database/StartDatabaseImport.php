@@ -152,7 +152,7 @@ class StartDatabaseImport
         if ($source->type === 'upload') {
             $staged = $source->uploadId
                 ? "upload/imports/{$teamId}/{$resource->uuid}/{$source->uploadId}/restore"
-                : "upload/{$resource->uuid}/restore";
+                : "upload/{$teamId}/{$resource->uuid}/restore";
             if (! Storage::exists($staged)) {
                 throw new DatabaseImportException('The completed upload was not found.');
             }
@@ -163,6 +163,10 @@ class StartDatabaseImport
             }
             $serverPath = "/tmp/database-import-{$operation}";
             $magic = bin2hex((string) file_get_contents($local, length: 6));
+            // scp gives the file on the server the mode of the local file. Mode 0600 keeps the file private in the shared /tmp.
+            if (! chmod($local, 0600)) {
+                throw new DatabaseImportException('Could not protect the uploaded backup before the copy to the server.');
+            }
             instant_scp($local, $serverPath, $server);
             $source->uploadId ? Storage::deleteDirectory(dirname($staged)) : Storage::delete($staged);
             $commandList = [...$commandList, ...$this->copyIntoContainer($serverPath, $magic, $server, $operation, $container, $containerPath, $cleanup)];
@@ -313,17 +317,18 @@ class StartDatabaseImport
 
     /**
      * Server backups can have any file name; the restore script checks the format.
+     * Paths must be valid UTF-8: escapeshellarg() drops invalid bytes, so the shell would get another path.
      */
     private function assertServerPath(?string $path): void
     {
-        if (! $path || ! str_starts_with($path, '/') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path)) {
+        if (! $path || ! mb_check_encoding($path, 'UTF-8') || ! str_starts_with($path, '/') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path)) {
             throw new DatabaseImportException('The server path is invalid.');
         }
     }
 
     private function assertS3Path(string $path): void
     {
-        if ($path === '' || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path) || ! DatabaseBackupFileValidator::hasAllowedExtension(basename($path))) {
+        if ($path === '' || ! mb_check_encoding($path, 'UTF-8') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path) || ! DatabaseBackupFileValidator::hasAllowedExtension(basename($path))) {
             throw new DatabaseImportException('The S3 path is invalid.');
         }
     }

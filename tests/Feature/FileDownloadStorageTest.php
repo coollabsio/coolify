@@ -192,6 +192,31 @@ it('stores a failure when the upload fails', function () {
         ->and($result['message'])->not->toContain('s3.example.com', 'X-Amz');
 });
 
+it('keeps a pending download slot per user until the job ends', function () {
+    Bus::fake([DeleteFileDownloadJob::class]);
+    $this->storage->update(['is_usable' => false]);
+    $job = fn (string $downloadId) => new PrepareFileDownloadJob($downloadId, 7, 1, 'app-123', '/data/a.txt', false, 'a.txt', $this->storage->id);
+
+    foreach (range(1, FileDownloadStorageService::MAX_PENDING_PER_USER) as $number) {
+        expect(FileDownloadStorageService::reserveDownload(7, "dl-{$number}"))->toBeTrue();
+    }
+    expect(FileDownloadStorageService::reserveDownload(7, 'dl-more'))->toBeFalse()
+        ->and(FileDownloadStorageService::reserveDownload(8, 'dl-other-user'))->toBeTrue();
+
+    // A job that never had a slot frees none.
+    $job('dl-more')->handle(new FileDownloadStorageService);
+    expect(FileDownloadStorageService::reserveDownload(7, 'dl-more'))->toBeFalse();
+
+    $job('dl-1')->handle(new FileDownloadStorageService);
+    expect(FileDownloadStorageService::reserveDownload(7, 'dl-after-handle'))->toBeTrue()
+        ->and(FileDownloadStorageService::reserveDownload(7, 'dl-more'))->toBeFalse();
+
+    // A timeout or a lost worker ends the job without handle().
+    $job('dl-2')->failed(null);
+    expect(FileDownloadStorageService::reserveDownload(7, 'dl-after-failed'))->toBeTrue()
+        ->and(FileDownloadStorageService::reserveDownload(7, 'dl-more'))->toBeFalse();
+});
+
 it('only deletes objects under the download prefix', function () {
     $downloads = Mockery::mock(FileDownloadStorageService::class);
     $downloads->shouldReceive('delete')->once()->with(Mockery::type(S3Storage::class), FileDownloadStorageService::PREFIX.'abc');

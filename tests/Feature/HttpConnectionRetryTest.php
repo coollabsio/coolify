@@ -42,6 +42,7 @@ test('a post request is not retried because the server can have received it', fu
 test('a read request is not sent again after it timed out waiting for the response', function () {
     $server = stream_socket_server('tcp://127.0.0.1:0');
     $address = stream_socket_get_name($server, false);
+    Http::allowStrayRequests(["http://{$address}/*"]);
 
     expect(fn () => Http::timeout(1)->get("http://{$address}/slow"))
         ->toThrow(ConnectionException::class, 'cURL error 28');
