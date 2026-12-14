@@ -114,18 +114,23 @@
                                     <div class="data-table-row volumes-table-grid text-[13px] text-neutral-700 dark:text-fg-dim">
                                         <div class="volumes-cell-name min-w-0">
                                             <span class="volumes-mobile-label volumes-field-label">Storage Name</span>
-                                            <x-forms.input aria-label="Storage Name" :value="$volume['name']" readonly />
-                                            <div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-neutral-500 dark:text-fg-dim">
-                                                @if ($volume['detached'])
-                                                    <x-status-badge status="Removed" type="warning" />
-                                                @elseif ($volume['receiving'])
-                                                    <x-status-badge status="Moving" type="warning" pulse />
-                                                @else
-                                                    <x-status-badge :status="str($volume['status'])->ucfirst()" :type="$statusTypes[$volume['status']] ?? 'neutral'" />
-                                                @endif
-                                                @if ($volume['server'])
-                                                    <span class="min-w-0 truncate" title="Server">{{ $volume['server'] }}</span>
-                                                @endif
+                                            {{-- The status and the server sit on the row of the name. --}}
+                                            <div class="flex min-w-0 items-center gap-2">
+                                                <div class="min-w-0 flex-1">
+                                                    <x-forms.input aria-label="Storage Name" :value="$volume['name']" readonly />
+                                                </div>
+                                                <div class="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500 dark:text-fg-dim">
+                                                    @if ($volume['detached'])
+                                                        <x-status-badge status="Removed" type="warning" />
+                                                    @elseif ($volume['receiving'])
+                                                        <x-status-badge status="Moving" type="warning" pulse />
+                                                    @else
+                                                        <x-status-badge :status="str($volume['status'])->ucfirst()" :type="$statusTypes[$volume['status']] ?? 'neutral'" />
+                                                    @endif
+                                                    @if ($volume['server'])
+                                                        <span class="min-w-0 truncate" title="Server">{{ $volume['server'] }}</span>
+                                                    @endif
+                                                </div>
                                             </div>
                                             @if ($volume['sharedWith'] !== null)
                                                 <span class="block truncate text-xs text-neutral-500 dark:text-fg-dim"
