@@ -31,6 +31,7 @@ class ServiceDatabasesController extends Controller
             new OA\Parameter(name: 'uuid', in: 'path', description: 'Service UUID.', required: true, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'database_uuid', in: 'path', description: 'Service database UUID.', required: true, schema: new OA\Schema(type: 'string')),
         ],
+        requestBody: new OA\RequestBody(required: true, content: new OA\MediaType(mediaType: 'multipart/form-data', schema: new OA\Schema(ref: '#/components/schemas/DatabaseImportUpload'))),
         responses: [
             new OA\Response(response: 201, description: 'Upload completed'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
