@@ -21,16 +21,17 @@ class SwitchTeam extends Component
 
     public function updatedSelectedTeamId()
     {
-        $this->switch_to($this->selectedTeamId);
-    }
-
-    public function switch_to(int|string $team_id)
-    {
-        if (! auth()->user()->teams->contains('id', $team_id)) {
+        if (! is_numeric($this->selectedTeamId)) {
             return;
         }
-        $team_to_switch_to = Team::find($team_id);
-        if (! $team_to_switch_to) {
+
+        return $this->switch_to((int) $this->selectedTeamId);
+    }
+
+    public function switch_to(int $team_id)
+    {
+        $team_to_switch_to = auth()->user()->teams->firstWhere('id', $team_id);
+        if (! $team_to_switch_to instanceof Team) {
             return;
         }
         refreshSession($team_to_switch_to);

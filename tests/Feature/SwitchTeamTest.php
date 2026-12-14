@@ -55,3 +55,11 @@ test('the team switcher does not run a callable given as the team id', function 
     expect(PersonalAccessToken::count())->toBe(1)
         ->and(session('currentTeam')->is($this->currentTeam))->toBeTrue();
 });
+
+test('switching teams from the team select uses the selected team', function () {
+    Livewire::test(SwitchTeam::class)
+        ->set('selectedTeamId', (string) $this->otherTeam->id)
+        ->assertRedirect(route('dashboard'));
+
+    expect(session('currentTeam')->is($this->otherTeam))->toBeTrue();
+});
