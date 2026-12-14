@@ -3711,7 +3711,8 @@ class ApplicationsController extends Controller
         ];
         $validationRules = array_merge(sharedDataApplications($application), $validationRules);
         // A token without read:sensitive reads the repository URL without its credentials. Sending it back keeps them.
-        if ($request->has('git_repository') && $request->input('git_repository') !== $application->git_repository
+        // A token that reads them gets the full URL, so the URL without credentials removes them.
+        if ($request->has('git_repository') && ! canReadResourceSecretsFromApi($application) && $request->input('git_repository') !== $application->git_repository
             && $request->input('git_repository') === gitUrlWithoutCredentials($application->git_repository)) {
             $request->merge(['git_repository' => $application->git_repository]);
         }

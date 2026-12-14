@@ -32,11 +32,12 @@ uses(RefreshDatabase::class);
 
 /**
  * Point the real Resend client at a local HTTP stub that accepts every email and writes each request body
- * to a file, so a test can read the recipients that Coolify sent the email to.
+ * to a file, so a test can read the recipients that Coolify sent the email to. The request with the number
+ * $failRequest (counted from 1) gets a server error and is not written.
  *
  * @return array{0: Process, 1: string}
  */
-function captureResendEmails(): array
+function captureResendEmails(int $failRequest = 0): array
 {
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     $port = (int) parse_url('tcp://'.stream_socket_get_name($socket, false), PHP_URL_PORT);
@@ -47,12 +48,22 @@ function captureResendEmails(): array
     $router = sys_get_temp_dir()."/coolify-resend-capture-{$port}.php";
     file_put_contents($router, <<<'PHP'
         <?php
-        file_put_contents(getenv('RESEND_CAPTURE_LOG'), file_get_contents('php://input')."\n", FILE_APPEND);
+        $counter = getenv('RESEND_CAPTURE_LOG').'.count';
+        $request = (int) @file_get_contents($counter) + 1;
+        file_put_contents($counter, $request);
         header('Content-Type: application/json');
+        if ($request === (int) getenv('RESEND_FAIL_REQUEST')) {
+            http_response_code(500);
+            echo json_encode(['statusCode' => 500, 'name' => 'internal_server_error', 'message' => 'Unavailable']);
+
+            return;
+        }
+        file_put_contents(getenv('RESEND_CAPTURE_LOG'), file_get_contents('php://input')."\n", FILE_APPEND);
         echo json_encode(['id' => 'captured']);
         PHP);
+    @unlink("{$log}.count");
 
-    $server = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", $router], env: ['RESEND_CAPTURE_LOG' => $log]);
+    $server = new Process([PHP_BINARY, '-S', "127.0.0.1:{$port}", $router], env: ['RESEND_CAPTURE_LOG' => $log, 'RESEND_FAIL_REQUEST' => (string) $failRequest]);
     $server->start();
 
     $deadline = microtime(true) + 5;
@@ -211,6 +222,22 @@ it('mails the output only to the members who may see it and the notification wit
         ->and($emails[1]['html'])->not->toContain('secret-output-marker')
         ->and($emails[1]['subject'])->toBe($emails[0]['subject']);
 })->with('notifications with output');
+
+it('does not mail the output again when a retry sends the email that failed without output', function () {
+    $this->resendStub->stop();
+    [$this->resendStub, $this->mailLog] = captureResendEmails(failRequest: 2);
+    $notification = new TaskFailed(outputTestTask(), 'secret-output-marker');
+    // Laravel gives a queued notification an id, and each retry of its job keeps it.
+    $notification->id = 'notification-id-1';
+
+    expect(fn () => (new EmailChannel)->send($this->team, $notification))->toThrow(Exception::class);
+    (new EmailChannel)->send($this->team, $notification);
+
+    expect(capturedRecipients($this->mailLog))->toBe([
+        ['owner@example.com', 'project-b-writer@example.com'],
+        ['team-reader@example.com', 'project-b-reader@example.com'],
+    ]);
+});
 
 it('mails server and team-wide notifications only to the members with access to the whole team', function () {
     (new EmailChannel)->send($this->team, new Unreachable($this->server));

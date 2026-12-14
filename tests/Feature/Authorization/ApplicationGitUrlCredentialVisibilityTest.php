@@ -84,3 +84,11 @@ it('keeps the credentials when a token sends back the repository URL that it rea
 
     expect($this->application->fresh()->git_repository)->toBe(GIT_URL_WITH_TOKEN);
 });
+
+it('removes the credentials when a token that reads them sends the repository URL without them', function () {
+    $token = gitUrlCredentialToken($this->owner, $this->team, ['read', 'read:sensitive', 'write']);
+
+    $this->withToken($token)->patchJson("/api/v1/applications/{$this->application->uuid}", ['git_repository' => 'https://git.example.com/acme/app.git'])->assertOk();
+
+    expect($this->application->fresh()->git_repository)->toBe('https://git.example.com/acme/app.git');
+});

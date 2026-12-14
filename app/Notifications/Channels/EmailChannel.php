@@ -12,6 +12,7 @@ use App\Services\Security\SensitiveDataRedactor;
 use App\Support\SmtpTransportFactory;
 use Exception;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Resend;
 use Resend\Exceptions\ErrorException;
@@ -103,7 +104,13 @@ class EmailChannel
                 [$recipientsWithoutOutput, $mailWithoutOutput],
             ], fn (array $email): bool => count($email[0]) > 0);
 
-            foreach ($emails as [$recipients, $mailMessage]) {
+            foreach ($emails as $group => [$recipients, $mailMessage]) {
+                // A retried job does not send the email again to a group that already got it.
+                $sentKey = filled($notification->id) ? "email-notification-sent:{$notification->id}:{$group}" : null;
+                if ($sentKey !== null && Cache::has($sentKey)) {
+                    continue;
+                }
+
                 if ($isResendEnabled) {
                     $resend = Resend::client($settings->resend_api_key);
                     $response = $resend->emails->send([
@@ -156,6 +163,10 @@ class EmailChannel
                         ->html((string) $mailMessage->render());
 
                     $mailer->send($email);
+                }
+
+                if ($sentKey !== null) {
+                    Cache::put($sentKey, true, now()->addDay());
                 }
             }
 

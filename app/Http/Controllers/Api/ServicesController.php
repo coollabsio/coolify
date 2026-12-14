@@ -125,11 +125,6 @@ class ServicesController extends Controller
     }
 
     /**
-     * Hostnames of every service application before an update, keyed by service application id.
-     *
-     * @return array<int, array<int, string>>
-     */
-    /**
      * Saving the Compose file writes the inline `content` of a new file mount on the server at once.
      * A mount whose file storage already has the same content is not written again.
      */
@@ -161,6 +156,11 @@ class ServicesController extends Controller
         return false;
     }
 
+    /**
+     * Hostnames of every service application before an update, keyed by service application id.
+     *
+     * @return array<int, array<int, string>>
+     */
     private function serviceApplicationDnsHostnames(Service $service): array
     {
         $cleanup = app(ManagedDnsRecordCleanup::class);
