@@ -1,13 +1,14 @@
 {{-- Cluster server rows on the Servers page. Expects $nodes, $cluster (nullable), and $sentinelRelease. --}}
 @php
-    $serverGridClasses = 'grid min-w-[620px] grid-cols-[minmax(0,1fr)_6.5rem_10rem_9.5rem] gap-3 px-4';
+    // Below sm the table fits the screen without the Sentinel column, so the name stays visible.
+    $serverGridClasses = 'grid grid-cols-[minmax(0,1fr)_5.5rem_6.5rem] gap-3 px-4 sm:min-w-[620px] sm:grid-cols-[minmax(0,1fr)_6.5rem_10rem_9.5rem]';
 @endphp
 <div class="overflow-x-auto">
     <div
         class="{{ $serverGridClasses }} border-b border-neutral-200 bg-neutral-50 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
         <div>Server</div>
         <div>Ingress</div>
-        <div>Sentinel</div>
+        <div class="hidden sm:block">Sentinel</div>
         <div>Status</div>
     </div>
     @foreach ($nodes as $node)
@@ -36,7 +37,7 @@
             <div>
                 <x-status-badge :status="$ingressBadge['status']" :type="$ingressBadge['type']" />
             </div>
-            <div class="flex min-w-0 flex-col items-start gap-1">
+            <div class="hidden min-w-0 flex-col items-start gap-1 sm:flex">
                 <span class="truncate font-mono text-[11px] text-neutral-600 dark:text-fg-dim">{{ $sentinelVersion ?? '-' }}</span>
                 @if ($node->needsSentinelUpgrade($sentinelRelease))
                     <x-status-badge status="Upgrade available" type="warning" />
