@@ -1,5 +1,8 @@
 <?php
 
+/**
+ * @return array{Names: string, Labels: string, State: string}
+ */
 function composeMetricsDockerPsRow(string $name, string $labels, string $state = 'running'): array
 {
     return ['Names' => $name, 'Labels' => $labels, 'State' => $state];
