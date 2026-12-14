@@ -35,11 +35,6 @@
 
         <div class="grid gap-4 lg:grid-cols-2">
             <x-forms.input canGate="update" :canResource="$stack" id="name" required label="Stack name" />
-            <div class="flex flex-col gap-1">
-                <span class="text-xs font-medium text-neutral-700 dark:text-fg-dim">Internal domain</span>
-                <span class="input flex items-center font-mono text-xs" title="The services reach each other by their service names in this domain.">{{ $stack->searchDomain() }}</span>
-                <span class="text-xs text-neutral-500 dark:text-fg-faint">Services reach each other by their names, for example <span class="font-mono">{{ $services[0]['service'] ?? 'db' }}</span>.</span>
-            </div>
         </div>
         @if ($stack->hasGitSource())
             <p class="text-xs text-neutral-500 dark:text-fg-dim">
@@ -132,28 +127,6 @@
         </div>
     </x-application.settings-section>
 </form>
-
-<x-application.settings-section id="cluster-stack-dns-label" title="Stack DNS label"
-    helper="The namespace of the service addresses of this stack in the cluster: the service name, then this label, then coolify.internal.">
-    <form wire:submit="saveDnsLabel" class="flex flex-col gap-3">
-        <x-callout type="warning" title="Changing the label changes every service address">
-            Every service of this stack gets a new address, for example
-            <span class="font-mono">{{ $services[0]['service'] ?? 'db' }}.{{ $stack->searchDomain() }}</span> changes to the new label.
-            Update the applications that use the old addresses. Redeploy the stack after the change, so its services reach each other by their names again.
-        </x-callout>
-        <div class="flex flex-wrap items-end gap-2">
-            <span class="mb-2 font-mono text-xs text-neutral-500 dark:text-fg-faint">&lt;service&gt;.</span>
-            <div class="min-w-0 flex-1">
-                <x-forms.input id="dnsLabel" label="Stack DNS label" maxlength="50" required
-                    canGate="update" :canResource="$stack" />
-            </div>
-            <span class="mb-2 font-mono text-xs text-neutral-500 dark:text-fg-faint">.coolify.internal</span>
-            @can('update', $stack)
-                <x-forms.button type="submit" wire:target="saveDnsLabel">Save</x-forms.button>
-            @endcan
-        </div>
-    </form>
-</x-application.settings-section>
 
 @if (\App\Actions\Node\FailOverNode::ENABLED)
 <x-application.settings-section id="cluster-stack-failover" title="Failover"

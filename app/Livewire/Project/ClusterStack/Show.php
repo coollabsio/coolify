@@ -67,6 +67,9 @@ class Show extends Component
     /** The namespace of the services: `<service>.<dnsLabel>.coolify.internal`. */
     public string $dnsLabel = '';
 
+    /** The Stack DNS label modal of the Domains page. */
+    public bool $showDnsLabelModal = false;
+
     /** The v4 Git options of a Git stack (decision 0033). Its services build with them. */
     public bool $isGitSubmodulesEnabled = true;
 
@@ -164,6 +167,7 @@ class Show extends Component
             $changed = RenameNodeStackDnsLabel::run($this->stack, $this->dnsLabel, auth()->user(), 'dnsLabel');
             $this->stack->refresh();
             $this->dnsLabel = (string) $this->stack->dns_label;
+            $this->showDnsLabelModal = false;
             $changed
                 ? $this->dispatch('success', 'Stack DNS label updated. Redeploy the stack so its services reach each other by their names again.')
                 : $this->dispatch('success', 'The stack DNS label did not change.');
