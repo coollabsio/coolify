@@ -974,13 +974,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         $this->prepare_builder_image();
         $this->check_git_if_build_needed();
         $this->clone_repository();
+        // Before cleanup_git(): the includes of the Compose file are read from the Git objects of the checkout.
+        $this->loadComposeFileForDeployment();
         $this->generate_image_names();
         $this->cleanup_git();
         $this->validateDeploymentEnvironmentVariableKeys(buildsImage: true);
 
         $this->generate_build_env_variables();
 
-        $this->loadComposeFileForDeployment();
         $this->imageScan()->forgetStaleComposeImageOverrides();
         $buildEnvironment = null;
         if ($this->application->settings->is_raw_compose_deployment_enabled) {
@@ -2439,25 +2440,29 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Reads the Compose file from the repository again. A preview reads the file of its pull request when it can
-     * (usesPullRequestComposeFile()), otherwise the file of the base branch. If the file is not safe to use, the
-     * deployment stops here with a visible log line, before a command uses the file.
+     * Reads the Compose file from the checkout of this deployment, so the repository is not cloned a second time.
+     * A preview uses the file of its pull request only when it can (usesPullRequestComposeFile()); otherwise its
+     * checkout has the pull request, and the file of the base branch is cloned again. If the file is not safe to
+     * use, the deployment stops here with a visible log line, before a command uses the file.
      */
     private function loadComposeFileForDeployment(): void
     {
+        if ($this->pull_request_id === 0) {
+            $this->application->saveLoadedComposeFile($this->readComposeFileFromCheckout("branch: {$this->application->git_branch}"));
+
+            return;
+        }
         if ($this->usesPullRequestComposeFile()) {
             $this->loadPullRequestComposeFile();
 
             return;
         }
-        if ($this->pull_request_id !== 0) {
-            $reason = match (true) {
-                (bool) $this->application->settings->is_raw_compose_deployment_enabled => 'raw Compose deployments are on',
-                $this->application->settings->hasPublicPrDeployments() => 'public PR deployments are on, and a pull request from a fork could add host mounts to it',
-                default => 'Coolify does not know that the branch of the pull request is in this repository. A pull request from a fork could add host mounts to it',
-            };
-            $this->application_deployment_queue->addLogEntry("This preview uses the Docker Compose file of the {$this->application->git_branch} branch, because {$reason}.");
-        }
+        $reason = match (true) {
+            (bool) $this->application->settings->is_raw_compose_deployment_enabled => 'raw Compose deployments are on',
+            $this->application->settings->hasPublicPrDeployments() => 'public PR deployments are on, and a pull request from a fork could add host mounts to it',
+            default => 'Coolify does not know that the branch of the pull request is in this repository. A pull request from a fork could add host mounts to it',
+        };
+        $this->application_deployment_queue->addLogEntry("This preview uses the Docker Compose file of the {$this->application->git_branch} branch, because {$reason}.");
 
         try {
             $this->application->loadComposeFile(isInit: false);
@@ -2482,24 +2487,44 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Reads the Compose file from the checkout of the pull request. The file is used only by this deployment:
-     * it is set on the model of the job and marked as unchanged, so a save keeps the file of the base branch,
-     * and the parser does not write the Compose fields, variables, or file storages of the application.
+     * Uses the Compose file of the pull request only for this deployment: it is set on the model of the job and
+     * marked as unchanged, so a save keeps the file of the base branch, and the parser does not write the
+     * Compose fields, variables, or file storages of the application.
      *
      * @throws DeploymentException
      */
     private function loadPullRequestComposeFile(): void
     {
+        $compose = $this->readComposeFileFromCheckout("pull request #{$this->pull_request_id}");
+
+        $this->application->docker_compose_raw = $compose;
+        $this->application->syncOriginalAttribute('docker_compose_raw');
+        $this->application->usesPullRequestComposeFile = true;
+        $displayPath = rtrim((string) $this->application->base_directory, '/').$this->docker_compose_location;
+        $this->application_deployment_queue->addLogEntry("Using the Docker Compose file at {$displayPath} of pull request #{$this->pull_request_id}.");
+    }
+
+    /**
+     * Reads the Compose file from the checkout of this deployment, resolves its includes, and validates it as
+     * Application::loadComposeFile() does. Only regular files inside the repository are read. It must run
+     * before cleanup_git(), because the includes are read from the Git objects.
+     *
+     * @param  string  $source  The branch or pull request of the checkout, for the log
+     *
+     * @throws DeploymentException
+     */
+    private function readComposeFileFromCheckout(string $source): string
+    {
         $displayPath = rtrim((string) $this->application->base_directory, '/').$this->docker_compose_location;
         $this->execute_remote_command([
-            executeInDocker($this->deployment_uuid, self::pullRequestComposeFileReadCommand("{$this->workdir}{$this->docker_compose_location}", $this->basedir)),
+            executeInDocker($this->deployment_uuid, self::checkoutComposeFileReadCommand("{$this->workdir}{$this->docker_compose_location}", $this->basedir)),
             'hidden' => true,
-            'save' => 'pull_request_compose_file',
+            'save' => 'checkout_compose_file',
         ]);
-        $compose = trim((string) $this->saved_outputs->get('pull_request_compose_file'));
+        $compose = trim((string) $this->saved_outputs->get('checkout_compose_file'));
 
         $problem = match ($compose) {
-            '' => 'is empty. Check that the file in the pull request has content.',
+            '' => 'is empty. Check that the file in the repository has content and that your changes are committed and pushed.',
             '__COOLIFY_COMPOSE_NOT_FOUND__' => 'does not exist. Check if you used the right extension (.yaml or .yml) in the compose file name.',
             '__COOLIFY_COMPOSE_SYMLINK__' => 'is a symbolic link. Coolify reads only regular files from the repository. Commit the file itself instead of a link to it.',
             '__COOLIFY_COMPOSE_TOO_LARGE__' => 'exceeds the 5 MiB size limit.',
@@ -2528,20 +2553,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             }
         }
         if ($problem !== null) {
-            $this->stopComposeDeployment("the Docker Compose file at {$displayPath} (pull request #{$this->pull_request_id}) {$problem}");
+            $this->stopComposeDeployment("the Docker Compose file at {$displayPath} ({$source}) {$problem}");
         }
 
-        $this->application->docker_compose_raw = $compose;
-        $this->application->syncOriginalAttribute('docker_compose_raw');
-        $this->application->usesPullRequestComposeFile = true;
-        $this->application_deployment_queue->addLogEntry("Using the Docker Compose file at {$displayPath} of pull request #{$this->pull_request_id}.");
+        return $compose;
     }
 
-    /**
-     * Prints the content of a regular file inside the repository, or a marker when the file is missing, a
-     * symbolic link (also through a linked directory), or larger than the size limit.
-     */
-    private static function pullRequestComposeFileReadCommand(string $path, string $repositoryRoot): string
+    private static function checkoutComposeFileReadCommand(string $path, string $repositoryRoot): string
     {
         return implode(' ', [
             'file='.escapeshellarg($path).'; root='.escapeshellarg(rtrim($repositoryRoot, '/')).';',
@@ -4077,30 +4095,34 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         if ($this->use_build_server) {
             $this->server = $this->mainServer;
-            $this->execute_remote_command(
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
             $this->server = $this->build_server;
-            $this->execute_remote_command(
-                [
-                    'command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}"),
-                ],
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ['command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}")],
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
         } else {
-            $this->execute_remote_command(
-                [
-                    'command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}"),
-                ],
-                [
-                    'command' => "mkdir -p {$this->configuration_dir}",
-                ],
-            );
+            $this->execute_remote_command(...[
+                ['command' => executeInDocker($this->deployment_uuid, "mkdir -p {$this->workdir}")],
+                ...$this->closeDataDirectory(),
+                ['command' => "mkdir -p {$this->configuration_dir}"],
+            ]);
         }
+    }
+
+    /**
+     * @return list<array{command: string, hidden: bool}>
+     */
+    private function closeDataDirectory(): array
+    {
+        return array_map(
+            fn (string $command): array => ['command' => $command, 'hidden' => true],
+            closeDataDirectoryCommands($this->server),
+        );
     }
 
     /**

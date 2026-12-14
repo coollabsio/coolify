@@ -301,7 +301,6 @@ class Bitbucket extends Controller
                     'application_id' => $application->id,
                     'pull_request_id' => $context->pullRequestId,
                     'pull_request_html_url' => $context->pullRequestHtmlUrl ?? '',
-                    'docker_compose_domains' => $application->docker_compose_domains,
                 ]);
                 $pr_app->generate_preview_fqdn_compose();
             } else {

@@ -258,7 +258,6 @@ class ApplicationPreviewsController extends Controller
                 'pull_request_id' => $pullRequestId,
                 'pull_request_html_url' => $pullRequestHtmlUrl ?? '',
                 'git_type' => $isDockerImage ? null : $gitType,
-                'docker_compose_domains' => $isCompose ? $application->docker_compose_domains : null,
                 'docker_registry_image_tag' => $dockerTag,
             ]);
             $isCompose

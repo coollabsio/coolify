@@ -2337,7 +2337,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $split = splitOnOperatorOutsideNested($content);
 
                         if ($split !== null) {
-                            // Has default value syntax (:-,  -,  :?, or ?)
+                            // Has an operator (:-,  -,  :?,  ?,  :+, or +)
                             $varName = $split['variable'];
                             $operator = $split['operator'];
                             $defaultValue = $split['default'];
@@ -2350,7 +2350,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                     'resourceable_type' => get_class($resource),
                                     'resourceable_id' => $resource->id,
                                 ], [
-                                    'value' => $isRequired ? null : $defaultValue,
+                                    'value' => str_contains($operator, '-') ? $defaultValue : null,
                                     'is_preview' => false,
                                     'is_required' => $isRequired,
                                 ]);
@@ -2377,7 +2377,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
                                             ], [
-                                                'value' => $nestedSplit['default'],
+                                                'value' => str_contains($nestedSplit['operator'], '-') ? $nestedSplit['default'] : null,
                                                 'is_preview' => false,
                                             ]);
                                         } else {
@@ -3727,7 +3727,7 @@ function serviceParser(Service $resource): Collection
                         $split = splitOnOperatorOutsideNested($content);
 
                         if ($split !== null) {
-                            // Has default value syntax (:-,  -,  :?, or ?)
+                            // Has an operator (:-,  -,  :?,  ?,  :+, or +)
                             $varName = $split['variable'];
                             $operator = $split['operator'];
                             $defaultValue = $split['default'];
@@ -3769,7 +3769,7 @@ function serviceParser(Service $resource): Collection
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
                                             ], [
-                                                'value' => $nestedSplit['default'],
+                                                'value' => str_contains($nestedSplit['operator'], '-') ? $nestedSplit['default'] : null,
                                                 'is_preview' => false,
                                             ]);
                                         } else {

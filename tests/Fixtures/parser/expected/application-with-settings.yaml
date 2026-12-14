@@ -36,6 +36,12 @@
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     BARE_PASSTHROUGH: null
     BUILD_VERSION: null
     DASH_DEFAULT_VAR: null
@@ -90,6 +96,9 @@
           BARE_PASSTHROUGH: ''
           WITH_DEFAULT: '${WITH_DEFAULT:-fallback}'
           REQUIRED: '${REQUIRED:?REQUIRED must be set}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES: $NO_BRACES_VALUE
           NESTED: '${NESTED_OUTER:-${NESTED_INNER:-inner-default}}'
           NESTED_NO_DEFAULT: '${NESTED_NO_DEFAULT_OUTER:-${NESTED_NO_DEFAULT_INNER}}'
@@ -1018,6 +1027,12 @@
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     BARE_PASSTHROUGH: null
     BUILD_VERSION: null
     DASH_DEFAULT_VAR: null
@@ -1074,6 +1089,9 @@
           BARE_PASSTHROUGH: ''
           WITH_DEFAULT: '${WITH_DEFAULT:-fallback}'
           REQUIRED: '${REQUIRED:?REQUIRED must be set}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES: $NO_BRACES_VALUE
           NESTED: '${NESTED_OUTER:-${NESTED_INNER:-inner-default}}'
           NESTED_NO_DEFAULT: '${NESTED_NO_DEFAULT_OUTER:-${NESTED_NO_DEFAULT_INNER}}'
@@ -2110,6 +2128,12 @@
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     BARE_PASSTHROUGH: null
     BUILD_VERSION: null
     DASH_DEFAULT_VAR: null
@@ -2166,6 +2190,9 @@
           BARE_PASSTHROUGH: ''
           WITH_DEFAULT: '${WITH_DEFAULT:-fallback}'
           REQUIRED: '${REQUIRED:?REQUIRED must be set}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES: $NO_BRACES_VALUE
           NESTED: '${NESTED_OUTER:-${NESTED_INNER:-inner-default}}'
           NESTED_NO_DEFAULT: '${NESTED_NO_DEFAULT_OUTER:-${NESTED_NO_DEFAULT_INNER}}'
@@ -3235,6 +3262,12 @@
       mount_path: /var/log/web
       is_directory: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     BARE_PASSTHROUGH: null
     BUILD_VERSION: null
     DASH_DEFAULT_VAR: null
@@ -3291,6 +3324,9 @@
           BARE_PASSTHROUGH: ''
           WITH_DEFAULT: '${WITH_DEFAULT:-fallback}'
           REQUIRED: '${REQUIRED:?REQUIRED must be set}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES: $NO_BRACES_VALUE
           NESTED: '${NESTED_OUTER:-${NESTED_INNER:-inner-default}}'
           NESTED_NO_DEFAULT: '${NESTED_NO_DEFAULT_OUTER:-${NESTED_NO_DEFAULT_INNER}}'

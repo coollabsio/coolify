@@ -167,7 +167,6 @@ class ProcessGithubPullRequestWebhook implements ShouldBeEncrypted, ShouldQueue
                     'application_id' => $application->id,
                     'pull_request_id' => $this->pullRequestId,
                     'pull_request_html_url' => $this->pullRequestHtmlUrl,
-                    'docker_compose_domains' => $application->docker_compose_domains,
                 ]);
                 $preview->generate_preview_fqdn_compose();
             } else {

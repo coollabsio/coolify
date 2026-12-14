@@ -541,13 +541,6 @@ class Show extends Component
                 return;
             }
 
-            if ($newRole === ServerRole::DEPLOYMENT && ! Server::buildServers($this->server->team_id)->whereKeyNot($this->server->id)->exists()) {
-                $this->serverRole = $currentRole->value;
-                $this->dispatch('error', 'Add a usable build server before you set this server to deployments only.');
-
-                return;
-            }
-
             if ($newRole === ServerRole::BOTH && $currentRole !== ServerRole::BOTH) {
                 $this->pendingServerRole = $newRole->value;
                 $this->serverRole = $currentRole->value;
