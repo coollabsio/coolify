@@ -2,7 +2,7 @@
     <x-application.settings-section id="move-to-cluster-section" title="Move to cluster"
         helper="Create this resource on a cluster with its settings and data, then stop it here. It stays stopped for 7 days, so you can move it back.">
         <x-slot:badges>
-            <x-experimental-badge />
+            <x-experimental-icon class="self-center" />
         </x-slot:badges>
 
         @if ($move !== null && in_array($move->status, [\App\Models\ClusterMove::RUNNING, \App\Models\ClusterMove::COMPLETED], true))
