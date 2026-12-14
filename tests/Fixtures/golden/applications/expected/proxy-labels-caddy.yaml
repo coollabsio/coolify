@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: 'echo $HOME'
   - via: batch
     host: golden-server
@@ -73,6 +76,9 @@ calls:
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c ' docker compose --project-name goldenlabels000000000001 --project-directory /artifacts/goldendeploy000000000001 up --build -d'"
+  - via: batch
+    host: golden-server
+    script: "docker inspect --format='{{json .Config.Healthcheck}}' 'goldenlabels000000000001-20260101T000000'"
   - via: batch
     host: golden-server
     script: |-
@@ -149,16 +155,17 @@ files:
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.http-1-goldenlabels000000000001-stripprefix.stripprefix.prefixes=/v1
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.middlewares.retry-goldenlabels000000000001.retry.attempts=5
                 - traefik.http.routers.http-0-goldenlabels000000000001.entryPoints=http
                 - traefik.http.routers.http-0-goldenlabels000000000001.middlewares=redirect-to-https
                 - 'traefik.http.routers.http-0-goldenlabels000000000001.rule=Host(`labels.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.http-0-goldenlabels000000000001.service=http-0-goldenlabels000000000001
                 - traefik.http.routers.http-1-goldenlabels000000000001.entryPoints=http
-                - 'traefik.http.routers.http-1-goldenlabels000000000001.middlewares=http-1-goldenlabels000000000001-stripprefix,gzip-no-media,1-goldenlabels000000000001-to-www'
+                - 'traefik.http.routers.http-1-goldenlabels000000000001.middlewares=http-1-goldenlabels000000000001-stripprefix,gzip-no-media,1-goldenlabels000000000001-to-www,retry-goldenlabels000000000001'
                 - 'traefik.http.routers.http-1-goldenlabels000000000001.rule=Host(`api.example.com`) && PathPrefix(`/v1`)'
                 - traefik.http.routers.http-1-goldenlabels000000000001.service=http-1-goldenlabels000000000001
                 - traefik.http.routers.https-0-goldenlabels000000000001.entryPoints=https
-                - 'traefik.http.routers.https-0-goldenlabels000000000001.middlewares=gzip-no-media,0-goldenlabels000000000001-to-www'
+                - 'traefik.http.routers.https-0-goldenlabels000000000001.middlewares=gzip-no-media,0-goldenlabels000000000001-to-www,retry-goldenlabels000000000001'
                 - 'traefik.http.routers.https-0-goldenlabels000000000001.rule=Host(`labels.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.https-0-goldenlabels000000000001.service=https-0-goldenlabels000000000001
                 - traefik.http.routers.https-0-goldenlabels000000000001.tls.certresolver=letsencrypt
@@ -167,6 +174,7 @@ files:
                 - traefik.http.services.http-1-goldenlabels000000000001.loadbalancer.server.port=8080
                 - traefik.http.services.https-0-goldenlabels000000000001.loadbalancer.server.port=80
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
                 - 'caddy_0.handle_path=/*'
@@ -175,6 +183,7 @@ files:
                 - 'caddy_0.try_files={path} /index.html /index.php'
                 - 'caddy_0=https://labels.example.com'
                 - 'caddy_1.encode=zstd gzip'
+                - caddy_1.handle_path.1_reverse_proxy.lb_try_duration=5s
                 - caddy_1.handle_path.1_reverse_proxy.stream_close_delay=24h
                 - 'caddy_1.handle_path.1_reverse_proxy={{upstreams 8080}}'
                 - 'caddy_1.handle_path=/v1*'
@@ -242,16 +251,17 @@ files:
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.http-1-goldenlabels000000000001-stripprefix.stripprefix.prefixes=/v1
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.middlewares.retry-goldenlabels000000000001.retry.attempts=5
                 - traefik.http.routers.http-0-goldenlabels000000000001.entryPoints=http
                 - traefik.http.routers.http-0-goldenlabels000000000001.middlewares=redirect-to-https
                 - 'traefik.http.routers.http-0-goldenlabels000000000001.rule=Host(`labels.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.http-0-goldenlabels000000000001.service=http-0-goldenlabels000000000001
                 - traefik.http.routers.http-1-goldenlabels000000000001.entryPoints=http
-                - 'traefik.http.routers.http-1-goldenlabels000000000001.middlewares=http-1-goldenlabels000000000001-stripprefix,gzip-no-media,1-goldenlabels000000000001-to-www'
+                - 'traefik.http.routers.http-1-goldenlabels000000000001.middlewares=http-1-goldenlabels000000000001-stripprefix,gzip-no-media,1-goldenlabels000000000001-to-www,retry-goldenlabels000000000001'
                 - 'traefik.http.routers.http-1-goldenlabels000000000001.rule=Host(`api.example.com`) && PathPrefix(`/v1`)'
                 - traefik.http.routers.http-1-goldenlabels000000000001.service=http-1-goldenlabels000000000001
                 - traefik.http.routers.https-0-goldenlabels000000000001.entryPoints=https
-                - 'traefik.http.routers.https-0-goldenlabels000000000001.middlewares=gzip-no-media,0-goldenlabels000000000001-to-www'
+                - 'traefik.http.routers.https-0-goldenlabels000000000001.middlewares=gzip-no-media,0-goldenlabels000000000001-to-www,retry-goldenlabels000000000001'
                 - 'traefik.http.routers.https-0-goldenlabels000000000001.rule=Host(`labels.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.https-0-goldenlabels000000000001.service=https-0-goldenlabels000000000001
                 - traefik.http.routers.https-0-goldenlabels000000000001.tls.certresolver=letsencrypt
@@ -260,6 +270,7 @@ files:
                 - traefik.http.services.http-1-goldenlabels000000000001.loadbalancer.server.port=8080
                 - traefik.http.services.https-0-goldenlabels000000000001.loadbalancer.server.port=80
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
                 - 'caddy_0.handle_path=/*'
@@ -268,6 +279,7 @@ files:
                 - 'caddy_0.try_files={path} /index.html /index.php'
                 - 'caddy_0=https://labels.example.com'
                 - 'caddy_1.encode=zstd gzip'
+                - caddy_1.handle_path.1_reverse_proxy.lb_try_duration=5s
                 - caddy_1.handle_path.1_reverse_proxy.stream_close_delay=24h
                 - 'caddy_1.handle_path.1_reverse_proxy={{upstreams 8080}}'
                 - 'caddy_1.handle_path=/v1*'

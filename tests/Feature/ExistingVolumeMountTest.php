@@ -318,7 +318,7 @@ it('does not rename or delete the Docker volume of an external storage', functio
 });
 
 it('returns 422 when the API clones an application to a server without its external volume', function () {
-    InstanceSettings::query()->whereKey(0)->update(['is_api_enabled' => true]);
+    instanceSettings()->update(['is_api_enabled' => true]);
     LocalPersistentVolume::create([
         'name' => 'shared-app-data',
         'mount_path' => '/app/data',

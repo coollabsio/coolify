@@ -10,6 +10,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalPersistentVolume;
+use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\SecretManagerLink;
@@ -126,7 +127,13 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
 
     switch ($record['type']) {
         case 'server':
-            $server = Server::factory()->create(['team_id' => $world["team:{$record['team']}"]->id, 'uuid' => $record['uuid'], 'name' => $name]);
+            $teamId = $world["team:{$record['team']}"]->id;
+            $server = Server::factory()->create([
+                'team_id' => $teamId,
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'private_key_id' => (PrivateKey::query()->where('team_id', $teamId)->first() ?? PrivateKey::factory()->create(['team_id' => $teamId]))->id,
+            ]);
             $server->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->saveQuietly();
 
             return $server;

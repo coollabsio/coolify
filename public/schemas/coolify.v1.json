@@ -716,6 +716,54 @@
                         }
                     }
                 },
+                "scaling": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "replicas": {
+                            "type": [
+                                "integer",
+                                "null"
+                            ]
+                        },
+                        "load_balancer": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "strategy": {
+                                    "type": [
+                                        "string",
+                                        "null"
+                                    ]
+                                },
+                                "sticky_session": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "enabled": {
+                                            "type": [
+                                                "boolean",
+                                                "null"
+                                            ]
+                                        },
+                                        "cookie_name": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "max_age": {
+                                            "type": [
+                                                "integer",
+                                                "null"
+                                            ]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "scheduled_tasks": {
                     "type": "object",
                     "additionalProperties": {
@@ -1519,6 +1567,9 @@
                                     "string",
                                     "null"
                                 ]
+                            },
+                            "domain_endpoints": {
+                                "type": "object"
                             },
                             "domain_port_overrides": {
                                 "type": "object"

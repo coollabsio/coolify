@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: 'echo $HOME'
   - via: batch
     host: golden-server
@@ -26,7 +29,7 @@ calls:
     script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
   - via: batch
     host: golden-server
-    script: "docker run -d --network 'coolify' --name goldendeploy000000000001  --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001 -e 'COOLIFY_URL=https://7.preview.example.com' -e 'COOLIFY_FQDN=7.preview.example.com' -e 'COOLIFY_BRANCH=pull/7/head' -e 'COOLIFY_RESOURCE_UUID=goldenpreview00000000001' -e DOCKER_CONFIG=/root/.docker --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
@@ -39,6 +42,30 @@ calls:
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: 'echo $HOME'
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /root/.docker/buildx'
+  - via: batch
+    host: golden-server
+    script: "test -f /root/.docker/config.json && echo 'OK' || echo 'NOK'"
+  - via: batch
+    host: golden-server
+    script: 'for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do if [ -f "$f" ]; then echo "$f"; break; fi; done'
+  - via: batch
+    host: golden-server
+    script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
+  - via: batch
+    host: golden-server
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001 -e 'COOLIFY_URL=https://7.preview.example.com' -e 'COOLIFY_FQDN=7.preview.example.com' -e 'COOLIFY_BRANCH=pull/7/head' -e 'COOLIFY_RESOURCE_UUID=goldenpreview00000000001' -e DOCKER_CONFIG=/root/.docker --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /root/.ssh && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts > /dev/null && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.config>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.config > /dev/null'"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'git clone --depth=1 -b '\\''main'\\'' -- '\\''https://github.com/coollabsio/coolify-examples'\\'' '\\''/artifacts/goldendeploy000000000001'\\'' && cd '\\''/artifacts/goldendeploy000000000001'\\'' && echo '\\''Fetching the commit.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR\" git fetch --depth=1 origin '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR -o IdentityFile=none -o IdentitiesOnly=yes\" git -c advice.detachedHead=false checkout '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' >/dev/null 2>&1 && cd '\\''/artifacts/goldendeploy000000000001'\\'' && if git lfs ls-files -n | grep -q .; then echo '\\''Downloading Git LFS objects.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR -o IdentityFile=none -o IdentitiesOnly=yes\" git lfs pull; fi'"
