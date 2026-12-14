@@ -239,3 +239,68 @@ test('refuses API import upload chunks when the received bytes pass the user quo
 
     expect(Storage::allFiles('chunks'))->toBeEmpty();
 });
+
+function stagingTestDatabase(object $test): StandalonePostgresql
+{
+    return StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $test->environment->id, 'destination_id' => $test->destination->id, 'destination_type' => $test->destination->getMorphClass()]);
+}
+
+test('does not join the chunks of two uploads that send the same dzuuid', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $sharedChunkId = (string) Str::uuid();
+    $chunk = fn (string $uploadId, int $index): array => [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT {$index};\n"),
+        'dzuuid' => $sharedChunkId,
+        'dzchunkindex' => $index,
+        'dztotalchunkcount' => 2,
+    ];
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", $chunk((string) Str::uuid(), 0), ['Accept' => 'application/json'])->assertOk();
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", $chunk((string) Str::uuid(), 1), ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonMissingPath('filename');
+
+    expect(Storage::allFiles('upload/imports'))->toBeEmpty();
+});
+
+test('treats a chunk of another upload protocol as one complete file', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+        'resumableIdentifier' => (string) Str::uuid(),
+        'resumableChunkNumber' => 1,
+        'resumableTotalChunks' => 1000,
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty()
+        ->and(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue();
+});
+
+test('keeps only the 3 newest staged uploads of the team', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $old = [];
+    foreach ([1, 2, 3] as $minutesAgo) {
+        $directory = "upload/imports/{$this->team->id}/{$database->uuid}/".Str::uuid();
+        Storage::put("{$directory}/restore", 'old');
+        touch(Storage::path($directory), now()->subMinutes($minutesAgo)->getTimestamp());
+        $old[$minutesAgo] = $directory;
+    }
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    expect(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue()
+        ->and(Storage::exists($old[1]))->toBeTrue()
+        ->and(Storage::exists($old[2]))->toBeTrue()
+        ->and(Storage::exists($old[3]))->toBeFalse();
+});

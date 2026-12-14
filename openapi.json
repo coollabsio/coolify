@@ -7665,6 +7665,12 @@
                     },
                     "422": {
                         "$ref": "#\/components\/responses\/422"
+                    },
+                    "429": {
+                        "description": "The user uploaded more than 20 GiB in the last hour."
+                    },
+                    "507": {
+                        "description": "The Coolify host has not enough free disk space."
                     }
                 },
                 "security": [
@@ -22394,6 +22400,12 @@
                     },
                     "422": {
                         "$ref": "#\/components\/responses\/422"
+                    },
+                    "429": {
+                        "description": "The user uploaded more than 20 GiB in the last hour."
+                    },
+                    "507": {
+                        "description": "The Coolify host has not enough free disk space."
                     }
                 },
                 "security": [

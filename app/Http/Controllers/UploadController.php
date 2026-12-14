@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\DatabaseBackupFileValidator;
+use App\Support\DatabaseImport\ChunkUploadHandler;
 use App\Support\DatabaseImport\UploadByteQuota;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
@@ -10,7 +11,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller as BaseController;
 use Illuminate\Support\Facades\Storage;
 use Pion\Laravel\ChunkUpload\Exceptions\UploadMissingFileException;
-use Pion\Laravel\ChunkUpload\Handler\HandlerFactory;
 use Pion\Laravel\ChunkUpload\Receiver\FileReceiver;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -47,7 +47,7 @@ class UploadController extends BaseController
             ], 422);
         }
 
-        $receiver = new FileReceiver('file', $request, HandlerFactory::classFromRequest($request));
+        $receiver = new FileReceiver('file', $request, ChunkUploadHandler::for($request));
 
         if ($receiver->isUploaded() === false) {
             throw new UploadMissingFileException;
