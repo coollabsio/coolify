@@ -46,6 +46,9 @@
     <x-application.settings-section id="cluster-application-replicas" title="Replicas"
         helper="Coolify spreads the replicas over the servers first: a server runs a second replica only when each allowed server runs one. Traffic goes to every healthy replica, without sticky sessions. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
         <form wire:submit="saveReplicas" class="flex flex-col gap-4">
+            @can('update', $workload)
+                <x-unsaved-bar action="saveReplicas" targets="replicas,selectedServerUuids" />
+            @endcan
             <div class="w-full sm:w-1/2">
                 <x-forms.input id="replicas" type="number" min="1" max="{{ \App\Actions\Node\ScaleNodeWorkload::MAX_REPLICAS }}"
                     label="Replicas" canGate="update" :canResource="$workload" :disabled="$replicasBlockedReason !== null"
@@ -76,7 +79,7 @@
                                     'cursor-pointer hover:bg-neutral-50 dark:hover:bg-white/[0.05]' => ! $optionDisabled,
                                     'cursor-not-allowed opacity-55' => $optionDisabled,
                                 ])>
-                                <input type="checkbox" id="replicaServer-{{ $option['uuid'] }}" wire:model.live="selectedServerUuids"
+                                <input type="checkbox" id="replicaServer-{{ $option['uuid'] }}" wire:model="selectedServerUuids"
                                     value="{{ $option['uuid'] }}" @disabled($optionDisabled)
                                     class="size-4 shrink-0 rounded border-neutral-300 text-coollabs focus:ring-0 focus-visible:ring-2 focus-visible:ring-coollabs dark:border-white/20 dark:bg-transparent dark:text-warning dark:focus-visible:ring-warning">
                                 <div
@@ -109,11 +112,6 @@
                     @enderror
                 </fieldset>
             @endif
-            @can('update', $workload)
-                <div>
-                    <x-forms.button type="submit">Save</x-forms.button>
-                </div>
-            @endcan
         </form>
         @if ($replicasBlockedReason !== null)
             <p class="mt-3 text-sm text-neutral-500 dark:text-fg-dim">{{ $replicasBlockedReason }}</p>
