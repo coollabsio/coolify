@@ -12,7 +12,6 @@
         ? [
             'Settings' => [
                 ['key' => 'general', 'label' => 'General', 'icon' => 'settings'],
-                ['key' => 'servers', 'label' => 'Scaling', 'icon' => 'layers'],
                 ['key' => 'ports', 'label' => 'Published Ports', 'icon' => 'network'],
                 ['key' => 'environment-variables', 'label' => 'Environment Variables', 'icon' => 'variables'],
                 ['key' => 'storage', 'label' => 'Persistent Storage', 'icon' => 'storages'],

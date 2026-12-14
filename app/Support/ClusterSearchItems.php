@@ -51,7 +51,7 @@ final class ClusterSearchItems
             'deployments' => ['label' => 'Deployment Logs', 'route' => 'project.cluster-application.deployments', 'keywords' => 'deployments builds'],
             'terminal' => ['label' => 'Terminal', 'route' => 'project.cluster-application.terminal', 'keywords' => 'shell console', 'requires' => 'terminal'],
             'files' => ['label' => 'Files', 'route' => 'project.cluster-application.files', 'keywords' => 'file browser upload download edit', 'requires' => 'terminal'],
-            'servers' => ['label' => 'Servers', 'route' => 'project.cluster-application.servers', 'keywords' => 'nodes placement move'],
+            'servers' => ['label' => 'Scaling', 'route' => 'project.cluster-application.servers', 'keywords' => 'replicas nodes placement sticky sessions', 'when' => 'application'],
             'previews' => ['label' => 'Previews', 'route' => 'project.cluster-application.previews', 'keywords' => 'pull requests preview deployments', 'when' => 'previews'],
             'scheduled-tasks' => ['label' => 'Scheduled Tasks', 'route' => 'project.cluster-application.scheduled-tasks', 'keywords' => 'cron jobs'],
             'webhooks' => ['label' => 'Webhooks', 'route' => 'project.cluster-application.webhooks', 'keywords' => 'deploy webhook git'],

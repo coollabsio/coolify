@@ -264,6 +264,8 @@ class Show extends Component
         $this->resetNewDomain();
         // A database has no public domain (decision 0010).
         abort_if($this->section === 'domains' && $this->workload->isDatabase(), 404);
+        // A database runs one replica, so it has nothing to scale.
+        abort_if($this->section === 'servers' && $this->workload->isDatabase(), 404);
         // Only a Git application has previews, and a preview is not a webhook target (decision 0025).
         abort_if($this->section === 'previews' && ! $this->workload->canHavePreviews(), 404);
         abort_if($this->section === 'webhooks' && $this->workload->isPreview(), 404);
@@ -1400,7 +1402,7 @@ class Show extends Component
             ...$this->moveOptions(),
             ...$this->placementData(),
             'replicaServerOptions' => $this->section === 'servers' ? $this->replicaServerOptions() : [],
-            'stickySessionUnsupportedServers' => $this->section === 'servers' && ! $this->workload->isDatabase() && ! $this->workload->isPreview() ? $this->stickySessionUnsupportedServers() : [],
+            'stickySessionUnsupportedServers' => $this->section === 'servers' && ! $this->workload->isPreview() ? $this->stickySessionUnsupportedServers() : [],
             'maintenanceUnsupportedServers' => $this->section === 'maintenance' ? $this->maintenanceUnsupportedServers() : [],
             'imageArchitectureWarning' => ReadImageArchitectures::warning($this->workload),
             'containerSocketServers' => $this->workload->node_stack_id !== null && $this->workload->mountsContainerSocket() ? $this->workload->nodes->pluck('name')->unique()->sort()->values()->all() : null,

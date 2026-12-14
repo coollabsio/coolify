@@ -38,7 +38,7 @@
     </dl>
 </x-application.settings-section>
 
-@if (! $workload->isDatabase() && ! $workload->isPreview())
+@if (! $workload->isPreview())
     @php($replicasBlockedReason = $workload->replicas > 1 ? null : $workload->replicasBlockedReason())
     <x-application.settings-section id="cluster-application-replicas" title="Replicas"
         helper="Coolify spreads the replicas over the servers first: a server runs a second replica only when each allowed server runs one. Traffic goes to every healthy replica. To keep a visitor on one replica, turn on sticky sessions under Load balancer. A deploy updates one replica at a time. Store sessions and uploads outside the application before you use more than 1 replica.">
@@ -175,14 +175,7 @@
 @endif
 
 @if (\App\Actions\Node\FailOverNode::ENABLED)
-@if ($workload->isDatabase())
-    <x-application.settings-section id="cluster-application-failover" title="Failover"
-        helper="What Coolify does when the server of this database goes offline.">
-        <p class="text-sm text-neutral-500 dark:text-fg-dim">Coolify does not move a database away from an offline server, because
-            its data is on that server. When the server goes offline, you get a notification. The database runs again when the
-            server comes back.</p>
-    </x-application.settings-section>
-@elseif ($workload->node_stack_id !== null)
+@if ($workload->node_stack_id !== null)
     <x-application.settings-section id="cluster-application-failover" title="Failover"
         helper="What Coolify does when the server of this service goes offline.">
         <p class="text-sm text-neutral-500 dark:text-fg-dim">This service uses the Failover setting of its stack.</p>
