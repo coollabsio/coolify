@@ -1,6 +1,8 @@
 <section data-testid="server-index-clusters" class="w-full" @if ($clusters->contains('network_status', 'reconciling')) wire:poll.5s @endif>
     <div class="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <x-section-heading class="mb-0!" title="Clusters" subtitle="Cluster servers share a private, encrypted network and run cluster applications." />
+        <x-section-heading class="mb-0!" title="Clusters" subtitle="Cluster servers share a private, encrypted network and run cluster applications.">
+            <x-slot:titleAction><x-experimental-icon /></x-slot:titleAction>
+        </x-section-heading>
         <div class="flex w-fit shrink-0 flex-wrap items-center gap-2">
             @can('create', App\Models\NodeCluster::class)
                 {{-- Opened from the Add menu on the Servers page header. --}}
