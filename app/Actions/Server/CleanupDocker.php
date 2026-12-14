@@ -375,19 +375,28 @@ class CleanupDocker implements ShouldBeUnique
             ->map(fn (string $line) => array_pad(explode('#', $line, 2), 2, '')[1])
             ->unique();
 
-        $serverImages = collect(explode("\n", $this->runRemoteCommand("docker images --format '{{.Repository}}#{{.Tag}}#{{.CreatedAt}}' 2>/dev/null || true", $server) ?? ''))
+        // An image pulled by digest has no tag, so it is listed and removed as repo@digest.
+        // docker ps can show the image of a container as its short image ID (for example an image
+        // pulled by digest with the containerd image store), so the ID also marks an image in use.
+        $serverImages = collect(explode("\n", $this->runRemoteCommand("docker images --format '{{.Repository}}#{{.Tag}}#{{.CreatedAt}}#{{.Digest}}#{{.ID}}' --digests 2>/dev/null || true", $server) ?? ''))
             ->filter()
             ->map(function (string $line) {
-                [$repository, $tag, $createdAt] = array_pad(explode('#', $line, 3), 3, '');
+                [$repository, $tag, $createdAt, $digest, $id] = array_pad(explode('#', $line, 5), 5, '');
+                $isTagged = $tag !== '' && $tag !== '<none>';
 
                 return [
                     'repository' => $repository,
                     'tag' => $tag,
                     'created_at' => $createdAt,
-                    'image_ref' => "{$repository}:{$tag}",
+                    'id' => $id,
+                    'image_ref' => match (true) {
+                        $isTagged => "{$repository}:{$tag}",
+                        str_starts_with($digest, 'sha256:') => "{$repository}@{$digest}",
+                        default => null,
+                    },
                 ];
             })
-            ->filter(fn ($image) => $image['tag'] !== '' && $image['tag'] !== '<none>');
+            ->filter(fn ($image) => $image['image_ref'] !== null && $image['repository'] !== '<none>');
 
         // A deployment starts the containers of its new images only after the build or pull,
         // so the images of an application with a queued or running deployment all stay.
@@ -416,8 +425,10 @@ class CleanupDocker implements ShouldBeUnique
                 ->groupBy('repository');
 
             foreach ($repositories as $images) {
-                // Tags that a container uses
-                $currentTags = $images->filter(fn ($image) => $containerImages->contains($image['image_ref']))->pluck('tag');
+                // Images that a container uses
+                $currentImages = $images->filter(fn ($image) => $containerImages->contains($image['image_ref'])
+                    || ($image['id'] !== '' && $containerImages->contains($image['id'])));
+                $currentTags = $currentImages->pluck('tag');
 
                 // Separate images into categories
                 // PR images (pr-*) are always deleted
@@ -428,7 +439,7 @@ class CleanupDocker implements ShouldBeUnique
 
                 // Filter out the images in use from regular images and sort by creation date
                 $sortedRegularImages = $regularImages
-                    ->reject(fn ($image) => $currentTags->contains($image['tag']))
+                    ->reject(fn ($image) => $currentImages->contains('image_ref', $image['image_ref']))
                     ->sortByDesc('created_at')
                     ->values();
 
