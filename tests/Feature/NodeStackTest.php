@@ -23,6 +23,7 @@ use App\Jobs\MoveNodeWorkloadJob;
 use App\Livewire\Project\ClusterApplication\Show as ClusterApplicationShow;
 use App\Livewire\Project\ClusterStack\Show as ClusterStackShow;
 use App\Livewire\Project\New\Select;
+use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Node;
@@ -631,15 +632,19 @@ describe('authorization', function () {
     it('creates a stack from a one-click service on a cluster', function () {
         Queue::fake();
 
-        $response = $this->get(route('project.resource.create', [
-            'project_uuid' => $this->project->uuid,
-            'environment_uuid' => $this->environment->uuid,
-            'type' => 'one-click-service-n8n-with-postgresql',
-            'cluster' => $this->cluster->uuid,
-        ]));
+        $parameters = ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid];
+        $this->get(route('project.resource.create', $parameters + ['type' => 'one-click-service-n8n-with-postgresql', 'cluster' => $this->cluster->uuid]))
+            ->assertOk()
+            ->assertSee('You will be redirected when it is ready.');
+        expect(NodeStack::query()->count())->toBe(0);
+
+        Event::listen(RouteMatched::class, fn (RouteMatched $event) => collect($parameters)->each(fn ($value, $key) => $event->route->setParameter($key, $value)));
+        $component = Livewire::withQueryParams(['type' => 'one-click-service-n8n-with-postgresql', 'cluster' => $this->cluster->uuid])
+            ->test(ResourceCreate::class)
+            ->call('createResource');
 
         $stack = NodeStack::query()->sole();
-        $response->assertRedirect(route('project.cluster-stack.show', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid, 'stack_uuid' => $stack->uuid]));
+        $component->assertRedirect(route('project.cluster-stack.show', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid, 'stack_uuid' => $stack->uuid]));
         expect($stack->template)->toBe('n8n-with-postgresql')
             ->and($stack->workloads()->count())->toBe(3);
     });
