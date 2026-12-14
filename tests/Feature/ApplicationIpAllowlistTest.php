@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Application\IngressOptions;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\Environment;
@@ -110,20 +110,20 @@ test('the API accepts an allowlist when it creates an application', function () 
     expect(Application::where('uuid', $response->json('uuid'))->firstOrFail()->ip_allowlist)->toBe('203.0.113.5');
 });
 
-test('the general form validates and saves the allowlist', function () {
+test('the ingress options validate and save the allowlist', function () {
     $this->actingAs($this->user);
     $application = ipAllowlistApplication();
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('ipAllowlist', '300.1.1.1')
-        ->call('submit')
+        ->call('saveIpAllowlist')
         ->assertDispatched('error', fn (string $event, array $params): bool => str_contains($params[0], '300.1.1.1'));
 
     expect($application->refresh()->ip_allowlist)->toBeNull();
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('ipAllowlist', '203.0.113.5 10.0.0.0/8')
-        ->call('submit')
+        ->call('saveIpAllowlist')
         ->assertNotDispatched('error')
         ->assertSet('ipAllowlist', '203.0.113.5,10.0.0.0/8');
 

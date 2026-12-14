@@ -2,7 +2,6 @@
 
 namespace App\Livewire\Project\Application;
 
-use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\StaticImageTypes;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Livewire\Project\Service\Storage;
@@ -10,7 +9,6 @@ use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
-use App\Rules\ValidIpAllowlist;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ProjectConfig\ManagedResources;
@@ -128,22 +126,6 @@ class General extends Component
 
     private bool $managedLabelsSwitchConfirmed = false;
 
-    public bool $isHttpBasicAuthEnabled = false;
-
-    public ?string $httpBasicAuthUsername = null;
-
-    public ?string $httpBasicAuthPassword = null;
-
-    public string $httpBasicAuthHashAlgorithm = HttpBasicAuthHashAlgorithm::BCRYPT->value;
-
-    public int $httpBasicAuthBcryptCost = 10;
-
-    public int $httpBasicAuthArgon2idMemoryCost = 65536;
-
-    public int $httpBasicAuthArgon2idTimeCost = 4;
-
-    public ?string $ipAllowlist = null;
-
     public ?string $watchPaths = null;
 
     public string $redirect;
@@ -222,16 +204,6 @@ class General extends Component
             'isContainerLabelEscapeEnabled' => 'boolean|required',
             'isContainerLabelReadonlyEnabled' => 'boolean|required',
             'isPreserveRepositoryEnabled' => 'boolean|required',
-            'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => 'string|nullable',
-            // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
-            // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => 'string|nullable|max:72',
-            'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
-            'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
-            'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
-            'httpBasicAuthArgon2idTimeCost' => 'required|integer|min:1|max:12',
-            'ipAllowlist' => ['nullable', 'string', new ValidIpAllowlist],
             'watchPaths' => 'nullable',
             'redirect' => 'string|required',
         ];
@@ -288,8 +260,6 @@ class General extends Component
                 'isContainerLabelReadonlyEnabled.boolean' => 'The Container Label Readonly setting must be true or false.',
                 'isPreserveRepositoryEnabled.required' => 'The Preserve Repository setting is required.',
                 'isPreserveRepositoryEnabled.boolean' => 'The Preserve Repository setting must be true or false.',
-                'isHttpBasicAuthEnabled.required' => 'The HTTP Basic Auth setting is required.',
-                'isHttpBasicAuthEnabled.boolean' => 'The HTTP Basic Auth setting must be true or false.',
                 'redirect.required' => 'The Redirect setting is required.',
                 'redirect.string' => 'The Redirect setting must be a string.',
             ]
@@ -420,9 +390,6 @@ class General extends Component
         if ($toModel) {
             $this->validate();
             $this->validateChangedDockerComposeRaw();
-            if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
-                throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
-            }
             // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
             if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
                 $this->authorize('useBuildServers', $this->application);
@@ -467,14 +434,6 @@ class General extends Component
             $this->application->post_deployment_command = $this->postDeploymentCommand;
             $this->application->post_deployment_command_container = $this->postDeploymentCommandContainer;
             $this->application->custom_nginx_configuration = $this->customNginxConfiguration;
-            $this->application->is_http_basic_auth_enabled = $this->isHttpBasicAuthEnabled;
-            $this->application->http_basic_auth_username = $this->httpBasicAuthUsername;
-            $this->application->http_basic_auth_password = $this->httpBasicAuthPassword;
-            $this->application->http_basic_auth_hash_algorithm = $this->httpBasicAuthHashAlgorithm;
-            $this->application->http_basic_auth_bcrypt_cost = $this->httpBasicAuthBcryptCost;
-            $this->application->http_basic_auth_argon2id_memory_cost = $this->httpBasicAuthArgon2idMemoryCost;
-            $this->application->http_basic_auth_argon2id_time_cost = $this->httpBasicAuthArgon2idTimeCost;
-            $this->application->ip_allowlist = $this->ipAllowlist;
             $this->application->watch_paths = $this->watchPaths;
             $this->application->redirect = $this->redirect;
 
@@ -527,14 +486,6 @@ class General extends Component
             $this->postDeploymentCommand = $canViewSecrets ? $this->application->post_deployment_command : null;
             $this->postDeploymentCommandContainer = $this->application->post_deployment_command_container;
             $this->customNginxConfiguration = $canViewSecrets ? $this->application->custom_nginx_configuration : null;
-            $this->isHttpBasicAuthEnabled = $this->application->is_http_basic_auth_enabled;
-            $this->httpBasicAuthUsername = $this->application->http_basic_auth_username;
-            $this->httpBasicAuthPassword = $canViewSecrets ? $this->application->http_basic_auth_password : null;
-            $this->httpBasicAuthHashAlgorithm = ($this->application->usesArgon2idBasicAuth() ? HttpBasicAuthHashAlgorithm::ARGON2ID : HttpBasicAuthHashAlgorithm::BCRYPT)->value;
-            $this->httpBasicAuthBcryptCost = $this->application->http_basic_auth_bcrypt_cost;
-            $this->httpBasicAuthArgon2idMemoryCost = $this->application->http_basic_auth_argon2id_memory_cost;
-            $this->httpBasicAuthArgon2idTimeCost = $this->application->http_basic_auth_argon2id_time_cost;
-            $this->ipAllowlist = $this->application->ip_allowlist;
             $this->watchPaths = $this->application->watch_paths;
             $this->redirect = $this->application->redirect;
 
@@ -588,15 +539,11 @@ class General extends Component
             $oldIsContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
             $oldIsPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;
             $oldIsSpa = $this->application->settings->is_spa;
-            $oldIsHttpBasicAuthEnabled = $this->application->is_http_basic_auth_enabled;
 
             $this->syncData(toModel: true);
 
             if ($oldIsSpa !== $this->isSpa) {
                 $this->generateNginxConfiguration($this->isSpa ? 'spa' : 'static');
-            }
-            if ($oldIsHttpBasicAuthEnabled !== $this->isHttpBasicAuthEnabled || $this->application->isDirty(['http_basic_auth_hash_algorithm', 'http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost'])) {
-                $this->application->save();
             }
 
             $this->dispatch('success', 'Settings saved.');

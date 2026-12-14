@@ -1,7 +1,7 @@
 <?php
 
 use App\Enums\ProxyTypes;
-use App\Livewire\Project\Application\Advanced;
+use App\Livewire\Project\Application\IngressOptions;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -39,18 +39,18 @@ beforeEach(function () {
     $this->application->settings->update(['is_container_label_readonly_enabled' => true]);
 });
 
-function advancedCertificateResolverComponent(Application $application, User $user, Team $team)
+function ingressCertificateResolverComponent(Application $application, User $user, Team $team)
 {
     test()->actingAs($user);
     session(['currentTeam' => $team]);
 
-    return Livewire::test(Advanced::class, ['application' => $application->fresh()]);
+    return Livewire::test(IngressOptions::class, ['application' => $application->fresh()]);
 }
 
 test('each certificate resolver mode stores its column value', function (?string $stored, string $mode, ?string $name, ?string $expected) {
     $this->application->settings->update(['traefik_certificate_resolver' => $stored]);
 
-    advancedCertificateResolverComponent($this->application, $this->owner, $this->team)
+    ingressCertificateResolverComponent($this->application, $this->owner, $this->team)
         ->set('certificateResolverMode', $mode)
         ->set('certificateResolverName', $name)
         ->call('saveCertificateResolver')
@@ -69,7 +69,7 @@ test('each certificate resolver mode stores its column value', function (?string
 test('the stored resolver is loaded back into the mode and name', function (?string $stored, string $mode, ?string $name) {
     $this->application->settings->update(['traefik_certificate_resolver' => $stored]);
 
-    advancedCertificateResolverComponent($this->application, $this->owner, $this->team)
+    ingressCertificateResolverComponent($this->application, $this->owner, $this->team)
         ->assertSet('certificateResolverMode', $mode)
         ->assertSet('certificateResolverName', $name);
 })->with([
@@ -79,7 +79,7 @@ test('the stored resolver is loaded back into the mode and name', function (?str
 ]);
 
 test('saving a custom resolver regenerates the managed labels', function () {
-    advancedCertificateResolverComponent($this->application, $this->owner, $this->team)
+    ingressCertificateResolverComponent($this->application, $this->owner, $this->team)
         ->set('certificateResolverMode', 'custom')
         ->set('certificateResolverName', 'cloudflare')
         ->call('saveCertificateResolver')
@@ -94,7 +94,7 @@ test('saving a custom resolver regenerates the managed labels', function () {
 test('choosing custom without a name waits for the name instead of saving', function () {
     $this->application->settings->update(['traefik_certificate_resolver' => 'none']);
 
-    advancedCertificateResolverComponent($this->application, $this->owner, $this->team)
+    ingressCertificateResolverComponent($this->application, $this->owner, $this->team)
         ->set('certificateResolverMode', 'custom')
         ->call('saveCertificateResolverMode')
         ->assertHasNoErrors()
@@ -106,7 +106,7 @@ test('choosing custom without a name waits for the name instead of saving', func
 test('invalid custom resolver names are rejected and nothing is stored', function (?string $name, string $rule) {
     $this->application->settings->update(['traefik_certificate_resolver' => 'letsencrypt']);
 
-    advancedCertificateResolverComponent($this->application, $this->owner, $this->team)
+    ingressCertificateResolverComponent($this->application, $this->owner, $this->team)
         ->set('certificateResolverMode', 'custom')
         ->set('certificateResolverName', $name)
         ->call('saveCertificateResolver')
@@ -125,7 +125,7 @@ test('a team member without update permission cannot change the resolver', funct
     $otherTeam = Team::factory()->create();
     $otherTeam->members()->attach($member->id, ['role' => 'owner']);
 
-    $component = advancedCertificateResolverComponent($this->application, $member, $this->team);
+    $component = ingressCertificateResolverComponent($this->application, $member, $this->team);
     session(['currentTeam' => $otherTeam]);
 
     $component->set('certificateResolverMode', 'none')

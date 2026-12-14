@@ -1,7 +1,7 @@
 <?php
 
 use App\Enums\ProxyTypes;
-use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Application\IngressOptions;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -74,22 +74,22 @@ function createApplicationForHttpBasicAuth(array $overrides = []): Application
 test('http basic auth form loads the saved credentials', function () {
     $application = createApplicationForHttpBasicAuth();
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->assertSuccessful()
         ->assertSet('isHttpBasicAuthEnabled', true)
         ->assertSet('httpBasicAuthUsername', 'admin');
 });
 
-test('http basic auth credentials can be saved through the general form', function () {
+test('http basic auth credentials can be saved through the ingress options', function () {
     $application = createApplicationForHttpBasicAuth([
         'http_basic_auth_username' => 'old-user',
         'http_basic_auth_password' => 'old-pass',
     ]);
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('httpBasicAuthUsername', 'new-user')
         ->set('httpBasicAuthPassword', 'new-pass')
-        ->call('submit')
+        ->call('saveBasicAuth')
         ->assertHasNoErrors();
 
     $application->refresh();
@@ -103,9 +103,9 @@ test('a 64 character http basic auth password can be saved and read back', funct
     $application = createApplicationForHttpBasicAuth(['redirect' => 'both']);
     $password = str_repeat('a', 64);
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('httpBasicAuthPassword', $password)
-        ->call('submit')
+        ->call('saveBasicAuth')
         ->assertHasNoErrors();
 
     $application->refresh();
@@ -117,9 +117,9 @@ test('a 64 character http basic auth password can be saved and read back', funct
 test('disabling http basic auth is saved instantly', function () {
     $application = createApplicationForHttpBasicAuth();
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('isHttpBasicAuthEnabled', false)
-        ->call('instantSave')
+        ->call('saveBasicAuth')
         ->assertHasNoErrors()
         ->assertSet('isHttpBasicAuthEnabled', false);
 
@@ -142,9 +142,9 @@ function useCaddyProxyForHttpBasicAuth(string $image): void
 test('changing the bcrypt cost factor is saved instantly and applied to the proxy labels', function () {
     $application = createApplicationForHttpBasicAuth(['fqdn' => 'https://app.example.com']);
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('httpBasicAuthBcryptCost', 4)
-        ->call('instantSave')
+        ->call('saveBasicAuth')
         ->assertDispatched('success');
 
     $application->refresh();
@@ -157,10 +157,10 @@ test('selecting Argon2id is saved instantly and applied to the Caddy labels', fu
     useCaddyProxyForHttpBasicAuth('lucaslorentz/caddy-docker-proxy:2.13-alpine');
     $application = createApplicationForHttpBasicAuth(['fqdn' => 'https://app.example.com']);
 
-    Livewire::test(General::class, ['application' => $application])
+    Livewire::test(IngressOptions::class, ['application' => $application])
         ->set('httpBasicAuthHashAlgorithm', 'argon2id')
         ->set('httpBasicAuthArgon2idMemoryCost', 8192)
-        ->call('instantSave')
+        ->call('saveBasicAuth')
         ->assertDispatched('success');
 
     expect(base64_decode($application->refresh()->custom_labels))
@@ -172,7 +172,7 @@ test('http basic auth form explains why Argon2id cannot be selected', function (
         useCaddyProxyForHttpBasicAuth($image);
     }
 
-    Livewire::test(General::class, ['application' => createApplicationForHttpBasicAuth()])
+    Livewire::test(IngressOptions::class, ['application' => createApplicationForHttpBasicAuth()])
         ->assertSee($reason);
 })->with([
     'Traefik' => [null, 'Only supported by the Caddy proxy'],
@@ -180,9 +180,9 @@ test('http basic auth form explains why Argon2id cannot be selected', function (
 ]);
 
 test('an unsupported http basic auth setting is rejected', function (string $property, mixed $value) {
-    Livewire::test(General::class, ['application' => createApplicationForHttpBasicAuth()])
+    Livewire::test(IngressOptions::class, ['application' => createApplicationForHttpBasicAuth()])
         ->set($property, $value)
-        ->call('instantSave')
+        ->call('saveBasicAuth')
         ->assertDispatched('error')
         ->assertNotDispatched('success');
 })->with([
