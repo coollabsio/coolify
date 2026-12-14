@@ -437,23 +437,28 @@ class DatabaseBackupFileValidator
         if (! is_resource($source)) {
             return null;
         }
-        $decompressed = tempnam(sys_get_temp_dir(), 'coolify-backup-scan-');
+        $decompressed = @tempnam(sys_get_temp_dir(), 'coolify-backup-scan-');
+        $target = $decompressed === false ? false : @fopen($decompressed, 'wb');
         try {
-            $target = fopen($decompressed, 'wb');
+            if ($target === false) {
+                return null;
+            }
             $copied = stream_copy_to_stream($source, $target, self::BACKUP_SCAN_BYTES);
             fclose($target);
 
             return $copied === false ? null : self::readPossiblyGzippedText($decompressed);
         } finally {
             fclose($source);
-            @unlink($decompressed);
+            if ($decompressed !== false) {
+                @unlink($decompressed);
+            }
         }
     }
 
     /**
      * @return resource|null
      */
-    private static function openSingleZipEntry(string $path)
+    private static function openSingleZipEntry(string $path): mixed
     {
         $zip = new ZipArchive;
         if ($zip->open($path, ZipArchive::RDONLY) !== true) {
