@@ -11,6 +11,7 @@ use App\Actions\Node\DeleteNodeVolumeData;
 use App\Actions\Node\DeployNodeStack;
 use App\Actions\Node\DeployNodeWorkload;
 use App\Actions\Node\ImportNodeDatabase;
+use App\Actions\Node\ManageNodeVolumeBackups;
 use App\Actions\Node\MoveNodeWorkload;
 use App\Actions\Node\NotifyNodeReachability;
 use App\Actions\Node\PublishNodeWorkloadPort;
@@ -754,7 +755,7 @@ class Show extends Component
     }
 
     /**
-     * @return array{volumes: list<array<string, mixed>>, retainedCopies: list<array<string, mixed>>, multipleServers: bool}
+     * @return array{volumes: list<array<string, mixed>>, retainedCopies: list<array<string, mixed>>, multipleServers: bool, fileMountCount: int, backupsUrl: string}
      */
     private function storageData(): array
     {
@@ -763,10 +764,16 @@ class Show extends Component
         $shared = $this->workload->stackVolumes()->with(['node', 'copies.node', 'mountingWorkloads' => fn ($workloads) => $workloads->withoutGlobalScopes()])->get()
             ->each(fn (NodeVolume $volume) => $volume->setAttribute('mount_path', $volume->pivot->mount_path));
         $volumes = $own->concat($shared)->sortBy([['mount_path', 'asc'], ['id', 'asc']])->values();
+        $backups = ManageNodeVolumeBackups::schedulesOf($this->workload)->where('enabled', true)->get(['uuid', 'backupable_id'])->keyBy('backupable_id');
+        $routeParameters = ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid, 'workload_uuid' => $this->workload->uuid];
 
         return [
             'volumes' => $volumes->map(fn (NodeVolume $volume): array => [
                 'uuid' => $volume->uuid,
+                // Volume backups go to S3 only (decision 0009).
+                'backupUrl' => isset($backups[$volume->id])
+                    ? route('project.cluster-application.backup.show', [...$routeParameters, 'backup_uuid' => $backups[$volume->id]->uuid])
+                    : null,
                 'name' => $volume->name,
                 'mountPath' => $volume->mount_path,
                 'server' => $volume->node?->name,
@@ -789,7 +796,16 @@ class Show extends Component
                 ]))->values()->all(),
             // More than one replica, also on one server: a volume has one writer.
             'multipleServers' => $this->workload->nodes->count() > 1,
+            'fileMountCount' => count($this->workload->file_mounts ?? []),
+            'backupsUrl' => route('project.cluster-application.backups', $routeParameters),
         ];
+    }
+
+    /** FileMounts saved a change: show the new count on the Files tab. */
+    #[On('fileMountsChanged')]
+    public function refreshFileMounts(): void
+    {
+        $this->workload->refresh();
     }
 
     public function saveDetails(): void

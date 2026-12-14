@@ -96,6 +96,7 @@ class FileMounts extends Component
         }
         $this->loadFileMounts();
         $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
+        $this->dispatch('fileMountsChanged')->to(Show::class);
 
         return true;
     }
