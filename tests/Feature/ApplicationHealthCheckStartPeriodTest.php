@@ -1,116 +1,95 @@
 <?php
 
-use App\Jobs\ApplicationDeploymentJob;
-use App\Models\Application;
-use App\Models\ApplicationDeploymentQueue;
-use App\Models\Environment;
-use App\Models\InstanceSettings;
-use App\Models\PrivateKey;
-use App\Models\Project;
 use App\Models\Server;
-use App\Models\StandaloneDocker;
-use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Process;
-use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Sleep;
+use Illuminate\Support\Carbon;
+use Tests\Golden\Support\GoldenHarness;
 
 uses(RefreshDatabase::class);
 
 /**
- * The health check follows the Docker start period: Docker reports "starting" until a probe passes,
- * and counts failed probes only after the start period (https://github.com/coollabsio/coolify/issues/2332).
+ * A deployment waits for the health check as Docker runs it: Docker reports "starting" until a check passes,
+ * does not count failed checks in the start period, and a passed check ends the start period
+ * (https://github.com/coollabsio/coolify/issues/2332). Each case runs the real deployment job through the
+ * golden harness, with the Dockerfile fixture, a start period of 60 s, an interval and a timeout of 5 s, and
+ * 3 retries: Docker needs at most 60 + (3 retries + 1 check that started in the start period) * (5 + 5) = 100 s.
  */
 beforeEach(function () {
     Server::flushIdentityMap();
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+});
 
-    $team = Team::factory()->create();
-    $privateKey = PrivateKey::factory()->create(['team_id' => $team->id]);
-    $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => $privateKey->id]);
-    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
-    $project = Project::factory()->create(['team_id' => $team->id]);
-    $environment = $project->environments()->first()
-        ?? Environment::factory()->create(['project_id' => $project->id]);
-    $this->application = Application::factory()->create([
-        'environment_id' => $environment->id,
-        'destination_id' => $destination->id,
-        'destination_type' => $destination->getMorphClass(),
-        'build_pack' => 'dockerfile',
-        'status' => 'exited',
-        'health_check_enabled' => true,
+/**
+ * @param  list<string>  $statuses  the health status that each docker inspect returns, in turn
+ * @return array{error: ?string, checks: int, seconds: int}
+ */
+function deployWithHealthStatuses(string $user, array $statuses, int $inspectSeconds = 0): array
+{
+    $fixture = GoldenHarness::load(GoldenHarness::fixtureDirectory('applications').'/dockerfile.yaml', $user === 'root' ? null : 'non-root');
+    $fixture['sleeps_move_time'] = true;
+    $fixture['application'] = [
+        ...$fixture['application'],
         'health_check_start_period' => 60,
         'health_check_interval' => 5,
         'health_check_timeout' => 5,
         'health_check_retries' => 3,
-    ]);
+    ];
+    $fixture['server_replies'] = collect($fixture['server_replies'])
+        ->reject(fn (array $reply) => $reply['match'] === 'State.Health.Status')
+        ->push([
+            'match' => 'State.Health.Status',
+            'stdout' => array_map(fn (string $status) => "\"{$status}\"", $statuses),
+            'duration' => $inspectSeconds,
+        ])
+        ->values()
+        ->all();
 
-    $this->deployment = ApplicationDeploymentQueue::create([
-        'application_id' => $this->application->id,
-        'deployment_uuid' => fake()->uuid(),
-        'status' => 'in_progress',
-        'server_id' => $server->id,
-        'destination_id' => $destination->id,
-        'commit' => 'HEAD',
-        'pull_request_id' => 0,
-    ]);
+    $result = GoldenHarness::run($fixture);
+    $checks = collect($result['calls'])->filter(fn (array $call) => str_contains($call['script'] ?? '', 'State.Health.Status'));
 
-    Queue::fake();
-    Notification::fake();
-    Sleep::fake();
-});
-
-function fakeHealthStatuses(array $statuses): void
-{
-    $sequence = Process::sequence()->dontFailWhenEmpty();
-    foreach ($statuses as $status) {
-        $sequence->push(Process::result(output: "\"{$status}\"\n"));
-    }
-    fakeRemoteProcesses([
-        '*State.Health.Status*' => fn () => $sequence(),
-    ]);
+    return [
+        'error' => $result['error'],
+        'checks' => $checks->count(),
+        'seconds' => (int) Carbon::parse($fixture['now'])->diffInSeconds(now()),
+    ];
 }
 
-function runHealthCheck(ApplicationDeploymentQueue $deployment): void
-{
-    $job = new ApplicationDeploymentJob($deployment->id);
-    (fn () => $this->health_check())->call($job);
-}
+dataset('server users', ['root', 'non-root' => 'ubuntu']);
 
-it('does not wait for the whole start period when the container becomes healthy early', function () {
-    fakeHealthStatuses(['starting', 'healthy']);
+it('finishes the deployment when the container becomes healthy early in the start period', function (string $user) {
+    $deployment = deployWithHealthStatuses($user, ['starting', 'healthy']);
 
-    runHealthCheck($this->deployment);
+    expect($deployment['error'])->toBeNull()
+        ->and($deployment['checks'])->toBe(2)
+        ->and($deployment['seconds'])->toBeLessThan(60);
+})->with('server users');
 
-    expect($this->application->fresh()->status)->toStartWith('running');
-    Sleep::assertSequence([Sleep::for(5)->seconds()]);
-});
+it('does not count the checks in the start period towards the retries', function (string $user) {
+    // Docker reports "starting" for the whole start period (12 checks of 5 s), and the container becomes healthy after it.
+    $deployment = deployWithHealthStatuses($user, [...array_fill(0, 14, 'starting'), 'healthy']);
 
-it('does not count probes in the start period towards the retries', function () {
-    // 60 s start period with a 5 s interval: Docker can report "starting" for 12 polls or more.
-    fakeHealthStatuses([...array_fill(0, 14, 'starting'), 'healthy']);
+    expect($deployment['error'])->toBeNull()
+        ->and($deployment['checks'])->toBe(15);
+})->with('server users');
 
-    runHealthCheck($this->deployment);
+it('fails the deployment as soon as Docker reports the container unhealthy', function (string $user) {
+    $deployment = deployWithHealthStatuses($user, ['starting', 'unhealthy']);
 
-    expect($this->application->fresh()->status)->toStartWith('running');
-});
+    expect($deployment['error'])->toStartWith('failed: ')
+        ->and($deployment['checks'])->toBe(2);
+})->with('server users');
 
-it('stops polling when the container is unhealthy', function () {
-    fakeHealthStatuses(['starting', 'unhealthy']);
+it('fails the deployment after the maximum wait when Docker keeps reporting starting', function (string $user) {
+    $deployment = deployWithHealthStatuses($user, ['starting']);
 
-    runHealthCheck($this->deployment);
+    // A check at 0, 5, ..., 100 s.
+    expect($deployment['error'])->toStartWith('failed: ')
+        ->and($deployment['checks'])->toBe(21);
+})->with('server users');
 
-    expect($this->application->fresh()->status)->not->toStartWith('running');
-    Sleep::assertSleptTimes(1);
-});
+it('counts the time of the docker inspect calls in the maximum wait', function (string $user) {
+    // Each check takes 2 s and then sleeps 5 s, so a check starts at 0, 7, ..., 98 s, and the last one ends at 100 s.
+    $deployment = deployWithHealthStatuses($user, ['starting'], inspectSeconds: 2);
 
-it('stops polling after the start period and all retries when Docker keeps reporting starting', function () {
-    fakeHealthStatuses(array_fill(0, 100, 'starting'));
-
-    runHealthCheck($this->deployment);
-
-    expect($this->application->fresh()->status)->not->toStartWith('running');
-    // 60 s start period + (3 retries + 1 probe that started in the start period) * (5 s interval + 5 s timeout) = 100 s.
-    Sleep::assertSleptTimes(20);
-});
+    expect($deployment['error'])->toStartWith('failed: ')
+        ->and($deployment['checks'])->toBe(15);
+})->with('server users');

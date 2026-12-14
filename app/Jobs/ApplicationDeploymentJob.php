@@ -3725,9 +3725,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                     $interval = max(1, (int) $this->application->health_check_interval);
                     $retries = max(1, (int) $this->application->health_check_retries);
                     $maxWait = $startPeriod + ($retries + 1) * ($interval + max(0, (int) $this->application->health_check_timeout));
-                    $maxAttempts = intdiv($maxWait, $interval) + 1;
-                    $elapsed = 0;
-                    while ($counter <= $maxAttempts) {
+                    // The clock ends the wait, because each docker inspect also takes time.
+                    $startedAt = now();
+                    while (true) {
                         $this->execute_remote_command(
                             [
                                 "docker inspect --format='{{json .State.Health.Status}}' {$escapedContainerName}",
@@ -3742,8 +3742,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                                 'append' => false,
                             ],
                         );
-                        $startPeriodNote = $elapsed < $startPeriod ? ' (start period, failures do not count)' : '';
-                        $this->application_deployment_queue->addLogEntry("Attempt {$counter} of {$maxAttempts}{$startPeriodNote} | Healthcheck status: {$this->saved_outputs->get('health_check')}");
+                        $elapsed = (int) $startedAt->diffInSeconds(now());
+                        $startPeriodNote = $elapsed < $startPeriod ? ', start period, failures do not count' : '';
+                        $this->application_deployment_queue->addLogEntry("Attempt {$counter} ({$elapsed} of {$maxWait} seconds{$startPeriodNote}) | Healthcheck status: {$this->saved_outputs->get('health_check')}");
                         $health_check_logs = data_get(collect(json_decode($this->saved_outputs->get('health_check_logs')))->last(), 'Output', '(no logs)');
                         if (empty($health_check_logs)) {
                             $health_check_logs = '(no logs)';
@@ -3765,12 +3766,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                             $this->query_logs();
                             break;
                         }
-                        if ($counter === $maxAttempts) {
+                        // Each loop sleeps at least one second, so the counter also ends the wait when the clock does not move.
+                        $remaining = $maxWait - $startedAt->diffInSeconds(now());
+                        if ($remaining <= 0 || $counter > $maxWait) {
                             break;
                         }
                         $counter++;
-                        Sleep::for($interval)->seconds();
-                        $elapsed += $interval;
+                        Sleep::for((int) min($interval, ceil($remaining)))->seconds();
                     }
                     if ($this->trimmedSavedOutput('health_check')->replace('"', '')->value() === 'starting') {
                         $this->query_logs();
