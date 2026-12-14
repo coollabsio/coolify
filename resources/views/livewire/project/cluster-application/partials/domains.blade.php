@@ -95,7 +95,7 @@
                         x-show="matchesDomainSearch(@js($internalHost))">
                         <div class="data-table-row service-domains-overview-grid">
                             <div class="flex min-w-0 items-center gap-2">
-                                <span class="min-w-0 truncate font-mono text-[13px] text-black dark:text-fg" title="{{ $internalHost }}">{{ $internalHost }}</span>
+                                <span class="min-w-0 truncate text-[13px] text-black dark:text-fg" title="{{ $internalHost }}">{{ $internalHost }}</span>
                                 <span class="shrink-0 cursor-help rounded border border-neutral-200 px-1.5 text-[11px] text-neutral-500 dark:border-white/10 dark:text-fg-dim"
                                     tabindex="0" data-tooltip-wrap data-tooltip="Other applications in the cluster reach this {{ $workload->kindLabel() }} on every port with this name. A change applies right away, without a redeploy.">Internal</span>
                             </div>
