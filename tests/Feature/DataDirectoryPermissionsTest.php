@@ -65,7 +65,7 @@ it('closes the data directory before a database start writes its files', functio
     StartPostgresql::run($database->fresh(), activity()->log('Starting database'));
 
     $script = dataDirectoryRemoteScript();
-    expect(str_contains($script, "mkdir -p /data/coolify && chmod 700 /data/coolify\nmkdir -p /data/coolify/databases/{$database->uuid}\n"))->toBe($closes)
+    expect(str_contains($script, "mkdir -p /data/coolify && chmod 700 /data/coolify || true\nmkdir -p /data/coolify/databases/{$database->uuid}\n"))->toBe($closes)
         ->and(str_contains($script, 'chmod 700 /data/coolify'))->toBe($closes);
 })->with('data directory servers');
 
@@ -82,7 +82,7 @@ it('closes the data directory before a service writes its files', function (stri
     $service->saveComposeConfigs();
 
     $script = dataDirectoryRemoteScript();
-    expect(str_contains($script, "mkdir -p /data/coolify && chmod 700 /data/coolify\nmkdir -p {$service->workdir()}"))->toBe($closes)
+    expect(str_contains($script, "mkdir -p /data/coolify && chmod 700 /data/coolify || true\nmkdir -p {$service->workdir()}"))->toBe($closes)
         ->and(str_contains($script, 'chmod 700 /data/coolify'))->toBe($closes);
 })->with('data directory servers');
 
