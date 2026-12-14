@@ -128,7 +128,40 @@ class Service extends BaseModel
             if ($service->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($service, $service->getOriginal('docker_compose_raw'), $service->docker_compose_raw);
             }
+            // The generated compose holds the shared variable values of the old scope, which the display redaction no longer knows.
+            if ($service->exists && $service->isDirty(['environment_id', 'server_id']) && ! $service->isDirty('docker_compose')) {
+                $service->keepSavedLegacyRoutingPorts();
+                $service->docker_compose = null;
+            }
         });
+    }
+
+    /**
+     * Clears the generated compose of the services, which the next parse writes again. Routing ports that only the
+     * cleared files know are kept first.
+     */
+    public static function forgetGeneratedCompose(Builder $services): void
+    {
+        $services->whereNotNull('docker_compose');
+        (clone $services)
+            ->where(fn (Builder $query) => $query->whereNull('service_type')->orWhere('service_type', ''))
+            ->get()
+            ->each->keepSavedLegacyRoutingPorts();
+        $services->update(['docker_compose' => null]);
+    }
+
+    /**
+     * Keeps the routing ports that only the generated compose knows, before it is cleared.
+     */
+    public function keepSavedLegacyRoutingPorts(): void
+    {
+        if (filled($this->service_type) || blank($this->docker_compose)) {
+            return;
+        }
+        foreach ($this->applications()->get() as $application) {
+            $application->setRelation('service', $this);
+            $application->keepSavedLegacyRoutingPort();
+        }
     }
 
     public function isConfigurationChanged(bool $save = false)
@@ -161,26 +194,8 @@ class Service extends BaseModel
             ksort($scopes);
             $newConfigHash .= json_encode($scopes);
         }
-        $newConfigHash = md5($newConfigHash);
-        $oldConfigHash = data_get($this, 'config_hash');
-        if ($oldConfigHash === null) {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
 
-            return true;
-        }
-        if ($oldConfigHash === $newConfigHash) {
-            return false;
-        } else {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
-
-            return true;
-        }
+        return updateResourceConfigurationHash($this, $newConfigHash, $save);
     }
 
     protected function serverStatus(): Attribute

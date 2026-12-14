@@ -385,6 +385,10 @@ it('writes a new service mount before start after final Compose files exist', fu
         if (str_contains(remoteProcessScript($process), 'state=missing')) {
             return Process::result(output: remoteFileStatesOutput('missing'));
         }
+        // The mount is inside the resource directory on the server.
+        if (str_contains(remoteProcessScript($process), 'base=$(resolve')) {
+            return Process::result(output: 'OK');
+        }
 
         return Process::result(output: 'NOK');
     });

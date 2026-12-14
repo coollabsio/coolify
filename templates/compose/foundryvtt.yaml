@@ -21,7 +21,7 @@ services:
     # The license key to install. e.g.; AAAA-BBBB-CCCC-DDDD-EEEE-FFFF If left unset, a license key will be fetched when using account authentication.
     - FOUNDRY_LICENSE_KEY=${FOUNDRY_LICENSE_KEY}
     # Admin password to be applied at startup. If omitted the admin password will be cleared.
-    - FOUNDRY_ADMIN_KEY=${FOUNDRY_ADMIN:-atropos}
+    - FOUNDRY_ADMIN_KEY=${SERVICE_PASSWORD_FOUNDRY}
     # A custom hostname to use in place of the host machine's public IP address when displaying the address of the game session. This allows for reverse proxies or DNS servers to modify the public address. Example: foundry.example.com
     - FOUNDRY_HOSTNAME=${FOUNDRY_HOSTNAME}
     # A string path which is appended to the base hostname to serve Foundry VTT content from a specific namespace. For example setting this to demo will result in data being served from http://x.x.x.x/demo/.

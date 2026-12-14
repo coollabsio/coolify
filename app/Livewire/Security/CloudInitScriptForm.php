@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\CloudInitScript;
 use App\Rules\ValidCloudInitYaml;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -10,6 +11,7 @@ use Livewire\Component;
 class CloudInitScriptForm extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     public bool $modal_mode = true;
 
@@ -79,15 +81,16 @@ class CloudInitScriptForm extends Component
             } else {
                 // Create new script
                 $this->authorize('create', CloudInitScript::class);
+                $teamId = $this->mountedTeamId();
 
                 $cloudInitScript = CloudInitScript::create([
-                    'team_id' => currentTeam()->id,
+                    'team_id' => $teamId,
                     'name' => $this->name,
                     'script' => $this->script,
                 ]);
 
                 auditLog('ui.cloud_init_script.created', [
-                    'team_id' => currentTeam()->id,
+                    'team_id' => $teamId,
                     'cloud_init_script_id' => $cloudInitScript->id,
                     'cloud_init_script_name' => $cloudInitScript->name,
                 ]);

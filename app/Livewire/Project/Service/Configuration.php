@@ -80,7 +80,7 @@ class Configuration extends Component
         $this->databases = $this->service->databases->sort();
     }
 
-    public function restartApplication($id)
+    public function restartApplication(int $id)
     {
         try {
             $this->authorize('update', $this->service);
@@ -94,7 +94,7 @@ class Configuration extends Component
         }
     }
 
-    public function restartDatabase($id)
+    public function restartDatabase(int $id)
     {
         try {
             $this->authorize('update', $this->service);

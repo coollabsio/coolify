@@ -502,7 +502,7 @@ class SshMultiplexingHelper
 
     private static function muxSocket(Server|Node $server): string
     {
-        return '/var/www/html/storage/app/ssh/mux/mux_'.$server->uuid;
+        return '/var/www/html/storage/app/ssh/mux/'.$server->muxFilename();
     }
 
     private static function escapedUserAtHost(Server|Node $server): string

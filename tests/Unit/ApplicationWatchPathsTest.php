@@ -319,3 +319,14 @@ it('preserves order precedence in pattern matching', function () {
     // File should be excluded because last matching pattern is exclusive
     expect($matches)->toBeEmpty();
 });
+
+it('treats an unclosed bracket as a literal character', function () {
+    expect(matchWatchPaths(['docs/[draft'], ['docs/[draft']))->toEqual(['docs/[draft']);
+    expect(matchWatchPaths(['docs/draft'], ['docs/[draft']))->toBeEmpty();
+});
+
+it('matches a literal hash in a pattern', function () {
+    expect(matchWatchPaths(['docs/#1.md'], ['docs/#*.md']))->toEqual(['docs/#1.md']);
+    expect(matchWatchPaths(['docs/1.md'], ['docs/#*.md']))->toBeEmpty();
+    expect(matchWatchPaths(['docs/#.md', 'docs/a.md'], ['docs/[#].md']))->toEqual(['docs/#.md']);
+});

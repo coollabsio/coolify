@@ -369,3 +369,48 @@ it('allows deleting the sqlite database once the original application is gone, e
         ->call('delete', 'password')
         ->assertNotDispatched('error', fn (string $name, array $params) => str_contains($params[0] ?? '', 'is mounted by'));
 });
+
+it('forbids a member to unlink an application that their grants do not let them update', function (array $applicationLevels) {
+    $otherProject = Project::factory()->create(['team_id' => $this->team->id]);
+    $otherEnvironment = Environment::factory()->create(['project_id' => $otherProject->id]);
+    $otherApplication = createSqliteConnectApplication($otherEnvironment, $this->destination, 'Other Project App');
+    $volume = connectSqliteVolume($otherApplication, $this->sqlite);
+
+    $grants = [['scope' => 'project', 'uuid' => $this->project->uuid, 'levels' => ['write']]];
+    if ($applicationLevels !== []) {
+        $grants[] = ['scope' => 'project', 'uuid' => $otherProject->uuid, 'levels' => $applicationLevels];
+    }
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member', 'access' => json_encode($grants)]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::actingAs($member)
+        ->test(ConnectApplication::class, ['database' => $this->sqlite])
+        ->call('unlink', $volume->id)
+        ->assertForbidden();
+
+    expect($volume->fresh())->not->toBeNull();
+})->with([
+    'application hidden from the member' => [[]],
+    'application readable by the member' => [['read']],
+]);
+
+it('lets a member who can update the database unlink an application that no longer exists', function () {
+    $volume = connectSqliteVolume($this->application, $this->sqlite);
+    $this->application->deleteQuietly();
+
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member', 'access' => json_encode([
+        ['scope' => 'project', 'uuid' => $this->project->uuid, 'levels' => ['write']],
+    ])]);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::actingAs($member)
+        ->test(ConnectApplication::class, ['database' => $this->sqlite])
+        ->call('unlink', $volume->id)
+        ->assertDispatched('success');
+
+    expect($volume->fresh())->toBeNull();
+});

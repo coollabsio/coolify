@@ -83,6 +83,7 @@ class AccessResolver
 
     /** @var array<string, object|null> `team_user` rows read in this request, by user and team */
     private array $memberships = [];
+
     /** @var array<int, array{0: int, 1: int}|null> team and project of each located environment */
     private array $environmentLocations = [];
 
@@ -164,6 +165,15 @@ class AccessResolver
             return [];
         }
 
+        return self::grantsOfMembership($membership);
+    }
+
+    /**
+     * @param  object  $membership  a `team_user` row
+     * @return list<Grant>|null null for owners and admins
+     */
+    private static function grantsOfMembership(object $membership): ?array
+    {
         $role = $membership->role ?? null;
         if ($role === 'admin' || $role === 'owner') {
             return null;
@@ -490,16 +500,62 @@ class AccessResolver
             return [];
         }
 
-        $teamId = data_get($user->currentAccessToken(), 'team_id') ?? data_get(session('currentTeam'), 'id');
+        $teamId = $this->currentTeamId($user);
         if ($teamId === null) {
             return [];
         }
         // A user who is no longer in the team sees nothing there, instead of every row.
-        if (! $this->isMember($user, (int) $teamId)) {
-            return [$this->resolve((int) $teamId, [])];
+        if (! $this->isMember($user, $teamId)) {
+            return [$this->resolve($teamId, [])];
         }
 
-        return $this->layersFor($user, (int) $teamId);
+        return $this->layersFor($user, $teamId);
+    }
+
+    /**
+     * Member layers of the authenticated user in their other teams that do not cover the whole team, for list
+     * queries. A page stays open when the session switches to another team and keeps loading records by the team
+     * of its resource, so the grants of that team must still hide the rest of it.
+     *
+     * @return array<int, AccessGrants> team ID => layer
+     */
+    public function otherTeamLayers(): array
+    {
+        if ($this->resolving) {
+            return [];
+        }
+
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        $currentTeamId = $this->currentTeamId($user);
+        // Like membership(): use the loaded relation, but never load it here.
+        $teams = $user->relationLoaded('teams') ? $user->teams : $user->teams()->get();
+
+        $layers = [];
+        foreach ($teams as $team) {
+            $teamId = (int) $team->id;
+            $memberGrants = self::grantsOfMembership($team->pivot);
+            if ($teamId === $currentTeamId || $memberGrants === null) {
+                continue;
+            }
+
+            $layer = $this->cachedLayer($teamId, $memberGrants);
+            if (! $layer->coversWholeTeam()) {
+                $layers[$teamId] = $layer;
+            }
+        }
+
+        return $layers;
+    }
+
+    private function currentTeamId(User $user): ?int
+    {
+        $teamId = data_get($user->currentAccessToken(), 'team_id') ?? data_get(session('currentTeam'), 'id');
+
+        return $teamId === null ? null : (int) $teamId;
     }
 
     /**

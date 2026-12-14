@@ -68,6 +68,12 @@ class Destinations extends Component
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
+        // A scan logs in over SSH outside the validation limit, so only on a validated server.
+        if (! $this->server->isFunctional()) {
+            $this->dispatch('error', 'The server is not validated or not reachable. Validate it first.');
+
+            return;
+        }
         if ($this->server->isSwarm()) {
             $alreadyAddedNetworks = $this->server->swarmDockers;
         } else {

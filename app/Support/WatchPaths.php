@@ -84,7 +84,9 @@ final class WatchPaths
     /** Supports `*`, `**`, `?`, `[abc]`, and `[!abc]`. */
     public static function globMatch(string $pattern, string $path): bool
     {
-        return preg_match(self::globToRegex($pattern), $path) === 1;
+        // A pattern that is still not a valid regex (e.g. the reversed range "[z-a]") matches nothing.
+        // It must not raise a warning: that would abort a webhook for every application of the push.
+        return @preg_match(self::globToRegex($pattern), $path) === 1;
     }
 
     private static function globToRegex(string $pattern): string
@@ -112,6 +114,11 @@ final class WatchPaths
                     $regex .= '[^/]';
                     break;
                 case '[':
+                    // A bracket that is never closed is a literal character.
+                    if (! $inGroup && strpos($pattern, ']', $i + 1) === false) {
+                        $regex .= '\\[';
+                        break;
+                    }
                     $inGroup = true;
                     $regex .= '[';
                     if ($i + 1 < $length && ($chars[$i + 1] === '!' || $chars[$i + 1] === '^')) {
@@ -136,6 +143,7 @@ final class WatchPaths
                 case '$':
                 case '^':
                 case '|':
+                case '#':
                 case '\\':
                     $regex .= '\\'.$char;
                     break;

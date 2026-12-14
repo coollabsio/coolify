@@ -103,6 +103,17 @@ class Show extends Component
         $this->clusterStacks = nodesEnabled() ? $this->tag->nodeStacks()->get() : collect();
     }
 
+    /**
+     * Livewire restores the tags from the snapshot on every request after the page load, without a team check.
+     * A page that is still open must stop working for a user who is no longer in the team of the tags.
+     */
+    public function hydrate(): void
+    {
+        foreach ($this->tags ?? [] as $tag) {
+            $this->authorize('view', $tag);
+        }
+    }
+
     public function getDeployments()
     {
         try {

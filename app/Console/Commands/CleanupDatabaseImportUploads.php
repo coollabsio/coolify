@@ -22,7 +22,7 @@ class CleanupDatabaseImportUploads extends Command
 
     /**
      * API uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore and uploads
-     * from the UI at upload/{database uuid}/restore. Starting an import copies the file to the server
+     * from the UI at upload/{team}/{database uuid}/restore (upload/{database uuid}/restore before). Starting an import copies the file to the server
      * and deletes it while it holds the import lock of the database, so an upload is only deleted while
      * this command holds that lock too. The uploads of cluster databases (decision 0034) use the API
      * path and the same lock (ImportNodeDatabase).
@@ -51,11 +51,20 @@ class CleanupDatabaseImportUploads extends Command
             }
         }
 
-        // Browser uploads on the instance, at upload/{database uuid}/restore.
+        // Browser uploads on the instance, at upload/{team}/{database uuid}/restore (upload/{database uuid}/restore before).
         $otherDirectories = ['upload/imports', DatabaseImportS3Upload::MARKER_DIRECTORY, 'upload/static-archives'];
-        foreach (Storage::directories('upload') as $uploadDirectory) {
-            if (! in_array($uploadDirectory, $otherDirectories, true) && $this->lastModified($uploadDirectory) < $cutoff && $this->deleteUnlessImporting($uploadDirectory, basename($uploadDirectory))) {
-                $deleted++;
+        foreach (Storage::directories('upload') as $directory) {
+            if (in_array($directory, $otherDirectories, true)) {
+                continue;
+            }
+            $isTeamDirectory = ctype_digit(basename($directory));
+            foreach ($isTeamDirectory ? Storage::directories($directory) : [$directory] as $uploadDirectory) {
+                if ($this->lastModified($uploadDirectory) < $cutoff && $this->deleteUnlessImporting($uploadDirectory, basename($uploadDirectory))) {
+                    $deleted++;
+                }
+            }
+            if ($isTeamDirectory) {
+                $this->deleteIfEmpty($directory);
             }
         }
 

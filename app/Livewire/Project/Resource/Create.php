@@ -55,11 +55,45 @@ class Create extends Component
     #[Locked]
     public string $clusterErrorTitle = '';
 
+    /**
+     * The user chose this resource on a Coolify page, so the page creates it as soon as it loads.
+     * Any other link to this page only shows the resource and waits for the user to confirm it.
+     */
+    #[Locked]
+    public bool $createOnLoad = false;
+
+    private const CHOSEN_CREATION_SESSION_KEY = 'resource_creation_chosen';
+
+    /**
+     * Remember the resource that the user chose on the select page or in the global search.
+     *
+     * @param  array<string, mixed>  $parameters  The route parameters and the query of the create page.
+     */
+    public static function rememberChosenCreation(array $parameters): void
+    {
+        session([self::CHOSEN_CREATION_SESSION_KEY => self::creationKey($parameters)]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @return array<string, string>
+     */
+    private static function creationKey(array $parameters): array
+    {
+        return collect(['project_uuid', 'environment_uuid', 'type', 'destination', 'database_image', 'cluster', 'server', 'placement'])
+            ->mapWithKeys(fn (string $key): array => [$key => (string) data_get($parameters, $key)])
+            ->all();
+    }
+
     public function mount()
     {
         $type = str(request()->query('type'));
         $destination_uuid = request()->query('destination');
         $database_image = request()->query('database_image');
+        $chosenCreation = session()->pull(self::CHOSEN_CREATION_SESSION_KEY);
+        if (filled($database_image) && Validator::make(['database_image' => $database_image], ['database_image' => new DockerImageFormat])->fails()) {
+            abort(422, 'The database image format is invalid.');
+        }
 
         $project = currentTeam()->load(['projects'])->projects->where('uuid', request()->route('project_uuid'))->first();
         if (! $project) {
@@ -92,7 +126,7 @@ class Create extends Component
             }
             $this->authorize('create', [NodeWorkload::class, $environment]);
             Validator::make(['image' => $database_image], ['image' => ['nullable', 'string', 'max:255', new DockerImageFormat]])->validate();
-            $this->deferClusterCreate($type->value(), $environment, $database_image);
+            $this->deferClusterCreate($type->value(), $environment, $database_image, $chosenCreation);
 
             return;
         }
@@ -101,7 +135,7 @@ class Create extends Component
             $templates = get_service_templates();
             $template = resolve_service_template_key($type->after('one-click-service-')->value(), $templates);
             abort_if(NodeStackCompose::templateCompose((string) $template, $templates) === null, 404);
-            $this->deferClusterCreate($type->value(), $environment, null);
+            $this->deferClusterCreate($type->value(), $environment, null, $chosenCreation);
 
             return;
         }
@@ -130,6 +164,13 @@ class Create extends Component
                 $this->environment = $environment;
                 $this->destination = $destination;
                 $this->databaseImage = $database_image;
+                $this->createOnLoad = $chosenCreation === self::creationKey([
+                    'project_uuid' => $project->uuid,
+                    'environment_uuid' => $environment->uuid,
+                    'type' => $type->value(),
+                    'destination' => $destination_uuid,
+                    'database_image' => $database_image,
+                ]);
 
                 return;
             }
@@ -138,9 +179,14 @@ class Create extends Component
     }
 
     /** Keeps the cluster target from the query for createResource(), which runs after the loading state shows. */
-    private function deferClusterCreate(string $type, $environment, ?string $databaseImage): void
+    private function deferClusterCreate(string $type, $environment, ?string $databaseImage, mixed $chosenCreation): void
     {
         $this->pendingType = $type;
+        $this->createOnLoad = $chosenCreation === self::creationKey([
+            ...request()->query(),
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $environment->uuid,
+        ]);
         $this->environment = $environment;
         $this->databaseImage = $databaseImage;
         $this->pendingClusterTarget = request()->filled('server')
@@ -159,6 +205,7 @@ class Create extends Component
         $target = $this->pendingClusterTarget;
         $this->pendingType = null;
         $this->pendingClusterTarget = null;
+        $this->createOnLoad = false;
         abort_unless((int) $environment->project_id === (int) $project->id, 403);
         [$cluster, $targetNode] = DockerImage::resolveClusterTarget($project, $target['by'], $target['target']);
         $databaseType = NodeDatabaseType::tryFrom($type->value());
@@ -200,6 +247,18 @@ class Create extends Component
         ]);
     }
 
+    /**
+     * Runs when the page loads. It creates only a resource that the user chose on a Coolify page.
+     */
+    public function createChosenResource()
+    {
+        if (! $this->createOnLoad) {
+            return null;
+        }
+
+        return $this->createResource();
+    }
+
     public function createResource()
     {
         if (! $this->pendingType) {
@@ -215,7 +274,10 @@ class Create extends Component
         $this->authorize('createAnyResource', [$environment]);
         abort_unless((int) $environment->project_id === (int) $project->id, 403);
         abort_unless((int) $destination->server->team_id === (int) $project->team_id, 403);
+        abort_unless($destination->server->canHostResources(), 403);
+        $this->authorize('placeResource', $destination->server);
         $this->pendingType = null;
+        $this->createOnLoad = false;
 
         if (in_array($type, DATABASE_TYPES)) {
             if ($type->value() === 'postgresql') {

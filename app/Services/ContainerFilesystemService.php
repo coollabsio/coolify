@@ -23,6 +23,9 @@ class ContainerFilesystemService
     /** Largest file, or uncompressed folder, the file browser may download. */
     public const MAX_DOWNLOAD_SIZE = 1024 * 1024 * 1024;
 
+    /** A streamed download holds a PHP worker, so it ends when the container sends nothing for this many seconds. */
+    protected const DOWNLOAD_IDLE_TIMEOUT = 60;
+
     /**
      * On a Node, every command is one `workload.exec.v1` call (decision 0018): Sentinel accepts 64 KiB of
      * arguments and returns 1 MiB of output. Content travels as base64 in the script or in the output, so
@@ -215,6 +218,7 @@ class ContainerFilesystemService
 
             return;
         }
+        // A save into a named pipe waits for a reader, so the container must not decide how long it takes.
         $this->run($this->buildWriteCommand($path, $content));
     }
 
@@ -388,8 +392,9 @@ class ContainerFilesystemService
         try {
             instant_scp($localTmpPath, $serverTmp, $this->server);
             instant_remote_process(
-                ["docker cp {$escapedServerTmp} {$escapedContainer}:{$escapedDest}"],
+                [remoteCommandWithTimeout("docker cp {$escapedServerTmp} {$escapedContainer}:{$escapedDest}", 300)],
                 $this->server,
+                timeout: 315,
             );
         } finally {
             instant_remote_process(['rm -rf '.escapeshellarg($serverTmpDir)], $this->server, throwError: false);
@@ -402,13 +407,14 @@ class ContainerFilesystemService
      *
      * @return array{isDir: bool, size: int}
      *
-     * @throws \RuntimeException when the path does not exist
+     * @throws \RuntimeException when the path is not a folder or a regular file
      */
     public function downloadInfo(string $path): array
     {
         $escaped = $this->escapePath($path, 'download path');
         $cmd = 'if [ -d '.$escaped.' ]; then echo "dir $(du -sk '.$escaped.' | cut -f1)"; '
-            .'elif [ -e '.$escaped.' ]; then echo "file $(stat -L -c %s '.$escaped.')"; fi';
+            // Only a regular file has a size that bounds `cat`: a named pipe or a device reports 0 and may never end.
+            .'elif [ -f '.$escaped.' ]; then echo "file $(stat -L -c %s '.$escaped.')"; fi';
 
         $raw = trim($this->run($this->containerShell($cmd)));
         [$kind, $size] = array_pad(explode(' ', $raw, 2), 2, '');
@@ -457,6 +463,8 @@ class ContainerFilesystemService
     /**
      * Pipe a file, or a folder as .tar.gz, from the container to $write in
      * chunks. Nothing is stored on the Coolify host or the managed server.
+     * The target can change after downloadInfo() checked it, so the stream
+     * ends when it is idle for too long or grows past MAX_DOWNLOAD_SIZE.
      *
      * @param  callable(string): void  $write
      */
@@ -476,9 +484,22 @@ class ContainerFilesystemService
             // The command goes to ssh on stdin, so it is not in a command line on the Coolify host.
             fwrite($pipes[0], SshMultiplexingHelper::sshBatchInput($command));
             fclose($pipes[0]);
+            stream_set_blocking($pipes[1], false);
+            $sent = 0;
             while (! feof($pipes[1])) {
+                // A blocking fread() waits as long as the remote command prints nothing,
+                // and a closed browser connection is only noticed on the next write.
+                $read = [$pipes[1]];
+                $none = null;
+                if (! stream_select($read, $none, $none, static::DOWNLOAD_IDLE_TIMEOUT)) {
+                    break;
+                }
                 $chunk = fread($pipes[1], 64 * 1024);
                 if ($chunk === false || connection_aborted()) {
+                    break;
+                }
+                $sent += strlen($chunk);
+                if ($sent > static::MAX_DOWNLOAD_SIZE) {
                     break;
                 }
                 if ($chunk !== '') {
@@ -520,7 +541,8 @@ class ContainerFilesystemService
 
     protected function sshCommand(): string
     {
-        return SshMultiplexingHelper::generateSshBatchCommand($this->server);
+        // exec, so that proc_terminate() ends ssh and not only the shell that proc_open() puts in front of it.
+        return 'exec '.SshMultiplexingHelper::generateSshBatchCommand($this->server);
     }
 
     protected function escapePath(string $path, string $label): string
@@ -614,6 +636,7 @@ class ContainerFilesystemService
         $status = (string) instant_remote_process(
             ["cat /proc/$(docker inspect --format '{{.State.Pid}}' {$escapedContainer})/status"],
             $this->server,
+            timeout: 45,
         );
 
         return $this->helperIdentity = $this->parseProcessStatus($status);

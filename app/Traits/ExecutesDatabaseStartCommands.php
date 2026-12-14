@@ -50,6 +50,15 @@ trait ExecutesDatabaseStartCommands
     }
 
     /**
+     * Whether a custom redis.conf or keydb.conf sets its own password with a `requirepass` directive. A comment or
+     * another directive that contains the word does not.
+     */
+    private function configurationSetsRequirePass(?string $configuration): bool
+    {
+        return preg_match('/^[ \t]*requirepass[ \t]+\S/m', (string) $configuration) === 1;
+    }
+
+    /**
      * Adds the Coolify variables that applications and services also get. A key that the user
      * defines wins.
      *

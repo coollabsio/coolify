@@ -168,3 +168,28 @@ it('keeps the Fluent Bit drain when old settings had CloudWatch and another drai
         ],
     ]);
 });
+
+it('does not save an invalid field of a disabled log drain', function () {
+    Livewire::test(LogDrains::class, ['server_uuid' => $this->server->uuid])
+        ->set('logDrainConfig.cloudwatch.stream_prefix', 'docker/${HOME}')
+        ->call('submit')
+        ->assertHasErrors('logDrainConfig.cloudwatch.stream_prefix')
+        ->assertNotDispatched('success');
+
+    expect($this->server->settings->fresh()->logDrainConfig(LogDrainType::Cloudwatch))->not->toHaveKey('stream_prefix');
+});
+
+it('does not enable a log drain while a field of another log drain is invalid', function () {
+    StartLogDrain::mock()->shouldNotReceive('handle');
+
+    Livewire::test(LogDrains::class, ['server_uuid' => $this->server->uuid])
+        ->set('logDrainConfig.axiom.dataset_name', 'ds')
+        ->set('logDrainConfig.axiom.api_key', 'key')
+        ->set('logDrainConfig.cloudwatch.stream_prefix', 'docker/${HOME}')
+        ->call('toggleLogDrain', 'axiom')
+        ->assertHasErrors('logDrainConfig.cloudwatch.stream_prefix');
+
+    $settings = $this->server->settings->fresh();
+    expect($settings->logdrain_type)->toBeNull()
+        ->and($settings->logDrainConfig(LogDrainType::Cloudwatch))->not->toHaveKey('stream_prefix');
+});

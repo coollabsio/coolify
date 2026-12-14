@@ -139,6 +139,9 @@ class InviteLink extends Component
                 }
                 $token = Crypt::encryptString("{$user->email}@@@{$uuid}@@@{$password}");
                 $link = $this->invitationUrl('auth.link', ['token' => $token]);
+            } elseif ($user->created_by_invitation) {
+                // Another inviter can hold the password of this account, so it accepts only with the token of this link.
+                $link = $this->invitationUrl('team.invitation.show', ['uuid' => $uuid, 'token' => Str::random(64)]);
             }
 
             $invitation = TeamInvitation::firstOrCreate([

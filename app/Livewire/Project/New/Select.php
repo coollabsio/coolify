@@ -4,6 +4,7 @@ namespace App\Livewire\Project\New;
 
 use App\Actions\Node\CreateClusterStack;
 use App\Enums\NodeDatabaseType;
+use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\Project;
@@ -706,12 +707,15 @@ class Select extends Component
             return null;
         }
 
-        return redirect()->route('project.resource.create', [
+        $parameters = [
             'project_uuid' => $this->parameters['project_uuid'],
             'environment_uuid' => $this->parameters['environment_uuid'],
             'type' => $this->type,
             ...$target,
-        ]);
+        ];
+        ResourceCreate::rememberChosenCreation($parameters);
+
+        return redirect()->route('project.resource.create', $parameters);
     }
 
     private function findDestination(Server $server, string $destinationUuid): ?object
@@ -721,24 +725,23 @@ class Select extends Component
 
     public function setDatabaseImage(string $image)
     {
-        if ($this->clusterTarget !== []) {
-            return redirect()->route('project.resource.create', [
-                'project_uuid' => $this->parameters['project_uuid'],
-                'environment_uuid' => $this->parameters['environment_uuid'],
-                'type' => $this->type,
-                ...$this->clusterTarget,
-                'database_image' => $image,
-            ]);
-        }
-
-        return redirect()->route('project.resource.create', [
+        $parameters = $this->clusterTarget !== [] ? [
+            'project_uuid' => $this->parameters['project_uuid'],
+            'environment_uuid' => $this->parameters['environment_uuid'],
+            'type' => $this->type,
+            ...$this->clusterTarget,
+            'database_image' => $image,
+        ] : [
             'project_uuid' => $this->parameters['project_uuid'],
             'environment_uuid' => $this->parameters['environment_uuid'],
             'type' => $this->type,
             'destination' => $this->destination_uuid,
             'server_id' => $this->server_id,
             'database_image' => $image,
-        ]);
+        ];
+        ResourceCreate::rememberChosenCreation($parameters);
+
+        return redirect()->route('project.resource.create', $parameters);
     }
 
     public function whatToDoNext()
@@ -746,13 +749,16 @@ class Select extends Component
         if (isset(self::DATABASE_IMAGE_STEPS[$this->type])) {
             $this->current_step = self::DATABASE_IMAGE_STEPS[$this->type];
         } else {
-            return redirect()->route('project.resource.create', [
+            $parameters = [
                 'project_uuid' => $this->parameters['project_uuid'],
                 'environment_uuid' => $this->parameters['environment_uuid'],
                 'type' => $this->type,
                 'destination' => $this->destination_uuid,
                 'server_id' => $this->server_id,
-            ]);
+            ];
+            ResourceCreate::rememberChosenCreation($parameters);
+
+            return redirect()->route('project.resource.create', $parameters);
         }
     }
 

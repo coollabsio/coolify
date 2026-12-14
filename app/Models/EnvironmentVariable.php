@@ -63,6 +63,9 @@ class EnvironmentVariable extends BaseModel
 
     public const BUILDPACK_CONTROL_VARIABLE_PREFIXES = ['NIXPACKS_', 'RAILPACK_'];
 
+    /** Nodes of a decoded Compose file that composeReferenceText() visits at most. */
+    public const COMPOSE_REFERENCE_NODE_LIMIT = 100_000;
+
     /**
      * Buildpack control variables that the built image reads when the container starts,
      * e.g. the Nixpacks PHP prestart script renders nginx.conf from NIXPACKS_PHP_ROOT_DIR.
@@ -246,6 +249,29 @@ class EnvironmentVariable extends BaseModel
             $environmentVariable->compose_services = $composeServices === [] ? null : $composeServices;
             $environmentVariable->updateIsShared();
         });
+        static::updated(function (ModelsEnvironmentVariable $environmentVariable) {
+            if ($environmentVariable->is_shown_once && $environmentVariable->wasChanged(['key', 'value', 'is_shown_once'])) {
+                $environmentVariable->forgetGeneratedComposeOfResource();
+            }
+        });
+        static::deleted(function (ModelsEnvironmentVariable $environmentVariable) {
+            if ($environmentVariable->is_shown_once) {
+                $environmentVariable->forgetGeneratedComposeOfResource();
+            }
+        });
+    }
+
+    /**
+     * The generated Compose file of the resource holds the previous value of this locked variable, which the display
+     * redaction no longer knows. It is cleared, and the next parse writes it again.
+     */
+    public function forgetGeneratedComposeOfResource(): void
+    {
+        match ($this->resourceable_type) {
+            (new Application)->getMorphClass() => Application::query()->whereKey($this->resourceable_id)->whereNotNull('docker_compose')->update(['docker_compose' => null]),
+            (new Service)->getMorphClass() => Service::forgetGeneratedCompose(Service::query()->whereKey($this->resourceable_id)),
+            default => null,
+        };
     }
 
     public function isGeneratedMagicVariable(): bool
@@ -834,12 +860,15 @@ class EnvironmentVariable extends BaseModel
      *
      * Without a logged-in user, nobody can be checked. $denyWithoutUser rejects every new reference then: use it
      * for content that a user did not save, such as a Compose file that a deployment reads from the repository.
+     * $denyEveryNewReference rejects every new reference also with a user: use it for content that is saved
+     * without an action of the user, such as a Compose file that is loaded when the user opens a page.
      *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false): void
+    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false, bool $denyEveryNewReference = false): void
     {
-        $user = auth()->user();
+        $user = $denyEveryNewReference ? null : auth()->user();
+        $denyWithoutUser = $denyWithoutUser || $denyEveryNewReference;
         if (! str_contains((string) $value, '{{') || (! $user instanceof User && ! $denyWithoutUser)) {
             return;
         }
@@ -850,6 +879,11 @@ class EnvironmentVariable extends BaseModel
                 continue;
             }
 
+            if ($denyEveryNewReference) {
+                throw ValidationException::withMessages([
+                    $field => "It adds a reference to the shared variable {$reference['type']}.{$reference['key']}. Check the Docker Compose file, then load it with the Load compose button.",
+                ]);
+            }
             if (! $user instanceof User) {
                 throw ValidationException::withMessages([
                     $field => "It adds a reference to the shared variable {$reference['type']}.{$reference['key']}, and no user is logged in to check that the reference is allowed. Load the Docker Compose file in Coolify as a user who can read the variable, then deploy again.",
@@ -870,19 +904,68 @@ class EnvironmentVariable extends BaseModel
     }
 
     /**
+     * Rejects a move or clone of the resource into $environment when the resource references environment (or, in
+     * another project, project) shared variables that the logged-in user cannot read there. The stored references
+     * resolve against the new environment and project after the move.
+     *
+     * @throws ValidationException
+     */
+    public static function authorizeSharedVariableReferencesInEnvironment(Model $resource, Environment $environment): void
+    {
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return;
+        }
+
+        $types = ['environment'];
+        if ((int) $environment->project_id !== (int) data_get($resource, 'environment.project_id')) {
+            $types[] = 'project';
+        }
+        $target = fn (string $type): SharedEnvironmentVariable => new SharedEnvironmentVariable([
+            'type' => $type,
+            'team_id' => $environment->project?->team_id,
+            'project_id' => $environment->project_id,
+            'environment_id' => $environment->id,
+        ]);
+        $deniedTypes = array_values(array_filter($types, fn (string $type): bool => Gate::forUser($user)->denies('viewSensitive', $target($type))));
+        if ($deniedTypes === []) {
+            return;
+        }
+
+        $values = static::query()
+            ->where('resourceable_type', $resource->getMorphClass())
+            ->where('resourceable_id', $resource->getKey())
+            ->pluck('value');
+        if ($resource instanceof Application || $resource instanceof Service) {
+            $values->push(self::composeReferenceText($resource->docker_compose_raw));
+        }
+        foreach (self::sharedVariableReferences($values->implode("\n")) as $reference) {
+            if (in_array($reference['type'], $deniedTypes, true)) {
+                throw ValidationException::withMessages([
+                    'environment_uuid' => "The resource references the shared variable {$reference['type']}.{$reference['key']}, and you cannot read the {$reference['type']} variables of the target environment.",
+                ]);
+            }
+        }
+    }
+
+    /**
      * Rejects new shared variable references in a Docker Compose file, like authorizeAddedSharedVariableReferencesIn().
      * The parser resolves references in the decoded YAML values, so escapes such as "\u007b" are decoded first.
      *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false): void
+    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false, bool $denyEveryNewReference = false): void
     {
-        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser);
+        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser, $denyEveryNewReference);
     }
 
     /**
      * The raw Compose text, followed by every string key and value of the decoded YAML. Shared variable
      * references in this text are the references that the parser can resolve.
+     *
+     * YAML aliases repeat a node without copying the text, so the walk stops after a fixed number of nodes.
+     *
+     * @throws ValidationException when the decoded YAML has more nodes than the walk visits
      */
     public static function composeReferenceText(?string $compose): ?string
     {
@@ -897,7 +980,13 @@ class EnvironmentVariable extends BaseModel
         }
 
         $strings = [];
-        $collect = function (mixed $node) use (&$collect, &$strings): void {
+        $budget = self::COMPOSE_REFERENCE_NODE_LIMIT;
+        $collect = function (mixed $node) use (&$collect, &$strings, &$budget): void {
+            if (--$budget < 0) {
+                throw ValidationException::withMessages([
+                    'docker_compose_raw' => 'The Docker Compose file has too many values after its YAML aliases are expanded.',
+                ]);
+            }
             if (is_string($node)) {
                 $strings[] = $node;
             } elseif (is_array($node)) {

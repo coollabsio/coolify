@@ -238,9 +238,10 @@ test('an admin of another team cannot change the recommendations of an applicati
     $this->actingAs($otherAdmin);
     session(['currentTeam' => $otherTeam]);
 
+    // Each update checks access to the records of the component, so the call is refused.
     Livewire::test(Recommendations::class, ['application' => $application])
         ->call('applyFix', 'use-build-secrets')
-        ->assertDispatched('error');
+        ->assertForbidden();
 
     expect($application->fresh()->settings->use_build_secrets)->toBeFalse();
 });

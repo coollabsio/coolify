@@ -68,6 +68,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Support\Stringable;
+use Illuminate\Validation\ValidationException;
 use Laravel\Horizon\Contracts\JobRepository;
 use Lcobucci\JWT\Encoding\ChainedFormatter;
 use Lcobucci\JWT\Encoding\JoseEncoder;
@@ -1543,7 +1544,48 @@ function extractYamlEnvironmentComments(string $rawYaml): array
         }
     }
 
-    return $comments;
+    return withoutCommentsInsideYamlValues($comments, $rawYaml);
+}
+
+/**
+ * Drops each comment that the YAML parser reads as a part of a value. The line scanner can mistake the text of a
+ * multi-line or quoted value for a comment, and comments are shown where values are hidden.
+ *
+ * @param  array<string, string>  $comments
+ * @return array<string, string>
+ */
+function withoutCommentsInsideYamlValues(array $comments, string $rawYaml): array
+{
+    if ($comments === []) {
+        return $comments;
+    }
+
+    try {
+        $decoded = Yaml::parse($rawYaml);
+    } catch (Throwable) {
+        return [];
+    }
+
+    $values = [];
+    $budget = 100_000;
+    $collect = function (mixed $node) use (&$collect, &$values, &$budget): void {
+        if (--$budget < 0) {
+            return;
+        }
+        if (is_string($node)) {
+            $values[] = $node;
+        } elseif (is_array($node)) {
+            array_walk($node, fn ($value) => $collect($value));
+        }
+    };
+    $collect($decoded);
+    if ($budget < 0) {
+        return [];
+    }
+    $text = implode("\n", $values);
+
+    // The scanner can keep the closing quote of a value at the end of the comment.
+    return array_filter($comments, fn (string $comment): bool => preg_match('/#\s*'.preg_quote(rtrim($comment, "\"' \t"), '/').'/u', $text) !== 1);
 }
 
 /**
@@ -1612,6 +1654,11 @@ function extractCommentAfterValue(string $valueAndComment): ?string
         return $comment !== '' ? $comment : null;
     }
 
+    // An anchor or a tag comes before the value: `&name "value"`, `!!str value`.
+    if (($firstChar === '&' || $firstChar === '!') && preg_match('/^[&!]\S*\s+(.*)$/s', $valueAndComment, $matches)) {
+        return extractCommentAfterValue($matches[1]);
+    }
+
     // Handle double-quoted value
     if ($firstChar === '"') {
         // Find closing quote (handle escaped quotes)
@@ -1638,10 +1685,9 @@ function extractCommentAfterValue(string $valueAndComment): ?string
 
     // Handle single-quoted value
     if ($firstChar === "'") {
-        // Find closing quote (single quotes don't have escapes in YAML)
-        $closingPos = strpos($valueAndComment, "'", 1);
-        if ($closingPos !== false) {
-            $remainder = substr($valueAndComment, $closingPos + 1);
+        // Find the closing quote; '' is an escaped quote inside single quotes
+        if (preg_match("/^'(?:[^']|'')*'/", $valueAndComment, $matches)) {
+            $remainder = substr($valueAndComment, strlen($matches[0]));
 
             return extractCommentFromRemainder($remainder);
         }
@@ -2442,7 +2488,11 @@ function parseEnvVariable(Str|string $value)
         'port' => $port,
     ];
 }
-function generateEnvValue(string $command, Service|Application|null $service = null)
+/**
+ * @param  bool  $forPreview  The value is for the preview variables of an application. A Supabase key is then signed
+ *                            with the preview `SERVICE_PASSWORD_JWT`, so the production secret never signs a preview key.
+ */
+function generateEnvValue(string $command, Service|Application|null $service = null, bool $forPreview = false)
 {
     switch ($command) {
         case 'PASSWORD':
@@ -2495,7 +2545,7 @@ function generateEnvValue(string $command, Service|Application|null $service = n
             $generatedValue = Str::lower(Str::random(16));
             break;
         case 'SUPABASEANON':
-            $signingKey = $service->environment_variables()->where('key', 'SERVICE_PASSWORD_JWT')->first();
+            $signingKey = ($forPreview && $service instanceof Application ? $service->environment_variables_preview() : $service->environment_variables())->where('key', 'SERVICE_PASSWORD_JWT')->first();
             if (is_null($signingKey)) {
                 return;
             } else {
@@ -2515,7 +2565,7 @@ function generateEnvValue(string $command, Service|Application|null $service = n
             $generatedValue = $token->toString();
             break;
         case 'SUPABASESERVICE':
-            $signingKey = $service->environment_variables()->where('key', 'SERVICE_PASSWORD_JWT')->first();
+            $signingKey = ($forPreview && $service instanceof Application ? $service->environment_variables_preview() : $service->environment_variables())->where('key', 'SERVICE_PASSWORD_JWT')->first();
             if (is_null($signingKey)) {
                 return;
             } else {
@@ -2933,11 +2983,17 @@ function checkIPAgainstAllowlist($ip, $allowlist)
 
         // Check if it's a CIDR notation
         if (str_contains($allowed, '/')) {
-            [$subnet, $mask] = explode('/', $allowed);
+            [$subnet, $mask] = explode('/', $allowed, 2);
 
             // Special case: 0.0.0.0 with any subnet means allow all
             if ($subnet === '0.0.0.0') {
                 return true;
+            }
+
+            // An empty or non-integer mask must not become /0, which matches every address
+            $mask = trim($mask);
+            if (! ctype_digit($mask)) {
+                continue;
             }
 
             $mask = (int) $mask;
@@ -5792,13 +5848,54 @@ function verifyPasswordConfirmation(mixed $password, ?Component $component = nul
     }
 
     // Verify the password
-    if (! is_string($password) || ! Hash::check($password, Auth::user()->password)) {
-        $component?->addError('password', 'The provided password is incorrect.');
+    if (! checkCurrentUserPassword($password)) {
+        $component?->addError('password', currentUserPasswordThrottleMessage() ?? 'The provided password is incorrect.');
 
         return false;
     }
 
     return true;
+}
+
+/**
+ * Check a password against the password of the signed-in user.
+ * Wrong guesses are limited to 5 per user and minute, like at the login form, so a session
+ * whose holder does not know the password cannot try candidates without limit. While the
+ * limit is reached, every password is refused, the right one included.
+ */
+function checkCurrentUserPassword(mixed $password): bool
+{
+    $user = Auth::user();
+    if (! $user) {
+        return false;
+    }
+
+    // Count the attempt before the check, so that parallel requests cannot get past the limit.
+    $rateLimitKey = 'current-password:'.$user->id;
+    if (RateLimiter::tooManyAttempts($rateLimitKey, 5) || RateLimiter::hit($rateLimitKey) > 5) {
+        return false;
+    }
+
+    if (! is_string($password) || ! Hash::check($password, $user->password)) {
+        return false;
+    }
+
+    RateLimiter::clear($rateLimitKey);
+
+    return true;
+}
+
+/**
+ * The message to show while checkCurrentUserPassword() refuses every password, null otherwise.
+ */
+function currentUserPasswordThrottleMessage(): ?string
+{
+    $rateLimitKey = 'current-password:'.Auth::id();
+    if (! RateLimiter::tooManyAttempts($rateLimitKey, 5)) {
+        return null;
+    }
+
+    return 'Too many attempts. Try again in '.RateLimiter::availableIn($rateLimitKey).' seconds.';
 }
 
 /**
@@ -6277,7 +6374,9 @@ function resolveSharedEnvironmentVariables(?string $value, $resource): ?string
  * The compose parsers write resolved values into `docker_compose`: environment variables, database
  * overrides, and shared variable references. Deployments need those values, so only the displayed
  * copy is redacted. Covered: the resource's locked variables (also variables that reference a locked
- * shared variable) and locked team, project, environment, and server variables that the raw compose references.
+ * shared variable), and team, project, environment, and server variables that the raw compose or a variable of
+ * the resource references, when they are locked or the logged-in user cannot read them. Without a raw compose,
+ * every such shared variable of the resource's scopes is covered.
  * Values shorter than 4 characters are not replaced, because they would match unrelated text.
  * A parsed compose (array or collection) gets the same replacement in every string value.
  *
@@ -6294,24 +6393,38 @@ function redactLockedValuesInGeneratedCompose(string|array|Collection|null $comp
 
     $values = EnvironmentVariable::logRedactionSecretsFor($resource, includePreview: true, resolveRemoteSecrets: false)['locked'];
 
-    preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, (string) EnvironmentVariable::composeReferenceText($resource->docker_compose_raw), $matches, PREG_SET_ORDER);
+    // The parsers resolve the references of the raw compose and of the resource's variables that fill empty compose values.
+    try {
+        $composeReferenceText = EnvironmentVariable::composeReferenceText($resource->docker_compose_raw);
+        $referencesUnknown = blank($resource->docker_compose_raw);
+    } catch (ValidationException) {
+        $composeReferenceText = null;
+        $referencesUnknown = true;
+    }
+    $referenceText = collect([$composeReferenceText])
+        ->merge($resource->environment_variables()->pluck('value'))
+        ->merge($resource instanceof Application ? $resource->environment_variables_preview()->pluck('value') : [])
+        ->implode("\n");
+    preg_match_all(SHARED_VARIABLE_REFERENCE_PATTERN, $referenceText, $matches, PREG_SET_ORDER);
     $references = collect($matches)->filter(fn (array $match): bool => in_array($match[1], SHARED_VARIABLE_TYPES, true));
+    // Without a readable raw compose, the references of the generated compose are unknown, so every shared variable counts.
     $teamId = $resource->team()?->id;
-    if ($references->isNotEmpty() && $teamId !== null) {
+    if (($references->isNotEmpty() || $referencesUnknown) && $teamId !== null) {
         $scopeIds = [
             'team' => $teamId,
             'project' => $resource->environment?->project_id,
             'environment' => $resource->environment_id,
             'server' => data_get($resource, 'destination.server_id'),
         ];
+        $canReveal = EnvironmentVariable::sharedVariablesReadableBy(auth()->user());
         $values = SharedEnvironmentVariable::query()
             ->where('team_id', $teamId)
-            ->where('is_shown_once', true)
-            ->whereIn('key', $references->pluck(2)->unique()->values())
+            ->when(! $referencesUnknown, fn ($query) => $query->whereIn('key', $references->pluck(2)->unique()->values()))
             ->get()
-            ->filter(fn (SharedEnvironmentVariable $shared): bool => $references->contains(fn (array $match): bool => $match[1] === $shared->type && $match[2] === $shared->key)
-                && $scopeIds[$shared->type] !== null
-                && (int) $shared->{"{$shared->type}_id"} === (int) $scopeIds[$shared->type])
+            ->filter(fn (SharedEnvironmentVariable $shared): bool => ($referencesUnknown || $references->contains(fn (array $match): bool => $match[1] === $shared->type && $match[2] === $shared->key))
+                && ($scopeIds[$shared->type] ?? null) !== null
+                && (int) $shared->{"{$shared->type}_id"} === (int) $scopeIds[$shared->type]
+                && ($shared->is_shown_once || ! $canReveal($shared)))
             ->pluck('value')
             ->merge($values)
             ->all();
@@ -6327,16 +6440,48 @@ function redactLockedValuesInGeneratedCompose(string|array|Collection|null $comp
         ])
         ->filter(fn (string $value): bool => mb_strlen($value) >= 4)
         ->unique()
-        ->mapWithKeys(fn (string $value): array => [$value => '<locked>']);
+        ->values()
+        ->all();
 
-    if ($variants->isEmpty()) {
+    if ($variants === []) {
         return $compose;
     }
 
-    // strtr() replaces the longest match first and does not search the replaced text again.
-    $redact = function (mixed $value) use (&$redact, $variants): mixed {
+    // Overlapping locked values are masked together: every byte range that any variant covers is replaced, merged
+    // with the ranges that touch it. strtr() would mask only the leftmost of two overlapping values.
+    $mask = function (string $text) use ($variants): string {
+        $ranges = [];
+        foreach ($variants as $variant) {
+            for ($offset = strpos($text, $variant); $offset !== false; $offset = strpos($text, $variant, $offset + 1)) {
+                $ranges[] = [$offset, $offset + strlen($variant)];
+            }
+        }
+        if ($ranges === []) {
+            return $text;
+        }
+        usort($ranges, fn (array $a, array $b): int => $a[0] <=> $b[0]);
+
+        $merged = [array_shift($ranges)];
+        foreach ($ranges as [$start, $end]) {
+            $last = &$merged[count($merged) - 1];
+            if ($start <= $last[1]) {
+                $last[1] = max($last[1], $end);
+            } else {
+                $merged[] = [$start, $end];
+            }
+            unset($last);
+        }
+
+        foreach (array_reverse($merged) as [$start, $end]) {
+            $text = substr_replace($text, '<locked>', $start, $end - $start);
+        }
+
+        return $text;
+    };
+
+    $redact = function (mixed $value) use (&$redact, $mask): mixed {
         return match (true) {
-            is_string($value) => strtr($value, $variants->all()),
+            is_string($value) => $mask($value),
             is_array($value) => array_map($redact, $value),
             $value instanceof Collection => $value->map($redact),
             default => $value,
@@ -6873,4 +7018,45 @@ function countryName(?string $a2): string
     ];
 
     return $names[$code] ?? $unknown;
+}
+
+/**
+ * Compare the configuration of a database or service with its stored hash, and store the new hash when $save is set.
+ *
+ * The configuration contains environment variable values, and the API returns `config_hash` to readers who cannot
+ * read those values, so the hash is keyed with the app key. A hash that an older version stored as a plain MD5
+ * still matches an unchanged configuration, and it is replaced by the keyed hash.
+ */
+function updateResourceConfigurationHash(Model $resource, string $configuration, bool $save): bool
+{
+    $newConfigHash = hash_hmac('sha256', $configuration, (string) config('app.key'));
+    $oldConfigHash = data_get($resource, 'config_hash');
+
+    if ($oldConfigHash !== null && hash_equals($oldConfigHash, md5($configuration))) {
+        $resource->forceFill(['config_hash' => $newConfigHash])->saveQuietly();
+
+        return false;
+    }
+    if ($oldConfigHash !== null && hash_equals($oldConfigHash, $newConfigHash)) {
+        return false;
+    }
+    if ($save) {
+        $resource->config_hash = $newConfigHash;
+        $resource->save();
+    }
+
+    return true;
+}
+
+/**
+ * An http(s) Git URL without the user and password part. Other URLs, such as `git@host:owner/repo`, are returned
+ * unchanged.
+ */
+function gitUrlWithoutCredentials(?string $url): ?string
+{
+    if (! is_string($url) || preg_match('#^(https?://)[^/@\s]*@#i', $url, $matches) !== 1) {
+        return $url;
+    }
+
+    return $matches[1].substr($url, strlen($matches[0]));
 }

@@ -171,12 +171,11 @@ it('does not show or delete certificates of another team', function () {
     actingAsTraefikCertificateUser(Team::factory()->create(), 'owner');
     $certificateId = app(TraefikAcmeService::class)->certificates($this->acmeContents)[0]['id'];
 
-    Livewire::test(Certificates::class, ['server' => $this->server])
-        ->call('loadTraefikCertificates')
-        ->assertSet('traefikCertificates', [])
-        ->assertDontSee('app1.example.com')
-        ->call('deleteTraefikCertificate', $certificateId)
-        ->assertDispatched('error');
+    foreach (['loadTraefikCertificates' => [], 'deleteTraefikCertificate' => [$certificateId]] as $action => $arguments) {
+        Livewire::test(Certificates::class, ['server' => $this->server])
+            ->call($action, ...$arguments)
+            ->assertForbidden();
+    }
 
     Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'acme.json'));
     expect($this->uploadedContents)->toBeNull()
@@ -289,12 +288,16 @@ it('lets an admin delete all unused certificates in one write', function () {
 it('does not let a member or another team delete unused certificates', function (string $role, bool $ownTeam) {
     actingAsTraefikCertificateUser($ownTeam ? $this->server->team : Team::factory()->create(), $role);
 
-    Livewire::test(Certificates::class, ['server' => $this->server])
-        ->call('loadTraefikCertificates')
-        ->assertDontSeeHtml('deleteUnusedTraefikCertificates')
-        ->call('deleteUnusedTraefikCertificates')
-        ->assertDispatched('error')
-        ->assertNotDispatched('success');
+    $component = Livewire::test(Certificates::class, ['server' => $this->server]);
+    if ($ownTeam) {
+        $component->call('loadTraefikCertificates')
+            ->assertDontSeeHtml('deleteUnusedTraefikCertificates')
+            ->call('deleteUnusedTraefikCertificates')
+            ->assertDispatched('error')
+            ->assertNotDispatched('success');
+    } else {
+        $component->call('deleteUnusedTraefikCertificates')->assertForbidden();
+    }
 
     expect($this->uploadedContents)->toBeNull()
         ->and($this->server->fresh()->hasPendingProxyConfiguration())->toBeFalse();

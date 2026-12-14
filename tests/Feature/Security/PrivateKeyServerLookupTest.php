@@ -72,7 +72,7 @@ function teamKey(Team $team): PrivateKey
 function assertMuxStops(Server $server, int $times): void
 {
     Process::assertRanTimes(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop')
-        && str_contains($process->command, 'mux_'.$server->uuid), $times);
+        && str_contains($process->command, $server->muxFilename()), $times);
 }
 
 test('a key used by one or many active servers is in use', function () {

@@ -35,6 +35,15 @@ class ServerPolicy
     }
 
     /**
+     * Determine whether the user can read the traffic analytics of the whole server (team-wide read).
+     * Server traffic covers every resource on the server, so a member limited to some projects cannot read it.
+     */
+    public function viewTrafficAnalytics(User $user, Server $server): bool
+    {
+        return app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Read, $server->team_id);
+    }
+
+    /**
      * Determine whether the user can create models.
      */
     public function create(User $user): bool

@@ -14,6 +14,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Notifications\Container\ContainerRestarted;
+use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Cache;
 use Lorisleiva\Actions\Concerns\AsAction;
 use Lorisleiva\Actions\Decorators\JobDecorator;
@@ -51,6 +52,12 @@ class StartDatabaseProxy
 
     public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|ServiceDatabase $database)
     {
+        // Without a public port there is nothing to publish. The server status checks run this for
+        // every database marked public, so a row without a port must not fail them.
+        if (blank($database->public_port)) {
+            return;
+        }
+
         $databaseType = $database->database_type;
         $network = data_get($database, 'destination.network');
         $server = data_get($database, 'destination.server');
@@ -63,6 +70,10 @@ class StartDatabaseProxy
             $network = $database->service->uuid;
             $server = data_get($database, 'service.destination.server');
             $containerName = "{$database->name}-{$database->service->uuid}";
+            // The name goes into nginx.conf. A server import stored names without a check before.
+            if (! ValidationPatterns::isValidContainerName($containerName)) {
+                throw new \Exception('The database name is not a valid container name.');
+            }
         }
         $internalPort = match ($databaseType) {
             'standalone-mariadb', 'standalone-mysql' => 3306,

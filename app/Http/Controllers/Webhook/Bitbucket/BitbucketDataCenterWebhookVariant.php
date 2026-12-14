@@ -20,7 +20,7 @@ class BitbucketDataCenterWebhookVariant implements BitbucketWebhookVariant
             return true;
         }
 
-        return filled($request->collect()->get('eventKey'));
+        return filled($this->webhookBodyPayload($request)->get('eventKey'));
     }
 
     public function eventKey(Request $request): string
@@ -30,7 +30,7 @@ class BitbucketDataCenterWebhookVariant implements BitbucketWebhookVariant
             return Str::lower($header);
         }
 
-        $bodyKey = $request->collect()->get('eventKey');
+        $bodyKey = $this->webhookBodyPayload($request)->get('eventKey');
         if (filled($bodyKey)) {
             return Str::lower((string) $bodyKey);
         }
@@ -53,7 +53,7 @@ class BitbucketDataCenterWebhookVariant implements BitbucketWebhookVariant
 
     public function parse(Request $request): ?BitbucketWebhookContext
     {
-        $payload = $request->collect();
+        $payload = $this->webhookBodyPayload($request);
         $rawEvent = $this->eventKey($request);
         $repositoryIdentifiers = BitbucketRepositoryIdentifiers::fromPayload($payload);
 

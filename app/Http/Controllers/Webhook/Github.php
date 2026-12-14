@@ -50,17 +50,12 @@ class Github extends Controller
             $x_github_delivery = request()->header('X-GitHub-Delivery');
             $x_github_event = Str::lower((string) $request->header('X-GitHub-Event'));
             $x_hub_signature_256 = Str::after((string) $request->header('X-Hub-Signature-256'), 'sha256=');
-            $content_type = $request->header('Content-Type');
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($x_github_event === 'ping') {
                 // Just pong
                 return response('pong');
             }
 
-            if ($content_type !== 'application/json') {
-                $form_payload = data_get($payload, 'payload');
-                $payload = is_string($form_payload) ? json_decode($form_payload, true) : null;
-            }
             if ($x_github_event === 'push') {
                 $branch = $this->webhookPushBranch(data_get($payload, 'ref'));
                 $full_name = data_get($payload, 'repository.full_name');
@@ -426,19 +421,22 @@ class Github extends Controller
             $x_github_event = Str::lower((string) $request->header('X-GitHub-Event'));
             $x_github_hook_installation_target_id = $request->header('X-GitHub-Hook-Installation-Target-Id');
             $x_hub_signature_256 = Str::after((string) $request->header('X-Hub-Signature-256'), 'sha256=');
-            $payload = $request->collect();
+            $payload = $this->webhookBodyPayload($request);
             if ($x_github_event === 'ping') {
                 // Just pong
                 return response('pong');
             }
             // One GitHub App can be installed on several accounts, each added as its own source.
             $installation_id = data_get($payload, 'installation.id');
-            $github_app = is_numeric($installation_id)
-                ? GithubApp::where('app_id', $x_github_hook_installation_target_id)->where('installation_id', (int) $installation_id)->first()
-                : null;
-            $github_app ??= GithubApp::where('app_id', $x_github_hook_installation_target_id)->first();
+            $github_app = $this->githubAppForWebhook($x_github_hook_installation_target_id, $installation_id, $request->getContent(), $x_hub_signature_256);
             if (is_null($github_app)) {
-                return response('Nothing to do. No GitHub App found.');
+                // Same response as a wrong signature, so it does not reveal which GitHub Apps are connected.
+                auditLogWebhookFailure('github', 'github_app_not_found', [
+                    'mode' => 'app',
+                    'installation_target_id' => $x_github_hook_installation_target_id,
+                ]);
+
+                return response('Invalid signature.');
             }
             $webhook_secret = data_get($github_app, 'webhook_secret');
             if (empty($webhook_secret)) {
@@ -902,6 +900,26 @@ class Github extends Controller
     }
 
     /**
+     * The source that a GitHub App webhook is checked against. Every team sets the App id and the installation id
+     * of its own sources and neither is unique, so the signature selects the source and the installation id only
+     * chooses among the sources that it verifies. When no source verifies it, the source that the ids name is
+     * returned, so that the delivery is refused and logged for that source.
+     */
+    private function githubAppForWebhook(?string $app_id, mixed $installation_id, string $content, string $signature): ?GithubApp
+    {
+        $github_apps = GithubApp::whereNotNull('app_id')->where('app_id', $app_id)->orderBy('id')->get();
+        $signed_github_apps = $github_apps->filter(fn (GithubApp $github_app): bool => filled($github_app->webhook_secret)
+            && hash_equals(hash_hmac('sha256', $content, (string) $github_app->webhook_secret), $signature));
+        $candidates = $signed_github_apps->isNotEmpty() ? $signed_github_apps : $github_apps;
+
+        $installation_source = is_numeric($installation_id)
+            ? $candidates->first(fn (GithubApp $github_app): bool => filled($github_app->installation_id) && (int) $github_app->installation_id === (int) $installation_id)
+            : null;
+
+        return $installation_source ?? $candidates->first();
+    }
+
+    /**
      * One GitHub App can be installed on several accounts. Each installation is its own source,
      * so an installation on another account must not replace the installation that applications already use.
      */
@@ -1020,6 +1038,11 @@ class Github extends Controller
         if (! is_array($payload) || data_get($payload, 'action') !== $action) {
             $this->rejectInvalidGithubAppSetupState($request);
         }
+
+        // The state is bound to the user who started the setup. Otherwise a link carrying a state
+        // issued to someone else would complete that person's setup with this user's permissions.
+        $user_id = data_get($payload, 'user_id');
+        abort_unless($user_id !== null && (int) $user_id === $request->user()?->id, 403);
 
         // The state is bound to the team that started the setup. The user may have switched
         // teams while on GitHub, so check membership of that team, not the session team.

@@ -7,6 +7,7 @@ use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Collection;
 
@@ -24,6 +25,14 @@ class SslExpirationNotification extends CustomEmailNotification
             $resource->name => base_url().'/project/'.data_get($resource, 'environment.project.uuid').'/environment/'.data_get($resource, 'environment.uuid')
                 .($resource instanceof NodeWorkload ? '/cluster-application/' : '/database/').$resource->uuid,
         ])->all();
+    }
+
+    /**
+     * The email names records of the whole team, so it goes to the members with access to the whole team.
+     */
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $notifiable;
     }
 
     public function via(object $notifiable): array

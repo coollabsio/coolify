@@ -76,3 +76,13 @@ it('keeps a domain set through the services API urls field after the compose is 
 
     $assertDomain();
 });
+
+it('refuses a shared variable reference in a domain set through the services API', function () {
+    $this->withHeaders(['Authorization' => 'Bearer '.$this->bearerToken])
+        ->patchJson("/api/v1/services/{$this->service->uuid}", [
+            'urls' => [['name' => 'frontend', 'url' => 'https://example.com/{{team.API_KEY}}']],
+        ])
+        ->assertUnprocessable();
+
+    expect($this->service->fresh()->applications()->where('name', 'frontend')->value('fqdn'))->not->toContain('{{');
+});

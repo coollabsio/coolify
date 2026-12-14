@@ -114,7 +114,7 @@ function webhookTypesPayload(string $handler, string $event, string $state = 'op
                 'commits' => [],
             ],
             'bitbucket' => [
-                'push' => ['changes' => [['new' => ['name' => 'main', 'target' => ['hash' => $sha]]]]],
+                'push' => ['changes' => [['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => $sha]]]]],
                 'repository' => ['full_name' => 'test-org/test-repo'],
             ],
             default => [

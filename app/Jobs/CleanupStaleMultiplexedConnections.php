@@ -227,10 +227,7 @@ class CleanupStaleMultiplexedConnections implements ShouldQueue
         $muxFiles = Storage::disk('ssh-mux')->files();
 
         foreach ($muxFiles as $muxFile) {
-            $serverUuid = $this->extractServerUuidFromMuxFile($muxFile);
-            $server = Server::where('uuid', $serverUuid)->first();
-
-            if (! $server) {
+            if (! $this->serverOfMuxFile($muxFile)) {
                 $this->removeMultiplexFile($muxFile, 'server_not_found');
 
                 continue;
@@ -246,19 +243,26 @@ class CleanupStaleMultiplexedConnections implements ShouldQueue
     private function cleanupNonExistentServerConnections()
     {
         $muxFiles = Storage::disk('ssh-mux')->files();
-        $existingServerUuids = Server::pluck('uuid')->toArray();
 
         foreach ($muxFiles as $muxFile) {
-            $serverUuid = $this->extractServerUuidFromMuxFile($muxFile);
-            if (! in_array($serverUuid, $existingServerUuids)) {
+            if (! $this->serverOfMuxFile($muxFile)) {
                 $this->removeMultiplexFile($muxFile, 'server_does_not_exist');
             }
         }
     }
 
-    private function extractServerUuidFromMuxFile($muxFile)
+    /**
+     * The server that owns a mux file (Server::muxFilename()), or null. The file of a deleted server
+     * has no owner, also when a new server got the same uuid from a server import.
+     */
+    private function serverOfMuxFile(string $muxFile): ?Server
     {
-        return substr($muxFile, 4);
+        if (preg_match('/^mux_(.+)_(\d+)$/', $muxFile, $matches) !== 1) {
+            return null;
+        }
+        $server = Server::query()->where('uuid', $matches[1])->find((int) $matches[2]);
+
+        return $server?->muxFilename() === $muxFile ? $server : null;
     }
 
     /**

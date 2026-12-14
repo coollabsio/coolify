@@ -205,3 +205,21 @@ describe('Project shared environment variables API', function () {
         $response->assertStatus(404);
     });
 });
+
+test('an environment uuid reaches that environment when a sibling environment is named after it', function () {
+    $staging = Environment::factory()->create(['project_id' => $this->project->id]);
+    $staging->forceFill(['name' => $this->environment->uuid])->save();
+
+    $this->withHeaders(sharedEnvHeaders($this->bearerToken))
+        ->postJson("/api/v1/projects/{$this->project->uuid}/environments/{$this->environment->uuid}/envs", [
+            'key' => 'PRODUCTION_SECRET',
+            'value' => 'production-secret-value',
+        ])->assertCreated();
+
+    expect(SharedEnvironmentVariable::query()->where('key', 'PRODUCTION_SECRET')->value('environment_id'))->toBe($this->environment->id);
+
+    $this->withHeaders(sharedEnvHeaders($this->bearerToken))
+        ->getJson("/api/v1/projects/{$this->project->uuid}/{$this->environment->uuid}")
+        ->assertOk()
+        ->assertJsonPath('uuid', $this->environment->uuid);
+});

@@ -52,6 +52,8 @@ class ServersController extends Controller
                 'sentinel_token',
                 'sentinel_custom_url',
                 'logdrain_config',
+                'patch_check_result',
+                'patch_check_error',
             ]);
         }
 
@@ -1348,6 +1350,8 @@ class ServersController extends Controller
                 'message' => 'This server was transferred to another Coolify instance.',
             ], 422);
         }
+        // The reset ends with a connection check, which logs in to the server like a validation.
+        ModelsServer::throttleValidation($teamId, $server->ip);
 
         $validator = customApiValidator($request->all(), [
             'ssh_host_key' => 'string|nullable|max:16384',

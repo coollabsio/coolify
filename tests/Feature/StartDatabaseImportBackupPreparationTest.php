@@ -112,7 +112,15 @@ test('server backup paths with shell characters are still rejected', function (s
     'command substitution' => ['/srv/backups/$(id)'],
     'semicolon' => ['/srv/backups/a;id'],
     'quote' => ["/srv/backups/a'b"],
+    'traversal hidden by an invalid UTF-8 byte' => ["/srv/backups/.\x80./shadow"],
+    'truncated UTF-8 character' => ["/srv/backups/app.sql\xc3"],
 ]);
+
+test('server backup paths with valid UTF-8 characters are copied unchanged', function () {
+    $command = importServerBackup($this, '/srv/backups/été.sql', '2d2d20506f73');
+
+    expect($command)->toContain("docker cp '/srv/backups/été.sql' '{$this->database->uuid}:/tmp/restore_");
+});
 
 test('s3 backups still need a known backup extension', function (string $path, bool $allowed) {
     $storage = S3Storage::create([
@@ -141,6 +149,7 @@ test('s3 backups still need a known backup extension', function (string $path, b
     'no extension' => ['backups/pgdump', false],
     'sqlite' => ['backups/app.sqlite', true],
     'gzip sqlite3' => ['backups/app.sqlite3.gz', true],
+    'invalid UTF-8 byte' => ["backups/.\x80./app.sql", false],
 ]);
 
 test('bz2, xz, and zip server backups are prepared in the helper image', function (string $path, string $magicHex) {
@@ -163,7 +172,7 @@ test('bz2, xz, and zip server backups are prepared in the helper image', functio
 
 test('uploaded backups use the same preparation as server backups', function (string $contents, bool $usesHelper) {
     Storage::fake();
-    Storage::put("upload/{$this->database->uuid}/restore", $contents);
+    Storage::put("upload/{$this->team->id}/{$this->database->uuid}/restore", $contents);
     Process::fake();
 
     $activity = app(StartDatabaseImport::class)->handle(
@@ -183,8 +192,8 @@ test('uploaded backups use the same preparation as server backups', function (st
 
 test('uploaded backups reach the server readable only by the ssh user', function () {
     Storage::fake();
-    Storage::put("upload/{$this->database->uuid}/restore", "SELECT 1;\n");
-    chmod(Storage::path("upload/{$this->database->uuid}/restore"), 0644);
+    Storage::put("upload/{$this->team->id}/{$this->database->uuid}/restore", "SELECT 1;\n");
+    chmod(Storage::path("upload/{$this->team->id}/{$this->database->uuid}/restore"), 0644);
     $modeAtCopy = null;
     Process::fake([
         '*scp *' => function ($process) use (&$modeAtCopy) {

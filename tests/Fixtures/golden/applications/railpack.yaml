@@ -19,6 +19,8 @@ server_replies:
   - { match: 'docker buildx version', stdout: available }
   - { match: 'echo $HOME', stdout: /root }
   - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+  # The Base Directory resolves to a folder inside the checkout.
+  - { match: 'echo inside', stdout: inside }
 variants:
   non-root:
     server: { user: ubuntu }
@@ -27,3 +29,24 @@ variants:
       - { match: 'docker buildx version', stdout: available }
       - { match: 'echo $HOME', stdout: /home/ubuntu }
       - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'echo inside', stdout: inside }
+  # The repository has a railpack.json. Coolify writes its own copy to .coolify/railpack.generated.json, and
+  # removes a symbolic link of the repository at that path first.
+  repository-config:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'realpath /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: exists }
+      - { match: 'cat /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: '{"deploy": {"startCommand": "node server.js"}}' }
+      - { match: 'echo inside', stdout: inside }
+  # The railpack.json of the repository is a symbolic link to a file outside of the repository.
+  repository-config-outside-repository:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'realpath /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: outside }
+      - { match: 'echo inside', stdout: inside }

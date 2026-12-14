@@ -254,3 +254,25 @@ it('stores instance authentication audit events without the admin current team',
         ->assertDontSee($instanceAdmin->email)
         ->assertDontSee($event->description);
 });
+
+it('refuses oauth provider actions after the user lost the instance admin role without returning the stored secret', function (string $method, array $params) {
+    $user = actingAsInstanceAdmin();
+    $component = Livewire::test(SettingsOauth::class, ['provider' => 'oidc']);
+
+    OauthSetting::where('provider', 'oidc')->first()->update([
+        'client_id' => 'rotated-client-id',
+        'client_secret' => 'rotated-oauth-client-secret',
+    ]);
+    $user->teams()->updateExistingPivot(0, ['role' => 'member']);
+    $user->unsetRelation('teams');
+
+    $component->call($method, ...$params)->assertForbidden();
+
+    expect(json_encode($component->get('oauth_settings_map')))
+        ->not->toContain('rotated-oauth-client-secret')
+        ->not->toContain('rotated-client-id');
+})->with([
+    'toggleProvider' => ['toggleProvider', ['oidc']],
+    'instantSave' => ['instantSave', ['oidc']],
+    'submit' => ['submit', []],
+]);

@@ -105,6 +105,7 @@ describe('Gitea source setup view', function () {
             ->and(Cache::get(Change::oauthStateCacheKey($state)))->toBe([
                 'gitea_app_id' => $this->giteaApp->id,
                 'team_id' => $this->team->id,
+                'user_id' => $this->user->id,
             ]);
     });
 

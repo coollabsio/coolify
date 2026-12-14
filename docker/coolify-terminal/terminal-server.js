@@ -1,4 +1,4 @@
-import { WebSocket, WebSocketServer } from 'ws';
+import { WebSocket } from 'ws';
 import http from 'http';
 import pty from 'node-pty';
 import {
@@ -8,6 +8,7 @@ import {
     TERMINAL_SESSION_CHECK_MAX_FAILURES,
     authenticateTerminalUpgrade,
     createTerminalUpgradeHandler,
+    createTerminalWebSocketServer,
     extractHereDocContent,
     extractSshArgs,
     extractTargetHost,
@@ -153,7 +154,7 @@ const verifyClient = async (req) => {
 
 // Upgrades are authenticated manually (instead of ws `verifyClient`) so a
 // rejected browser receives a readable close code rather than an opaque 1006.
-const wss = new WebSocketServer({ noServer: true, path: '/terminal/ws' });
+const wss = createTerminalWebSocketServer();
 server.on('upgrade', createTerminalUpgradeHandler({ wss, authenticate: verifyClient }));
 
 const HEARTBEAT_INTERVAL_MS = 30000;
@@ -363,33 +364,6 @@ function parseMessage(message) {
  *
  * @returns {Promise<boolean>} false when the command was rejected and no PTY started
  */
-/**
- * Ends the PTY that the session runs before a new one starts.
- *
- * @returns {Promise<boolean>} false when the previous PTY could not be ended
- */
-async function replaceActivePty(ws, userSession, userId) {
-    if (userSession && userSession.isActive) {
-        userSession.endReason = 'replaced';
-        const result = await killPtyProcess(userId);
-        if (!result) {
-            logTerminal('warn', 'Rejecting new terminal command because the previous PTY could not be terminated.', {
-                userId,
-            });
-            // if terminal is still active, even after we tried to kill it, dont continue and show error
-            ws.send('unprocessable');
-            return false;
-        }
-    }
-
-    if (userSession.terminalSessionTimer) {
-        clearTimeout(userSession.terminalSessionTimer);
-        userSession.terminalSessionTimer = null;
-    }
-
-    return true;
-}
-
 async function handleCommand(ws, command, userId, terminalSessionId, reportEnd) {
     const userSession = userSessions.get(userId);
     if (!await replaceActivePty(ws, userSession, userId)) {
@@ -462,7 +436,7 @@ async function handleCommand(ws, command, userId, terminalSessionId, reportEnd) 
     });
     const ptyProcess = pty.spawn('ssh', sanitizedSshArgs.concat([hereDocContent]), options);
     // Attach sessions share the container's main process, so they must be detached, not killed.
-    startPtySession(userSession, ptyProcess, terminalSessionId, reportEnd, isAttachCommand(hereDocContent));
+    startPtySession(ws, userSession, ptyProcess, terminalSessionId, reportEnd, isAttachCommand(hereDocContent));
 
     return true;
 }
@@ -491,7 +465,7 @@ async function handleFluxTerminal(ws, flux, userId, terminalSessionId, reportEnd
         return false;
     }
 
-    startPtySession(userSession, ptyProcess, terminalSessionId, reportEnd, false);
+    startPtySession(ws, userSession, ptyProcess, terminalSessionId, reportEnd, false);
 
     return true;
 }
@@ -560,9 +534,8 @@ function openFluxTerminal(flux) {
     });
 }
 
-function startPtySession(userSession, ptyProcess, terminalSessionId, reportEnd, isAttach) {
+function startPtySession(ws, userSession, ptyProcess, terminalSessionId, reportEnd, isAttach) {
     const userId = userSession.userId;
-    const ws = userSession.ws;
     const terminalSessionTimeout = getTerminalSessionTimeout();
 
     userSession.ptyProcess = ptyProcess;
@@ -615,6 +588,33 @@ function startPtySession(userSession, ptyProcess, terminalSessionId, reportEnd, 
     userSession.terminalSessionTimer = setTimeout(async () => {
         await endTerminalSession(userSession, ptyProcess, 'max_duration', `it reached the maximum duration of ${terminalSessionTimeout / 3600} hours.`);
     }, terminalSessionTimeout * 1000);
+}
+
+/**
+ * Ends the PTY that the session runs before a new one starts.
+ *
+ * @returns {Promise<boolean>} false when the previous PTY could not be ended
+ */
+async function replaceActivePty(ws, userSession, userId) {
+    if (userSession && userSession.isActive) {
+        userSession.endReason = 'replaced';
+        const result = await killPtyProcess(userId);
+        if (!result) {
+            logTerminal('warn', 'Rejecting new terminal command because the previous PTY could not be terminated.', {
+                userId,
+            });
+            // if terminal is still active, even after we tried to kill it, dont continue and show error
+            ws.send('unprocessable');
+            return false;
+        }
+    }
+
+    if (userSession.terminalSessionTimer) {
+        clearTimeout(userSession.terminalSessionTimer);
+        userSession.terminalSessionTimer = null;
+    }
+
+    return true;
 }
 
 /**
