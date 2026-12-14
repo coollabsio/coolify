@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
 use App\Models\User;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -16,7 +17,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * Saves the proxy options of the domains of a cluster workload (decision 0031): basic auth, an IP
  * allow list, request and response headers, compression, and the path strip, and the sticky
- * sessions of the load balancer (decision 0051). The ingress Nodes apply them without a redeploy.
+ * sessions of the load balancer (decision 0051), and maintenance mode (decision 0052). The ingress
+ * Nodes apply them without a redeploy.
  * Sentinel checks the same rules again.
  */
 class UpdateNodeWorkloadProxyOptions
@@ -45,10 +47,11 @@ class UpdateNodeWorkloadProxyOptions
         'is_http_basic_auth_enabled', 'http_basic_auth_username', 'http_basic_auth_password', 'ingress_allowed_ips',
         'ingress_request_headers', 'ingress_response_headers', 'is_gzip_enabled', 'is_stripprefix_enabled',
         'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age',
+        'is_maintenance_enabled', 'maintenance_page',
     ];
 
     /**
-     * @param  array{is_http_basic_auth_enabled?: mixed, http_basic_auth_username?: mixed, http_basic_auth_password?: mixed, ingress_allowed_ips?: mixed, ingress_request_headers?: mixed, ingress_response_headers?: mixed, is_gzip_enabled?: mixed, is_stripprefix_enabled?: mixed, is_sticky_session_enabled?: mixed, sticky_session_cookie_name?: mixed, sticky_session_max_age?: mixed}  $input  Changed options only. A password is set only when it is not empty.
+     * @param  array{is_http_basic_auth_enabled?: mixed, http_basic_auth_username?: mixed, http_basic_auth_password?: mixed, ingress_allowed_ips?: mixed, ingress_request_headers?: mixed, ingress_response_headers?: mixed, is_gzip_enabled?: mixed, is_stripprefix_enabled?: mixed, is_sticky_session_enabled?: mixed, sticky_session_cookie_name?: mixed, sticky_session_max_age?: mixed, is_maintenance_enabled?: mixed, maintenance_page?: mixed}  $input  Changed options only. A password is set only when it is not empty.
      *
      * @throws ValidationException with the key of each field.
      */
@@ -83,6 +86,9 @@ class UpdateNodeWorkloadProxyOptions
             throw ValidationException::withMessages(['ingress' => 'A database has no domain, so it has no proxy options.']);
         }
         $input = collect($input)->only(self::KEYS)->all();
+        if ((array_key_exists('is_maintenance_enabled', $input) || array_key_exists('maintenance_page', $input)) && ! $workload->supportsMaintenanceMode()) {
+            throw ValidationException::withMessages(['is_maintenance_enabled' => 'Maintenance mode is for an application, not for a preview or a service of a stack.']);
+        }
         if (array_key_exists('sticky_session_cookie_name', $input) && is_string($input['sticky_session_cookie_name'])) {
             $input['sticky_session_cookie_name'] = trim($input['sticky_session_cookie_name']);
         }
@@ -118,6 +124,15 @@ class UpdateNodeWorkloadProxyOptions
             'is_sticky_session_enabled' => ['sometimes', 'boolean'],
             'sticky_session_cookie_name' => ['sometimes', 'nullable', 'string', 'max:64', 'regex:'.Application::STICKY_SESSION_COOKIE_NAME_PATTERN],
             'sticky_session_max_age' => ['sometimes', 'nullable', 'integer', 'min:'.Application::MIN_STICKY_SESSION_MAX_AGE, 'max:'.Application::MAX_STICKY_SESSION_MAX_AGE],
+            'is_maintenance_enabled' => ['sometimes', 'boolean'],
+            'maintenance_page' => ['sometimes', 'nullable', 'string', function (string $attribute, mixed $value, Closure $fail): void {
+                if (strlen((string) $value) > NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES) {
+                    $fail('The maintenance page must not be larger than '.(NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES / 1024).' KB.');
+                }
+                if (! mb_check_encoding((string) $value, 'UTF-8')) {
+                    $fail('The maintenance page must be UTF-8 text.');
+                }
+            }],
         ], [
             'http_basic_auth_username.regex' => 'The username can have printable ASCII characters, but not ":".',
             'http_basic_auth_password.min' => 'The password must have at least 8 characters.',
@@ -168,7 +183,7 @@ class UpdateNodeWorkloadProxyOptions
         $validator->validate();
 
         $values = [];
-        foreach (['is_http_basic_auth_enabled', 'is_gzip_enabled', 'is_stripprefix_enabled', 'is_sticky_session_enabled'] as $key) {
+        foreach (['is_http_basic_auth_enabled', 'is_gzip_enabled', 'is_stripprefix_enabled', 'is_sticky_session_enabled', 'is_maintenance_enabled'] as $key) {
             if (array_key_exists($key, $input)) {
                 $values[$key] = (bool) $input[$key];
             }
@@ -178,6 +193,9 @@ class UpdateNodeWorkloadProxyOptions
         }
         if (array_key_exists('sticky_session_max_age', $input)) {
             $values['sticky_session_max_age'] = $input['sticky_session_max_age'] === null ? null : (int) $input['sticky_session_max_age'];
+        }
+        if (array_key_exists('maintenance_page', $input)) {
+            $values['maintenance_page'] = blank($input['maintenance_page']) ? null : $input['maintenance_page'];
         }
         if (array_key_exists('http_basic_auth_username', $input)) {
             $values['http_basic_auth_username'] = $input['http_basic_auth_username'] === '' ? null : $input['http_basic_auth_username'];
@@ -205,7 +223,7 @@ class UpdateNodeWorkloadProxyOptions
      * @param  array<string, mixed>  $values
      * @return bool True when the routes of the workload changed, so the clusters need a network revision.
      *
-     * @throws ValidationException when a cluster of the workload cannot apply a protected option.
+     * @throws ValidationException when a cluster of the workload cannot apply a protected option or maintenance mode.
      */
     public static function apply(NodeWorkload $workload, array $values): bool
     {
@@ -219,6 +237,17 @@ class UpdateNodeWorkloadProxyOptions
                 ->first(fn (NodeCluster $cluster): bool => ! $cluster->supportsIngressRouteOptions());
             if ($unsupported !== null) {
                 throw ValidationException::withMessages(['ingress' => "Basic auth and the IP allow list need Sentinel with ingress.route_options.v1 on every server of the cluster {$unsupported->name}. Upgrade Sentinel on the servers of the cluster first."]);
+            }
+        }
+        // An older Sentinel ignores the maintenance fields and would serve the application (decision 0052).
+        if ($locked->ingressMaintenanceOptions() !== []) {
+            $unsupported = NodeCluster::query()->whereKey($locked->clusterIds())->get()
+                ->flatMap(fn (NodeCluster $cluster): array => $cluster->nodesWithoutIngressMaintenance())
+                ->unique()
+                ->values()
+                ->all();
+            if ($unsupported !== []) {
+                throw ValidationException::withMessages(['is_maintenance_enabled' => 'Maintenance mode needs Sentinel with ingress.maintenance.v1 on every server of the cluster. Upgrade Sentinel on '.implode(', ', $unsupported).' first.']);
             }
         }
         $dirty = $locked->isDirty();

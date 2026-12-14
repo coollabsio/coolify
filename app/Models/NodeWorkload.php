@@ -75,6 +75,7 @@ class NodeWorkload extends BaseModel
         'is_failover_enabled' => true,
         'replicas' => 1,
         'is_sticky_session_enabled' => false,
+        'is_maintenance_enabled' => false,
     ];
 
     /** The container runtime options and the deploy commands (decision 0032). A preview copies them from its parent. */
@@ -94,6 +95,12 @@ class NodeWorkload extends BaseModel
 
     /** The cookie name of an old row without one, as the v4 default. A save generates a name instead. */
     public const DEFAULT_STICKY_SESSION_COOKIE_NAME = 'lb';
+
+    /**
+     * The largest custom maintenance page (decision 0052): 256 KiB of UTF-8, as Sentinel accepts it.
+     * Smaller than the v4 limit, because each route of the workload carries the page to every Node.
+     */
+    public const MAINTENANCE_PAGE_MAX_BYTES = 262_144;
 
     /** The v4 default: the pull request number in front of each domain of the parent. */
     public const DEFAULT_PREVIEW_URL_TEMPLATE = '{{pr_id}}.{{domain}}';
@@ -162,6 +169,7 @@ class NodeWorkload extends BaseModel
             'replicas' => 'integer',
             'is_sticky_session_enabled' => 'boolean',
             'sticky_session_max_age' => 'integer',
+            'is_maintenance_enabled' => 'boolean',
         ];
     }
 
@@ -239,6 +247,33 @@ class NodeWorkload extends BaseModel
             'sticky_session_max_age_seconds' => (int) $this->sticky_session_max_age,
             'sticky_session_secret' => hash_hmac('sha256', 'sticky-session:'.$this->uuid, (string) config('app.key')),
         ];
+    }
+
+    /**
+     * Maintenance mode (decision 0052) is for an application: not a database, a preview, or a
+     * service of a stack.
+     */
+    public function supportsMaintenanceMode(): bool
+    {
+        return ! $this->isDatabase() && ! $this->isPreview() && $this->node_stack_id === null;
+    }
+
+    /**
+     * The maintenance fields of each route (decision 0052), only while maintenance mode is on. An
+     * empty page is left out, so Sentinel shows its built-in default page.
+     *
+     * @return array{maintenance?: true, maintenance_page?: string}
+     */
+    public function ingressMaintenanceOptions(): array
+    {
+        if (! $this->is_maintenance_enabled || ! $this->supportsMaintenanceMode()) {
+            return [];
+        }
+
+        return array_filter([
+            'maintenance' => true,
+            'maintenance_page' => filled($this->maintenance_page) ? (string) $this->maintenance_page : null,
+        ], fn ($value): bool => $value !== null);
     }
 
     protected static function booted(): void

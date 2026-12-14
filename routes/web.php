@@ -507,6 +507,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/terminal', ClusterApplicationShow::class)->name('project.cluster-application.terminal')->middleware('can.access.terminal');
             Route::get('/files', ClusterApplicationShow::class)->name('project.cluster-application.files')->middleware('can.access.terminal');
             Route::get('/resource-operations', ClusterApplicationShow::class)->name('project.cluster-application.resource-operations');
+            Route::get('/maintenance', ClusterApplicationShow::class)->name('project.cluster-application.maintenance');
             Route::get('/danger', ClusterApplicationShow::class)->name('project.cluster-application.danger');
         });
         Route::get('/clone', ProjectCloneMe::class)->name('project.clone-me')->middleware('can.create.resources');

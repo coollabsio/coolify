@@ -32,9 +32,10 @@ class BuildNodeClusterIngressRoutes
      *
      * The proxy options of a workload (decision 0031) are sent only when every Node reports
      * `ingress.route_options.v1`. The sticky session fields (decision 0051) are sent only when every
-     * Node reports `ingress.sticky_sessions.v1`, and never on a redirect route.
+     * Node reports `ingress.sticky_sessions.v1`, and never on a redirect route. The maintenance
+     * fields (decision 0052) likewise need `ingress.maintenance.v1` on every Node.
      *
-     * @return list<array<string, mixed>> host, workload_id, namespace, port, the `ingress.routes.v2` fields, the options of NodeWorkload::ingressRouteOptions(), and NodeWorkload::ingressStickySessionOptions().
+     * @return list<array<string, mixed>> host, workload_id, namespace, port, the `ingress.routes.v2` fields, the options of NodeWorkload::ingressRouteOptions(), NodeWorkload::ingressStickySessionOptions(), and NodeWorkload::ingressMaintenanceOptions().
      */
     public function handle(NodeCluster $cluster): array
     {
@@ -43,10 +44,17 @@ class BuildNodeClusterIngressRoutes
         $redirects = [];
         $routeOptions = $cluster->supportsIngressRouteOptions();
         $stickySessions = $cluster->supportsIngressStickySessions();
+        $maintenanceSupported = $cluster->supportsIngressMaintenance();
         foreach (self::routedWorkloads($cluster) as $workload) {
             // A Node without `ingress.route_options.v1` would serve the route without its protection,
             // so the route is left out. AssignNodeToCluster refuses such a Node while this can happen.
             if (! $routeOptions && $workload->hasProtectedIngressOptions()) {
+                continue;
+            }
+            // A Node without `ingress.maintenance.v1` would serve the workload instead of the maintenance
+            // page, so the route is left out. AssignNodeToCluster refuses such a Node while this can happen.
+            $maintenance = $workload->ingressMaintenanceOptions();
+            if (! $maintenanceSupported && $maintenance !== []) {
                 continue;
             }
             $options = $routeOptions ? $workload->ingressRouteOptions() : [];
@@ -78,6 +86,7 @@ class BuildNodeClusterIngressRoutes
                     'strip_path' => $path !== '' && $workload->is_stripprefix_enabled !== false,
                     ...$options,
                     ...$sticky,
+                    ...$maintenance,
                 ];
             }
             foreach (self::wwwRedirects(array_keys($schemes), $workload->www_redirect) as $from => $to) {

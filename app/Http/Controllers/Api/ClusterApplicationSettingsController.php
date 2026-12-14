@@ -31,7 +31,7 @@ class ClusterApplicationSettingsController extends Controller
 
     #[OA\Patch(
         summary: 'Update Domains',
-        description: 'Replace the domains of a cluster application, or change its redirects, proxy options, and sticky sessions. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster. Sticky sessions apply with more than one replica, and need Sentinel with `ingress.sticky_sessions.v1` on every server of the cluster; until then ingress balances round robin.',
+        description: 'Replace the domains of a cluster application, or change its redirects, proxy options, sticky sessions, and maintenance mode. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster. Sticky sessions apply with more than one replica, and need Sentinel with `ingress.sticky_sessions.v1` on every server of the cluster; until then ingress balances round robin. Maintenance mode needs Sentinel with `ingress.maintenance.v1` on every server of the cluster; until then turning it on returns 422.',
         path: '/cluster-applications/{uuid}/domains',
         operationId: 'update-cluster-application-domains',
         security: [['bearerAuth' => []]],
@@ -55,6 +55,8 @@ class ClusterApplicationSettingsController extends Controller
                 'is_sticky_session_enabled' => new OA\Property(property: 'is_sticky_session_enabled', type: 'boolean', description: 'Keep a visitor on one replica with a cookie.'),
                 'sticky_session_cookie_name' => new OA\Property(property: 'sticky_session_cookie_name', type: 'string', nullable: true, description: 'Name of the sticky session cookie. Lowercase letters, digits, - and _, starting with a letter. Null uses `lb`.'),
                 'sticky_session_max_age' => new OA\Property(property: 'sticky_session_max_age', type: 'integer', nullable: true, minimum: 60, maximum: 31536000, description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'),
+                'is_maintenance_enabled' => new OA\Property(property: 'is_maintenance_enabled', type: 'boolean', description: 'Show the maintenance page with status 503 on every domain. The containers keep running.'),
+                'maintenance_page' => new OA\Property(property: 'maintenance_page', type: 'string', nullable: true, description: 'Custom maintenance page HTML, at most 256 KiB of UTF-8. Null or empty uses the default page.'),
             ],
         )),
         responses: [
@@ -93,6 +95,8 @@ class ClusterApplicationSettingsController extends Controller
             'is_sticky_session_enabled' => 'boolean',
             'sticky_session_cookie_name' => 'nullable|string',
             'sticky_session_max_age' => 'nullable|integer',
+            'is_maintenance_enabled' => 'boolean',
+            'maintenance_page' => 'nullable|string',
         ]);
         if ($invalid !== null) {
             return $invalid;

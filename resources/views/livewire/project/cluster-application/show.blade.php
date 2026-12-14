@@ -25,6 +25,7 @@
             'files' => 'Files',
             'tags' => 'Tags',
             'resource-operations' => 'Resource Operations',
+            'maintenance' => 'Maintenance Mode',
             'danger' => 'Danger Zone',
         ];
         // The status can carry the health, like "Running (healthy)".

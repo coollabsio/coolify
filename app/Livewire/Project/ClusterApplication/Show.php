@@ -68,7 +68,7 @@ class Show extends Component
     use AuthorizesRequests;
 
     /** @var list<string> */
-    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'metrics', 'git-source', 'servers', 'previews', 'webhooks', 'backups', 'import', 'scheduled-tasks', 'terminal', 'files', 'tags', 'resource-operations', 'danger'];
+    public const SECTIONS = ['general', 'domains', 'ports', 'environment-variables', 'storage', 'advanced', 'healthcheck', 'resource-limits', 'deployments', 'deployment', 'build', 'logs', 'metrics', 'git-source', 'servers', 'previews', 'webhooks', 'backups', 'import', 'scheduled-tasks', 'terminal', 'files', 'tags', 'resource-operations', 'maintenance', 'danger'];
 
     /** @var list<string> */
     public const DEPLOYMENT_COMMAND_TYPES = NodeOperation::DEPLOYMENT_COMMAND_TYPES;
@@ -153,6 +153,12 @@ class Show extends Component
 
     /** Seconds. Empty keeps the cookie until the browser closes. */
     public string $stickySessionMaxAge = '';
+
+    /** Maintenance mode (decision 0052). */
+    public bool $isMaintenanceEnabled = false;
+
+    /** The custom maintenance page. Empty uses the default page of Sentinel. */
+    public ?string $maintenancePage = null;
 
     public bool $isOutboundEnabled = true;
 
@@ -268,6 +274,8 @@ class Show extends Component
         abort_if($this->section === 'advanced' && ! $this->workload->canHavePreviews(), 404);
         // Import from a file (decision 0034): databases with a dump engine only, not ClickHouse.
         abort_if($this->section === 'import' && ! ImportNodeDatabase::supports($this->workload), 404);
+        // Maintenance mode is for an application, not a database, preview, or service of a stack (decision 0052).
+        abort_if($this->section === 'maintenance' && ! $this->workload->supportsMaintenanceMode(), 404);
         $this->loadDatabase();
     }
 
@@ -482,6 +490,53 @@ class Show extends Component
             handleError($exception, $this);
         }
         $this->loadConfiguration();
+    }
+
+    /**
+     * Turns maintenance mode on or off (decision 0052). The ingress servers show the maintenance
+     * page with status 503 without a redeploy, and the containers keep running.
+     */
+    public function toggleMaintenance(): void
+    {
+        $this->saveMaintenance(['is_maintenance_enabled' => ! $this->workload->is_maintenance_enabled],
+            fn (): string => $this->workload->is_maintenance_enabled ? 'Maintenance mode enabled.' : 'Maintenance mode disabled.');
+    }
+
+    /** Saves the custom maintenance page (decision 0052). */
+    public function saveMaintenancePage(): void
+    {
+        $this->saveMaintenance(['maintenance_page' => $this->maintenancePage], fn (): string => 'Maintenance page saved.');
+    }
+
+    /** Restores the default maintenance page of Sentinel (decision 0052). */
+    public function resetMaintenancePage(): void
+    {
+        $this->saveMaintenance(['maintenance_page' => null], fn (): string => 'Default maintenance page restored.');
+    }
+
+    /**
+     * @param  array{is_maintenance_enabled?: bool, maintenance_page?: ?string}  $input
+     * @param  callable(): string  $message
+     */
+    private function saveMaintenance(array $input, callable $message): void
+    {
+        try {
+            $this->authorize('update', $this->workload);
+            $this->resetErrorBag(['isMaintenanceEnabled', 'maintenancePage']);
+            $this->workload = UpdateNodeWorkloadProxyOptions::run($this->workload, $input, auth()->user());
+            $this->dispatch('success', $message());
+        } catch (ValidationException $exception) {
+            foreach ($exception->errors() as $key => $messages) {
+                $field = $key === 'maintenance_page' ? 'maintenancePage' : 'isMaintenanceEnabled';
+                $this->addError($field, $messages[0]);
+            }
+
+            return;
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
+        $this->isMaintenanceEnabled = (bool) $this->workload->is_maintenance_enabled;
+        $this->maintenancePage = $this->workload->maintenance_page;
     }
 
     /** Saves the automatic failover setting (decision 0039). */
@@ -1346,6 +1401,7 @@ class Show extends Component
             ...$this->placementData(),
             'replicaServerOptions' => $this->section === 'servers' ? $this->replicaServerOptions() : [],
             'stickySessionUnsupportedServers' => $this->section === 'servers' && ! $this->workload->isDatabase() && ! $this->workload->isPreview() ? $this->stickySessionUnsupportedServers() : [],
+            'maintenanceUnsupportedServers' => $this->section === 'maintenance' ? $this->maintenanceUnsupportedServers() : [],
             'imageArchitectureWarning' => ReadImageArchitectures::warning($this->workload),
             'containerSocketServers' => $this->workload->node_stack_id !== null && $this->workload->mountsContainerSocket() ? $this->workload->nodes->pluck('name')->unique()->sort()->values()->all() : null,
             'registryCredentialOptions' => $this->section === 'general' ? $this->registryCredentialOptions() : [],
@@ -1369,6 +1425,20 @@ class Show extends Component
     {
         return NodeCluster::query()->whereKey($this->workload->clusterIds())->get()
             ->flatMap(fn (NodeCluster $cluster): array => $cluster->nodesWithoutIngressStickySessions())
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The servers of the clusters of this application without `ingress.maintenance.v1`.
+     *
+     * @return list<string>
+     */
+    private function maintenanceUnsupportedServers(): array
+    {
+        return NodeCluster::query()->whereKey($this->workload->clusterIds())->get()
+            ->flatMap(fn (NodeCluster $cluster): array => $cluster->nodesWithoutIngressMaintenance())
             ->unique()
             ->values()
             ->all();
@@ -2163,6 +2233,8 @@ class Show extends Component
         $this->isStickySessionEnabled = (bool) $this->workload->is_sticky_session_enabled;
         $this->stickySessionCookieName = (string) $this->workload->sticky_session_cookie_name;
         $this->stickySessionMaxAge = (string) $this->workload->sticky_session_max_age;
+        $this->isMaintenanceEnabled = (bool) $this->workload->is_maintenance_enabled;
+        $this->maintenancePage = $this->workload->maintenance_page;
         $this->isAutoCancelQueuedDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_queued_deployments_enabled;
         $this->isAutoCancelBuildingDeploymentsEnabled = (bool) $this->workload->is_auto_cancel_building_deployments_enabled;
         $this->watchPaths = (string) $this->workload->watch_paths;

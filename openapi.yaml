@@ -5500,7 +5500,7 @@ paths:
       tags:
         - 'Cluster Applications'
       summary: 'Update Domains'
-      description: 'Replace the domains of a cluster application, or change its redirects, proxy options, and sticky sessions. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster. Sticky sessions apply with more than one replica, and need Sentinel with `ingress.sticky_sessions.v1` on every server of the cluster; until then ingress balances round robin.'
+      description: 'Replace the domains of a cluster application, or change its redirects, proxy options, sticky sessions, and maintenance mode. Ingress servers apply them without a redeploy. A domain without a scheme gets https. A port in a URL is the port of the container. Basic auth and the IP allow list need Sentinel with `ingress.route_options.v1` on every server of the cluster. Sticky sessions apply with more than one replica, and need Sentinel with `ingress.sticky_sessions.v1` on every server of the cluster; until then ingress balances round robin. Maintenance mode needs Sentinel with `ingress.maintenance.v1` on every server of the cluster; until then turning it on returns 422.'
       operationId: update-cluster-application-domains
       parameters:
         -
@@ -5562,6 +5562,12 @@ paths:
                   type: [integer, 'null']
                   maximum: 31536000
                   minimum: 60
+                is_maintenance_enabled:
+                  description: 'Show the maintenance page with status 503 on every domain. The containers keep running.'
+                  type: boolean
+                maintenance_page:
+                  description: 'Custom maintenance page HTML, at most 256 KiB of UTF-8. Null or empty uses the default page.'
+                  type: [string, 'null']
               type: object
       responses:
         '200':
@@ -26780,6 +26786,14 @@ components:
           description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'
           type:
             - integer
+            - 'null'
+        is_maintenance_enabled:
+          description: 'The domains show the maintenance page with status 503 (decision 0052).'
+          type: boolean
+        maintenance_page:
+          description: 'Custom maintenance page HTML. Null uses the default page.'
+          type:
+            - string
             - 'null'
         custom_docker_run_options:
           type:

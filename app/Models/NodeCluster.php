@@ -53,6 +53,9 @@ class NodeCluster extends BaseModel
     /** A cookie keeps a visitor on one replica of a route (decision 0051). */
     public const INGRESS_STICKY_SESSIONS_CAPABILITY = 'ingress.sticky_sessions.v1';
 
+    /** A route shows a maintenance page with status 503 instead of the workload (decision 0052). */
+    public const INGRESS_MAINTENANCE_CAPABILITY = 'ingress.maintenance.v1';
+
     /** About how long after a Node stops reporting automatic failover starts: offline time plus the failover delay. */
     public function failoverAfterSeconds(): int
     {
@@ -532,6 +535,35 @@ class NodeCluster extends BaseModel
             ->pluck('name')
             ->values()
             ->all();
+    }
+
+    /**
+     * Maintenance mode (decision 0052) needs `ingress.maintenance.v1` on every Node of the cluster:
+     * an older Sentinel ignores the maintenance fields and would serve the application.
+     */
+    public function supportsIngressMaintenance(): bool
+    {
+        return $this->nodes()->get()->every(fn (Node $node): bool => $node->supportsCapability(self::INGRESS_MAINTENANCE_CAPABILITY) === true);
+    }
+
+    /**
+     * The names of the Nodes of the cluster that do not report `ingress.maintenance.v1`.
+     *
+     * @return list<string>
+     */
+    public function nodesWithoutIngressMaintenance(): array
+    {
+        return $this->nodes()->orderBy('name')->get()
+            ->reject(fn (Node $node): bool => $node->supportsCapability(self::INGRESS_MAINTENANCE_CAPABILITY) === true)
+            ->pluck('name')
+            ->values()
+            ->all();
+    }
+
+    /** Whether a workload with domains on this cluster is in maintenance mode. */
+    public function hasMaintenanceIngressRoutes(): bool
+    {
+        return BuildNodeClusterIngressRoutes::routedWorkloads($this)->contains(fn (NodeWorkload $workload): bool => $workload->ingressMaintenanceOptions() !== []);
     }
 
     /** Whether a workload with domains on this cluster has basic auth or an IP allow list. */

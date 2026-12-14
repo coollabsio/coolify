@@ -295,6 +295,8 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'is_sticky_session_enabled', type: 'boolean', description: 'Keep a visitor on one replica with a cookie (decision 0051).'),
                 new OA\Property(property: 'sticky_session_cookie_name', type: 'string'),
                 new OA\Property(property: 'sticky_session_max_age', type: 'integer', nullable: true, description: 'Seconds that the sticky session cookie lasts. Null lasts until the browser closes.'),
+                new OA\Property(property: 'is_maintenance_enabled', type: 'boolean', description: 'The domains show the maintenance page with status 503 (decision 0052).'),
+                new OA\Property(property: 'maintenance_page', type: 'string', nullable: true, description: 'Custom maintenance page HTML. Null uses the default page.'),
                 new OA\Property(property: 'custom_docker_run_options', type: 'string', nullable: true),
                 new OA\Property(property: 'custom_labels', type: 'string', nullable: true),
                 new OA\Property(property: 'is_gpu_enabled', type: 'boolean'),

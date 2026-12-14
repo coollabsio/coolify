@@ -274,6 +274,9 @@ final class ClusterMoveMapper
             if ($git && filled($resource->start_command)) {
                 $lost[] = 'Start command (set it after the first deploy)';
             }
+            if (filled($resource->maintenance_page) && strlen((string) $resource->maintenance_page) > NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES) {
+                $lost[] = 'Custom maintenance page larger than '.(NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES / 1024).' KB (the cluster uses the default page)';
+            }
             if ($git && filled($resource->git_https_username)) {
                 $lost[] = 'HTTPS credentials of the repository';
             }
@@ -411,6 +414,7 @@ final class ClusterMoveMapper
             'is_gzip_enabled' => (bool) ($settings?->is_gzip_enabled ?? true),
             'is_stripprefix_enabled' => (bool) ($settings?->is_stripprefix_enabled ?? true),
             ...self::stickySessions($application),
+            ...self::maintenance($application),
             'watch_paths' => $application->watch_paths,
             'preview_url_template' => filled($application->preview_url_template) ? $application->preview_url_template : NodeWorkload::DEFAULT_PREVIEW_URL_TEMPLATE,
             'preview_deployments_enabled' => (bool) ($settings?->is_preview_deployments_enabled ?? false),
@@ -698,6 +702,21 @@ final class ClusterMoveMapper
             'is_sticky_session_enabled' => (bool) $application->is_sticky_session_enabled,
             'sticky_session_cookie_name' => preg_match(Application::STICKY_SESSION_COOKIE_NAME_PATTERN, $cookieName) === 1 ? $cookieName : null,
             'sticky_session_max_age' => $maxAge !== null && (int) $maxAge >= Application::MIN_STICKY_SESSION_MAX_AGE && (int) $maxAge <= Application::MAX_STICKY_SESSION_MAX_AGE ? (int) $maxAge : null,
+        ];
+    }
+
+    /**
+     * The v4 maintenance mode (decision 0052). A page over the cluster limit falls back to the default page.
+     *
+     * @return array{is_maintenance_enabled: bool, maintenance_page: ?string}
+     */
+    private static function maintenance(Application $application): array
+    {
+        $page = (string) $application->maintenance_page;
+
+        return [
+            'is_maintenance_enabled' => (bool) $application->is_maintenance_enabled,
+            'maintenance_page' => $page !== '' && strlen($page) <= NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES && mb_check_encoding($page, 'UTF-8') ? $page : null,
         ];
     }
 

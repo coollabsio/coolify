@@ -45,6 +45,12 @@ class AssignNodeToCluster
                 && $cluster->hasProtectedIngressRoutes()) {
                 throw new DomainException('A domain of this cluster uses basic auth or an IP allow list, and the Sentinel of this server does not support them. Upgrade Sentinel on this server first. Otherwise the cluster cannot protect these domains.');
             }
+            // Coolify sends the maintenance page only when every Node has the capability (decision 0052).
+            if ($node->node_cluster_id === null
+                && $node->supportsCapability(NodeCluster::INGRESS_MAINTENANCE_CAPABILITY) !== true
+                && $cluster->hasMaintenanceIngressRoutes()) {
+                throw new DomainException('An application of this cluster is in maintenance mode, and the Sentinel of this server does not support it. Upgrade Sentinel on this server first. Otherwise the cluster cannot show the maintenance page.');
+            }
             $ip = $node->wireguard_ip;
             if ($node->node_cluster_id === null) {
                 $containedAddress = PrivateIpv4Cidr::firstContainedAddress($cluster->cidr, $knownAddresses);

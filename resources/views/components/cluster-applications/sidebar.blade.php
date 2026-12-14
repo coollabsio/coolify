@@ -76,7 +76,8 @@
             ],
             'Operations' => [
                 ['key' => $ownsResourceOperations ? 'resource-operations' : null, 'label' => 'Resource Operations', 'icon' => 'server-update'],
-                ['label' => 'Maintenance Mode', 'icon' => 'bandage'],
+                // Maintenance mode (decision 0052): an application only, not a preview or a service of a stack.
+                ['key' => $workload->supportsMaintenanceMode() ? 'maintenance' : null, 'label' => 'Maintenance Mode', 'icon' => 'bandage'],
                 ['key' => 'resource-limits', 'label' => 'Resource Limits', 'icon' => 'cpu'],
                 // No Rollback page: a rollback is on a deployment in Deployment Logs (decision 0017).
                 ['key' => 'tags', 'label' => 'Tags', 'icon' => 'tags'],
@@ -109,6 +110,7 @@
         'files' => 'project.cluster-application.files',
         'tags' => 'project.cluster-application.tags',
         'resource-operations' => 'project.cluster-application.resource-operations',
+        'maintenance' => 'project.cluster-application.maintenance',
         'danger' => 'project.cluster-application.danger',
     ];
 
