@@ -5865,6 +5865,9 @@ function dockerComposeBareReferenceDefault(string $dockerCompose, string $key): 
         if (str_contains($split['operator'], '?')) {
             return null;
         }
+        if (str_contains($split['operator'], '+')) {
+            continue;
+        }
         $defaults[$split['default']] = true;
     }
 

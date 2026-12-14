@@ -242,7 +242,7 @@ test('the checkout read prints only regular files inside the repository', functi
     symlink("{$outside}/docker-compose.yml", "{$root}/link.yml");
     symlink($outside, "{$root}/linked-dir");
     file_put_contents("{$root}/large.yml", str_repeat('a', Application::MAX_DOCKER_COMPOSE_SIZE_BYTES + 1));
-    $read = fn (string $path): string => Process::run(['bash', '-c', (new ReflectionMethod(ApplicationDeploymentJob::class, 'pullRequestComposeFileReadCommand'))->invoke(null, "{$root}{$path}", $root)])->output();
+    $read = fn (string $path): string => Process::run(['bash', '-c', (new ReflectionMethod(ApplicationDeploymentJob::class, 'checkoutComposeFileReadCommand'))->invoke(null, "{$root}{$path}", $root)])->output();
 
     try {
         expect($read('/docker-compose.yml'))->toBe(BASE_BRANCH_COMPOSE)

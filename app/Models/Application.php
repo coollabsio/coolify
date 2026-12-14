@@ -2849,17 +2849,7 @@ class Application extends BaseModel
                     }
                 }
             }
-            $labels = collect(data_get($service, 'labels', []));
-            if (! $labels->contains('coolify.managed')) {
-                $labels->push('coolify.managed=true');
-            }
-            if (! $labels->contains('coolify.applicationUuid='.$this->uuid)) {
-                $labels->push('coolify.applicationUuid='.$this->uuid);
-            }
-            if (! $labels->contains('coolify.type')) {
-                $labels->push('coolify.type=application');
-            }
-            data_set($service, 'labels', $labels->toArray());
+            data_set($service, 'labels', $this->withRawComposeManagementLabels((array) (data_get($service, 'labels') ?? [])));
 
             return $service;
         });
@@ -2867,6 +2857,32 @@ class Application extends BaseModel
         $this->docker_compose_raw = Yaml::dump($yaml, 10, 2);
 
         instant_remote_process($commands, $this->destination->server, false);
+    }
+
+    /**
+     * Adds the Coolify management labels to the labels of a raw Compose service. Compose accepts a
+     * `key: value` map or a `key=value` list, and the result keeps the form of the input.
+     *
+     * @param  array<int|string, mixed>  $labels
+     * @return array<int|string, mixed>
+     */
+    private function withRawComposeManagementLabels(array $labels): array
+    {
+        $managementLabels = [
+            'coolify.managed' => 'true',
+            'coolify.applicationUuid' => $this->uuid,
+            'coolify.type' => 'application',
+        ];
+
+        if (! array_is_list($labels)) {
+            return array_merge($labels, $managementLabels);
+        }
+
+        $userLabels = array_filter($labels, fn ($label) => ! is_string($label)
+            || ! array_key_exists(str($label)->before('=')->trim()->value(), $managementLabels));
+        $addedLabels = collect($managementLabels)->map(fn ($value, $key) => "{$key}={$value}")->values()->all();
+
+        return [...array_values($userLabels), ...$addedLabels];
     }
 
     /**
@@ -3256,15 +3272,8 @@ class Application extends BaseModel
                 throw new DeploymentException(e("The Docker Compose file at {$workdir}{$composeFile} (branch: {$this->git_branch}) is not safe to use, so Coolify did not load it. {$e->getMessage()}"));
             }
 
-            $this->docker_compose_raw = $composeFileContent;
-            $this->save();
-            $parsedServices = $this->parse();
-            if ($this->docker_compose_domains) {
-                $this->reconcileDockerComposeDomains($parsedServices);
-            }
-
             return [
-                'parsedServices' => $parsedServices,
+                'parsedServices' => $this->saveLoadedComposeFile($composeFileContent),
                 'initialDockerComposeLocation' => $this->docker_compose_location,
             ];
         } else {
@@ -3275,6 +3284,22 @@ class Application extends BaseModel
 
             throw new RuntimeException("Docker Compose file at $workdir$composeFile (branch: {$this->git_branch}) is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.");
         }
+    }
+
+    /**
+     * Saves a Compose file that was read from the repository and validated, parses it, and drops the domains
+     * of services that are no longer in it.
+     */
+    public function saveLoadedComposeFile(string $composeFileContent): mixed
+    {
+        $this->docker_compose_raw = $composeFileContent;
+        $this->save();
+        $parsedServices = $this->parse();
+        if ($this->docker_compose_domains) {
+            $this->reconcileDockerComposeDomains($parsedServices);
+        }
+
+        return $parsedServices;
     }
 
     private function reconcileDockerComposeDomains(mixed $parsedServices): void

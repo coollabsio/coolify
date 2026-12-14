@@ -85,6 +85,12 @@
     sidecar:
       exclude_from_status: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     API_URL: '${SERVICE_URL_API}'
     APP_URL: '${SERVICE_URL_WEB}'
     BARE_PASSTHROUGH: null
@@ -179,6 +185,9 @@
           MAGIC_DEFAULT: '${MAGIC_DEFAULT_HOST:-${SERVICE_URL_WEB}}'
           MAGIC_DEFAULT_NO_BRACES: '${MAGIC_DEFAULT_NO_BRACES_HOST:-$SERVICE_URL_WEB}'
           DASH_DEFAULT: '${DASH_DEFAULT_VAR-dash-default}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES_DEFAULT: '$NO_BRACES_DEFAULT_VAR:-no-braces-default'
           SHARED: shared-value
           SHARED_MISSING: '{{environment.NOT_DEFINED}}'
@@ -1227,6 +1236,12 @@
     sidecar:
       exclude_from_status: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     API_URL: '${SERVICE_URL_API}'
     APP_URL: '${SERVICE_URL_WEB}'
     BARE_PASSTHROUGH: null
@@ -1321,6 +1336,9 @@
           MAGIC_DEFAULT: '${MAGIC_DEFAULT_HOST:-${SERVICE_URL_WEB}}'
           MAGIC_DEFAULT_NO_BRACES: '${MAGIC_DEFAULT_NO_BRACES_HOST:-$SERVICE_URL_WEB}'
           DASH_DEFAULT: '${DASH_DEFAULT_VAR-dash-default}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES_DEFAULT: '$NO_BRACES_DEFAULT_VAR:-no-braces-default'
           SHARED: shared-value
           SHARED_MISSING: '{{environment.NOT_DEFINED}}'
@@ -2424,6 +2442,12 @@
     sidecar:
       exclude_from_status: true
   environment_variables:
+    ALTERNATIVE_FLAG: null
+    ALTERNATIVE_IF_SET_FLAG: null
+    ALTERNATIVE_NESTED_FLAG: null
+    ALTERNATIVE_NESTED_VALUE:
+      value: null
+      required: true
     API_URL: '${SERVICE_URL_API}'
     APP_URL: '${SERVICE_URL_WEB}'
     BARE_PASSTHROUGH: null
@@ -2518,6 +2542,9 @@
           MAGIC_DEFAULT: '${MAGIC_DEFAULT_HOST:-${SERVICE_URL_WEB}}'
           MAGIC_DEFAULT_NO_BRACES: '${MAGIC_DEFAULT_NO_BRACES_HOST:-$SERVICE_URL_WEB}'
           DASH_DEFAULT: '${DASH_DEFAULT_VAR-dash-default}'
+          ALTERNATIVE: '${ALTERNATIVE_FLAG:+enabled}'
+          ALTERNATIVE_IF_SET: '${ALTERNATIVE_IF_SET_FLAG+set}'
+          ALTERNATIVE_NESTED: '${ALTERNATIVE_NESTED_FLAG:+${ALTERNATIVE_NESTED_VALUE:?ALTERNATIVE_NESTED_VALUE must be set}}'
           NO_BRACES_DEFAULT: '$NO_BRACES_DEFAULT_VAR:-no-braces-default'
           SHARED: shared-value
           SHARED_MISSING: '{{environment.NOT_DEFINED}}'
