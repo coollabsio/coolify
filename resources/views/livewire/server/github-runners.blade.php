@@ -202,8 +202,8 @@
             @endif
 
             @if ($server->canBuildApplications() && $this->config?->is_enabled)
-                <x-application.settings-section id="github-runners-executions-section" title="Recent runners"
-                    helper="Queued jobs, active runners, and their results. The list updates every 10 seconds." flush>
+                <x-application.settings-section id="github-runners-executions-section" title="Runner history"
+                    helper="Queued jobs, active runners, and their results. The first page updates every 10 seconds." flush>
                     <livewire:server.github-runner-executions :server="$server" />
                 </x-application.settings-section>
             @endif

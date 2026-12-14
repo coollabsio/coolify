@@ -4,6 +4,7 @@ namespace App\Traits;
 
 use App\Models\Server;
 use App\Services\SentinelMetricsClient;
+use App\Support\ValidationPatterns;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Log;
@@ -26,7 +27,7 @@ trait HasMetrics
     ];
 
     /**
-     * Raw Sentinel responses from prefetchMetrics(), keyed by "type:mins"; each is read once.
+     * Raw Sentinel responses from prefetchMetrics(), keyed by "type:mins:container"; each is read once.
      *
      * @var array<string, string|null>
      */
@@ -38,16 +39,13 @@ trait HasMetrics
      * for this request so the getters do not retry the same unavailable server.
      *
      * @param  array<int, string>  $types
+     * @param  string|null  $container  Sentinel container name to read, defaults to the resource UUID. Not used for server metrics.
      */
-    public function prefetchMetrics(array $types, int $mins): void
+    public function prefetchMetrics(array $types, int $mins, ?string $container = null): void
     {
         $server = $this->getMetricsServer();
         if (! $server->isMetricsEnabled()) {
             return;
-        }
-
-        foreach ($types as $type) {
-            $this->prefetchedMetricResponses["{$type}:{$mins}"] = null;
         }
 
         $from = now()->subMinutes($mins)->toIso8601ZuluString();
@@ -56,14 +54,18 @@ trait HasMetrics
         // only has letters, digits and `._-+/=` (ServerSetting::isValidSentinelToken), so it
         // cannot end the heredoc. Responses are separated by a 0x1E record separator.
         $script = implode("\nprintf '\\036'\n", array_map(
-            fn (string $type) => 'curl -sS --connect-timeout 2 --max-time 3 -H @- "'.$this->getMetricsEndpoint($type, $from, $mins)."\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer {$token}\nCOOLIFY_SENTINEL_AUTH",
+            fn (string $type) => 'curl -sS --connect-timeout 2 --max-time 3 -H @- "'.$this->getMetricsEndpoint($type, $from, $mins, container: $container)."\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer {$token}\nCOOLIFY_SENTINEL_AUTH",
             $types
         ));
+
+        foreach ($types as $type) {
+            $this->prefetchedMetricResponses["{$type}:{$mins}:{$container}"] = null;
+        }
 
         $output = SentinelMetricsClient::fetchOverSsh(
             $server,
             ["docker exec -i coolify-sentinel sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n{$script}\nCOOLIFY_SENTINEL_SCRIPT"],
-            static::class.':'.$this->uuid.':'.implode(',', $types).':'.$mins
+            static::class.':'.$this->uuid.':'.$container.':'.implode(',', $types).':'.$mins
         );
         if ($output === null) {
             return;
@@ -75,25 +77,26 @@ trait HasMetrics
         }
 
         foreach ($types as $index => $type) {
-            $this->prefetchedMetricResponses["{$type}:{$mins}"] = trim($responses[$index]);
+            $this->prefetchedMetricResponses["{$type}:{$mins}:{$container}"] = trim($responses[$index]);
         }
     }
 
     /**
-     * The getters read the $mins minutes before $to, or before now when $to is null.
+     * The getters read the $mins minutes before $to, or before now when $to is null. $container
+     * is the Sentinel container name to read and defaults to the resource UUID.
      */
-    public function getCpuMetrics(int $mins = 5, ?CarbonInterface $to = null): ?array
+    public function getCpuMetrics(int $mins = 5, ?CarbonInterface $to = null, ?string $container = null): ?array
     {
-        return $this->getMetrics('cpu', $mins, 'percent', $to);
+        return $this->getMetrics('cpu', $mins, 'percent', $to, $container);
     }
 
-    public function getMemoryMetrics(int $mins = 5, ?CarbonInterface $to = null): ?array
+    public function getMemoryMetrics(int $mins = 5, ?CarbonInterface $to = null, ?string $container = null): ?array
     {
         if ($this->isServerMetrics()) {
             return $this->getMetrics('memory', $mins, 'usedPercent', $to);
         }
 
-        $metrics = $this->getMetrics('memory', $mins, 'used', $to);
+        $metrics = $this->getMetrics('memory', $mins, 'used', $to, $container);
         if ($metrics === null) {
             return null;
         }
@@ -164,9 +167,9 @@ trait HasMetrics
         return $this->mapRows($rows, $spec['field'], $mins);
     }
 
-    private function getMetrics(string $type, int $mins, string $valueField, ?CarbonInterface $to = null): ?array
+    private function getMetrics(string $type, int $mins, string $valueField, ?CarbonInterface $to = null, ?string $container = null): ?array
     {
-        return $this->mapRows($this->fetchMetricRows($type, $mins, $to), $valueField, $mins);
+        return $this->mapRows($this->fetchMetricRows($type, $mins, $to, $container), $valueField, $mins);
     }
 
     /**
@@ -176,7 +179,7 @@ trait HasMetrics
      *
      * @return array<int, array<string, mixed>>|null
      */
-    protected function fetchMetricRows(string $type, int $mins, ?CarbonInterface $to = null): ?array
+    protected function fetchMetricRows(string $type, int $mins, ?CarbonInterface $to = null, ?string $container = null): ?array
     {
         $server = $this->getMetricsServer();
         if (! $server->isMetricsEnabled()) {
@@ -184,20 +187,20 @@ trait HasMetrics
         }
 
         // prefetchMetrics() reads only windows that end now.
-        $key = "{$type}:{$mins}";
+        $key = "{$type}:{$mins}:{$container}";
         if ($to === null && array_key_exists($key, $this->prefetchedMetricResponses)) {
             $response = $this->prefetchedMetricResponses[$key];
             unset($this->prefetchedMetricResponses[$key]);
         } else {
             $from = ($to ?? now())->copy()->subMinutes($mins)->toIso8601ZuluString();
-            $endpoint = $this->getMetricsEndpoint($type, $from, $mins, $to?->toIso8601ZuluString());
+            $endpoint = $this->getMetricsEndpoint($type, $from, $mins, $to?->toIso8601ZuluString(), $container);
             $token = $this->metricsToken($server);
 
             $command = "curl -sS --connect-timeout 2 --max-time 3 -H @- \"{$endpoint}\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer {$token}\nCOOLIFY_SENTINEL_AUTH";
             $response = SentinelMetricsClient::fetchOverSsh(
                 $server,
                 ["docker exec -i coolify-sentinel sh -s <<'COOLIFY_SENTINEL_SCRIPT'\n{$command}\nCOOLIFY_SENTINEL_SCRIPT"],
-                static::class.':'.$this->uuid.':'.$type.':'.$mins.($to ? ':'.$to->getTimestamp() : '')
+                static::class.':'.$this->uuid.':'.$container.':'.$type.':'.$mins.($to ? ':'.$to->getTimestamp() : '')
             );
         }
 
@@ -301,7 +304,7 @@ trait HasMetrics
      * 1000 per range, so it sends far fewer rows. Older Sentinels ignore `bucket_ms`;
      * mapRows() still downsamples their raw rows.
      */
-    private function getMetricsEndpoint(string $type, string $from, int $mins, ?string $to = null): string
+    private function getMetricsEndpoint(string $type, string $from, int $mins, ?string $to = null, ?string $container = null): string
     {
         $base = 'http://localhost:8888/api';
         $query = "from={$from}";
@@ -316,6 +319,11 @@ trait HasMetrics
             return "{$base}/{$type}/history?{$query}";
         }
 
-        return "{$base}/container/{$this->uuid}/{$type}/history?{$query}";
+        $container ??= $this->uuid;
+        if (! ValidationPatterns::isValidContainerName($container)) {
+            throw new \InvalidArgumentException('Invalid container name.');
+        }
+
+        return "{$base}/container/{$container}/{$type}/history?{$query}";
     }
 }

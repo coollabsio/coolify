@@ -1,6 +1,6 @@
 ---
 type: added
-order: 5
+order: 7
 version: 4.8.0-rc.1
 ---
 Logs of removed containers on the `Logs` page, saved by Sentinel on the server
