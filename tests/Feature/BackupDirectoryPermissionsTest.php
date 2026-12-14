@@ -65,12 +65,12 @@ function backupDirectoryDumpScript(string $sshUser): string
 it('gives the backup directory to the ssh user and closes it to other users on a non-root server', function () {
     $script = backupDirectoryDumpScript('ubuntu');
 
-    expect($script)->toMatch("~^sudo mkdir -p '(/data/coolify/backups/databases/acme-\\d+/[^']+)'\\nsudo find '\\1' -user root -exec chown [^{]*ubuntu:ubuntu \\{\\} \\+ && sudo chmod o-rwx '\\1'\\n.*mysqldump~m");
+    expect($script)->toMatch("~^sudo mkdir -p '(/data/coolify/backups/databases/acme-\\d+/[^']+)'\\nsudo find '\\1' -user root -exec chown [^{]*ubuntu:ubuntu \\{\\} \\+ && sudo chmod o-rwx '\\1'\\nsudo chmod 700 '\\1'\\n.*mysqldump~m");
 });
 
-it('leaves the backup directory command unchanged on a root server', function () {
+it('closes the backup directory to other users on a root server', function () {
     $script = backupDirectoryDumpScript('root');
 
-    expect($script)->toMatch("~^mkdir -p '/data/coolify/backups/databases/acme-\\d+/[^']+'\\n.*mysqldump~m")
-        ->and($script)->not->toContain('chmod o-rwx');
+    expect($script)->toMatch("~^mkdir -p '(/data/coolify/backups/databases/acme-\\d+/[^']+)'\\nchmod 700 '\\1'\\n.*mysqldump~m")
+        ->and($script)->not->toContain('chown');
 });

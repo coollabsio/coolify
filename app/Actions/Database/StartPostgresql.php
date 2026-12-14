@@ -40,6 +40,7 @@ class StartPostgresql
         $this->commands = [
             "echo 'Starting database.'",
             "echo 'Creating directories.'",
+            ...closeDataDirectoryCommands($this->database->destination->server),
             "mkdir -p $this->configuration_dir",
             "mkdir -p $this->configuration_dir/docker-entrypoint-initdb.d/",
             "echo 'Directories created successfully.'",
