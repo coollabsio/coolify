@@ -2,6 +2,7 @@
 
 namespace App\Services\DeployTriggers;
 
+use App\Services\DeployTriggers\Resolution\Glob;
 use InvalidArgumentException;
 
 /**
@@ -13,7 +14,7 @@ use InvalidArgumentException;
 final class CompiledTriggerSet
 {
     /**
-     * @param  list<array{default: bool, dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>}>  $rulesets
+     * @param  list<array{default: bool, dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>, below: list<list<string>>}>  $rulesets
      * @param  list<string>  $lockfiles
      */
     private function __construct(private readonly array $rulesets, private readonly array $lockfiles) {}
@@ -41,6 +42,11 @@ final class CompiledTriggerSet
 
     public function matches(string $path): bool
     {
+        // The globs match UTF-8 paths only, so a path in another encoding deploys.
+        if (! mb_check_encoding($path, 'UTF-8')) {
+            return true;
+        }
+
         foreach ($this->rulesets as $ruleset) {
             if (! $this->rulesetIncludes($ruleset, $path)) {
                 return false;
@@ -57,6 +63,9 @@ final class CompiledTriggerSet
     {
         if ($path === '' || $this->rulesets === []) {
             return false;
+        }
+        if (! mb_check_encoding($path, 'UTF-8')) {
+            return true;
         }
 
         foreach ($this->rulesets as $ruleset) {
@@ -97,7 +106,7 @@ final class CompiledTriggerSet
 
     /**
      * @param  array<string, mixed>  $ruleset
-     * @return array{default: bool, dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>}
+     * @return array{default: bool, dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>, below: list<list<string>>}
      */
     private static function compileRuleset(array $ruleset): array
     {
@@ -121,17 +130,19 @@ final class CompiledTriggerSet
             match ($rule['kind'] ?? null) {
                 'dir' => $dirs[self::stringField($rule, 'path')] = $index,
                 'file' => $files[self::stringField($rule, 'path')] = $index,
-                'glob' => $globs[] = ['index' => $index, 'include' => $include, 'regex' => self::globToRegex(self::stringField($rule, 'pattern'))],
+                'glob' => $globs[] = ['index' => $index, 'include' => $include, 'regex' => Glob::toRegex(self::stringField($rule, 'pattern'))],
                 default => throw new InvalidArgumentException('Unknown rule kind.'),
             };
         }
 
+        $rules = array_values($ruleset['rules'] ?? []);
+
         return ['default' => $default, 'dirs' => $dirs, 'files' => $files, 'globs' => $globs, 'includes' => $includes,
-            'above' => self::directoriesAboveIncludes(array_values($ruleset['rules'] ?? []))];
+            'above' => self::directoriesAboveIncludes($rules), 'below' => self::includeGlobSegments($rules)];
     }
 
     /**
-     * @param  array{default: bool, dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>}  $ruleset
+     * @param  array{default: bool, dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>, below: list<list<string>>}  $ruleset
      */
     private function rulesetIncludes(array $ruleset, string $path): bool
     {
@@ -164,16 +175,48 @@ final class CompiledTriggerSet
     }
 
     /**
-     * @param  array{dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>}  $ruleset
+     * @param  array{dirs: array<string, int>, files: array<string, int>, globs: list<array{index: int, include: bool, regex: string}>, includes: list<bool>, above: array<string, true>, below: list<list<string>>}  $ruleset
      */
     private function rulesetIncludesBelow(array $ruleset, string $path): bool
     {
-        return isset($ruleset['above'][$path]);
+        if (isset($ruleset['above'][$path])) {
+            return true;
+        }
+
+        $parts = explode('/', $path);
+        foreach ($ruleset['below'] as $segments) {
+            if (self::globCanMatchBelow($segments, $parts)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
-     * The directories above the paths that include rules name, so a change of one of them can be found in O(1).
-     * A glob counts by its segments before the first wildcard; one that starts with a wildcard is left out.
+     * Whether a glob can match a path below the given one: each segment of the path matches the glob segment at
+     * its place, and the glob has segments left, or reaches a `**`.
+     *
+     * @param  list<string>  $segments  a regex per glob segment, or `**`
+     * @param  list<string>  $parts
+     */
+    private static function globCanMatchBelow(array $segments, array $parts): bool
+    {
+        foreach ($parts as $index => $part) {
+            $segment = $segments[$index] ?? null;
+            if ($segment === '**') {
+                return true;
+            }
+            if ($segment === null || preg_match($segment, $part) !== 1) {
+                return false;
+            }
+        }
+
+        return count($parts) < count($segments);
+    }
+
+    /**
+     * The directories above the paths that include dir and file rules name, so a change of one of them can be found in O(1).
      *
      * @param  list<array<string, mixed>>  $rules
      * @return array<string, true>
@@ -182,16 +225,39 @@ final class CompiledTriggerSet
     {
         $above = [];
         foreach ($rules as $rule) {
-            if (($rule['action'] ?? null) !== 'include') {
+            if (($rule['action'] ?? null) !== 'include' || $rule['kind'] === 'glob') {
                 continue;
             }
-            $path = $rule['kind'] === 'glob' ? self::literalPrefix($rule['pattern']).'/*' : $rule['path'];
+            $path = $rule['path'];
             for ($slash = strrpos($path, '/'); $slash !== false && $slash > 0; $slash = strrpos(substr($path, 0, $slash), '/')) {
                 $above[substr($path, 0, $slash)] = true;
             }
         }
 
         return $above;
+    }
+
+    /**
+     * The segments of the include globs, each as a regex or `**`. A glob that starts with a wildcard is left out:
+     * it can match below every path, so a submodule or a file that replaced a directory would always deploy.
+     *
+     * @param  list<array<string, mixed>>  $rules
+     * @return list<list<string>>
+     */
+    private static function includeGlobSegments(array $rules): array
+    {
+        $globs = [];
+        foreach ($rules as $rule) {
+            if (($rule['action'] ?? null) !== 'include' || $rule['kind'] !== 'glob' || self::literalPrefix($rule['pattern']) === '') {
+                continue;
+            }
+            $globs[] = array_map(
+                fn (string $segment): string => $segment === '**' ? '**' : Glob::toRegex($segment),
+                explode('/', $rule['pattern']),
+            );
+        }
+
+        return $globs;
     }
 
     /**
@@ -220,37 +286,5 @@ final class CompiledTriggerSet
         }
 
         return $rule[$key];
-    }
-
-    private static function globToRegex(string $pattern): string
-    {
-        // Consecutive `**` segments mean the same as one.
-        $segments = array_values(array_filter(explode('/', $pattern), fn (string $segment, int $index): bool => $segment !== '**' || ($index === 0 || explode('/', $pattern)[$index - 1] !== '**'), ARRAY_FILTER_USE_BOTH));
-        $last = count($segments) - 1;
-        $regex = '';
-        foreach ($segments as $position => $segment) {
-            if ($segment === '**') {
-                $regex .= match (true) {
-                    $last === 0 => '.*',
-                    $position === $last => '(?:/.*)?',
-                    $position === 0 => '(?:.*/)?',
-                    default => '/(?:.*/)?',
-                };
-
-                continue;
-            }
-
-            if ($position > 0 && $segments[$position - 1] !== '**') {
-                $regex .= '/';
-            }
-
-            $regex .= implode('', array_map(fn (string $char): string => match ($char) {
-                '*' => '[^/]*',
-                '?' => '[^/]',
-                default => preg_quote($char, '#'),
-            }, mb_str_split($segment)));
-        }
-
-        return '#^'.$regex.'$#u';
     }
 }
