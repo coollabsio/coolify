@@ -31,6 +31,11 @@ final class DockerignoreRules
                 continue;
             }
 
+            // Docker's trailing `**` needs at least one segment: `foo/**` skips a file named `foo`.
+            if (str_ends_with($pattern, '/**')) {
+                $pattern = substr($pattern, 0, -3).'/*/**';
+            }
+
             $full = $contextDirectory === '' ? $pattern : $contextDirectory.'/'.$pattern;
             if (Glob::hasWildcard($pattern)) {
                 // Docker also excludes everything below a matched directory.
