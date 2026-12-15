@@ -154,13 +154,22 @@ final class DockerfileSources
      */
     private static function bindMountSources(string $arguments): ?array
     {
+        $flags = self::leadingFlags($arguments);
+        if ($flags === null) {
+            return null;
+        }
         $sources = [];
-        foreach (self::tokens($arguments) as $token) {
+        foreach ($flags as $token) {
             if (! str_starts_with($token, '--mount=')) {
                 continue;
             }
+            $value = substr($token, 8);
+            // A quote left after flag parsing is CSV quoting of the mount options.
+            if (str_contains($value, '"')) {
+                return null;
+            }
             $options = [];
-            foreach (explode(',', substr($token, 8)) as $option) {
+            foreach (explode(',', $value) as $option) {
                 [$key, $value] = array_pad(explode('=', $option, 2), 2, '');
                 $options[strtolower($key)] = $value;
             }
@@ -179,6 +188,57 @@ final class DockerfileSources
         }
 
         return $sources;
+    }
+
+    /**
+     * The flags before the command of an instruction, with quotes removed as BuildKit's extractBuilderFlags() does.
+     * Null when a quote is not closed.
+     *
+     * @return list<string>|null
+     */
+    private static function leadingFlags(string $arguments): ?array
+    {
+        $flags = [];
+        $length = strlen($arguments);
+        $position = 0;
+        while (true) {
+            while ($position < $length && ctype_space($arguments[$position])) {
+                $position++;
+            }
+            if (substr($arguments, $position, 2) !== '--') {
+                return $flags;
+            }
+            $word = '';
+            $quote = null;
+            for (; $position < $length; $position++) {
+                $character = $arguments[$position];
+                if ($quote !== null) {
+                    if ($character === $quote) {
+                        $quote = null;
+                    } else {
+                        $word .= $character;
+                    }
+
+                    continue;
+                }
+                if (ctype_space($character)) {
+                    break;
+                }
+                if ($character === '"' || $character === "'") {
+                    $quote = $character;
+
+                    continue;
+                }
+                $word .= $character;
+            }
+            if ($quote !== null) {
+                return null;
+            }
+            if ($word === '--') {
+                return $flags;
+            }
+            $flags[] = $word;
+        }
     }
 
     /**
