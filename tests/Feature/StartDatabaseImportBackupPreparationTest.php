@@ -19,6 +19,7 @@ use App\Support\ResourceStartActivity;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Filesystem\FilesystemManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -256,4 +257,41 @@ test('the import activity is created with its operation, before the CoolifyTask 
 
     expect($operationsAtCreation)->toBe([ResourceStartActivity::DATABASE_IMPORT_OPERATION]);
     Queue::assertPushed(CoolifyTask::class);
+});
+
+/**
+ * Starts an import of a 2 GiB server backup on a server where /tmp has $tmpFreeGib and the Docker
+ * data directory has $dockerFreeGib free.
+ */
+function importWithFreeSpace(object $test, int $tmpFreeGib, int $dockerFreeGib): string
+{
+    fakeRemoteProcesses([
+        '*stat -c %s*' => Process::result((string) (2 * 1024 ** 3)),
+        '*od -An -tx1*' => Process::result(' 2d 2d 20 50 6f 73'),
+        '*docker info --format*' => Process::result("/srv/docker\n"),
+        '*df -Pk*' => fn (PendingProcess $process) => Process::result(
+            "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+            .'/dev/sda1 104857600 1 '.($tmpFreeGib * 1024 ** 2)." 1% /\n"
+            .(str_contains(remoteProcessScript($process), "'/srv/docker'") ? '/dev/sdb1 104857600 1 '.($dockerFreeGib * 1024 ** 2)." 1% /srv\n" : '')
+        ),
+        '*' => Process::result(''),
+    ]);
+
+    $activity = app(StartDatabaseImport::class)->handle($test->database, new DatabaseImportSource('server', path: '/srv/backups/app.sql'), $test->team->id);
+
+    return (string) RemoteProcessCommand::read($activity);
+}
+
+test('an import starts when the database server has room for two copies of the backup', function () {
+    expect(importWithFreeSpace($this, tmpFreeGib: 50, dockerFreeGib: 6))->toContain("docker cp '/srv/backups/app.sql'");
+});
+
+test('an import is refused when the docker data directory of the database server is too full', function () {
+    expect(fn () => importWithFreeSpace($this, tmpFreeGib: 50, dockerFreeGib: 4))
+        ->toThrow(DatabaseImportException::class, 'The database server has 4.0 GiB free disk space, but the import needs about 5.0 GiB');
+});
+
+test('an import is refused when /tmp of the database server is too full', function () {
+    expect(fn () => importWithFreeSpace($this, tmpFreeGib: 4, dockerFreeGib: 50))
+        ->toThrow(DatabaseImportException::class, 'The database server has 4.0 GiB free disk space');
 });
