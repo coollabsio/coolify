@@ -37,6 +37,15 @@ it('updates the smart triggers setting through the api', function () {
     expect($this->application->settings->refresh()->is_smart_triggers_enabled)->toBeFalse();
 });
 
+it('rejects a non-boolean smart triggers setting with a field error', function () {
+    $this->withHeaders(['Authorization' => 'Bearer '.triggerApiToken($this->fixture, ['write'])])
+        ->patchJson("/api/v1/applications/{$this->application->uuid}", ['is_smart_triggers_enabled' => 'sometimes'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.is_smart_triggers_enabled.0', 'The is smart triggers enabled field must be true or false.');
+
+    expect($this->application->settings->refresh()->is_smart_triggers_enabled)->toBeTrue();
+});
+
 it('rejects the setting for a read-only token', function () {
     $this->withHeaders(['Authorization' => 'Bearer '.triggerApiToken($this->fixture, ['read'])])
         ->patchJson("/api/v1/applications/{$this->application->uuid}", ['is_smart_triggers_enabled' => false])
@@ -69,3 +78,18 @@ it('reads and canonicalizes the setting in coolify.json', function () {
         ->and(json_encode($read))->not->toContain('trigger_base_commit')
         ->and(json_encode($read))->not->toContain('reference_paths');
 });
+
+it('rejects an explicit null smart triggers setting in coolify.json and keeps false and a removed key', function (array $settings, array $expectedPaths) {
+    $link = EnvironmentConfigLink::factory()->make(['environment_id' => $this->fixture['environment']->id]);
+    $link->setRelation('environment', $this->fixture['environment']);
+    $adapter = app(AdapterRegistry::class)->for('application');
+    $desired = ['build' => ['pack' => 'nixpacks'], 'settings' => $settings];
+
+    $errors = $adapter->validate('web', $desired, ApplyContext::for($link));
+
+    expect(collect($errors)->map(fn ($error) => $error->path)->values()->all())->toBe($expectedPaths);
+})->with([
+    'null' => [['is_smart_triggers_enabled' => null], ['resources.web.settings.is_smart_triggers_enabled']],
+    'false' => [['is_smart_triggers_enabled' => false], []],
+    'removed by an override' => [[], []],
+]);
