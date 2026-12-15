@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
 use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
@@ -112,7 +113,7 @@ class SslExpirationNotification extends CustomEmailNotification
     {
         $resourceNames = $this->resources->pluck('name')->join(', ');
         $message = "SSL certificates have been renewed for: {$resourceNames}\n\n";
-        $message .= "Action Required: These resources need to be redeployed manually for the new SSL certificates to take effect.";
+        $message .= 'Action Required: These resources need to be redeployed manually for the new SSL certificates to take effect.';
 
         $buttons = [];
         foreach ($this->urls as $name => $url) {
@@ -123,6 +124,28 @@ class SslExpirationNotification extends CustomEmailNotification
         }
 
         return new NtfyMessage(
+            title: 'SSL Certificates Renewed',
+            message: $message,
+            buttons: $buttons,
+            level: 'warning',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        $resourceNames = $this->resources->pluck('name')->join(', ');
+        $message = "SSL certificates have been renewed for: {$resourceNames}\n\n";
+        $message .= 'Action Required: These resources need to be redeployed manually for the new SSL certificates to take effect.';
+
+        $buttons = [];
+        foreach ($this->urls as $name => $url) {
+            $buttons[] = [
+                'text' => "View {$name}",
+                'url' => $url,
+            ];
+        }
+
+        return new GotifyMessage(
             title: 'SSL Certificates Renewed',
             message: $message,
             buttons: $buttons,

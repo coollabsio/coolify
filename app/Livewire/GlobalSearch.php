@@ -803,7 +803,7 @@ class GlobalSearch extends Component
                 'type' => 'navigation',
                 'description' => 'Configure email, Discord, Telegram notifications',
                 'link' => route('notifications.email'),
-                'search_text' => 'notifications alerts email discord telegram slack pushover ntfy',
+                'search_text' => 'notifications alerts email discord telegram slack pushover ntfy gotify',
             ],
             [
                 'name' => 'Analytics',
@@ -923,6 +923,13 @@ class GlobalSearch extends Component
                 'description' => 'Configure Ntfy notifications',
                 'link' => route('notifications.ntfy'),
                 'search_text' => 'notifications alerts ntfy push',
+            ],
+            [
+                'name' => 'Gotify Notifications',
+                'type' => 'navigation',
+                'description' => 'Configure Gotify notifications',
+                'link' => route('notifications.gotify'),
+                'search_text' => 'notifications alerts gotify push',
             ],
             [
                 'name' => 'Webhook Notifications',

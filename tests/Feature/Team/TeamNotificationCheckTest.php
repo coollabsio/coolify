@@ -44,6 +44,12 @@ describe('isAnyNotificationEnabled', function () {
         expect($this->team->isAnyNotificationEnabled())->toBeTrue();
     });
 
+    test('returns true when gotify notifications are enabled', function () {
+        $this->team->gotifyNotificationSettings->update(['gotify_enabled' => true]);
+
+        expect($this->team->isAnyNotificationEnabled())->toBeTrue();
+    });
+
     test('returns true when ntfy notifications are enabled', function () {
         $this->team->ntfyNotificationSettings->update(['ntfy_enabled' => true]);
 

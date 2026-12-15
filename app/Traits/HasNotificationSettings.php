@@ -4,6 +4,7 @@ namespace App\Traits;
 
 use App\Notifications\Channels\DiscordChannel;
 use App\Notifications\Channels\EmailChannel;
+use App\Notifications\Channels\GotifyChannel;
 use App\Notifications\Channels\NtfyChannel;
 use App\Notifications\Channels\PushoverChannel;
 use App\Notifications\Channels\SlackChannel;
@@ -38,6 +39,7 @@ trait HasNotificationSettings
             'pushover' => $this->pushoverNotificationSettings,
             'webhook' => $this->webhookNotificationSettings,
             'ntfy' => $this->ntfyNotificationSettings,
+            'gotify' => $this->gotifyNotificationSettings,
             default => null,
         };
     }
@@ -87,6 +89,7 @@ trait HasNotificationSettings
             'pushover' => PushoverChannel::class,
             'webhook' => WebhookChannel::class,
             'ntfy' => NtfyChannel::class,
+            'gotify' => GotifyChannel::class,
         ];
 
         if ($event === 'general') {

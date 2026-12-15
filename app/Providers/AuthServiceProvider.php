@@ -15,6 +15,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
+use App\Models\GotifyNotificationSettings;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\NtfyNotificationSettings;
@@ -119,6 +120,7 @@ class AuthServiceProvider extends ServiceProvider
         SlackNotificationSettings::class => NotificationPolicy::class,
         PushoverNotificationSettings::class => NotificationPolicy::class,
         NtfyNotificationSettings::class => NotificationPolicy::class,
+        GotifyNotificationSettings::class => NotificationPolicy::class,
         WebhookNotificationSettings::class => NotificationPolicy::class,
 
         // API Token policy

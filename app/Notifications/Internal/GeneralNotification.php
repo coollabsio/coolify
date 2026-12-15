@@ -3,6 +3,7 @@
 namespace App\Notifications\Internal;
 
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
 use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
@@ -54,6 +55,15 @@ class GeneralNotification extends Notification implements ShouldQueue
     public function toNtfy(): NtfyMessage
     {
         return new NtfyMessage(
+            title: $this->success ? 'General Notification' : 'Action required',
+            message: $this->message,
+            level: $this->success ? 'info' : 'error',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
             title: $this->success ? 'General Notification' : 'Action required',
             message: $this->message,
             level: $this->success ? 'info' : 'error',
