@@ -199,6 +199,8 @@ final readonly class JsWorkspaceGraph
      */
     private function statementPackages(string $command): ?array
     {
+        // Arguments after a standalone `--` go to the script, not to the package manager.
+        $command = preg_split('/\s--(?=\s|$)/', $command, 2)[0];
         $patterns = [
             '/(?:--filter|\s-F|--scope)(?:=|\s+)(["\']?)([^\s"\']+)\1/',
             '/(?:--workspace|\s-w)(?:=|\s+)(["\']?)([^\s"\']+)\1/',

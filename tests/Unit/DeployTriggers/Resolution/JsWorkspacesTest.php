@@ -119,6 +119,19 @@ it('follows the package scripts a command runs', function (string $command, ?arr
     'no such script' => ['npm run test', []],
 ]);
 
+it('reads a selector after a standalone -- as a script argument', function (string $command, array $expected) {
+    $graph = JsWorkspaces::resolve(jsSnapshot([
+        'package.json' => json_encode(['workspaces' => ['apps/*'], 'scripts' => ['build' => 'npm run build -w api']]),
+        'apps/web/package.json' => json_encode(['name' => 'web', 'scripts' => ['build' => 'next build']]),
+        'apps/api/package.json' => json_encode(['name' => 'api', 'scripts' => ['build' => 'tsc']]),
+    ]));
+
+    expect($graph->packagesFromCommand($command))->toBe($expected);
+})->with([
+    'argument of the root script' => ['npm run build -- --workspace=web', ['api']],
+    'npm option' => ['npm run build --workspace=web', ['web']],
+]);
+
 it('adds the packages that root lifecycle scripts run', function () {
     $graph = JsWorkspaces::resolve(jsSnapshot([
         'package.json' => json_encode(['workspaces' => ['packages/*'], 'scripts' => ['postinstall' => 'node packages/codegen/generate.js', 'prepare' => 'husky']]),
