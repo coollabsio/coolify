@@ -322,3 +322,22 @@ test('keeps only the 3 newest staged uploads of the team', function () {
         ->and(Storage::exists($old[2]))->toBeTrue()
         ->and(Storage::exists($old[3]))->toBeFalse();
 });
+
+test('never deletes the upload that it just staged', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    foreach ([1, 2, 3] as $minutesAhead) {
+        $directory = "upload/imports/{$this->team->id}/{$database->uuid}/".Str::uuid();
+        Storage::put("{$directory}/restore", 'other');
+        touch(Storage::path($directory), now()->addMinutes($minutesAhead)->getTimestamp());
+    }
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    expect(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue()
+        ->and(Storage::directories("upload/imports/{$this->team->id}/{$database->uuid}"))->toHaveCount(3);
+});

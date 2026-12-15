@@ -66,21 +66,23 @@ trait HandlesDatabaseImportsApi
         $directory = "upload/imports/{$teamId}/{$resource->uuid}/{$request->string('upload_id')->value()}";
         Storage::makeDirectory($directory);
         $file->move(Storage::path($directory), 'restore');
-        $this->deleteOldStagedDatabaseImports($teamId);
+        $this->deleteOldStagedDatabaseImports($teamId, $directory);
 
         return response()->json(['upload_id' => $request->string('upload_id')->value(), 'filename' => $originalName, 'mime_type' => $mimeType, 'size' => $size], 201);
     }
 
     /**
-     * Keeps the newest staged uploads of the team. An upload is deleted only while this holds the
-     * import lock of its database, as in CleanupDatabaseImportUploads.
+     * Keeps the new upload and the newest other staged uploads of the team. The new upload is never
+     * deleted, because filemtime() has a resolution of one second. An upload is deleted only while
+     * this holds the import lock of its database, as in CleanupDatabaseImportUploads.
      */
-    private function deleteOldStagedDatabaseImports(int $teamId): void
+    private function deleteOldStagedDatabaseImports(int $teamId, string $newUpload): void
     {
         collect(Storage::directories("upload/imports/{$teamId}"))
             ->flatMap(fn (string $databaseDirectory): array => Storage::directories($databaseDirectory))
+            ->reject(fn (string $upload): bool => $upload === $newUpload)
             ->sortByDesc(fn (string $upload): int => (int) filemtime(Storage::path($upload)))
-            ->skip(self::MAX_STAGED_UPLOADS_PER_TEAM)
+            ->skip(self::MAX_STAGED_UPLOADS_PER_TEAM - 1)
             ->each(function (string $upload): void {
                 $lock = Cache::lock(StartDatabaseImport::lockKey(basename(dirname($upload))), 60);
                 if (! $lock->get()) {
