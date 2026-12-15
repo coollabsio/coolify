@@ -10,8 +10,11 @@ use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Services\DeployTriggers\Contract\Sha;
 use App\Services\DeployTriggers\PushContext;
+use App\Services\DeployTriggers\TriggerFingerprint;
 use App\Traits\AuditsApplicationSettings;
+use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
@@ -63,10 +66,13 @@ class DeployTriggers extends Component
                 return;
             }
 
-            $this->application->watch_paths = null;
-            $this->application->save();
-            $this->application->settings->is_smart_triggers_enabled = $this->triggerMode === 'smart';
-            $this->saveApplicationSettingsWithAudit($this->application);
+            // Both fields make up the mode: a failed save must keep the previous one.
+            DB::transaction(function (): void {
+                $this->application->watch_paths = null;
+                $this->application->save();
+                $this->application->settings->is_smart_triggers_enabled = $this->triggerMode === 'smart';
+                $this->saveApplicationSettingsWithAudit($this->application);
+            });
             unset($this->triggerSummary);
             $this->dispatch('success', $this->triggerMode === 'smart' ? 'Smart deploy triggers decide which pushes deploy.' : 'Every push deploys.');
         } catch (\Throwable $e) {
@@ -124,6 +130,11 @@ class DeployTriggers extends Component
     {
         try {
             $this->authorize('update', $this->application);
+            if (! in_array($this->triggerSummary['state'], ['none', 'stale', 'evaluated'], true)) {
+                $this->dispatch('error', 'Smart deploy triggers do not decide the pushes of this application, so there is nothing to evaluate.');
+
+                return;
+            }
             $key = 'evaluate-now:'.$this->application->uuid;
             if (RateLimiter::tooManyAttempts($key, 3)) {
                 $this->dispatch('error', 'Please wait a minute before evaluating again.');
@@ -188,7 +199,7 @@ class DeployTriggers extends Component
     }
 
     /**
-     * @return array{state: 'none'|'not_narrowable'|'watch_paths'|'disabled_instance'|'disabled'|'evaluated', display: list<array{path: string, source: ?string, excluded: bool}>, groups: list<array{label: string, paths: list<string>}>, resolvers: list<string>, anchor: ?string, notes: list<string>, lastError: ?string, lastErrorFromEvaluateNow: bool, evaluatedCommit: ?string}
+     * @return array{state: 'none'|'stale'|'not_narrowable'|'watch_paths'|'disabled_instance'|'disabled'|'evaluated', display: list<array{path: string, source: ?string, excluded: bool}>, groups: list<array{label: string, paths: list<string>}>, resolvers: list<string>, anchor: ?string, notes: list<string>, lastError: ?string, lastErrorFromEvaluateNow: bool, evaluatedCommit: ?string}
      */
     #[Computed]
     public function triggerSummary(): array
@@ -212,6 +223,8 @@ class DeployTriggers extends Component
             ! (bool) ($this->application->settings?->is_smart_triggers_enabled ?? true) => 'disabled',
             ! $this->application->isNarrowable() => 'not_narrowable',
             $summary['evaluatedCommit'] === null => 'none',
+            // The stored paths came from another configuration; the next push resolves them again.
+            ($set['config_fingerprint'] ?? null) !== TriggerFingerprint::for($this->application) => 'stale',
             default => 'evaluated',
         };
 
@@ -279,7 +292,7 @@ class DeployTriggers extends Component
         ];
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.project.application.deploy-triggers');
     }

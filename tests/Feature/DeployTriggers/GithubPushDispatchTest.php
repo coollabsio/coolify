@@ -1,11 +1,14 @@
 <?php
 
 use App\Jobs\EvaluatePush;
+use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -16,12 +19,12 @@ beforeEach(function () {
     $this->githubApp = GithubApp::create([
         'name' => 'dispatch-app', 'api_url' => 'https://api.github.com', 'html_url' => 'https://github.com',
         'app_id' => 555, 'installation_id' => 777, 'webhook_secret' => 'secret', 'is_public' => false,
-        'private_key_id' => PrivateKey::create(['name' => 'k', 'private_key' => $pem, 'team_id' => $this->fixture['team']->id])->id,
+        'private_key_id' => PrivateKey::factory()->create(['private_key' => $pem, 'team_id' => $this->fixture['team']->id])->id,
         'team_id' => $this->fixture['team']->id,
     ]);
 });
 
-function githubDispatchApp(array $fixture, GithubApp $githubApp, array $attributes = [])
+function githubDispatchApp(array $fixture, GithubApp $githubApp, array $attributes = []): Application
 {
     return deployTriggerApplication($fixture, array_merge([
         'git_repository' => 'acme/mono', 'repository_project_id' => 4242,
@@ -29,7 +32,7 @@ function githubDispatchApp(array $fixture, GithubApp $githubApp, array $attribut
     ], $attributes));
 }
 
-function sendGithubDispatchPush($test, array $overrides = [])
+function sendGithubDispatchPush(TestCase $test, array $overrides = []): TestResponse
 {
     $body = json_encode(array_merge([
         'ref' => 'refs/heads/main',

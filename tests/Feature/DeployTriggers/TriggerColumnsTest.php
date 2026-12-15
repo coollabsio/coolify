@@ -46,7 +46,3 @@ it('stores the trigger reason and skip counters on deployments', function () {
         ->and($deployment->skipped_count)->toBe(2)
         ->and($deployment->first_skipped_commit)->toBe(str_repeat('b', 40));
 });
-
-it('has a skipped deployment status', function () {
-    expect(ApplicationDeploymentStatus::from('skipped'))->toBe(ApplicationDeploymentStatus::SKIPPED);
-});

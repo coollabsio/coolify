@@ -68,9 +68,10 @@ class ProcessGithubPullRequestWebhook implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
-        // A late update of a closed pull request must not deploy it again, only an open or a reopen does.
-        if ($this->action === 'opened' || $this->action === 'reopened') {
-            ClosedPullRequests::clear($application->id, $this->pullRequestId);
+        // The webhook controller records closes and reopens in the order of delivery. A pull request
+        // that closed after this event was delivered must not deploy again.
+        if (ClosedPullRequests::isClosed($application->id, $this->pullRequestId)) {
+            return;
         }
 
         if ($this->action === 'opened' || $this->action === 'synchronize' || $this->action === 'reopened') {
@@ -92,9 +93,6 @@ class ProcessGithubPullRequestWebhook implements ShouldBeEncrypted, ShouldQueue
             } finally {
                 CleanupPreviewDeployment::run($application, $this->pullRequestId, $found);
             }
-        } else {
-            // An evaluation of the pull request may still wait to create its first preview.
-            ClosedPullRequests::markClosed($application, $this->pullRequestId);
         }
     }
 

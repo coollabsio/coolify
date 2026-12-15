@@ -5,8 +5,11 @@ namespace App\Services\DeployTriggers;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /**
  * One Git push (or pull request update) as the webhook saw it.
@@ -63,31 +66,55 @@ final readonly class PushContext
      * Remembers this push as the newest of its branch for each application, and the push before it.
      *
      * @param  list<int>  $applicationIds
+     * @param  ?int  $watermark  the newest deployment id when the webhook first deferred an application of this push
      */
-    public function recordArrival(array $applicationIds): self
+    public function recordArrival(array $applicationIds, ?int $watermark = null): self
     {
         if ($this->after === null) {
             return $this;
         }
 
-        $watermark = (int) ApplicationDeploymentQueue::query()->max('id');
         foreach ($applicationIds as $applicationId) {
-            $head = $this->head($applicationId);
-            $previous = $head['after'] ?? null;
-            if ($previous === $this->after) {
-                continue;
-            }
-            // A redelivered older push must not hide the push before it that was never evaluated.
-            $older = $head['previous'] ?? null;
-            if (is_string($previous) && is_string($older)
-                && $this->deploymentsOf($applicationId, $previous)->where('id', '<=', $head['watermark'] ?? 0)->exists()
-                && ! $this->deploymentsOf($applicationId, $older)->exists()) {
-                $previous = $older;
-            }
-            Cache::put($this->headKey($applicationId), ['after' => $this->after, 'previous' => $previous, 'watermark' => $watermark], now()->addDay());
+            // Overlapping webhooks of one lane must not interleave their read and write of the head.
+            $this->withHeadLock($applicationId, function () use ($applicationId, &$watermark): void {
+                $watermark ??= (int) ApplicationDeploymentQueue::query()->max('id');
+                $head = $this->head($applicationId);
+                $previous = $head['after'] ?? null;
+                if ($previous === $this->after || $this->isStaleDeliveryFor($applicationId)) {
+                    return;
+                }
+                // The webhook of the parent of the head came after it: the head stays, and its own file list misses this push.
+                if (is_string($previous) && ($head['before'] ?? null) === $this->after) {
+                    Cache::put($this->headKey($applicationId), [...$head, 'previous' => $this->after], now()->addDay());
+
+                    return;
+                }
+                // A redelivered older push must not hide the push before it that was never evaluated.
+                $older = $head['previous'] ?? null;
+                if (is_string($previous) && is_string($older)
+                    && $this->deploymentsOf($applicationId, $previous)->where('id', '<=', $head['watermark'] ?? 0)->exists()
+                    && ! $this->deploymentsOf($applicationId, $older)->exists()) {
+                    $previous = $older;
+                }
+                Cache::put($this->headKey($applicationId), ['after' => $this->after, 'before' => $this->before, 'previous' => $previous, 'watermark' => $watermark], now()->addDay());
+            });
         }
 
         return new self(...[...get_object_vars($this), 'arrivalWatermark' => $watermark]);
+    }
+
+    /**
+     * Runs the callback while it holds the head lock of the application in this lane.
+     * A lock that stays busy (a crashed holder) does not lose the push: the head is updated without it.
+     */
+    private function withHeadLock(int $applicationId, Closure $callback): void
+    {
+        try {
+            Cache::lock($this->headKey($applicationId).':lock', 10)->block(10, $callback);
+        } catch (LockTimeoutException) {
+            Log::warning('The lane head lock of a push stayed busy; recording the push without it.', ['application_id' => $applicationId]);
+            $callback();
+        }
     }
 
     /**
@@ -122,13 +149,44 @@ final readonly class PushContext
     }
 
     /**
+     * Whether this is a late delivery of a push that the application already took, after a newer push of the branch.
+     * A genuine force push back to that commit starts at the newer push, so its before commit tells the two apart.
+     */
+    public function isStaleDeliveryFor(int $applicationId): bool
+    {
+        // A new branch has no before commit to compare.
+        if ($this->after === null || $this->before === null || trim($this->before, '0') === '') {
+            return false;
+        }
+
+        $taken = $this->deploymentsOf($applicationId, $this->after)->max('id');
+        if ($taken === null) {
+            return false;
+        }
+
+        $newerCommit = $this->deploymentsOf($applicationId)->where('id', '>', $taken)
+            ->where('commit', '!=', $this->after)->orderByDesc('id')->value('commit');
+        $headAfter = $this->head($applicationId)['after'] ?? null;
+        $newerHead = $headAfter !== $this->after ? $headAfter : null;
+        if ($newerCommit === null && $newerHead === null) {
+            return false;
+        }
+
+        return ! in_array($this->before, array_filter([$newerCommit, $newerHead]), true);
+    }
+
+    /**
      * Whether a newer push replaces this one for the application: a newer evaluated push, or a deployment that a webhook queued directly.
-     * A redelivered older push, already deployed or skipped when this one arrived, does not.
+     * A late delivery of an older push is replaced by the newer push. A redelivered older push, already deployed or skipped when this one arrived, does not replace this one.
      */
     public function isSupersededFor(Application $application): bool
     {
         if ($this->after === null) {
             return false;
+        }
+
+        if ($this->isStaleDeliveryFor($application->id)) {
+            return true;
         }
 
         $headAfter = $this->head($application->id)['after'] ?? null;
@@ -162,7 +220,7 @@ final readonly class PushContext
     }
 
     /**
-     * @return array{after: string, previous: ?string, watermark: int}|null
+     * @return array{after: string, before?: ?string, previous: ?string, watermark: int}|null
      */
     private function head(int $applicationId): ?array
     {

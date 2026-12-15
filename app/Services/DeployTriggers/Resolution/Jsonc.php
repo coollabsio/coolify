@@ -28,12 +28,23 @@ final class Jsonc
                 $i = $newline === false ? $length : $newline - 1;
             } elseif ($char === '/' && ($content[$i + 1] ?? '') === '*') {
                 $close = strpos($content, '*/', $i + 2);
-                $i = $close === false ? $length : $close + 1;
+                if ($close === false) {
+                    return null;
+                }
+                $i = $close + 1;
+                // A space keeps the token boundary, so [1/**/2] stays invalid instead of becoming [12].
+                $json .= ' ';
             } else {
+                // A comma before a closing bracket is a trailing comma; strings and comments are already copied or dropped.
+                if ($char === '}' || $char === ']') {
+                    $trimmed = rtrim($json);
+                    if (str_ends_with($trimmed, ',')) {
+                        $json = substr($trimmed, 0, -1);
+                    }
+                }
                 $json .= $char;
             }
         }
-        $json = preg_replace('/,(\s*[}\]])/', '$1', $json) ?? $json;
         $data = json_decode($json, true);
 
         return is_array($data) ? $data : null;

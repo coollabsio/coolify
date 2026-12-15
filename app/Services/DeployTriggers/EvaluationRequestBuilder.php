@@ -97,7 +97,11 @@ class EvaluationRequestBuilder
         if (PushTriggerRouter::forPush($context)->route($candidate->application) !== TriggerRoute::Evaluate) {
             return ApplicationDecision::deployBecause($candidate->id, 'triggers_off', 'Deploy triggers no longer decide the pushes of this application, so this push deploys.');
         }
-        if ($context->pullRequest === null && $candidate->application->hasPendingDeploymentConfigurationChanges()) {
+        // A preview compares with its own last deployment; a new preview has none and deploys anyway.
+        $configChanged = $context->pullRequest === null
+            ? $candidate->application->hasPendingDeploymentConfigurationChanges()
+            : $candidate->preview !== null && $candidate->application->hasPendingDeploymentConfigurationChanges($context->pullRequest->number);
+        if ($configChanged) {
             return ApplicationDecision::deployBecause($candidate->id, 'config_changed', 'The configuration of the application changed since its last deployment, so this push deploys.');
         }
 

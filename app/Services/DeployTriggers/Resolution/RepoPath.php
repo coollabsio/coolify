@@ -9,10 +9,13 @@ final class RepoPath
 {
     /**
      * Joins and normalizes; null when the result leaves the repository.
+     * A raw Git path (a symlink target) keeps a backslash as part of a file name.
      */
-    public static function join(string $directory, string $path): ?string
+    public static function join(string $directory, string $path, bool $backslashSeparates = true): ?string
     {
-        $path = str_replace('\\', '/', $path);
+        if ($backslashSeparates) {
+            $path = str_replace('\\', '/', $path);
+        }
         $parts = str_starts_with($path, '/') ? [] : explode('/', $directory);
         $segments = [];
         foreach ([...$parts, ...explode('/', $path)] as $segment) {

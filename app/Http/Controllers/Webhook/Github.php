@@ -150,6 +150,9 @@ class Github extends Controller
                         continue;
                     }
                     TransferFinishChecklist::recordWebhook('application', $application->uuid);
+                    if ($x_github_event === 'pull_request') {
+                        $this->recordPullRequestLifecycle($application, $pull_request_id, $action);
+                    }
                     $isFunctional = $application->destination->server->isFunctional();
                     if (! $isFunctional) {
                         $return_payloads->push([
@@ -541,6 +544,9 @@ class Github extends Controller
 
             foreach ($applicationsByServer as $serverId => $serverApplications) {
                 foreach ($serverApplications as $application) {
+                    if ($x_github_event === 'pull_request') {
+                        $this->recordPullRequestLifecycle($application, $pull_request_id, $action);
+                    }
                     $isFunctional = $application->destination->server->isFunctional();
                     if (! $isFunctional) {
                         $return_payloads->push([

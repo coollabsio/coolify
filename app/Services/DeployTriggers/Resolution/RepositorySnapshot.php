@@ -50,7 +50,8 @@ final class RepositorySnapshot
      */
     public function paths(): array
     {
-        return array_keys($this->entries);
+        // A path such as "0" is an integer array key.
+        return array_map(strval(...), array_keys($this->entries));
     }
 
     public function mode(string $path): ?string
@@ -128,6 +129,6 @@ final class RepositorySnapshot
      */
     public function symlinks(): array
     {
-        return array_keys(array_filter($this->entries, fn (array $entry): bool => $entry['mode'] === self::MODE_SYMLINK));
+        return array_map(strval(...), array_keys(array_filter($this->entries, fn (array $entry): bool => $entry['mode'] === self::MODE_SYMLINK)));
     }
 }

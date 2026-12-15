@@ -6,8 +6,10 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
 use App\Models\GiteaApp;
 use App\Models\GitlabApp;
+use App\Models\InstanceSettings;
 use App\Services\DeployTriggers\ClosedPullRequests;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
@@ -30,6 +32,8 @@ function closureApplication(array $fixture, string $provider): Application
         $source = GiteaApp::create(['name' => 'closure-gitea', 'api_url' => 'https://gitea.example.com/api/v1', 'html_url' => 'https://gitea.example.com',
             'webhook_secret' => 'closure-gitea-secret', 'team_id' => $fixture['team']->id]);
         $attributes += ['source_id' => $source->id, 'source_type' => GiteaApp::class];
+    } elseif ($provider === 'github') {
+        $attributes['git_repository'] = 'https://github.com/acme/mono';
     } elseif ($provider === 'gitlab_manual') {
         $attributes['git_repository'] = 'https://gitlab.com/acme/mono';
     } elseif ($provider === 'gitea_manual') {
@@ -48,11 +52,18 @@ function sendPullRequestEvent(Application $application, string $provider, string
 {
     if ($provider === 'github') {
         $action = ['open' => 'opened', 'update' => 'synchronize', 'reopen' => 'reopened', 'close' => 'closed'][$event];
-        (new ProcessGithubPullRequestWebhook(
-            applicationId: $application->id, githubAppId: null, action: $action, pullRequestId: 8,
-            pullRequestHtmlUrl: 'https://github.com/acme/mono/pull/8', pullRequestTitle: 'Change',
-            beforeSha: $event === 'update' ? str_repeat('d', 40) : null, afterSha: CLOSURE_HEAD, commitSha: CLOSURE_HEAD, fullName: 'acme/mono',
-        ))->handle();
+        $body = json_encode(['action' => $action, 'number' => 8,
+            'repository' => ['id' => 31337, 'full_name' => 'acme/mono'],
+            'pull_request' => [
+                'html_url' => 'https://github.com/acme/mono/pull/8', 'title' => 'Change',
+                'head' => ['ref' => 'feature', 'sha' => CLOSURE_HEAD, 'repo' => ['id' => 31337]],
+                'base' => ['ref' => 'main', 'repo' => ['id' => 31337]],
+            ],
+        ] + ($event === 'update' ? ['before' => str_repeat('d', 40), 'after' => CLOSURE_HEAD] : []), JSON_THROW_ON_ERROR);
+        $handled = Queue::pushed(ProcessGithubPullRequestWebhook::class)->count();
+        test()->call('POST', '/webhooks/source/github/events/manual', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X-GitHub-Event' => 'pull_request',
+            'HTTP_X-Hub-Signature-256' => 'sha256='.hash_hmac('sha256', $body, $application->manual_webhook_secret_github)], $body)->assertOk();
+        Queue::pushed(ProcessGithubPullRequestWebhook::class)->slice($handled)->each(fn (ProcessGithubPullRequestWebhook $job) => $job->handle());
 
         return;
     }
@@ -104,6 +115,29 @@ it('drops the pending evaluation of a pull request that closes before its first 
         ->and(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
 })->with('pull request providers');
 
+it('keeps a pull request closed when the close arrives while the server is down', function (string $provider) {
+    $application = closureApplication($this->fixture, $provider);
+
+    sendPullRequestEvent($application, $provider, 'open');
+    $this->fixture['server']->settings->update(['is_reachable' => false]);
+    sendPullRequestEvent($application, $provider, 'close');
+    $this->fixture['server']->settings->update(['is_reachable' => true]);
+
+    expect(runPushedEvaluations())->toBe(1)
+        ->and(ApplicationPreview::query()->where('application_id', $application->id)->exists())->toBeFalse()
+        ->and(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+})->with('pull request providers');
+
+it('clears the closure of a pull request that reopens while the server is down', function (string $provider) {
+    $application = closureApplication($this->fixture, $provider);
+    ClosedPullRequests::markClosed($application, 8);
+
+    $this->fixture['server']->settings->update(['is_reachable' => false]);
+    sendPullRequestEvent($application, $provider, 'reopen');
+
+    expect(ClosedPullRequests::isClosed($application->id, 8))->toBeFalse();
+})->with('pull request providers');
+
 it('keeps a pull request closed when an older update arrives after the close', function (string $provider) {
     $application = closureApplication($this->fixture, $provider);
     ClosedPullRequests::markClosed($application, 8);
@@ -141,3 +175,22 @@ it('drops an evaluation from before a close when a skipped reopen follows', func
         ->and(ApplicationPreview::query()->where('application_id', $application->id)->exists())->toBeFalse()
         ->and(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->where('status', '!=', 'skipped')->exists())->toBeFalse();
 });
+
+it('deploys an open pull request again after its preview is deleted through the API', function (string $provider) {
+    Process::fake();
+    InstanceSettings::get()->update(['is_api_enabled' => true]);
+    $application = closureApplication($this->fixture, $provider);
+    sendPullRequestEvent($application, $provider, 'open');
+    runPushedEvaluations();
+
+    $plainTextToken = str_repeat('t', 40);
+    $token = $this->fixture['user']->tokens()->create(['name' => 'closure', 'token' => hash('sha256', $plainTextToken), 'abilities' => ['*'], 'team_id' => $this->fixture['team']->id]);
+    test()->withToken($token->getKey().'|'.$plainTextToken)->deleteJson("/api/v1/applications/{$application->uuid}/previews/8")->assertOk();
+    ApplicationPreview::query()->where('application_id', $application->id)->forceDelete();
+
+    sendPullRequestEvent($application, $provider, 'update');
+    runPushedEvaluations();
+
+    expect(ClosedPullRequests::isClosed($application->id, 8))->toBeFalse()
+        ->and(ApplicationPreview::query()->where('application_id', $application->id)->where('pull_request_id', 8)->exists())->toBeTrue();
+})->with('pull request providers');

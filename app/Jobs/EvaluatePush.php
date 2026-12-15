@@ -93,10 +93,16 @@ class EvaluatePush implements ShouldBeEncrypted, ShouldBeUnique, ShouldQueue
         }
 
         $reason = Str::limit($exception->getMessage(), 300);
-        foreach ($this->candidates() as $application) {
+        $applications = $this->candidates();
+        foreach ($applications as $index => $application) {
             try {
                 $candidate = $this->fallbackCandidate($application);
-                $this->deploy($candidate, ApplicationDecision::deployBecause($candidate->id, 'evaluation_failed', "The push could not be evaluated ({$reason}), so it deploys."), (string) $this->context->after);
+                if (! $this->deploy($candidate, ApplicationDecision::deployBecause($candidate->id, 'evaluation_failed', "The push could not be evaluated ({$reason}), so it deploys."), (string) $this->context->after)) {
+                    // The deployment queue is full: a later generation takes this and the remaining applications.
+                    self::dispatch($this->context, $applications->slice($index)->pluck('id')->values()->all(), generation: $this->generation + 1)->delay(now()->addSeconds(60));
+
+                    return;
+                }
             } catch (Throwable $deployException) {
                 report($deployException);
             }
@@ -205,6 +211,11 @@ class EvaluatePush implements ShouldBeEncrypted, ShouldBeUnique, ShouldQueue
                 continue;
             }
 
+            // A newer push arrived or a webhook deployed one directly while this push was evaluated.
+            if ($this->context->isSupersededFor($candidate->application)) {
+                continue;
+            }
+
             if (! $decision->deploys()) {
                 $recorder->recordSkip($candidate->application, $candidate->preview, $decision, $after, $candidate->base, $candidate->isStored, $this->context->commitMessage, $this->context->pullRequest);
 
@@ -238,14 +249,15 @@ class EvaluatePush implements ShouldBeEncrypted, ShouldBeUnique, ShouldQueue
             commit: $after,
             is_webhook: true,
             git_type: $pullRequest?->gitType,
+            admit_if: fn (): bool => ! $this->context->isSupersededFor($candidate->application),
         );
 
         if ($result['status'] === 'queue_full') {
             return false;
         }
 
-        // Already queued for this commit, or held for coolify.json: nothing new was queued.
-        if ($result['status'] === 'skipped') {
+        // Already queued for this commit, held for coolify.json, or replaced by a newer push: nothing new was queued.
+        if (in_array($result['status'], ['skipped', 'superseded'], true)) {
             return true;
         }
 

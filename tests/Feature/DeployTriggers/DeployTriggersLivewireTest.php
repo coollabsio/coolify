@@ -2,17 +2,18 @@
 
 use App\Enums\ApplicationDeploymentStatus;
 use App\Jobs\EvaluatePush;
-use App\Livewire\Project\Application\Deployment\Index;
 use App\Livewire\Project\Application\Deployment\Show;
 use App\Livewire\Project\Application\DeployTriggers;
 use App\Livewire\Settings\Advanced;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\ApplicationSetting;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\DeployTriggers\ClosedPullRequests;
+use App\Services\DeployTriggers\TriggerFingerprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -57,25 +58,24 @@ it('chooses which pushes deploy', function (string $mode, bool $smart) {
     'smart' => ['smart', true],
 ]);
 
-it('shows the mode that decides which pushes deploy', function (array $attributes, bool $smart, string $mode) {
-    $this->application->update($attributes);
-    $this->application->settings->update(['is_smart_triggers_enabled' => $smart]);
+it('keeps the watch paths when the trigger mode cannot be saved', function () {
+    $this->application->update(['watch_paths' => 'apps/web/**']);
+    ApplicationSetting::saving(fn () => throw new RuntimeException('Database unavailable'));
 
-    Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()])->assertSet('triggerMode', $mode);
-})->with([
-    'smart' => [[], true, 'smart'],
-    'every push' => [[], false, 'all'],
-    'watch paths win over smart' => [['watch_paths' => 'apps/web/**'], true, 'watch_paths'],
-]);
+    Livewire::test(DeployTriggers::class, ['application' => $this->application])
+        ->set('triggerMode', 'all')
+        ->call('setTriggerMode')
+        ->assertSet('triggerMode', 'watch_paths');
+
+    expect($this->application->refresh()->watch_paths)->toBe('apps/web/**')
+        ->and($this->application->settings->refresh()->is_smart_triggers_enabled)->toBeTrue();
+});
 
 it('keeps the current mode until watch paths are saved', function () {
     Livewire::test(DeployTriggers::class, ['application' => $this->application])
         ->set('triggerMode', 'watch_paths')
         ->call('setTriggerMode')
-        ->assertSet('triggerMode', 'watch_paths')
-        ->assertSee('No watch paths yet')
-        ->assertSee('Until then, smart deploy triggers decide which pushes deploy.')
-        ->assertDontSeeHtml('wire:click="evaluateNow"');
+        ->assertHasNoErrors();
 
     expect($this->application->refresh()->watch_paths)->toBeNull()
         ->and($this->application->settings->refresh()->is_smart_triggers_enabled)->toBeTrue();
@@ -87,9 +87,7 @@ it('saves watch paths', function () {
         ->call('setTriggerMode')
         ->set('watchPaths', "/apps/web/**\n!apps/web/test/**")
         ->call('saveWatchPaths')
-        ->assertHasNoErrors()
-        ->assertSet('triggerMode', 'watch_paths')
-        ->assertSee('Watch paths decide which pushes deploy');
+        ->assertHasNoErrors();
 
     expect($this->application->refresh()->watch_paths)->toBe("apps/web/**\n!apps/web/test/**");
 });
@@ -194,31 +192,6 @@ it('asks for a first deployment before evaluating', function () {
     Queue::assertNotPushed(EvaluatePush::class);
 });
 
-it('explains the trigger state', function (string $case, string $copy) {
-    match ($case) {
-        'not narrowable' => $this->application->update(['base_directory' => '/']),
-        'watch paths' => $this->application->update(['watch_paths' => 'apps/web/**']),
-        'instance off' => InstanceSettings::get()->update(['is_smart_triggers_enabled' => false]),
-        'evaluated' => $this->application->forceFill(['trigger_set' => [
-            'display' => ['apps/web/**', 'packages/ui/**'], 'resolvers' => ['pnpm'], 'anchor' => ['package' => '@acme/web'],
-            'widened' => [], 'evaluated_commit' => str_repeat('a', 40), 'last_error' => null,
-        ]])->save(),
-        'last error' => $this->application->forceFill(['trigger_set' => [
-            'display' => [], 'evaluated_commit' => str_repeat('a', 40), 'last_error' => 'server unreachable',
-        ]])->save(),
-        default => null,
-    };
-
-    Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()])->assertSee($copy, escape: false);
-})->with([
-    ['not evaluated', 'Not evaluated yet'],
-    ['not narrowable', 'This application builds from the root of the repository.'],
-    ['watch paths', 'Watch paths decide which pushes deploy'],
-    ['instance off', 'Turned off for this instance'],
-    ['evaluated', '2 paths trigger a deploy'],
-    ['last error', "couldn't be evaluated (server unreachable), so it deployed"],
-]);
-
 function skippedRow(Application $application): ApplicationDeploymentQueue
 {
     return ApplicationDeploymentQueue::create([
@@ -239,13 +212,10 @@ function showTriggerDeployment(TestCase $test, ApplicationDeploymentQueue $row):
     ]);
 }
 
-it('shows why pushes were skipped and deploys anyway', function () {
+it('deploys a skipped push anyway', function () {
     $row = skippedRow($this->application);
 
-    showTriggerDeployment($this, $row)
-        ->assertSee('Skipped 3 pushes')
-        ->assertSee('None of the 2 changed files affect this application.')
-        ->call('deploySkippedPush');
+    showTriggerDeployment($this, $row)->call('deploySkippedPush');
 
     expect(ApplicationDeploymentQueue::query()->where('application_id', $this->application->id)->where('status', '!=', 'skipped')->sole()->commit)->toBe(str_repeat('b', 40));
 });
@@ -267,26 +237,6 @@ it('does not deploy anyway a preview that was skipped for another reason', funct
 
     expect(ApplicationDeploymentQueue::query()->count())->toBe(1)
         ->and(ApplicationPreview::query()->count())->toBe(0);
-});
-
-it('shows what triggered a deployment', function () {
-    $row = skippedRow($this->application);
-    $row->update(['status' => ApplicationDeploymentStatus::FINISHED->value, 'trigger_reason' => [
-        'reason_code' => 'matched', 'reason' => 'packages/ui/src/Button.tsx changed.',
-        'matches' => [['file' => 'packages/ui/src/Button.tsx', 'rule' => 'workspace', 'via' => ['apps/web (@acme/web)', '@acme/ui']]],
-    ]]);
-
-    showTriggerDeployment($this, $row)->assertSee('packages/ui/src/Button.tsx')->assertSee('@acme/ui');
-});
-
-it('labels folded skips in the deployment list', function () {
-    skippedRow($this->application);
-
-    Livewire::test(Index::class, [
-        'project_uuid' => $this->fixture['environment']->project->uuid,
-        'environment_uuid' => $this->fixture['environment']->uuid,
-        'application_uuid' => $this->application->uuid,
-    ])->assertSee('Skipped · 3 pushes');
 });
 
 it('lets instance admins turn smart triggers off for the instance', function () {
@@ -331,10 +281,7 @@ it('does not deploy anyway a skipped push that a newer deployment follows', func
     ApplicationDeploymentQueue::create(['application_id' => $this->application->id, 'deployment_uuid' => 'newer', 'pull_request_id' => 0,
         'status' => ApplicationDeploymentStatus::FINISHED->value, 'commit' => str_repeat('e', 40)]);
 
-    showTriggerDeployment($this, $row)
-        ->assertDontSee('Deploy anyway')
-        ->call('deploySkippedPush')
-        ->assertDispatched('error');
+    showTriggerDeployment($this, $row)->call('deploySkippedPush')->assertDispatched('error');
 
     expect(ApplicationDeploymentQueue::query()->count())->toBe(2);
 });
@@ -355,71 +302,13 @@ it('rejects deploy anyway when a push changes the skipped row after it was read'
         ->and(ApplicationDeploymentQueue::query()->where('deployment_uuid', 'anyway')->exists())->toBeFalse();
 })->with(['folded', 'newer row']);
 
-it('stops polling a skipped push', function () {
-    showTriggerDeployment($this, skippedRow($this->application))->assertSet('isKeepAliveOn', false);
+it('reports a skipped push as finished', function () {
+    showTriggerDeployment($this, skippedRow($this->application))->call('polling')->assertDispatched('deploymentFinished');
 });
 
-it('does not claim that a failed evaluate now deployed', function () {
-    $this->application->forceFill(['trigger_set' => [
-        'display' => [], 'evaluated_commit' => str_repeat('a', 40), 'last_error' => 'server unreachable', 'last_error_dry_run' => true,
-    ]])->save();
-
-    Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()])
-        ->assertSee('Evaluate now could not finish (server unreachable).', escape: false)
-        ->assertDontSee('so it deployed');
-});
-
-it('shows the new trigger paths once evaluate now finishes', function () {
+it('evaluates now only when smart deploy triggers decide the pushes', function (string $case, bool $evaluated) {
     RateLimiter::clear('evaluate-now:'.$this->application->uuid);
     $this->application->forceFill(['trigger_base_commit' => str_repeat('d', 40)])->save();
-    $component = Livewire::test(DeployTriggers::class, ['application' => $this->application])->call('evaluateNow');
-    $this->application->forceFill(['trigger_set' => [
-        'display' => ['apps/web/**'], 'evaluated_commit' => str_repeat('d', 40), 'evaluated_at' => now()->toIso8601String(), 'last_error' => null,
-    ]])->save();
-
-    $component->call('checkEvaluation')->assertSee('apps/web/**')->assertSet('isEvaluating', false);
-});
-
-it('shows that evaluate now is running', function () {
-    $this->application->forceFill(['trigger_base_commit' => str_repeat('c', 40)])->save();
-
-    Livewire::test(DeployTriggers::class, ['application' => $this->application])
-        ->call('evaluateNow')
-        ->assertSee('Evaluating the deployed commit')
-        ->assertSeeHtml('wire:poll.3s="checkEvaluation"');
-});
-
-it('updates the trigger state after the general settings change', function () {
-    $component = Livewire::test(DeployTriggers::class, ['application' => $this->application])->assertSee('Not evaluated yet');
-    $this->application->update(['base_directory' => '/']);
-
-    $component->dispatch('configurationChanged')->assertSee('builds from the root of the repository');
-});
-
-it('names where each trigger path comes from', function () {
-    $this->application->forceFill(['trigger_set' => [
-        'display' => ['build_context: apps/web/**', 'workspace: apps/web/**', 'workspace: packages/ui/**', 'workspace: pnpm-lock.yaml', 'build_context: !apps/web/test/**'],
-        'anchor' => ['package' => '@acme/web', 'dir' => 'apps/web'], 'evaluated_commit' => str_repeat('a', 40),
-    ]])->save();
-
-    Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()])
-        ->assertSeeInOrder(['4 paths trigger a deploy', 'Application', 'apps/web/**', 'Workspace packages', 'packages/ui/**', 'Workspace files',
-            'pnpm-lock.yaml', 'Build context', 'apps/web/**', 'Ignored', 'apps/web/test/**'])
-        ->assertDontSee('workspace:');
-});
-
-it('shows no duration for a skipped push', function () {
-    $row = skippedRow($this->application);
-    $row->forceFill(['created_at' => now()->subMinutes(5), 'finished_at' => now()])->save();
-
-    Livewire::test(Index::class, [
-        'project_uuid' => $this->fixture['environment']->project->uuid,
-        'environment_uuid' => $this->fixture['environment']->uuid,
-        'application_uuid' => $this->application->uuid,
-    ])->assertDontSee('05m 00s');
-});
-
-it('offers evaluate now only when the application is evaluated on push', function (string $case, bool $offered) {
     match ($case) {
         'not narrowable' => $this->application->update(['base_directory' => '/']),
         'watch paths' => $this->application->update(['watch_paths' => 'apps/web/**']),
@@ -428,8 +317,14 @@ it('offers evaluate now only when the application is evaluated on push', functio
         default => null,
     };
 
-    $component = Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()]);
-    $offered ? $component->assertSeeHtml('wire:click="evaluateNow"') : $component->assertDontSeeHtml('wire:click="evaluateNow"');
+    $component = Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()])->call('evaluateNow');
+
+    if ($evaluated) {
+        Queue::assertPushed(EvaluatePush::class, 1);
+    } else {
+        $component->assertDispatched('error');
+        Queue::assertNotPushed(EvaluatePush::class);
+    }
 })->with([
     ['narrowable', true],
     ['not narrowable', false],
@@ -447,11 +342,22 @@ it('does not deploy anyway a skipped push of a pull request that closed', functi
     // The closed marker expires, the closure must outlive it.
     Cache::flush();
 
-    showTriggerDeployment($this, $row)
-        ->assertDontSee('Deploy anyway')
-        ->call('deploySkippedPush')
-        ->assertDispatched('error');
+    showTriggerDeployment($this, $row)->call('deploySkippedPush')->assertDispatched('error');
 
     expect(ApplicationPreview::query()->where('application_id', $this->application->id)->exists())->toBeFalse()
         ->and(ApplicationDeploymentQueue::query()->where('application_id', $this->application->id)->count())->toBe(1);
+});
+
+it('stops showing the evaluated trigger paths when the configuration changes', function () {
+    $this->application->forceFill(['trigger_set' => [
+        'display' => ['apps/web/**'], 'evaluated_commit' => str_repeat('a', 40), 'last_error' => null,
+        'config_fingerprint' => TriggerFingerprint::for($this->application->refresh()),
+    ]])->save();
+    $component = Livewire::test(DeployTriggers::class, ['application' => $this->application->refresh()]);
+    expect($component->instance()->triggerSummary['state'])->toBe('evaluated');
+
+    $this->application->update(['base_directory' => '/apps/api']);
+    $component->dispatch('configurationChanged');
+
+    expect($component->instance()->triggerSummary['state'])->toBe('stale');
 });

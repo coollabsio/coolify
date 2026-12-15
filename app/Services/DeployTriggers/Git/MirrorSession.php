@@ -102,7 +102,7 @@ final class MirrorSession
      * One search covers every application.
      *
      * @param  array<string, array{directories: list<string>, packages: array<string, string>, needles: array<string, list<string>>}>  $applications
-     * @return array<string, array<string, string>>|null null when there are too many files to search or too many matches
+     * @return array<string, array<string, string>>|null null when there are too many files to search, too many matches, or malformed output
      */
     public function references(string $after, array $applications, int $maxFiles): ?array
     {
@@ -123,14 +123,10 @@ final class MirrorSession
             return null;
         }
 
-        $found = [];
-        foreach (explode("\n", $output->requiredPayload('GREP')) as $line) {
-            $separator = strpos($line, "\0");
-            if ($separator !== false && str_starts_with($line, "{$after}:")) {
-                $found[substr($line, strlen($after) + 1, $separator - strlen($after) - 1)."\0".substr($line, $separator + 1)] = true;
-            }
+        $found = self::grepMatches($output->requiredPayload('GREP'), $after);
+        if ($found === null) {
+            return null;
         }
-        $found = array_map(fn (string $key): array => explode("\0", $key, 2), array_keys($found));
 
         $result = [];
         foreach ($applications as $id => $application) {
@@ -141,6 +137,32 @@ final class MirrorSession
         }
 
         return $result;
+    }
+
+    /**
+     * The unique [path, match] pairs of `git grep -z -o` output: records of `<after>:<path>\0<match>\n`.
+     * A path can contain newlines, so each record is read up to its NUL first.
+     *
+     * @return list<array{0: string, 1: string}>|null null when the output does not have this framing
+     */
+    private static function grepMatches(string $grep, string $after): ?array
+    {
+        $prefix = "{$after}:";
+        $found = [];
+        $offset = 0;
+        $length = strlen($grep);
+        while ($offset < $length) {
+            $separator = strpos($grep, "\0", $offset);
+            $end = $separator === false ? false : strpos($grep, "\n", $separator);
+            if ($end === false || substr_compare($grep, $prefix, $offset, strlen($prefix)) !== 0) {
+                return null;
+            }
+            $path = substr($grep, $offset + strlen($prefix), $separator - $offset - strlen($prefix));
+            $found[$path."\0".substr($grep, $separator + 1, $end - $separator - 1)] = true;
+            $offset = $end + 1;
+        }
+
+        return array_map(fn (string $key): array => explode("\0", $key, 2), array_keys($found));
     }
 
     private function run(string $script, int $timeout): MirrorOutput

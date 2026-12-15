@@ -2,10 +2,13 @@
 
 use App\Jobs\EvaluatePush;
 use App\Jobs\ProcessGithubPullRequestWebhook;
+use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -14,7 +17,7 @@ beforeEach(function () {
     $this->fixture = deployTriggerFixture();
 });
 
-function bitbucketDispatchApp(array $fixture, array $attributes)
+function bitbucketDispatchApp(array $fixture, array $attributes): Application
 {
     $application = deployTriggerApplication($fixture, array_merge(['git_repository' => 'https://bitbucket.org/acme/mono'], $attributes));
     $application->forceFill(['manual_webhook_secret_bitbucket' => 'bb-secret'])->save();
@@ -22,7 +25,7 @@ function bitbucketDispatchApp(array $fixture, array $attributes)
     return $application;
 }
 
-function sendBitbucketDispatchPush($test, array $changes)
+function sendBitbucketDispatchPush(TestCase $test, array $changes): TestResponse
 {
     $payload = json_encode(['push' => ['changes' => $changes], 'repository' => ['full_name' => 'acme/mono']]);
 

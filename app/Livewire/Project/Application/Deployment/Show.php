@@ -93,7 +93,7 @@ class Show extends Component
     /**
      * Deploys the commit of a skipped push without evaluating it again.
      */
-    public function deploySkippedPush()
+    public function deploySkippedPush(): mixed
     {
         try {
             $this->authorize('deploy', $this->application);
@@ -102,17 +102,17 @@ class Show extends Component
             if ($row->status !== ApplicationDeploymentStatus::SKIPPED->value || ! is_array($row->trigger_reason)) {
                 $this->dispatch('error', 'Only a push that deploy triggers skipped can be deployed anyway.');
 
-                return;
+                return null;
             }
             if (data_get($row->trigger_reason, 'pull_request_closed')) {
                 $this->dispatch('error', 'The pull request is closed.');
 
-                return;
+                return null;
             }
             if (! $this->isNewestDeployment()) {
                 $this->dispatch('error', 'A newer deployment exists.');
 
-                return;
+                return null;
             }
 
             $pullRequestId = (int) $row->pull_request_id;
@@ -142,12 +142,12 @@ class Show extends Component
             if ($result['status'] === 'stale') {
                 $this->dispatch('error', 'A newer deployment exists.', $result['message']);
 
-                return;
+                return null;
             }
             if ($result['status'] === 'queue_full') {
                 $this->dispatch('error', 'Deployment queue full', $result['message']);
 
-                return;
+                return null;
             }
 
             return redirectRoute($this, 'project.application.deployment.show', [

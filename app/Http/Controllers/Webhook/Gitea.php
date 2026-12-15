@@ -16,7 +16,6 @@ use App\Livewire\Source\Gitea\Change as GiteaSource;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\GiteaApp;
-use App\Services\DeployTriggers\ClosedPullRequests;
 use App\Services\DeployTriggers\PullRequestContext;
 use App\Services\DeployTriggers\PushTriggerRouter;
 use App\Services\ServerTransfer\TransferFinishChecklist;
@@ -262,6 +261,7 @@ class Gitea extends Controller
                 $applications = $applications->where('git_branch', $base_branch)->get();
 
                 foreach ($applications as $application) {
+                    $this->recordPullRequestLifecycle($application, $pull_request_id, $action);
                     if (! $application->destination->server->isFunctional()) {
                         $return_payloads->push([
                             'application' => $application->name,
@@ -273,9 +273,6 @@ class Gitea extends Controller
                     }
 
                     if (in_array($action, ['opened', 'synchronized', 'reopened'], true)) {
-                        if ($action !== 'synchronized') {
-                            ClosedPullRequests::clear($application->id, $pull_request_id);
-                        }
                         if (! $application->isPRDeployable()) {
                             $return_payloads->push([
                                 'application' => $application->name,
@@ -352,8 +349,6 @@ class Gitea extends Controller
                                 'status' => 'success',
                                 'message' => 'Preview deployment closed.',
                             ]);
-                        } else {
-                            ClosedPullRequests::markClosed($application, $pull_request_id);
                         }
                     }
                 }
@@ -477,6 +472,9 @@ class Gitea extends Controller
                     continue;
                 }
                 TransferFinishChecklist::recordWebhook('application', $application->uuid);
+                if ($x_gitea_event === 'pull_request') {
+                    $this->recordPullRequestLifecycle($application, $pull_request_id, $action);
+                }
                 $isFunctional = $application->destination->server->isFunctional();
                 if (! $isFunctional) {
                     $return_payloads->push([
@@ -563,9 +561,6 @@ class Gitea extends Controller
                 }
                 if ($x_gitea_event === 'pull_request') {
                     if ($action === 'opened' || $action === 'synchronized' || $action === 'reopened') {
-                        if ($action !== 'synchronized') {
-                            ClosedPullRequests::clear($application->id, $pull_request_id);
-                        }
                         if ($application->isPRDeployable()) {
                             if (! $this->isPreviewDeploymentRepositoryTrusted(
                                 $this->pullRequestHeadRepository($payload),
@@ -646,7 +641,6 @@ class Gitea extends Controller
                                 'message' => 'Preview deployment closed.',
                             ]);
                         } else {
-                            ClosedPullRequests::markClosed($application, $pull_request_id);
                             $return_payloads->push([
                                 'application' => $application->name,
                                 'status' => 'failed',

@@ -6,6 +6,7 @@ use App\Jobs\EvaluatePush;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\Environment;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
@@ -42,6 +43,9 @@ beforeEach(function () {
     $this->api = epApplication($this->fixture, '/apps/api');
 });
 
+/**
+ * @param  array{destination: StandaloneDocker, environment: Environment}  $fixture
+ */
 function epApplication(array $fixture, string $baseDirectory): Application
 {
     $application = deployTriggerApplication($fixture, ['base_directory' => $baseDirectory, 'git_repository' => 'https://github.com/acme/mono']);
@@ -224,16 +228,23 @@ it('sends managed config paths and merge_base_ref for a new preview', function (
         ->and($runner->requests[0]->mirrorKey)->toBe(EvaluateRequest::mirrorKeyFor(1, 'https://github.com/acme/mono'));
 });
 
-it('chooses the lowest-id functional destination server', function () {
-    $runner = FakeAffectedRunner::respondWith(epRespond([]));
+it('chooses the lowest-id functional server that clones the repository', function () {
+    $runner = FakeAffectedRunner::respondWith(epRespond([$this->web->uuid => ['skip', 'no_match'], $this->api->uuid => ['skip', 'no_match']]));
+    // web is evaluated first, but its only server is not usable.
+    $this->fixture['server']->settings->update(['is_reachable' => false, 'is_usable' => false]);
+    // api builds on build servers: the lowest one has a placeholder IP, so it is not functional.
+    $this->api->settings->update(['is_build_server_enabled' => true]);
+    $buildServers = collect(['0.0.0.0', '10.0.0.2', '10.0.0.3'])->map(function (string $ip) {
+        $server = Server::factory()->create(['team_id' => $this->fixture['team']->id, 'ip' => $ip]);
+        $server->settings->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false, 'server_role' => 'build', 'is_build_server' => true]);
 
-    epRun(epContext(), [$this->web, $this->api]);
+        return $server;
+    });
 
-    $other = Server::factory()->create(['team_id' => $this->fixture['team']->id]);
-    $other->settings->update(['is_reachable' => false, 'is_usable' => false]);
+    epRun(epContext(), [$this->web->refresh(), $this->api->refresh()]);
 
     expect($runner->requests)->toHaveCount(1)
-        ->and($runner->servers[0]->id)->toBe($this->fixture['server']->id)
+        ->and($runner->servers[0]->id)->toBe($buildServers[1]->id)
         ->and($runner->requests[0]->applicationIds())->toEqualCanonicalizing([$this->web->uuid, $this->api->uuid]);
 });
 
@@ -297,6 +308,20 @@ it('deploys every candidate when the job fails', function () {
         ->and(ApplicationDeploymentQueue::query()->first()->trigger_reason['reason_code'])->toBe('evaluation_failed');
 });
 
+it('re-dispatches the applications that a failed job cannot queue when the queue is full', function () {
+    Queue::fake();
+    $this->fixture['server']->settings->update(['deployment_queue_limit' => 1]);
+    $other = deployTriggerApplication($this->fixture, ['base_directory' => '/apps/other']);
+    ApplicationDeploymentQueue::create(['application_id' => $other->id, 'deployment_uuid' => 'busy', 'server_id' => $this->fixture['server']->id, 'status' => ApplicationDeploymentStatus::QUEUED->value, 'commit' => EP_BASE]);
+    $job = new EvaluatePush(epContext(), [$this->web->id, $this->api->id]);
+
+    $job->failed(new RuntimeException('worker timeout'));
+
+    Queue::assertPushed(EvaluatePush::class, fn (EvaluatePush $retry) => $retry->applicationIds === [$this->web->id, $this->api->id]
+        && $retry->delay !== null && $retry->uniqueId() !== $job->uniqueId());
+    expect(ApplicationDeploymentQueue::query()->whereIn('application_id', [$this->web->id, $this->api->id])->count())->toBe(0);
+});
+
 it('drops a redelivered push that was already evaluated', function () {
     $runner = FakeAffectedRunner::respondWith(epRespond([$this->web->uuid => ['skip', 'no_match']]));
     epRun(epContext(), [$this->web]);
@@ -343,7 +368,11 @@ it('deploys the application when the queue-full retry runs', function () {
 
     $retry->handle();
 
-    expect(ApplicationDeploymentQueue::query()->where('application_id', $this->web->id)->count())->toBe(1);
+    // The queue has room again, so the deployment starts at once.
+    $deployment = ApplicationDeploymentQueue::query()->where('application_id', $this->web->id)->sole();
+    expect($deployment->status)->toBe(ApplicationDeploymentStatus::IN_PROGRESS->value)
+        ->and($deployment->commit)->toBe(EP_AFTER);
+    Queue::assertPushed(ApplicationDeploymentJob::class, fn (ApplicationDeploymentJob $job) => $job->application_deployment_queue_id === $deployment->id);
 });
 
 it('records a new preview skip on the pull request, not on the application', function () {
@@ -396,7 +425,8 @@ it('evaluates a push back to an older deployed commit after a newer deployment',
     ApplicationDeploymentQueue::create(['application_id' => $this->web->id, 'deployment_uuid' => 'old', 'pull_request_id' => 0, 'status' => ApplicationDeploymentStatus::FINISHED->value, 'commit' => EP_AFTER]);
     ApplicationDeploymentQueue::create(['application_id' => $this->web->id, 'deployment_uuid' => 'newer', 'pull_request_id' => 0, 'status' => ApplicationDeploymentStatus::FINISHED->value, 'commit' => str_repeat('e', 40)]);
 
-    epRun(epContext(), [$this->web]);
+    // A force push back starts at the newer commit.
+    epRun(epContext(['before' => str_repeat('e', 40)]), [$this->web]);
 
     expect($runner->requests)->toHaveCount(1);
 });
@@ -482,6 +512,29 @@ it('deploys a push when the application changed configuration that was not deplo
 
     $row = ApplicationDeploymentQueue::query()->where('application_id', $this->web->id)->latest('id')->first();
     expect($row->status)->not->toBe(ApplicationDeploymentStatus::SKIPPED->value)
+        ->and($row->trigger_reason['reason_code'])->toBe('config_changed')
+        ->and($runner->requests)->toBe([]);
+});
+
+it('deploys a preview push when the application changed configuration since the last deployment of the preview', function () {
+    $runner = FakeAffectedRunner::respondWith(epRespond([$this->web->uuid.':pr-7' => ['skip', 'no_match']]));
+    $this->web->settings->update(['is_preview_deployments_enabled' => true]);
+    ApplicationPreview::create(['application_id' => $this->web->id, 'pull_request_id' => 7, 'git_type' => 'github', 'pull_request_html_url' => '']);
+    $this->web->forceFill(['build_command' => 'pnpm build'])->save();
+    ApplicationDeploymentQueue::create(['application_id' => $this->web->id, 'deployment_uuid' => 'preview-deployed', 'pull_request_id' => 7,
+        'status' => ApplicationDeploymentStatus::FINISHED->value, 'commit' => EP_BASE,
+        'configuration_snapshot' => $this->web->deploymentConfigurationSnapshot()]);
+    $this->web->forceFill(['build_command' => 'pnpm build:web'])->save();
+    // Production already runs the new configuration; only the preview is behind.
+    ApplicationDeploymentQueue::create(['application_id' => $this->web->id, 'deployment_uuid' => 'deployed', 'pull_request_id' => 0,
+        'status' => ApplicationDeploymentStatus::FINISHED->value, 'commit' => EP_BASE,
+        'configuration_snapshot' => $this->web->refresh()->deploymentConfigurationSnapshot()]);
+
+    epRun(epContext(['provider' => 'github', 'ref' => 'refs/pull/7/head', 'pullRequest' => new PullRequestContext(7, 'main', false, 'github', null)]), [$this->web]);
+
+    $row = ApplicationDeploymentQueue::query()->where('application_id', $this->web->id)->where('pull_request_id', 7)->latest('id')->first();
+    expect($row->deployment_uuid)->not->toBe('preview-deployed')
+        ->and($row->status)->not->toBe(ApplicationDeploymentStatus::SKIPPED->value)
         ->and($row->trigger_reason['reason_code'])->toBe('config_changed')
         ->and($runner->requests)->toBe([]);
 });

@@ -58,12 +58,24 @@ it('narrows a root-context workspace app to its closure, globals and lifecycle m
         ->and(affects($built, 'apps/api/package.json'))->toBeTrue()
         ->and(affects($built, 'apps/api/src/main.ts'))->toBeFalse()
         ->and(affects($built, 'packages/other/index.ts'))->toBeFalse()
-        ->and(affects($built, 'LICENSE'))->toBeFalse()
-        ->and(affects($built, '.github/workflows/ci.yml'))->toBeFalse()
+        ->and(affects($built, 'LICENSE'))->toBeTrue()
+        ->and(affects($built, '.github/workflows/ci.yml'))->toBeTrue()
         ->and($built['limits'])->toBe(['build_context', 'workspace'])
         ->and($built['resolvers'])->toBe(['pnpm'])
         ->and($built['anchor'])->toBe(['resolver' => 'pnpm', 'package' => '@acme/web', 'dir' => 'apps/web'])
         ->and($built['widened'][0]['scope'])->toBe('dockerfile');
+});
+
+it('drops repository files outside every package only when .dockerignore excludes them', function () {
+    $built = (new TriggerSetBuilder)->build(builderApp(['dockerfileLocation' => '/apps/web/Dockerfile']), monorepo([
+        '.dockerignore' => ".github\nLICENSE\n",
+        'LICENSE' => 'MIT',
+    ]))->toArray();
+
+    expect(affects($built, '.github/workflows/ci.yml'))->toBeFalse()
+        ->and(affects($built, 'LICENSE'))->toBeFalse()
+        ->and(affects($built, 'scripts/build.sh'))->toBeTrue()
+        ->and(affects($built, 'apps/web/src/page.tsx'))->toBeTrue();
 });
 
 it('limits a selective Dockerfile to what it copies', function () {
@@ -250,6 +262,26 @@ it('follows a symlink that a Dockerfile copies', function () {
         ->and(affects($built, 'other/b.c'))->toBeFalse();
 });
 
+it('keeps a backslash in a symlink target as part of the file name', function () {
+    $files = ['Dockerfile' => "FROM alpine\nCOPY lib /lib\n", 'lib' => 'vendor/a\\b', 'vendor/a\\b/x.c' => 'x', 'vendor/a/b/x.c' => 'x'];
+    $built = (new TriggerSetBuilder)->build(builderApp(), RepositorySnapshot::fromFiles($files, ['lib' => '120000']))->toArray();
+
+    expect(affects($built, 'vendor/a\\b/x.c'))->toBeTrue()
+        ->and(affects($built, 'vendor/a/b/x.c'))->toBeFalse();
+});
+
+it('follows a symlink whose target is another symlink, as far as a direct link', function (array $links) {
+    $files = ['Dockerfile' => "FROM alpine\nCOPY app /app\n", 'app/main.c' => 'x', 'vendor/lib/a.c' => 'x', 'other/b.c' => 'x', ...$links];
+    $built = (new TriggerSetBuilder)->build(builderApp(), RepositorySnapshot::fromFiles($files, array_fill_keys(array_keys($links), '120000')))->toArray();
+
+    expect(affects($built, 'vendor/lib/a.c'))->toBeTrue()
+        ->and(affects($built, 'other/b.c'))->toBeFalse();
+})->with([
+    'direct' => [['app/lib' => '../vendor/lib']],
+    'two hops' => [['app/lib' => '../shared/entry', 'shared/entry' => '../vendor/lib']],
+    'cycle' => [['app/lib' => '../shared/entry', 'shared/entry' => '../vendor/lib', 'vendor/lib/back' => '../../app/lib']],
+]);
+
 it('records the tsconfig path aliases of packages outside the closure for the reference check', function () {
     $built = (new TriggerSetBuilder)->build(builderApp(['dockerfileLocation' => '/apps/web/Dockerfile']), monorepo([
         'tsconfig.base.json' => "{\n  // aliases\n  \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@other/*\": [\"packages/other/src/*\"], \"@ui\": [\"packages/ui/index.ts\"], }, },\n}",
@@ -259,6 +291,44 @@ it('records the tsconfig path aliases of packages outside the closure for the re
         ->and($built['reference_needles'])->not->toHaveKey('@acme/ui')
         ->and(CompiledTriggerSet::fromArray($built['input_patterns'])->matches('tsconfig.base.json'))->toBeTrue();
 });
+
+it('records the tsconfig path aliases that a config inherits through extends', function (array $files, string $extended) {
+    $built = (new TriggerSetBuilder)->build(builderApp(['dockerfileLocation' => '/apps/web/Dockerfile']), monorepo($files))->toArray();
+
+    expect($built['reference_needles']['@acme/other'])->toContain('#other/')
+        ->and($built['limits'])->toContain('workspace')
+        ->and(CompiledTriggerSet::fromArray($built['input_patterns'])->matches($extended))->toBeTrue();
+})->with([
+    'relative file' => [[
+        'apps/web/tsconfig.json' => '{ "extends": "../../config/paths.json" }',
+        'config/paths.json' => '{ "compilerOptions": { "paths": { "#other/*": ["../packages/other/src/*"] } } }',
+    ], 'config/paths.json'],
+    'relative file without .json, in an array' => [[
+        'apps/web/tsconfig.json' => '{ "extends": ["@tsconfig/node20", "../../config/paths"] }',
+        'config/paths.json' => '{ "compilerOptions": { "baseUrl": "..", "paths": { "#other/*": ["packages/other/src/*"] } } }',
+    ], 'config/paths.json'],
+    'two levels' => [[
+        'apps/web/tsconfig.json' => '{ "extends": "../../config/base.json" }',
+        'config/base.json' => '{ "extends": "./paths.json" }',
+        'config/paths.json' => '{ "compilerOptions": { "paths": { "#other/*": ["../packages/other/src/*"] } } }',
+    ], 'config/paths.json'],
+    'workspace package' => [[
+        'apps/web/tsconfig.json' => '{ "extends": "@acme/config/paths.json" }',
+        'packages/config/package.json' => json_encode(['name' => '@acme/config']),
+        'packages/config/paths.json' => '{ "compilerOptions": { "paths": { "#other/*": ["../other/src/*"] } } }',
+    ], 'packages/config/paths.json'],
+]);
+
+it('drops the workspace limit when an extended tsconfig cannot be resolved', function (array $files) {
+    $built = (new TriggerSetBuilder)->build(builderApp(['dockerfileLocation' => '/apps/web/Dockerfile']), monorepo($files))->toArray();
+
+    expect($built['limits'])->not->toContain('workspace')
+        ->and(affects($built, 'packages/other/src/index.ts'))->toBeTrue()
+        ->and(CompiledTriggerSet::fromArray($built['input_patterns'])->matches('config/paths.json'))->toBeTrue();
+})->with([
+    'missing file' => [['apps/web/tsconfig.json' => '{ "extends": "../../config/paths.json" }']],
+    'unreadable file' => [['apps/web/tsconfig.json' => '{ "extends": "../../config/paths.json" }', 'config/paths.json' => '{ nope']],
+]);
 
 it('includes the whole repository for a Compose service that builds or mounts the repository root', function (string $compose) {
     $snapshot = RepositorySnapshot::fromFiles(['docker-compose.yaml' => $compose, 'Dockerfile' => "FROM node\nCOPY . .\n", 'src/index.js' => 'x']);
@@ -397,4 +467,13 @@ it('widens the workspace when the Compose file of an app with a base directory c
 
     expect(affects($built, 'packages/other/index.ts'))->toBeTrue()
         ->and($built['limits'])->not->toContain('workspace');
+});
+
+it('drops the workspace paths from the display when a tsconfig cannot be read', function () {
+    $built = (new TriggerSetBuilder)->build(builderApp(['dockerfileLocation' => '/apps/web/Dockerfile']), monorepo([
+        'tsconfig.json' => '{ not json',
+    ]))->toArray();
+
+    expect($built['limits'])->not->toContain('workspace')
+        ->and(array_filter($built['display'], fn (string $line) => str_starts_with($line, 'workspace: ')))->toBe([]);
 });

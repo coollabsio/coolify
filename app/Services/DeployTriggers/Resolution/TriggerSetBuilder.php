@@ -12,13 +12,8 @@ use App\Services\DeployTriggers\Contract\EvaluateApplicationInput;
  */
 final class TriggerSetBuilder
 {
-    /** Root files no build reads. A README, a CHANGELOG, or .editorconfig can be (docs sites, linters), so they stay. */
-    private const ROOT_META_FILES = ['LICENSE*', 'CONTRIBUTING*', 'CODE_OF_CONDUCT*', 'SECURITY*', '.gitlab-ci.yml', 'CODEOWNERS'];
-
     /** Compose flags that read files other than the Compose file Coolify knows. `-f` also takes its value attached (`-f./x.yml`). */
     private const COMPOSE_FILE_FLAGS = '/(?:^|\s)(?:-f(?!$)|(?:--file|--env-file|--project-directory)(?:=|\s))/';
-
-    private const ROOT_META_DIRECTORIES = ['.github', '.gitlab', '.vscode', '.idea', '.husky', '.changeset'];
 
     /** @var list<array<string, mixed>> */
     private array $rulesets = [];
@@ -38,6 +33,9 @@ final class TriggerSetBuilder
     /** @var array<string, list<string>> package name => tsconfig path aliases that point into it */
     private array $aliases = [];
 
+    /** @var list<string> files that a tsconfig or jsconfig extends, whose changes resolve the set again */
+    private array $extendedConfigs = [];
+
     private ?RepositorySnapshot $snapshot = null;
 
     /**
@@ -45,7 +43,7 @@ final class TriggerSetBuilder
      */
     public function build(EvaluateApplicationInput $application, RepositorySnapshot $snapshot, array $referencedPackages = []): BuiltTriggerSet
     {
-        $this->rulesets = $this->display = $this->limits = $this->widened = $this->explicitPaths = $this->aliases = [];
+        $this->rulesets = $this->display = $this->limits = $this->widened = $this->explicitPaths = $this->aliases = $this->extendedConfigs = [];
         $this->snapshot = $snapshot;
         ['context' => $context, 'dockerfile' => $dockerfile, 'compose' => $compose, 'ignoreFiles' => $ignoreFiles] = self::locations($application);
         $snapshot->prefetch(array_values(array_filter([$dockerfile, $compose, ...$ignoreFiles, ...JsWorkspaces::manifestPaths($snapshot), ...self::tsconfigPaths($snapshot), ...$snapshot->symlinks()])));
@@ -221,13 +219,9 @@ final class TriggerSetBuilder
 
         $closure = $graph->closure([...$anchors, ...$referencedPackages]);
         $closureDirectories = array_map(fn (string $name): string => $graph->packages[$name], $closure);
+        // Files outside every package (such as .github or LICENSE) stay in scope: a build can read them.
+        // The build context limit drops them when .dockerignore excludes them.
         $rules = [];
-        foreach (self::ROOT_META_FILES as $pattern) {
-            $rules[] = self::rule('exclude', 'glob', $pattern);
-        }
-        foreach (self::ROOT_META_DIRECTORIES as $directory) {
-            $rules[] = self::rule('exclude', 'dir', $directory);
-        }
         foreach (array_diff_key($graph->packages, array_flip($closure)) as $directory) {
             $rules[] = self::rule('exclude', 'dir', $directory);
         }
@@ -322,24 +316,35 @@ final class TriggerSetBuilder
 
     /**
      * Symlinks inside the set bring their targets in: Docker and package managers follow them.
+     * A target can hold or be another link, so links are followed until no new target enters the set.
      */
     private function followSymlinks(RepositorySnapshot $snapshot): void
     {
         if ($this->rulesets === []) {
             return;
         }
-        $compiled = CompiledTriggerSet::fromArray(['version' => 1, 'all_of' => $this->rulesets, 'lockfiles' => []]);
-        foreach ($snapshot->symlinks() as $link) {
-            $target = RepoPath::join(RepoPath::directory($link), (string) $snapshot->read($link));
-            // A target outside the repository cannot change with a push; the link itself is an input pattern.
-            if ($target === null || ! $compiled->matches($link)) {
-                continue;
+        $pending = $snapshot->symlinks();
+        do {
+            $compiled = CompiledTriggerSet::fromArray(['version' => 1, 'all_of' => $this->rulesets, 'lockfiles' => []]);
+            $followed = false;
+            foreach ($pending as $key => $link) {
+                if (! $compiled->matches($link)) {
+                    continue;
+                }
+                // Each link is followed once, so a cycle ends.
+                unset($pending[$key]);
+                $target = RepoPath::join(RepoPath::directory($link), (string) $snapshot->read($link), backslashSeparates: false);
+                // A target outside the repository cannot change with a push; the link itself is an input pattern.
+                if ($target === null) {
+                    continue;
+                }
+                foreach (array_keys($this->rulesets) as $index) {
+                    $this->rulesets[$index]['rules'][] = self::rule('include', 'dir', $target);
+                }
+                $this->display[] = "symlink: {$target}/**";
+                $followed = true;
             }
-            foreach (array_keys($this->rulesets) as $index) {
-                $this->rulesets[$index]['rules'][] = self::rule('include', 'dir', $target);
-            }
-            $this->display[] = "symlink: {$target}/**";
-        }
+        } while ($followed);
     }
 
     /**
@@ -352,39 +357,125 @@ final class TriggerSetBuilder
 
     /**
      * Path aliases (`compilerOptions.paths`) by the package they point into, so the reference check finds imports through them.
+     * A config inherits the aliases of the configs it extends.
      *
      * @return array<string, list<string>>
      */
     private function tsconfigAliases(RepositorySnapshot $snapshot, JsWorkspaceGraph $graph): array
     {
         $aliases = [];
+        $decoded = [];
         foreach (self::tsconfigPaths($snapshot) as $path) {
-            $config = Jsonc::decode((string) $snapshot->read($path));
-            if ($config === null) {
-                $this->widen('workspace', "{$path} could not be read.");
+            try {
+                $chain = $this->configChain($snapshot, $graph, $path, $decoded);
+            } catch (WidenException $exception) {
+                $this->widen('workspace', $exception->getMessage());
                 $this->rulesets = array_values(array_filter($this->rulesets, fn (array $ruleset): bool => $ruleset['limit'] !== 'workspace'));
                 $this->limits = array_values(array_diff($this->limits, ['workspace']));
+                $this->display = array_values(array_filter($this->display, fn (string $line): bool => ! str_starts_with($line, 'workspace: ')));
 
                 return [];
             }
-            $options = is_array($config['compilerOptions'] ?? null) ? $config['compilerOptions'] : [];
-            $base = RepoPath::join(RepoPath::directory($path), is_string($options['baseUrl'] ?? null) ? $options['baseUrl'] : '.') ?? '';
-            foreach (is_array($options['paths'] ?? null) ? $options['paths'] : [] as $alias => $targets) {
-                $needle = explode('*', (string) $alias, 2)[0];
-                if ($needle === '' || ! is_array($targets)) {
-                    continue;
-                }
-                foreach ($targets as $target) {
-                    $directory = is_string($target) ? RepoPath::join($base, explode('*', $target, 2)[0]) : null;
-                    $owner = $directory === null ? null : $graph->packageOwning(rtrim($directory, '/').'/x');
-                    if ($owner !== null) {
-                        $aliases[$owner][] = $needle;
+            // An inherited `paths` resolves against the merged baseUrl or its own file; every candidate only adds needles.
+            $bases = [];
+            foreach ($chain as $file => $options) {
+                $bases[] = RepoPath::join(RepoPath::directory($file), is_string($options['baseUrl'] ?? null) ? $options['baseUrl'] : '.');
+            }
+            $bases = array_values(array_unique(array_filter($bases, fn (?string $base): bool => $base !== null)));
+            foreach ($chain as $options) {
+                foreach (is_array($options['paths'] ?? null) ? $options['paths'] : [] as $alias => $targets) {
+                    $needle = explode('*', (string) $alias, 2)[0];
+                    if ($needle === '' || ! is_array($targets)) {
+                        continue;
+                    }
+                    foreach ($targets as $target) {
+                        foreach ($bases as $base) {
+                            $directory = is_string($target) ? RepoPath::join($base, explode('*', $target, 2)[0]) : null;
+                            $owner = $directory === null ? null : $graph->packageOwning(rtrim($directory, '/').'/x');
+                            if ($owner !== null) {
+                                $aliases[$owner][] = $needle;
+                            }
+                        }
                     }
                 }
             }
         }
 
         return array_map(fn (array $needles): array => array_values(array_unique($needles)), $aliases);
+    }
+
+    /**
+     * The compiler options of a config and of every config in the repository that it extends, by file.
+     *
+     * @param  array<string, array<string, mixed>|false>  $decoded  file => config, false when it cannot be read
+     * @return array<string, array<string, mixed>>
+     *
+     * @throws WidenException when a config cannot be read or a config it extends cannot be found
+     */
+    private function configChain(RepositorySnapshot $snapshot, JsWorkspaceGraph $graph, string $path, array &$decoded): array
+    {
+        $chain = [];
+        $pending = [$path];
+        while ($pending !== []) {
+            $file = array_shift($pending);
+            if (isset($chain[$file])) {
+                continue;
+            }
+            $config = $decoded[$file] ??= Jsonc::decode((string) $snapshot->read($file)) ?? false;
+            if ($config === false) {
+                throw new WidenException("{$file} could not be read.");
+            }
+            $chain[$file] = is_array($config['compilerOptions'] ?? null) ? $config['compilerOptions'] : [];
+            $extends = $config['extends'] ?? [];
+            foreach (is_array($extends) ? $extends : [$extends] as $reference) {
+                if (! is_string($reference) || $reference === '') {
+                    throw new WidenException("{$file} extends a config that Coolify cannot read.");
+                }
+                $parent = $this->extendedConfig($snapshot, $graph, $file, $reference);
+                if ($parent !== null) {
+                    $pending[] = $parent;
+                }
+            }
+        }
+
+        return $chain;
+    }
+
+    /**
+     * The repository file that an `extends` entry names; null for an npm package outside the repository,
+     * whose aliases resolve inside node_modules.
+     *
+     * @throws WidenException when the entry names a file of the repository that does not exist
+     */
+    private function extendedConfig(RepositorySnapshot $snapshot, JsWorkspaceGraph $graph, string $from, string $reference): ?string
+    {
+        $target = null;
+        if (str_starts_with($reference, './') || str_starts_with($reference, '../')) {
+            $target = RepoPath::join(RepoPath::directory($from), $reference);
+        } elseif (! str_starts_with($reference, '/')) {
+            foreach ($graph->packages as $name => $directory) {
+                if ($reference === $name || str_starts_with($reference, $name.'/')) {
+                    $target = RepoPath::join($directory, substr($reference, strlen($name) + 1) ?: 'tsconfig.json');
+
+                    break;
+                }
+            }
+            if ($target === null) {
+                return null;
+            }
+        }
+        $candidates = $target === null ? [] : array_values(array_unique([$target, $target.'.json', $target.'/tsconfig.json']));
+        foreach ($candidates as $candidate) {
+            if ($snapshot->has($candidate)) {
+                $this->extendedConfigs[] = $candidate;
+
+                return $candidate;
+            }
+        }
+        // A push that adds the missing file must resolve the set again.
+        array_push($this->extendedConfigs, ...$candidates);
+
+        throw new WidenException("{$from} extends {$reference}, which Coolify cannot find in the repository.");
     }
 
     /**
@@ -404,7 +495,7 @@ final class TriggerSetBuilder
         foreach (array_filter([$dockerfile, $compose]) as $path) {
             $rules[] = self::rule('include', 'file', $path);
         }
-        foreach ([...$application->managedConfigPaths, ...$snapshot->symlinks()] as $path) {
+        foreach (array_unique([...$application->managedConfigPaths, ...$snapshot->symlinks(), ...$this->extendedConfigs]) as $path) {
             $rules[] = self::rule('include', 'file', $path);
         }
 

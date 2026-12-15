@@ -25,8 +25,8 @@ class TriggerRecorder
      */
     public function recordSkip(Application $application, ?ApplicationPreview $preview, ApplicationDecision $decision, string $after, ?string $readBase, bool $baseIsStored, ?string $commitMessage, ?PullRequestContext $pullRequest = null): ApplicationDeploymentQueue
     {
-        return DB::transaction(function () use ($application, $preview, $decision, $after, $readBase, $baseIsStored, $commitMessage, $pullRequest): ApplicationDeploymentQueue {
-            $pullRequestId = $preview?->pull_request_id ?? $pullRequest?->number ?? 0;
+        $pullRequestId = $preview?->pull_request_id ?? $pullRequest?->number ?? 0;
+        $row = DB::transaction(function () use ($application, $preview, $decision, $after, $readBase, $baseIsStored, $commitMessage, $pullRequest, $pullRequestId): ApplicationDeploymentQueue {
             $baseTarget = $preview ?? ($pullRequestId > 0 ? null : $application);
             // A skip decided without a base (from the files of the push only) does not tell what is deployed.
             if ($baseIsStored && $readBase !== null && $baseTarget !== null) {
@@ -57,8 +57,16 @@ class TriggerRecorder
             $row->addLogEntry("Skipped {$after}: {$decision->reason}");
             $this->trimLogs($row);
 
-            return $row->refresh();
+            return $row;
         });
+
+        // The pull request can close between the check of EvaluatePush and this commit, after the scan of
+        // ClosedPullRequests::markClosed(). The row is committed before this check, so one of the two flags it.
+        if ($pullRequestId > 0 && ClosedPullRequests::isClosed($application->id, $pullRequestId)) {
+            ClosedPullRequests::flagSkippedRows($application->id, $pullRequestId);
+        }
+
+        return $row->refresh();
     }
 
     /**
@@ -99,7 +107,7 @@ class TriggerRecorder
 
         $group = ApplicationDeploymentQueue::query()
             ->where(fn ($query) => $query->where('deployment_uuid', $parentUuid)->orWhere('parent_deployment_uuid', $parentUuid))
-            ->get(['status', 'commit', 'restart_only', 'pull_request_id', 'application_id', 'deployment_uuid']);
+            ->get(['id', 'status', 'commit', 'restart_only', 'only_this_server', 'pull_request_id', 'application_id', 'deployment_uuid']);
         $parent = $group->firstWhere('deployment_uuid', $parentUuid) ?? $deployment;
 
         if ($parent->restart_only || ! Sha::isValid($parent->commit)
@@ -107,11 +115,36 @@ class TriggerRecorder
             return;
         }
 
-        $target = (int) $parent->pull_request_id === 0
-            ? Application::query()->withoutGlobalScopes()->find($parent->application_id)
-            : ApplicationPreview::query()->where('application_id', $parent->application_id)->where('pull_request_id', $parent->pull_request_id)->first();
+        $application = Application::query()->withoutGlobalScopes()->find($parent->application_id);
+        // A redeploy of one destination leaves the other destinations on their older commit.
+        if (! $application || ($parent->only_this_server && $application->additional_servers()->exists())) {
+            return;
+        }
 
-        $target?->forceFill(['trigger_base_commit' => $parent->commit])->saveQuietly();
+        DB::transaction(function () use ($parent): void {
+            $target = (int) $parent->pull_request_id === 0
+                ? Application::query()->withoutGlobalScopes()->whereKey($parent->application_id)->lockForUpdate()->first()
+                : ApplicationPreview::query()->where('application_id', $parent->application_id)->where('pull_request_id', $parent->pull_request_id)->lockForUpdate()->first();
+
+            // A newer deployment that finished first owns the base: a late completion must not move it back.
+            if (! $target || $this->hasNewerFinishedDeployment($parent)) {
+                return;
+            }
+
+            $target->forceFill(['trigger_base_commit' => $parent->commit])->saveQuietly();
+        });
+    }
+
+    private function hasNewerFinishedDeployment(ApplicationDeploymentQueue $parent): bool
+    {
+        return ApplicationDeploymentQueue::query()
+            ->where('application_id', $parent->application_id)
+            ->where('pull_request_id', $parent->pull_request_id)
+            ->where('id', '>', $parent->id)
+            ->whereNull('parent_deployment_uuid')
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->where(fn ($query) => $query->where('restart_only', false)->orWhereNull('restart_only'))
+            ->exists();
     }
 
     private function advanceBase(Application|ApplicationPreview $target, ?string $readBase, string $after): void

@@ -1886,9 +1886,9 @@ class Application extends BaseModel
         return false;
     }
 
-    public function get_last_successful_deployment(array $columns = ['*'])
+    public function get_last_successful_deployment(array $columns = ['*'], int $pullRequestId = 0)
     {
-        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', 0)->orderByDesc('created_at')->orderByDesc('id')->first($columns);
+        return ApplicationDeploymentQueue::where('application_id', $this->id)->where('status', ApplicationDeploymentStatus::FINISHED->value)->where('pull_request_id', $pullRequestId)->orderByDesc('created_at')->orderByDesc('id')->first($columns);
     }
 
     public function hasDeploymentsInLastDays(int $days = 7): bool
@@ -2148,9 +2148,12 @@ class Application extends BaseModel
         return $configurationDiff->isChanged();
     }
 
-    public function pendingDeploymentConfigurationDiff(): ConfigurationDiff
+    /**
+     * The configuration changes since the last successful deployment of the application, or of its preview for a pull request id.
+     */
+    public function pendingDeploymentConfigurationDiff(int $pullRequestId = 0): ConfigurationDiff
     {
-        $previousSnapshot = $this->get_last_successful_deployment()?->configuration_snapshot;
+        $previousSnapshot = $this->get_last_successful_deployment(pullRequestId: $pullRequestId)?->configuration_snapshot;
 
         if (! $previousSnapshot) {
             return ConfigurationDiff::legacy();
@@ -2180,9 +2183,9 @@ class Application extends BaseModel
         return $sourceChanged ? null : $commit;
     }
 
-    public function hasPendingDeploymentConfigurationChanges(): bool
+    public function hasPendingDeploymentConfigurationChanges(int $pullRequestId = 0): bool
     {
-        return $this->pendingDeploymentConfigurationDiff()->isChanged();
+        return $this->pendingDeploymentConfigurationDiff($pullRequestId)->isChanged();
     }
 
     public function deploymentConfigurationSnapshot(): array

@@ -13,6 +13,7 @@ use App\Http\Controllers\Webhook\Concerns\RoutesPushTriggers;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Services\DeployTriggers\ClosedPullRequests;
 use App\Services\DeployTriggers\PushTriggerRouter;
 use App\Services\ServerTransfer\TransferFinishChecklist;
 use Exception;
@@ -131,6 +132,10 @@ class Bitbucket extends Controller
                     continue;
                 }
                 TransferFinishChecklist::recordWebhook('application', $application->uuid);
+                if ($context->action === 'preview_close' && $context->pullRequestId !== null) {
+                    // Before the server check, so a pending evaluation sees the close also when the server is down.
+                    ClosedPullRequests::markClosed($application, $context->pullRequestId);
+                }
                 $isFunctional = $application->destination->server->isFunctional();
                 if (! $isFunctional) {
                     $return_payloads->push([
@@ -234,7 +239,7 @@ class Bitbucket extends Controller
 
         // Bitbucket sends no file lists, so evaluation compares the commits with an exact diff.
         $router = $this->pushTriggers[$application->git_branch] ??= PushTriggerRouter::forPush(
-            $this->genericPushContext('bitbucket', 'bitbucket:'.mb_strtolower($repositoryLabel), $application->git_branch, $pushedBranch['commit'], null, null, null)
+            $this->genericPushContext('bitbucket', 'bitbucket:'.mb_strtolower($repositoryLabel), $application->git_branch, $pushedBranch['commit'], $pushedBranch['before'] ?? null, null, null)
         );
         $entries = collect();
         if ($this->deferPushIfEvaluated($router, $application, $entries)) {

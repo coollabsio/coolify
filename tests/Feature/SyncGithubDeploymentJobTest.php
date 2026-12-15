@@ -266,6 +266,17 @@ it('does not create a GitHub deployment for a deployment that was cancelled befo
         ->and($deployment->fresh()->github_deployment_id)->toBeNull();
 });
 
+it('creates no GitHub deployment for a skipped push and marks it inactive', function () {
+    $deployment = githubDeployment($this->application, ['status' => ApplicationDeploymentStatus::SKIPPED->value]);
+
+    syncGithubDeployment($deployment);
+
+    expect(githubRequests('/deployments'))->toBe([])
+        ->and(githubRequests('/statuses'))->toBe([])
+        ->and($deployment->fresh()->github_deployment_id)->toBeNull()
+        ->and($deployment->fresh()->github_deployment_state)->toBe('inactive');
+});
+
 it('marks the GitHub deployments of a closed pull request inactive and keeps them inactive', function () {
     $deployment = githubDeployment($this->application, ['pull_request_id' => 7]);
     syncGithubDeployment($deployment);

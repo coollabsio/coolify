@@ -15,6 +15,9 @@ final class PushTriggerRouter
     /** @var array<int, list<int>> team id => application ids */
     private array $deferred = [];
 
+    /** @var array<int, PushContext> team id => the push as it arrived, with the watermark of its first deferred application */
+    private array $arrivals = [];
+
     private ?bool $instanceEnabled = null;
 
     /** @var array<int, TriggerRoute> */
@@ -57,17 +60,24 @@ final class PushTriggerRouter
     public function defer(Application $application): void
     {
         $teamId = (int) ($application->team()?->id ?? $this->context->teamId);
-        if (! in_array($application->id, $this->deferred[$teamId] ?? [], true)) {
-            $this->deferred[$teamId][] = $application->id;
+        if (in_array($application->id, $this->deferred[$teamId] ?? [], true)) {
+            return;
         }
+        $this->deferred[$teamId][] = $application->id;
+
+        // The push arrives now, not at dispatch: a push that queues directly while this webhook handles other applications is newer.
+        $this->arrivals[$teamId] = ($this->arrivals[$teamId] ?? $this->context->withTeam($teamId))
+            ->recordArrival([$application->id], $this->arrivals[$teamId]->arrivalWatermark ?? null);
     }
 
     public function dispatch(): void
     {
         $deferred = $this->deferred;
+        $arrivals = $this->arrivals;
         $this->deferred = [];
+        $this->arrivals = [];
         foreach ($deferred as $teamId => $applicationIds) {
-            $context = $this->context->withTeam($teamId)->recordArrival($applicationIds)->withPullRequestClosures($applicationIds);
+            $context = ($arrivals[$teamId] ?? $this->context->withTeam($teamId))->withPullRequestClosures($applicationIds);
             EvaluatePush::dispatch($context, $applicationIds);
         }
     }

@@ -4,6 +4,7 @@ namespace App\Services\DeployTriggers\Resolution;
 
 /**
  * Path globs: `*` and `?` stay within one segment, a whole `**` segment spans any number of segments.
+ * Any character other than `/` can be part of a segment, a newline too.
  */
 final class Glob
 {
@@ -42,12 +43,20 @@ final class Glob
             }, mb_str_split($segment)));
         }
 
-        return '#^'.$regex.'$#u';
+        // `s` lets `**` span a newline in a path segment, `D` keeps `$` from matching before a final newline.
+        return '#^'.$regex.'$#suD';
     }
 
+    /**
+     * @throws WidenException when the path is not valid UTF-8
+     */
     public static function matches(string $pattern, string $path): bool
     {
-        return preg_match(self::toRegex($pattern), $path) === 1;
+        return match (preg_match(self::toRegex($pattern), $path)) {
+            1 => true,
+            0 => false,
+            default => throw new WidenException('A path in the repository is not valid UTF-8.'),
+        };
     }
 
     public static function hasWildcard(string $pattern): bool

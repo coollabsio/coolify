@@ -16,7 +16,6 @@ use App\Livewire\Source\Gitlab\Change as GitlabSource;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\GitlabApp;
-use App\Services\DeployTriggers\ClosedPullRequests;
 use App\Services\DeployTriggers\PullRequestContext;
 use App\Services\DeployTriggers\PushTriggerRouter;
 use App\Services\ServerTransfer\TransferFinishChecklist;
@@ -261,6 +260,7 @@ class Gitlab extends Controller
                 $applications = $applications->get();
 
                 foreach ($applications as $application) {
+                    $this->recordPullRequestLifecycle($application, $pull_request_id, $action);
                     if (! $application->destination->server->isFunctional()) {
                         $return_payloads->push([
                             'application' => $application->name,
@@ -272,9 +272,6 @@ class Gitlab extends Controller
                     }
 
                     if (in_array($action, ['open', 'opened', 'synchronize', 'reopened', 'reopen', 'update'], true)) {
-                        if (in_array($action, ['open', 'opened', 'reopen', 'reopened'], true)) {
-                            ClosedPullRequests::clear($application->id, $pull_request_id);
-                        }
                         if (! $application->isPRDeployable()) {
                             $return_payloads->push([
                                 'application' => $application->name,
@@ -353,8 +350,6 @@ class Gitlab extends Controller
                                 'status' => 'success',
                                 'message' => 'Preview deployment closed.',
                             ]);
-                        } else {
-                            ClosedPullRequests::markClosed($application, $pull_request_id);
                         }
                     }
                 }
@@ -512,6 +507,9 @@ class Gitlab extends Controller
                     continue;
                 }
                 TransferFinishChecklist::recordWebhook('application', $application->uuid);
+                if ($x_gitlab_event === 'merge_request') {
+                    $this->recordPullRequestLifecycle($application, $pull_request_id, $action);
+                }
                 $isFunctional = $application->destination->server->isFunctional();
                 if (! $isFunctional) {
                     $return_payloads->push([
@@ -599,9 +597,6 @@ class Gitlab extends Controller
                 }
                 if ($x_gitlab_event === 'merge_request') {
                     if ($action === 'open' || $action === 'opened' || $action === 'synchronize' || $action === 'reopened' || $action === 'reopen' || $action === 'update') {
-                        if (in_array($action, ['open', 'opened', 'reopen', 'reopened'], true)) {
-                            ClosedPullRequests::clear($application->id, $pull_request_id);
-                        }
                         if ($application->isPRDeployable()) {
                             if (! $this->isPreviewDeploymentRepositoryTrusted(
                                 data_get($payload, 'object_attributes.source_project_id'),
@@ -681,7 +676,6 @@ class Gitlab extends Controller
                                 'message' => 'Preview deployment closed.',
                             ]);
                         } else {
-                            ClosedPullRequests::markClosed($application, $pull_request_id);
                             $return_payloads->push([
                                 'application' => $application->name,
                                 'status' => 'failed',

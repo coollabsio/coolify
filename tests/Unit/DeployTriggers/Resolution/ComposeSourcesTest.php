@@ -8,6 +8,7 @@ it('collects build contexts, dockerfiles, bind mounts, env files and config file
           api:
             build: ./api
             env_file: .env.api
+            label_file: ../labels/api.labels
             volumes:
               - ./config/api.yml:/etc/api.yml:ro
               - data:/data
@@ -21,6 +22,8 @@ it('collects build contexts, dockerfiles, bind mounts, env files and config file
                 base: docker-image://node:22
             env_file:
               - path: .env.web
+            label_file:
+              - web.labels
           db:
             image: postgres:16
         configs:
@@ -34,7 +37,7 @@ it('collects build contexts, dockerfiles, bind mounts, env files and config file
     // A bind mount may be a directory, so it is a directory rule (which also matches the exact path).
     expect($sources)->toBe([
         'dirs' => ['deploy/api', 'deploy/config/api.yml', 'shared/web', 'deploy/assets'],
-        'files' => ['deploy/docker-compose.yml', 'deploy/.env.api', 'shared/web/docker/Dockerfile.prod', 'deploy/.env.web', 'deploy/nginx.conf'],
+        'files' => ['deploy/docker-compose.yml', 'deploy/.env.api', 'labels/api.labels', 'shared/web/docker/Dockerfile.prod', 'deploy/.env.web', 'deploy/web.labels', 'deploy/nginx.conf'],
     ]);
 });
 
@@ -48,6 +51,10 @@ it('gives up on compose files it cannot bound', function (string $yaml) {
     'invalid yaml' => ["services: [\n"],
     'interpolated context' => ["services:\n  a:\n    build: ./\${SVC:-api}"],
     'interpolated mount' => ["services:\n  a:\n    image: x\n    volumes:\n      - ./\${DIR}:/data"],
+    'interpolated additional context with a URL default' => ["services:\n  a:\n    build:\n      context: .\n      additional_contexts:\n        assets: \${ASSETS:-docker-image://node:22}"],
+    'interpolated label file' => ["services:\n  a:\n    image: x\n    label_file: ./\${LABELS}"],
+    'label file outside the repository' => ["services:\n  a:\n    image: x\n    label_file: ../../x.labels"],
+    'interpolated long-syntax mount type' => ["services:\n  a:\n    image: x\n    volumes:\n      - type: '\${MOUNT_TYPE:-bind}'\n        source: ./config\n        target: /etc/app"],
     'interpolated short-syntax mount source' => ["services:\n  a:\n    image: x\n    volumes:\n      - \${CONFIG_DIR:-./config}:/etc/app:ro"],
 ]);
 

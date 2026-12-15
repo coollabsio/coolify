@@ -4,6 +4,8 @@ use App\Enums\ApplicationDeploymentStatus;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\Server;
+use App\Models\StandaloneDocker;
 use App\Services\DeployTriggers\Contract\ApplicationDecision;
 use App\Services\DeployTriggers\TriggerRecorder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -188,6 +190,23 @@ it('does not move the base when a destination rejected its deployment', function
     expect($this->application->refresh()->trigger_base_commit)->toBeNull();
 });
 
+it('does not move the base when a redeploy of one destination leaves another destination on an older commit', function () {
+    $server = Server::factory()->create(['team_id' => $this->fixture['team']->id]);
+    $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
+    $this->application->additional_servers()->attach($server->id, ['standalone_docker_id' => $destination->id]);
+    $this->application->forceFill(['trigger_base_commit' => sha('a')])->save();
+
+    $this->recorder->recordSuccessfulDeployment(recorderDeployment($this->application, ['commit' => sha('b'), 'only_this_server' => true]));
+
+    expect($this->application->refresh()->trigger_base_commit)->toBe(sha('a'));
+});
+
+it('moves the base on a redeploy of the only destination', function () {
+    $this->recorder->recordSuccessfulDeployment(recorderDeployment($this->application, ['commit' => sha('b'), 'only_this_server' => true]));
+
+    expect($this->application->refresh()->trigger_base_commit)->toBe(sha('b'));
+});
+
 it('does not move the base for restart-only, failed, or unresolved deployments', function (array $attributes) {
     $this->recorder->recordSuccessfulDeployment(recorderDeployment($this->application, $attributes));
 
@@ -204,4 +223,24 @@ it('moves the base on rollback', function () {
     $this->recorder->recordSuccessfulDeployment(recorderDeployment($this->application, ['commit' => sha('1'), 'rollback' => true]));
 
     expect($this->application->refresh()->trigger_base_commit)->toBe(sha('1'));
+});
+
+it('keeps the base of a newer deployment when an older deployment records its success late', function () {
+    $older = recorderDeployment($this->application, ['commit' => sha('a')]);
+    $newer = recorderDeployment($this->application, ['commit' => sha('b')]);
+
+    $this->recorder->recordSuccessfulDeployment($newer);
+    $this->recorder->recordSuccessfulDeployment($older);
+
+    expect($this->application->refresh()->trigger_base_commit)->toBe(sha('b'));
+});
+
+it('moves the base past a newer deployment that did not finish', function () {
+    $older = recorderDeployment($this->application, ['commit' => sha('a')]);
+    recorderDeployment($this->application, ['commit' => sha('b'), 'status' => ApplicationDeploymentStatus::FAILED->value]);
+    recorderDeployment($this->application, ['commit' => sha('c'), 'restart_only' => true]);
+
+    $this->recorder->recordSuccessfulDeployment($older);
+
+    expect($this->application->refresh()->trigger_base_commit)->toBe(sha('a'));
 });

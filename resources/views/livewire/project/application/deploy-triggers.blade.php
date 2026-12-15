@@ -12,11 +12,12 @@
         ['value' => 'watch_paths', 'label' => 'Watch paths', 'description' => 'Only pushes that change files matching your patterns deploy.'],
     ];
     $pathCount = collect($summary['display'])->reject(fn ($line) => $line['excluded'])->count();
-    $canEvaluate = $triggerMode === 'smart' && in_array($summary['state'], ['none', 'evaluated'], true);
+    $canEvaluate = $triggerMode === 'smart' && in_array($summary['state'], ['none', 'stale', 'evaluated'], true);
     $title = match ($state) {
         'evaluating' => 'Evaluating the deployed commit',
         'evaluated' => $pathCount.' '.Str::plural('path', $pathCount).' '.($pathCount === 1 ? 'triggers' : 'trigger').' a deploy',
         'none' => 'Not evaluated yet',
+        'stale' => 'Evaluation needed',
         'watch_paths' => 'Watch paths decide which pushes deploy',
         'watch_paths_pending' => 'No watch paths yet',
         'disabled_instance' => 'Turned off for this instance',
@@ -30,7 +31,7 @@
     ])->filter()->implode(' ').'. Other pushes are skipped.';
     $icon = match ($state) {
         'evaluated', 'evaluating', 'watch_paths' => 'filter',
-        'none', 'watch_paths_pending' => 'time-back',
+        'none', 'stale', 'watch_paths_pending' => 'time-back',
         default => 'webhook',
     };
 @endphp
@@ -63,11 +64,14 @@
                         @case('none')
                             The next push finds the files this application uses.
                             @break
+                        @case('stale')
+                            The configuration changed since the last evaluation. The next push finds the files this application uses again.
+                            @break
                         @case('watch_paths')
                             Only pushes that change a file matching these patterns deploy.
                             @break
                         @case('watch_paths_pending')
-                            Add patterns and save them. Until then, {{ in_array($summary['state'], ['none', 'evaluated'], true) ? 'smart deploy triggers decide which pushes deploy.' : 'every push deploys.' }}
+                            Add patterns and save them. Until then, {{ in_array($summary['state'], ['none', 'stale', 'evaluated'], true) ? 'smart deploy triggers decide which pushes deploy.' : 'every push deploys.' }}
                             @break
                         @case('disabled_instance')
                             An instance admin can turn it on in <code>Settings</code> &gt; <code>Advanced</code>.

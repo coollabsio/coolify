@@ -1,7 +1,6 @@
 <?php
 
 use App\Enums\ApplicationDeploymentStatus;
-use App\Jobs\SyncGithubDeploymentJob;
 use App\Livewire\Dashboard\ActiveDeployments;
 use App\Livewire\Project\Application\Deployment\Index;
 use App\Models\Application;
@@ -56,13 +55,6 @@ it('does not count skipped rows as recent deployments', function () {
     auditDeployment($this->application, ApplicationDeploymentStatus::SKIPPED->value, 'skipped-row');
 
     expect($this->application->hasDeploymentsInLastDays())->toBeFalse();
-});
-
-it('maps skipped to the inactive github deployment state', function () {
-    $job = (new ReflectionClass(SyncGithubDeploymentJob::class))->newInstanceWithoutConstructor();
-    $state = (fn (string $status) => $this->githubState($status))->call($job, ApplicationDeploymentStatus::SKIPPED->value);
-
-    expect($state)->toBe('inactive');
 });
 
 it('labels skipped deployments in the application deployment filters', function () {

@@ -458,6 +458,7 @@ class ApplicationAdapter implements ResourceAdapter
         }
 
         $errors = [...$errors, ...$this->validateSource($base, $desired['source'] ?? [], $ctx), ...$this->validateChildren($base, $desired, $ctx)];
+        $errors = [...$errors, ...$this->nullSwitchErrors($base, $desired)];
 
         $columns = $this->columnsFromFile($desired);
         $values = [...$columns['applications'], ...$columns[self::SETTINGS]];
@@ -550,6 +551,25 @@ class ApplicationAdapter implements ResourceAdapter
                 validateFileMountPath((string) $mount, 'file mount path');
             } catch (\Throwable $e) {
                 $errors[] = new ConfigError("{$base}.files.{$mount}", $e->getMessage());
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * An explicit null for a switch with a default would reach a column that does not accept null.
+     * An environment override that removes the key falls back to the default and is not an error.
+     *
+     * @return list<ConfigError>
+     */
+    private function nullSwitchErrors(string $base, array $desired): array
+    {
+        $errors = [];
+        foreach ($this->fieldMap()->managed() as $field) {
+            if ($field->jsonType === 'boolean' && $field->default !== null && $field->path !== null
+                && data_has($desired, $field->path) && data_get($desired, $field->path) === null) {
+                $errors[] = new ConfigError("{$base}.{$field->path}", 'Use true or false, or remove the key to use the default.');
             }
         }
 

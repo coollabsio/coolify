@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhook\Concerns;
 
 use App\Models\Application;
+use App\Services\DeployTriggers\ClosedPullRequests;
 use App\Services\DeployTriggers\PullRequestContext;
 use App\Services\DeployTriggers\PushContext;
 use App\Services\DeployTriggers\PushTriggerRouter;
@@ -73,6 +74,19 @@ trait RoutesPushTriggers
             after: $after,
             pullRequest: $pullRequest,
         );
+    }
+
+    /**
+     * Records a close or a reopen of a pull request. Handlers call it before the server check, so a pending
+     * evaluation sees the close also when the server is down. Remote cleanup stays behind the server check.
+     */
+    protected function recordPullRequestLifecycle(Application $application, int $pullRequestId, ?string $action): void
+    {
+        if (in_array($action, ['closed', 'close', 'merge'], true)) {
+            ClosedPullRequests::markClosed($application, $pullRequestId);
+        } elseif (in_array($action, ['opened', 'open', 'reopened', 'reopen'], true)) {
+            ClosedPullRequests::clear($application->id, $pullRequestId);
+        }
     }
 
     protected function dispatchPushTriggers(?PushTriggerRouter ...$routers): void
