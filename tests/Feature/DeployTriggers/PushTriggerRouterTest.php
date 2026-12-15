@@ -2,12 +2,14 @@
 
 use App\Http\Controllers\Webhook\Concerns\RoutesPushTriggers;
 use App\Jobs\EvaluatePush;
+use App\Models\Application;
 use App\Models\InstanceSettings;
 use App\Services\DeployTriggers\PushContext;
 use App\Services\DeployTriggers\PushTriggerRouter;
 use App\Services\DeployTriggers\TriggerRoute;
 use App\Services\ProjectConfig\ConfigPushRouter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
@@ -78,7 +80,7 @@ it('lets the coolify.json hold take a managed application instead of deferring i
     {
         use RoutesPushTriggers;
 
-        public function defer($router, $application, $payloads): bool
+        public function defer(PushTriggerRouter $router, Application $application, Collection $payloads): bool
         {
             return $this->deferPushIfEvaluated($router, $application, $payloads);
         }
