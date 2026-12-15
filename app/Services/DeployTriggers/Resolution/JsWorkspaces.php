@@ -66,9 +66,10 @@ final class JsWorkspaces
         foreach ($manifests as $name => $data) {
             $names = [];
             foreach (self::DEPENDENCY_FIELDS as $field) {
-                foreach (array_keys(is_array($data[$field] ?? null) ? $data[$field] : []) as $dependency) {
-                    if (isset($packages[$dependency]) && $dependency !== $name) {
-                        $names[] = (string) $dependency;
+                foreach (is_array($data[$field] ?? null) ? $data[$field] : [] as $dependency => $spec) {
+                    $target = self::dependencyTarget((string) $dependency, $spec, $packages[$name], $packages);
+                    if ($target !== null && $target !== $name) {
+                        $names[] = $target;
                     }
                 }
             }
@@ -123,6 +124,45 @@ final class JsWorkspaces
         }
 
         return [...$selected, ...$graph->packagesMentionedIn($text)];
+    }
+
+    /**
+     * The workspace package that a dependency installs: by its key, a `workspace:` alias or path, a `file:` or `link:` path, or an `npm:` alias.
+     *
+     * @param  array<string, string>  $packages  name => directory
+     *
+     * @throws WidenException when a local reference names a package or folder outside the workspace
+     */
+    private static function dependencyTarget(string $key, mixed $spec, string $directory, array $packages): ?string
+    {
+        $spec = is_string($spec) ? trim($spec) : '';
+        if (preg_match('/^(workspace|file|link):(.*)$/s', $spec, $match) === 1) {
+            [, $protocol, $reference] = $match;
+            if ($protocol !== 'workspace' || preg_match('#^\.{0,2}/#', $reference) === 1) {
+                $path = RepoPath::join($directory, $reference);
+                if ($path !== null && $protocol !== 'workspace' && RepoPath::isWithin($path, $directory)) {
+                    return null;
+                }
+                $target = $path === null ? false : array_search($path, $packages, true);
+                if ($target === false) {
+                    throw new WidenException("{$directory}/package.json depends on {$key} at {$spec}, which is not a workspace package.");
+                }
+
+                return $target;
+            }
+            // `workspace:design-system@*` installs design-system under the name of the key.
+            $target = preg_match('/^(@?[^@]+)@/', $reference, $alias) === 1 ? $alias[1] : (isset($packages[$reference]) ? $reference : $key);
+            if (! isset($packages[$target])) {
+                throw new WidenException("{$directory}/package.json depends on {$key} at {$spec}, which is not a workspace package.");
+            }
+
+            return $target;
+        }
+        if (preg_match('/^npm:(@?[^@]+)/', $spec, $alias) === 1 && isset($packages[$alias[1]])) {
+            return $alias[1];
+        }
+
+        return isset($packages[$key]) ? $key : null;
     }
 
     /**

@@ -56,6 +56,13 @@ it('widens on manifests it cannot read', function () {
     ]));
 })->throws(WidenException::class);
 
+it('widens on a manifest path that is not valid UTF-8', function () {
+    JsWorkspaces::resolve(jsSnapshot([
+        'package.json' => json_encode(['workspaces' => ['apps/*']]),
+        "apps/w\xffb/package.json" => json_encode(['name' => 'web']),
+    ]));
+})->throws(WidenException::class);
+
 it('reads turbo global dependencies', function () {
     $graph = JsWorkspaces::resolve(jsSnapshot([
         'package.json' => json_encode(['workspaces' => ['apps/*']]),
@@ -115,6 +122,10 @@ it('follows the package scripts a command runs', function (string $command, ?arr
     'nested root scripts' => ['npm run deploy', ['@acme/web']],
     'pre script' => ['npm run lint', null],
     'filtered to a package script' => ['pnpm --filter @acme/web build', ['@acme/web']],
+    'workspace script with the root script' => ['npm run build:web --workspace=api --include-workspace-root', ['api', '@acme/web']],
+    'workspace script without the root script' => ['npm run build:web --workspace=api --include-workspace-root=false', ['api']],
+    'root option with an unknown value' => ['npm run build --workspace=api --include-workspace-root=$ROOT', null],
+    'workspace script only' => ['npm run build:web --workspace=api', ['api']],
     'cycle' => ['npm run a', []],
     'no such script' => ['npm run test', []],
 ]);
@@ -193,4 +204,47 @@ it('reads a turbo.json with comments and trailing commas', function () {
     ]));
 
     expect($graph->globalPatterns)->toContain('.env');
+});
+
+it('follows a dependency to the workspace package that it installs', function (string $field, string $key, string $spec) {
+    $graph = JsWorkspaces::resolve(jsSnapshot([
+        'package.json' => json_encode(['name' => 'root']),
+        'pnpm-workspace.yaml' => "packages:\n  - 'apps/*'\n  - 'packages/*'\n",
+        'apps/web/package.json' => json_encode(['name' => '@acme/web', $field => [$key => $spec]]),
+        'packages/design-system/package.json' => json_encode(['name' => 'design-system']),
+        'packages/other/package.json' => json_encode(['name' => 'other']),
+    ]));
+
+    expect($graph->closure(['@acme/web']))->toBe(['@acme/web', 'design-system']);
+})->with([
+    'workspace alias' => ['dependencies', 'frontend-kit', 'workspace:design-system@*'],
+    'workspace alias without range' => ['devDependencies', 'frontend-kit', 'workspace:design-system'],
+    'workspace path' => ['peerDependencies', 'frontend-kit', 'workspace:../../packages/design-system'],
+    'file path' => ['optionalDependencies', 'frontend-kit', 'file:../../packages/design-system'],
+    'link path' => ['dependencies', 'frontend-kit', 'link:../../packages/design-system/'],
+    'npm alias' => ['dependencies', 'frontend-kit', 'npm:design-system@^1'],
+    'direct' => ['dependencies', 'design-system', 'workspace:*'],
+]);
+
+it('widens on a local dependency outside the workspace', function (string $spec) {
+    JsWorkspaces::resolve(jsSnapshot([
+        'package.json' => json_encode(['name' => 'root']),
+        'pnpm-workspace.yaml' => "packages:\n  - 'apps/*'\n",
+        'apps/web/package.json' => json_encode(['name' => '@acme/web', 'dependencies' => ['kit' => $spec]]),
+        'vendor/kit/package.json' => json_encode(['name' => 'kit']),
+    ]));
+})->throws(WidenException::class)->with([
+    'workspace alias' => ['workspace:kit@*'],
+    'workspace path' => ['workspace:../../vendor/kit'],
+    'file path' => ['file:../../vendor/kit'],
+]);
+
+it('keeps a file dependency inside its own package without an edge', function () {
+    $graph = JsWorkspaces::resolve(jsSnapshot([
+        'package.json' => json_encode(['name' => 'root']),
+        'pnpm-workspace.yaml' => "packages:\n  - 'apps/*'\n",
+        'apps/web/package.json' => json_encode(['name' => '@acme/web', 'dependencies' => ['kit' => 'file:./vendor/kit.tgz']]),
+    ]));
+
+    expect($graph->closure(['@acme/web']))->toBe(['@acme/web']);
 });
