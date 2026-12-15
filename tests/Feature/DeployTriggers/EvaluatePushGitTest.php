@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\LocalMirrorGit;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -57,13 +58,13 @@ afterEach(function () {
     File::deleteDirectory($this->root);
 });
 
-function pushGit($test, string $arguments): string
+function pushGit(TestCase $test, string $arguments): string
 {
     return Process::path($test->source)->env(['GIT_AUTHOR_NAME' => 't', 'GIT_AUTHOR_EMAIL' => 't@t', 'GIT_COMMITTER_NAME' => 't', 'GIT_COMMITTER_EMAIL' => 't@t'])
         ->run('git '.$arguments)->throw()->output();
 }
 
-function pushCommit($test, array $files): string
+function pushCommit(TestCase $test, array $files): string
 {
     foreach ($files as $path => $content) {
         File::ensureDirectoryExists(dirname($test->source.'/'.$path));
@@ -75,7 +76,7 @@ function pushCommit($test, array $files): string
     return trim(pushGit($test, 'rev-parse HEAD'));
 }
 
-function pushApplication($test, string $name): Application
+function pushApplication(TestCase $test, string $name): Application
 {
     $application = deployTriggerApplication($test->fixture, [
         'name' => $name, 'git_repository' => 'file://'.$test->source, 'build_pack' => 'dockerfile', 'base_directory' => '/',
@@ -86,7 +87,7 @@ function pushApplication($test, string $name): Application
     return $application->refresh();
 }
 
-function pushTo($test, string $after): void
+function pushTo(TestCase $test, string $after): void
 {
     $context = new PushContext(provider: 'gitlab', teamId: $test->fixture['team']->id, repositoryUrl: 'file://'.$test->source, ref: 'refs/heads/main', after: $after, commitMessage: 'change');
     (new EvaluatePush($context, [$test->web->id, $test->api->id]))->handle();
