@@ -8,7 +8,7 @@ use App\Support\DatabaseBackupFileValidator;
 use App\Support\DatabaseImport\ChunkUploadHandler;
 use App\Support\DatabaseImport\DatabaseImportException;
 use App\Support\DatabaseImport\DatabaseImportSource;
-use App\Support\DatabaseImport\UploadByteQuota;
+use App\Support\DatabaseImport\UploadStorage;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,8 +42,9 @@ trait HandlesDatabaseImportsApi
         if ((int) $request->input('dztotalfilesize', 0) > StartDatabaseImport::MAX_BYTES) {
             return response()->json(['message' => 'Validation failed.', 'errors' => ['file' => ['The backup exceeds the 10 GiB limit.']]], 422);
         }
+        $uploadKey = "{$teamId}:api:{$request->string('upload_id')->value()}";
         try {
-            UploadByteQuota::consume((int) $request->user()->id, $request->file('file'));
+            UploadStorage::accept($teamId, $uploadKey, (int) $request->input('dztotalfilesize', 0), $request->file('file'));
         } catch (HttpException $exception) {
             return response()->json(['message' => $exception->getMessage()], $exception->getStatusCode());
         }
@@ -55,7 +56,15 @@ trait HandlesDatabaseImportsApi
             return response()->json(['upload_id' => $request->string('upload_id')->value(), 'done' => $save->handler()->getPercentageDone(), 'status' => true]);
         }
 
-        $file = $save->getFile();
+        try {
+            return $this->stageDatabaseImport($save->getFile(), $resource, $teamId, $request->string('upload_id')->value(), $originalName);
+        } finally {
+            UploadStorage::release($uploadKey);
+        }
+    }
+
+    private function stageDatabaseImport(mixed $file, Model $resource, int $teamId, string $uploadId, string $originalName): JsonResponse
+    {
         if (! $file instanceof UploadedFile || ! DatabaseBackupFileValidator::isUploadAllowed($file, StartDatabaseImport::MAX_BYTES)) {
             @unlink($file->getPathname());
 
@@ -63,12 +72,12 @@ trait HandlesDatabaseImportsApi
         }
         $mimeType = $file->getMimeType();
         $size = $file->getSize();
-        $directory = "upload/imports/{$teamId}/{$resource->uuid}/{$request->string('upload_id')->value()}";
+        $directory = "upload/imports/{$teamId}/{$resource->uuid}/{$uploadId}";
         Storage::makeDirectory($directory);
         $file->move(Storage::path($directory), 'restore');
         $this->deleteOldStagedDatabaseImports($teamId, $directory);
 
-        return response()->json(['upload_id' => $request->string('upload_id')->value(), 'filename' => $originalName, 'mime_type' => $mimeType, 'size' => $size], 201);
+        return response()->json(['upload_id' => $uploadId, 'filename' => $originalName, 'mime_type' => $mimeType, 'size' => $size], 201);
     }
 
     /**

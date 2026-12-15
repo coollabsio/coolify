@@ -4,12 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Support\DatabaseBackupFileValidator;
 use App\Support\DatabaseImport\ChunkUploadHandler;
-use App\Support\DatabaseImport\UploadByteQuota;
+use App\Support\DatabaseImport\UploadStorage;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller as BaseController;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Pion\Laravel\ChunkUpload\Exceptions\UploadMissingFileException;
 use Pion\Laravel\ChunkUpload\Receiver\FileReceiver;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -53,8 +54,10 @@ class UploadController extends BaseController
             throw new UploadMissingFileException;
         }
 
+        $teamId = (int) $resource->team()->id;
+        $uploadKey = $teamId.':ui:'.auth()->id().':'.($request->string('dzuuid')->value() ?: Str::uuid()->toString());
         try {
-            UploadByteQuota::consume((int) auth()->id(), $chunk);
+            UploadStorage::accept($teamId, $uploadKey, $declaredTotalSize, $chunk);
         } catch (HttpException $exception) {
             return response()->json(['error' => $exception->getMessage()], $exception->getStatusCode());
         }
@@ -62,8 +65,12 @@ class UploadController extends BaseController
         $save = $receiver->receive();
 
         if ($save->isFinished()) {
-            // The team is in the path, because a uuid alone does not tell which team may restore the file.
-            return $this->saveFile($save->getFile(), "{$resource->team()->id}/{$resource->uuid}");
+            try {
+                // The team is in the path, because a uuid alone does not tell which team may restore the file.
+                return $this->saveFile($save->getFile(), "{$teamId}/{$resource->uuid}");
+            } finally {
+                UploadStorage::release($uploadKey);
+            }
         }
 
         $handler = $save->handler();

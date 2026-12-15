@@ -62,8 +62,8 @@ class DatabasesController extends Controller
         responses: [
             new OA\Response(response: 201, description: 'Upload completed'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
-            new OA\Response(response: 429, description: 'The user uploaded more than 20 GiB in the last hour.'),
-            new OA\Response(response: 507, description: 'The Coolify host has not enough free disk space.'),
+            new OA\Response(response: 429, description: 'Too many uploads at the same time.'),
+            new OA\Response(response: 507, description: 'The backup uploads of the team or of all teams use their storage limit, or the Coolify host has not enough free disk space.'),
         ]
     )]
     public function upload_import(Request $request, string $uuid): JsonResponse
