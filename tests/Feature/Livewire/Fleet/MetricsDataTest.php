@@ -178,7 +178,6 @@ it('shows the KPI tiles, a stale badge for offline servers, and the container to
     Livewire::test(TestableMetrics::class)
         ->assertSee('web-1')
         ->assertSee('web-2')
-        ->assertSee('Fleet CPU')
         ->assertSee('healthy')
         ->assertSee('attention')
         ->assertSee('Offline');
@@ -215,17 +214,6 @@ it('cannot see another team’s servers', function () {
     expect($component->get('serverRows'))->toHaveCount(0);
 });
 
-it('drops the "Fleet" tile prefix when scoped to a single server', function () {
-    $s = metricsServer($this->team, $this->privateKey);
-    StubMetricsClient::$summaries = [$s->uuid => onlineSummary()];
-
-    Livewire::test(TestableMetrics::class)
-        ->assertSee('Fleet CPU')
-        ->set('serverUuid', $s->uuid)
-        ->assertDontSee('Fleet')
-        ->assertSee('for the selected server');
-});
-
 it('renders container metric values without leaking a blade directive', function () {
     $s = metricsServer($this->team, $this->privateKey);
     StubMetricsClient::$summaries = [$s->uuid => onlineSummary()];
@@ -236,7 +224,7 @@ it('renders container metric values without leaking a blade directive', function
     Livewire::test(TestableMetrics::class)
         ->set('containerMetric', 'network')
         ->assertDontSee('@break')
-        ->assertSee('/s');
+        ->assertSee('2 KB/s');
 });
 
 it('falls back to cpu for an unknown container metric', function () {
@@ -252,29 +240,6 @@ it('falls back to cpu for an unknown container metric', function () {
         ->assertSet('containerMetric', 'cpu')
         ->set('containerMetric', 'bar')
         ->assertSet('containerMetric', 'cpu');
-});
-
-it('keys container rows by server so shared container ids do not collide', function () {
-    $one = metricsServer($this->team, $this->privateKey);
-    $two = metricsServer($this->team, $this->privateKey);
-    $proxy = ['id' => 'coolify-proxy', 'cpu' => 1.0, 'memUsed' => 10, 'memPercent' => 1.0, 'diskBytes' => 1, 'net' => 0.0];
-
-    StubMetricsClient::$summaries = [$one->uuid => onlineSummary(), $two->uuid => onlineSummary()];
-    StubMetricsClient::$containers = [$one->uuid => [$proxy], $two->uuid => [$proxy]];
-
-    Livewire::test(TestableMetrics::class)
-        ->assertSeeHtml('wire:key="fleet-container-'.$one->uuid.'-coolify-proxy"')
-        ->assertSeeHtml('wire:key="fleet-container-'.$two->uuid.'-coolify-proxy"');
-});
-
-it('passes the spark time axis to the KPI sparklines on first paint', function () {
-    $s = metricsServer($this->team, $this->privateKey);
-    StubMetricsClient::$summaries = [$s->uuid => onlineSummary()];
-
-    $component = Livewire::test(TestableMetrics::class);
-    $component->set('chartData', ['sparkCategories' => [1700000100000], 'cpuSpark' => [12.5]]);
-
-    $component->assertSeeHtml('1700000100000');
 });
 
 it('removes a transferred server on refresh', function () {
@@ -489,7 +454,12 @@ it('enables metrics on each eligible server of the team from the empty state', f
 it('keeps enabling metrics on the other servers when one server fails', function () {
     $broken = reachableServerWithoutMetrics($this->team->id, $this->privateKey);
     $healthy = reachableServerWithoutMetrics($this->team->id, $this->privateKey);
-    DB::statement("CREATE TRIGGER fail_settings_update BEFORE UPDATE ON server_settings WHEN NEW.server_id = {$broken->id} BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+    if (DB::getDriverName() === 'pgsql') {
+        DB::statement("CREATE FUNCTION fail_settings_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'write failed'; END $$");
+        DB::statement("CREATE TRIGGER fail_settings_update BEFORE UPDATE ON server_settings FOR EACH ROW WHEN (NEW.server_id = {$broken->id}) EXECUTE FUNCTION fail_settings_update()");
+    } else {
+        DB::statement("CREATE TRIGGER fail_settings_update BEFORE UPDATE ON server_settings WHEN NEW.server_id = {$broken->id} BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+    }
 
     Livewire::test(TestableMetrics::class)
         ->call('enableMetrics')

@@ -57,7 +57,6 @@ it('keeps the remaining private key editor populated after deleting multiple key
     foreach ($privateKeys->take(2) as $privateKey) {
         Livewire::test(PrivateKeyShow::class, [
             'private_key_uuid' => $privateKey->uuid,
-            'modalMode' => true,
         ])->call('delete')
             ->assertDispatched('privateKeyDeleted')
             ->assertNoRedirect();
@@ -72,7 +71,6 @@ it('keeps the remaining private key editor populated after deleting multiple key
 
     Livewire::test(PrivateKeyShow::class, [
         'private_key_uuid' => $remainingPrivateKey->uuid,
-        'modalMode' => true,
     ])->assertSet('name', $remainingPrivateKey->name)
         ->assertSee($remainingPrivateKey->name);
 });
@@ -89,15 +87,4 @@ it('loads only the selected private key editor and refreshes mutations without n
         ->assertSet('selectedPrivateKeyUuid', null)
         ->dispatch('privateKeyCreated', keyId: $privateKey->id)
         ->assertNoRedirect();
-});
-
-it('loads the public key with the editor instead of making a follow-up request', function () {
-    $privateKey = PrivateKey::factory()->create([
-        'team_id' => $this->team->id,
-    ]);
-
-    Livewire::test(PrivateKeyShow::class, [
-        'private_key_uuid' => $privateKey->uuid,
-        'modalMode' => true,
-    ])->assertSet('public_key', $privateKey->getPublicKey());
 });

@@ -34,7 +34,7 @@
                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                         x-transition:leave-end="opacity-0"
                         class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px]"></div>
-                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen"
+                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-upgrade-title"
                         x-transition:enter="ease-out duration-100"
                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -46,13 +46,22 @@
 
                         <header class="flex-nowrap!">
                             <div class="min-w-0 flex-1">
-                                <h3 class="truncate"
+                                <h3 id="{{ $this->getId() }}-upgrade-title" class="truncate"
                                     x-text="upgradeComplete ? 'Upgrade complete' : (showProgress ? 'Upgrading…' : 'Upgrade available')">
                                 </h3>
                                 <p class="mt-0.5 text-[12px] leading-4"
                                     style="color: var(--coollabs-subtle)">
                                     {{ $currentVersion }} <span class="mx-0.5">&rarr;</span>
                                     {{ $latestVersion }}
+                                </p>
+                                <p class="mt-0.5 text-[12px] leading-4"
+                                    style="color: var(--coollabs-subtle)">
+                                    {{ $updateChannel === 'custom' ? 'Custom image' : ucfirst($updateChannel) . ' channel' }}
+                                    <span class="mx-0.5">&middot;</span>
+                                    <a href="{{ route('settings.updates') }}" {{ wireNavigate() }}
+                                        @click="modalOpen=false"
+                                        class="font-medium text-coollabs underline decoration-coollabs/30 underline-offset-2 hover:decoration-coollabs dark:text-brand-light dark:decoration-brand-light/30 dark:hover:decoration-brand-light">Change
+                                        channel</a>
                                 </p>
                             </div>
                             <button type="button" x-show="!showProgress || upgradeError"
@@ -63,8 +72,7 @@
                             </button>
                         </header>
 
-                        <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto"
-                            style="-webkit-overflow-scrolling: touch;">
+                        <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">
                             {{-- Progress View --}}
                             <template x-if="showProgress">
                                 <div class="flex flex-col gap-4">
@@ -143,6 +151,17 @@
                                     <x-callout type="warning" title="Caution">
                                         <p>Any deployments running during the update process will fail.</p>
                                     </x-callout>
+
+                                    @unless (in_array($updateChannel, ['nightly', 'custom'], true))
+                                        <p class="text-[13px] leading-5 text-neutral-700 dark:text-fg">
+                                            Read the
+                                            <a class="font-medium text-coollabs underline decoration-coollabs/30 underline-offset-2 hover:decoration-coollabs dark:text-brand-light dark:decoration-brand-light/30 dark:hover:decoration-brand-light"
+                                                href="https://github.com/coollabsio/coolify/releases/tag/v{{ $latestVersion }}"
+                                                target="_blank" rel="noopener noreferrer">release notes of
+                                                {{ $latestVersion }}</a>
+                                            before you upgrade.
+                                        </p>
+                                    @endunless
 
                                     <p class="text-[12px] leading-5" style="color: var(--coollabs-subtle)">
                                         If something goes wrong, check the
@@ -239,6 +258,8 @@
                 this.currentStep = 1;
                 this.currentStatus = 'Starting upgrade...';
                 this.startTimer();
+                // Coolify restarts during the upgrade, so do not show failed Livewire requests as error pages.
+                window.coolifyUpgradeInProgress = true;
                 // Trigger server-side upgrade script via Livewire
                 this.$wire.$call('upgrade');
                 // Start client-side status polling
@@ -454,6 +475,7 @@
                     this.beforeUnloadHandler = null;
                 }
 
+                window.coolifyUpgradeInProgress = false;
                 this.upgradeError = true;
                 this.currentStatus = `Error: ${message}`;
             },

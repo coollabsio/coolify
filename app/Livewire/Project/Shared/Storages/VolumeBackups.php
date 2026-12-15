@@ -149,7 +149,7 @@ class VolumeBackups extends Component
 
     public function save(): void
     {
-        $this->authorize('update', $this->resource);
+        $this->authorize('manageBackups', $this->resource);
 
         if (! $this->validateSettings()) {
             return;
@@ -166,7 +166,7 @@ class VolumeBackups extends Component
 
     public function updatedS3StorageIds(): void
     {
-        $this->authorize('update', $this->resource);
+        $this->authorize('manageBackups', $this->resource);
 
         if (! $this->validateSettings()) {
             return;
@@ -179,7 +179,7 @@ class VolumeBackups extends Component
 
     public function toggleS3(): void
     {
-        $this->authorize('update', $this->resource);
+        $this->authorize('manageBackups', $this->resource);
 
         if (! $this->saveToS3 && $this->selectedS3StorageIds()->isEmpty()) {
             $this->dispatch('error', 'Select a usable S3 storage before enabling S3 backups.');
@@ -199,7 +199,7 @@ class VolumeBackups extends Component
 
     public function toggleEnabled(): void
     {
-        $this->authorize('update', $this->resource);
+        $this->authorize('manageBackups', $this->resource);
 
         if (! $this->backup) {
             if (! $this->validateSettings()) {
@@ -221,7 +221,7 @@ class VolumeBackups extends Component
 
     public function backupNow(): Redirector|RedirectResponse|null
     {
-        $this->authorize('update', $this->resource);
+        $this->authorize('manageBackups', $this->resource);
 
         if (! $this->backup) {
             if (! $this->validateSettings()) {
@@ -322,7 +322,7 @@ class VolumeBackups extends Component
 
     public function retryRecovery(int $executionId): void
     {
-        $this->authorize('update', $this->resource);
+        $this->authorize('manageBackups', $this->resource);
 
         $execution = $this->backup?->executions()->whereKey($executionId)->first();
         if (! $execution || ! $execution->hasPendingRecovery()) {
@@ -345,9 +345,14 @@ class VolumeBackups extends Component
         $this->dispatch('success', 'Backup recovery queued.');
     }
 
+    protected function authorizeBackupDownload(): void
+    {
+        $this->authorize('manageBackups', $this->resource);
+    }
+
     public function downloadBackup(int $executionId): void
     {
-        $this->authorize('update', $this->resource);
+        $this->authorizeBackupDownload();
 
         $execution = $this->backup?->executions()->whereKey($executionId)->first();
         if (! $execution) {
@@ -414,6 +419,14 @@ class VolumeBackups extends Component
         }
     }
 
+    /**
+     * Backup output can contain secrets, so only users who can read the secrets of the resource may read it.
+     */
+    public function canReadOutput(): bool
+    {
+        return $this->resource && (auth()->user()?->can('viewSensitive', $this->resource) ?? false);
+    }
+
     public function render()
     {
         $executions = $this->backup?->executions()->with('s3Replicas.s3')->paginate($this->perPage);
@@ -453,6 +466,9 @@ class VolumeBackups extends Component
     private function persistBackup(bool $enabled): ScheduledVolumeBackup
     {
         $backup = $this->storage->scheduledBackups()->firstOrNew();
+        if ($backup->newS3StorageIds($this->selectedS3StorageIds(), $this->saveToS3)->isNotEmpty()) {
+            $this->authorize('useTeamCredentials', $this->resource);
+        }
         $backup->fill([
             'team_id' => $this->resourceTeamId(),
             'frequency' => $this->frequency,

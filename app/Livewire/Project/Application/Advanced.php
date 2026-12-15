@@ -39,6 +39,12 @@ class Advanced extends Component
     public bool $isAutoDeployEnabled = true;
 
     #[Validate(['boolean'])]
+    public bool $isAutoCancelQueuedDeploymentsEnabled = true;
+
+    #[Validate(['boolean'])]
+    public bool $isAutoCancelBuildingDeploymentsEnabled = false;
+
+    #[Validate(['boolean'])]
     public bool $disableBuildCache = false;
 
     #[Validate(['boolean'])]
@@ -46,6 +52,9 @@ class Advanced extends Component
 
     #[Validate(['boolean'])]
     public bool $includeSourceCommitInBuild = false;
+
+    #[Validate(['boolean'])]
+    public bool $includeNetworkHostsInBuild = true;
 
     #[Validate(['boolean'])]
     public bool $isLogDrainEnabled = false;
@@ -116,17 +125,25 @@ class Advanced extends Component
         if ($toModel) {
             $this->validate();
             $this->validateChangedContainerNamePrefix();
+            $this->validateChangedCustomInternalName();
             $this->application->settings->is_force_https_enabled = $this->isForceHttpsEnabled;
             $this->application->settings->is_git_submodules_enabled = $this->isGitSubmodulesEnabled;
             $this->application->settings->is_git_lfs_enabled = $this->isGitLfsEnabled;
             $this->application->settings->is_git_shallow_clone_enabled = $this->isGitShallowCloneEnabled;
             $this->application->settings->is_auto_deploy_enabled = $this->isAutoDeployEnabled;
+            // Stopping older builds also cancels older queued deployments.
+            $this->isAutoCancelQueuedDeploymentsEnabled = $this->isAutoCancelQueuedDeploymentsEnabled || $this->isAutoCancelBuildingDeploymentsEnabled;
+            $this->application->settings->is_auto_cancel_queued_deployments_enabled = $this->isAutoCancelQueuedDeploymentsEnabled;
+            $this->application->settings->is_auto_cancel_building_deployments_enabled = $this->isAutoCancelBuildingDeploymentsEnabled;
             $this->application->settings->is_log_drain_enabled = $this->isLogDrainEnabled;
             $this->application->settings->is_gpu_enabled = $this->isGpuEnabled;
             $this->application->settings->gpu_driver = $this->gpuDriver;
             $this->application->settings->gpu_count = $this->gpuCount;
             $this->application->settings->gpu_device_ids = $this->gpuDeviceIds;
             $this->application->settings->gpu_options = $this->gpuOptions;
+            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
+                $this->authorize('useBuildServers', $this->application);
+            }
             $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
             $this->application->settings->is_consistent_container_name_enabled = $this->isConsistentContainerNameEnabled;
             $this->application->settings->custom_internal_name = $this->customInternalName;
@@ -138,6 +155,7 @@ class Advanced extends Component
             $this->application->settings->disable_build_cache = $this->disableBuildCache;
             $this->application->settings->inject_build_args_to_dockerfile = $this->injectBuildArgsToDockerfile;
             $this->application->settings->include_source_commit_in_build = $this->includeSourceCommitInBuild;
+            $this->application->settings->include_network_hosts_in_build = $this->includeNetworkHostsInBuild;
             $changedFields = array_keys($this->application->settings->getDirty());
             $this->application->settings->save();
             $this->auditSettingsUpdate($changedFields);
@@ -152,6 +170,8 @@ class Advanced extends Component
             $this->isGitLfsEnabled = $this->application->settings->is_git_lfs_enabled;
             $this->isGitShallowCloneEnabled = $this->application->settings->is_git_shallow_clone_enabled ?? false;
             $this->isAutoDeployEnabled = $this->application->settings->is_auto_deploy_enabled;
+            $this->isAutoCancelQueuedDeploymentsEnabled = $this->application->settings->is_auto_cancel_queued_deployments_enabled ?? true;
+            $this->isAutoCancelBuildingDeploymentsEnabled = $this->application->settings->is_auto_cancel_building_deployments_enabled ?? false;
             $this->isGpuEnabled = $this->application->settings->is_gpu_enabled;
             $this->gpuDriver = $this->application->settings->gpu_driver;
             $this->gpuCount = $this->application->settings->gpu_count;
@@ -166,6 +186,7 @@ class Advanced extends Component
             $this->disableBuildCache = $this->application->settings->disable_build_cache;
             $this->injectBuildArgsToDockerfile = $this->application->settings->inject_build_args_to_dockerfile ?? true;
             $this->includeSourceCommitInBuild = $this->application->settings->include_source_commit_in_build ?? false;
+            $this->includeNetworkHostsInBuild = $this->application->settings->include_network_hosts_in_build ?? true;
             $this->maxRestartCount = $this->application->max_restart_count ?? 0;
         }
 
@@ -206,6 +227,24 @@ class Advanced extends Component
         if (ApplicationSetting::isContainerNamePrefixInUse($prefix, $this->application->destination->server, $this->application->id)) {
             throw ValidationException::withMessages([
                 'customContainerNamePrefix' => 'This container name prefix is already in use by another application on this Coolify instance.',
+            ]);
+        }
+    }
+
+    /**
+     * A deployment removes the container with this name, so it must be free on the server, also among
+     * applications that the user cannot see. An unchanged stored name is skipped.
+     */
+    private function validateChangedCustomInternalName(): void
+    {
+        $name = $this->customInternalName;
+        if (blank($name) || $name === $this->application->settings->custom_internal_name) {
+            return;
+        }
+
+        if (ApplicationSetting::isContainerNamePrefixInUse($name, $this->application->destination->server, $this->application->id)) {
+            throw ValidationException::withMessages([
+                'customInternalName' => 'This custom container name is already in use by another application on this server.',
             ]);
         }
     }
@@ -306,13 +345,7 @@ class Advanced extends Component
 
                 return;
             }
-            $server = $this->application->destination->server;
-            $allApplications = $server->applications();
-
-            $foundSameInternalName = $allApplications->filter(function ($application) {
-                return $application->id !== $this->application->id && $application->settings->custom_internal_name === $this->customInternalName;
-            });
-            if ($foundSameInternalName->isNotEmpty()) {
+            if (ApplicationSetting::isContainerNamePrefixInUse($this->customInternalName, $this->application->destination->server, $this->application->id)) {
                 $this->customInternalName = $this->application->settings->custom_internal_name;
                 $this->dispatch('error', 'This custom container name is already in use by another application on this server.');
 

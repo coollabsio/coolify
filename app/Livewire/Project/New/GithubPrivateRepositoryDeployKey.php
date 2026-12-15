@@ -10,6 +10,7 @@ use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -70,7 +71,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             'branch' => ['required', 'string', new ValidGitBranch],
             'port' => 'required|numeric',
             'is_static' => 'required|boolean',
-            'publish_directory' => 'nullable|string',
+            'publish_directory' => ValidationPatterns::directoryPathRules(),
             'build_pack' => 'required|string',
             'base_directory' => ValidationPatterns::directoryPathRules(),
             'docker_compose_location' => ValidationPatterns::filePathRules(),
@@ -96,10 +97,12 @@ class GithubPrivateRepositoryDeployKey extends Component
         $this->query = request()->query();
         if (! Gate::allows('useTeamCredentials')) {
             $this->private_keys = [];
-        } elseif (isDev()) {
-            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->get();
         } else {
-            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)->where('id', '!=', 0)->get();
+            $this->private_keys = PrivateKey::where('team_id', currentTeam()->id)
+                ->when(! isDev(), fn ($query) => $query->where('id', '!=', 0))
+                ->get()
+                ->filter(fn (PrivateKey $key): bool => Gate::allows('useAsDeployKey', $key))
+                ->values();
         }
     }
 
@@ -138,7 +141,9 @@ class GithubPrivateRepositoryDeployKey extends Component
         $this->authorize('create', [Application::class, $environment]);
         $this->authorize('useTeamCredentials');
 
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($private_key_id);
+        // The key column is an integer: PostgreSQL rejects another value with a query error (500), not a miss.
+        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail(filter_var($private_key_id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
+        $this->authorize('useAsDeployKey', $privateKey);
         $this->private_key_id = $privateKey->id;
         $this->current_step = 'repository';
     }
@@ -157,9 +162,16 @@ class GithubPrivateRepositoryDeployKey extends Component
 
     public function submit()
     {
+        if ($this->usesConfigFile()) {
+            $this->previewConfigFile();
+
+            return;
+        }
         $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id);
 
         $this->base_directory = ValidationPatterns::normalizeDirectoryPath($this->base_directory);
+        $this->publish_directory = filled($this->publish_directory) ? ValidationPatterns::normalizeDirectoryPath($this->publish_directory) : null;
+
         $this->validate();
         try {
             $destination_uuid = $this->query['destination'] ?? null;
@@ -178,6 +190,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
             $this->authorize('create', [Application::class, $environment]);
             $this->authorize('useTeamCredentials');
+            $this->authorize('useAsDeployKey', $privateKey);
             if ($this->git_source === 'other') {
                 $application_init = [
                     'name' => generate_random_name(),
@@ -227,6 +240,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             $application->fqdn = $fqdn;
             $application->name = generate_random_name($application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             $this->importDetectedEnvironmentVariables($application);
 
@@ -273,7 +287,7 @@ class GithubPrivateRepositoryDeployKey extends Component
         $this->git_repository = $this->repository_url_parsed->getSegment(1).'/'.$this->repository_url_parsed->getSegment(2);
 
         if ($this->git_host === 'github.com') {
-            $this->git_source = GithubApp::where('name', 'Public GitHub')->first();
+            $this->git_source = GithubApp::query()->whereKey(0)->where('is_public', true)->first();
 
             return;
         }

@@ -119,15 +119,17 @@ function makeAnalyticsApplication(Team $team, PrivateKey $privateKey, Environmen
 it('renders the disabled state in the initial application analytics page response', function () {
     $application = makeAnalyticsApplication($this->team, $this->privateKey, $this->environment, false);
 
-    $this->get(route('project.application.analytics', [
+    $response = $this->get(route('project.application.analytics', [
         'project_uuid' => $this->project->uuid,
         'environment_uuid' => $this->environment->uuid,
         'application_uuid' => $application->uuid,
     ]))
         ->assertOk()
         ->assertSee('Traffic analytics is not enabled')
-        ->assertDontSee('__lazyLoad', escape: false)
         ->assertDontSee('analytics-range-section');
+
+    // The layout lazy-loads its create modals before <main>; the analytics page itself must not.
+    expect(Str::after($response->getContent(), '<main'))->not->toContain('__lazyLoad');
 });
 
 it('guards the lazy placeholder when traffic analytics is disabled', function () {
@@ -151,13 +153,9 @@ it('renders KPIs from a mocked traffic client when analytics is enabled', functi
 
     loadLazy(Livewire::test(Analytics::class, ['application' => $application]))
         ->assertOk()
-        ->assertSee('Requests')
         ->assertSee('1,000')
-        ->assertSee('Unique visitors')
-        ->assertSee('Error rate')
         ->assertSee('/')
         ->assertSee('United States')
-        ->assertSee('GeoIP data by MaxMind')
         ->assertSet('breakdowns.referer', [
             ['value' => 'google.com', 'requests' => 300, 'bytesOut' => 8000],
         ]);

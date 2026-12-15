@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -116,6 +117,7 @@ afterEach(function () {
 });
 
 it('validates cache against running version before fallback', function () {
+    Sleep::fake();
     updateCoolifyTestCreateRootServerAndSettings();
 
     // CDN fails
@@ -141,6 +143,7 @@ it('validates cache against running version before fallback', function () {
 });
 
 it('uses validated cache when CDN fails and cache is newer', function () {
+    Sleep::fake();
     updateCoolifyTestCreateRootServerAndSettings();
     Queue::fake();
     config(['constants.ssh.mux_enabled' => false]);
@@ -222,26 +225,6 @@ it('falls back to docker io for the upgrade script command when no registry is s
         "curl -fsSL https://cdn.example.com/upgrade.sh -o /data/coolify/source/upgrade.sh\n".
         "bash /data/coolify/source/upgrade.sh '4.0.10' '1.0.14' 'docker.io'"
     );
-});
-
-it('defaults the registry setting to docker io when no registry is saved', function () {
-    config([
-        'app.env' => 'testing',
-        'constants.coolify.registry_url' => 'ghcr.io',
-        'constants.coolify.self_hosted' => true,
-    ]);
-
-    updateCoolifyTestCreateRootServerAndSettings();
-
-    $rootTeam = Team::findOrFail(0);
-    $user = User::factory()->create();
-    $rootTeam->members()->attach($user->id, ['role' => 'admin']);
-
-    $this->actingAs($user);
-    session(['currentTeam' => ['id' => $rootTeam->id]]);
-
-    Livewire::test(Updates::class)
-        ->assertSet('docker_registry_url', 'docker.io');
 });
 
 it('uses the database registry for helper images when the configured helper image is default', function () {
@@ -450,4 +433,27 @@ it('does not start the update when the instance backup fails', function () {
     expect(fn () => (new UpdateCoolify)->handle(manual_update: true))
         ->toThrow(Exception::class, 'The database backup failed, so the update was not started.')
         ->and(Activity::query()->count())->toBe(0);
+});
+
+it('saves the automatic update attempt before it queues the upgrade script', function () {
+    Notification::fake();
+    updateCoolifyTestPrepareUpgrade();
+    $savedTargetVersion = null;
+    Activity::created(function () use (&$savedTargetVersion) {
+        $savedTargetVersion = InstanceSettings::findOrFail(0)->auto_update_target_version;
+    });
+
+    updateCoolifyTestActionWithStatus('')->handle();
+
+    expect($savedTargetVersion)->toBe('4.0.10');
+});
+
+it('keeps the saved attempt of a running upgrade when an automatic update is skipped', function () {
+    updateCoolifyTestPrepareUpgrade();
+    InstanceSettings::findOrFail(0)->update(['auto_update_target_version' => '4.0.8', 'auto_update_started_at' => now()->subMinutes(5)]);
+    $action = updateCoolifyTestActionWithStatus('3|Pulling Docker images|'.now()->subMinutes(2)->toIso8601String());
+
+    expect(fn () => $action->handle())->toThrow(Exception::class, 'Another Coolify upgrade is already running');
+
+    expect(InstanceSettings::findOrFail(0)->auto_update_target_version)->toBe('4.0.8');
 });

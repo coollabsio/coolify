@@ -14,6 +14,45 @@ class SslHelper
 
     private const DEFAULT_STATE_NAME = 'Default';
 
+    /**
+     * Certificate names are limited to plain host names and IP addresses. 64 is the X.509 limit of a common name.
+     */
+    private const COMMON_NAME_PATTERN = '/\A[A-Za-z0-9*_][A-Za-z0-9 ._*-]{0,63}\z/';
+
+    private const DNS_NAME_PATTERN = '/\A[A-Za-z0-9*_][A-Za-z0-9._*-]{0,252}\z/';
+
+    public static function isValidCommonName(mixed $commonName): bool
+    {
+        return is_string($commonName) && preg_match(self::COMMON_NAME_PATTERN, $commonName) === 1;
+    }
+
+    /**
+     * A subject alternative name in the `DNS:<name>` or `IP:<address>` form.
+     */
+    public static function isValidSubjectAlternativeName(mixed $name): bool
+    {
+        if (! is_string($name) || ! str_contains($name, ':')) {
+            return false;
+        }
+
+        [$type, $value] = explode(':', $name, 2);
+
+        return match ($type) {
+            'DNS' => preg_match(self::DNS_NAME_PATTERN, $value) === 1,
+            'IP' => filter_var($value, FILTER_VALIDATE_IP) !== false,
+            default => false,
+        };
+    }
+
+    /**
+     * PHP's OpenSSL functions open a certificate or key that starts with "file://" as a path on the
+     * disk of Coolify instead of parsing it. Refuse such a value from a user, a server, or a bundle.
+     */
+    public static function isFilePath(mixed $pem): bool
+    {
+        return is_string($pem) && str_starts_with($pem, 'file://');
+    }
+
     public static function generateSslCertificate(
         string $commonName,
         array $subjectAlternativeNames = [],
@@ -31,12 +70,21 @@ class SslHelper
         $organizationName = self::DEFAULT_ORGANIZATION_NAME;
         $countryName = self::DEFAULT_COUNTRY_NAME;
         $stateName = self::DEFAULT_STATE_NAME;
+        $tempConfig = null;
+
+        if (self::isFilePath($caCert) || self::isFilePath($caKey)) {
+            throw new \RuntimeException('SSL Certificate generation failed: The CA certificate and the CA key must be PEM text, not a file path.');
+        }
 
         try {
+            if (! self::isValidCommonName($commonName)) {
+                throw new \InvalidArgumentException('Invalid certificate common name.');
+            }
+
             $privateKey = openssl_pkey_new([
                 'private_key_type' => OPENSSL_KEYTYPE_EC,
                 // Electron clients such as MongoDB Compass (BoringSSL) cannot use a P-521 server key.
-                'curve_name' => $isCaCertificate ? 'secp521r1' : 'prime256v1',
+                'curve_name' => $isCaCertificate ? 'secp521r1' : 'secp384r1',
             ]);
 
             if ($privateKey === false) {
@@ -76,6 +124,12 @@ class SslHelper
                         array_merge(["DNS:$commonName"], $subjectAlternativeNames)
                     )
                 );
+
+                foreach ($subjectAlternativeNames as $name) {
+                    if (! self::isValidSubjectAlternativeName($name)) {
+                        throw new \InvalidArgumentException('Invalid subject alternative name.');
+                    }
+                }
 
                 $formattedSubjectAltNames = array_map(
                     function ($index, $san) {
@@ -231,27 +285,34 @@ class SslHelper
         } catch (\Throwable $e) {
             throw new \RuntimeException('SSL Certificate generation failed: '.$e->getMessage(), 0, $e);
         } finally {
-            fclose($tempConfig);
+            if (is_resource($tempConfig)) {
+                fclose($tempConfig);
+            }
         }
     }
 
     /**
      * Commands that write the CA certificate to the shared CA file on the server.
      *
+     * The file is rewritten in place: containers bind-mount it, and a deleted or replaced file
+     * leaves them with the old inode, which they cannot read (#6081). Only a directory that
+     * Docker created at this path for a missing mount source is removed.
+     *
      * @return array<int, string>
      */
     public static function caCertificateFileCommands(string $certificate): array
     {
-        $caCertPath = config('constants.coolify.base_config_path').'/ssl/';
+        $caCertDirectory = config('constants.coolify.base_config_path').'/ssl';
+        $caCertFile = "$caCertDirectory/coolify-ca.crt";
         $base64Cert = base64_encode($certificate);
 
         return [
-            "mkdir -p $caCertPath",
-            "chown -R 9999:root $caCertPath",
-            "chmod -R 700 $caCertPath",
-            "rm -rf $caCertPath/coolify-ca.crt",
-            "echo '{$base64Cert}' | base64 -d | tee $caCertPath/coolify-ca.crt > /dev/null",
-            "chmod 644 $caCertPath/coolify-ca.crt",
+            "mkdir -p $caCertDirectory",
+            "chown 9999:root $caCertDirectory",
+            "chmod 700 $caCertDirectory",
+            "find $caCertDirectory -mindepth 1 -maxdepth 1 -name coolify-ca.crt -type d -exec rm -rf {} +",
+            "echo '{$base64Cert}' | base64 -d | tee $caCertFile > /dev/null",
+            "chmod 644 $caCertFile",
         ];
     }
 }

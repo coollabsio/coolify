@@ -47,3 +47,17 @@ test('environment variable editor stays open when validation fails', function ()
         ->call('submit')
         ->assertNotDispatched('environment-variable-updated');
 });
+
+test('required badge follows the stored value when the table row omits the value', function (?string $value, bool $expectedMissing) {
+    $this->environmentVariable->update(['is_required' => true, 'value' => $value]);
+    $tableRow = EnvironmentVariable::query()
+        ->select(['id', 'uuid', 'key', 'is_preview', 'is_required', 'is_shown_once', 'resourceable_type', 'resourceable_id'])
+        ->findOrFail($this->environmentVariable->id);
+
+    Livewire::test(Show::class, ['env' => $tableRow, 'type' => 'application'])
+        ->assertSet('is_really_required', $expectedMissing);
+})->with([
+    'value set in developer view' => ['set_in_developer_view', false],
+    'empty value' => ['', true],
+    'no value' => [null, true],
+]);

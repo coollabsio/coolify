@@ -10,7 +10,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * `docker compose up` creates a missing bind source as an empty directory. The queued
  * ServerStorageSaveJob writes new content files, but it can run after the containers start. This
- * action writes each missing content file before `docker compose up`.
+ * action writes each missing content file before `docker compose up`. A file without content
+ * becomes an empty file.
  *
  * It checks all files with one server command. It writes a file only when the path is missing or
  * is an empty directory. It does not change a file that exists, and it does not delete a directory
@@ -23,9 +24,10 @@ class EnsureContentFilesOnServer
     /**
      * @param  iterable<LocalFileVolume>  $fileStorages
      * @param  Closure(string, string): void  $log  Gets a log line and its type (`stdout` or `stderr`). Log lines never contain file content.
+     * @param  string|null  $composeFile  With the project directory and the environment file: the Compose configuration that resolves a source with a variable. Without them, the configuration of the previous deployment resolves it.
      * @return int The number of files that Coolify wrote
      */
-    public function handle(iterable $fileStorages, Server $server, Closure $log): int
+    public function handle(iterable $fileStorages, Server $server, Closure $log, ?string $composeFile = null, ?string $projectDirectory = null, ?string $envFile = null): int
     {
         $candidates = [];
         foreach ($fileStorages as $fileStorage) {
@@ -33,7 +35,7 @@ class EnsureContentFilesOnServer
                 continue;
             }
             try {
-                $candidates[] = [$fileStorage, $fileStorage->contentPathOnServer()];
+                $candidates[] = [$fileStorage, $fileStorage->contentPathOnServer($server, $composeFile, $projectDirectory, $envFile)];
             } catch (\Throwable $e) {
                 $log('Warning: '.$this->plainText($e->getMessage()), 'stderr');
             }
@@ -66,7 +68,7 @@ class EnsureContentFilesOnServer
         $written = 0;
         foreach ($toWrite as [$fileStorage, $path]) {
             try {
-                $fileStorage->saveStorageOnServer($server);
+                $fileStorage->saveStorageOnServer($server, $composeFile, $projectDirectory, $envFile);
                 $written++;
             } catch (\Throwable $e) {
                 $log("Warning: Coolify cannot write the configuration file {$path}: ".$this->plainText($e->getMessage()), 'stderr');

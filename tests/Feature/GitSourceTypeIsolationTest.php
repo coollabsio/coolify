@@ -25,14 +25,15 @@ beforeEach(function () {
         'is_public' => false,
         'team_id' => $this->team->id,
     ]);
-    $this->giteaApp = GiteaApp::create([
+    // Both sources share the same id, so only source_type tells them apart. Set the id: the
+    // sequences of the two tables are equal only on a fresh database.
+    $this->giteaApp = GiteaApp::forceCreate([
+        'id' => $this->githubApp->id,
         'name' => 'gitea-app',
         'api_url' => 'https://gitea.example.com/api/v1',
         'html_url' => 'https://gitea.example.com',
         'team_id' => $this->team->id,
     ]);
-    // Both sources share the same id, so only source_type tells them apart.
-    expect($this->giteaApp->id)->toBe($this->githubApp->id);
 });
 
 function createSourceTypeIsolationApplication(Team $team, GiteaApp $source): Application

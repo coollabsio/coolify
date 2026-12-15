@@ -11,6 +11,8 @@ use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GithubRunnerConfig;
 use App\Models\GitlabApp;
+use App\Models\ImageScanIgnore;
+use App\Models\ImageScanPolicy;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalFileVolume;
@@ -24,6 +26,7 @@ use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledTask;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\Server;
+use App\Models\ServerSetting;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -32,6 +35,7 @@ use App\Models\SslCertificate;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -155,6 +159,9 @@ beforeEach(function () {
         'source_type' => $application->getMorphClass(), 'source_id' => $application->id,
         'target_type' => $service->getMorphClass(), 'target_id' => $service->id,
     ]);
+    transferCoverageRecord(ImageScanPolicy::class, ['scope_type' => $this->server->getMorphClass(), 'scope_id' => $this->server->id, 'gate_mode' => 'strict', 'on_scan_error' => 'block', 'count_medium' => true]);
+    transferCoverageRecord(ImageScanPolicy::class, ['scope_type' => $application->getMorphClass(), 'scope_id' => $application->id, 'gate_mode' => 'on']);
+    transferCoverageRecord(ImageScanIgnore::class, [...$teamId, 'resource_type' => $application->getMorphClass(), 'resource_id' => $application->id, 'vulnerability_id' => 'CVE-2024-1', 'package' => 'openssl', 'expires_at' => now()->addYear()]);
     transferCoverageRecord(GithubRunnerConfig::class, ['server_id' => $this->server->id, 'github_app_id' => $githubApp->id, 'labels' => ['coverage']]);
     transferCoverageRecord(ServiceApplication::class, ['service_id' => $service->id]);
     transferCoverageRecord(ServiceDatabase::class, ['service_id' => $service->id]);
@@ -234,8 +241,10 @@ test('every exported value arrives unchanged on the target', function () {
         Environment::class => ['canvas_positions'],
     ];
     $values = [
-        Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test']],
-        Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test']],
+        Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test', 'unknown_host_status' => 404]],
+        // The import accepts only valid host key lines and cron expressions.
+        ServerSetting::class => ['ssh_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgKlP9E2JBLjQ8DDxZUaI5vOJlvo8Uv06UAyqDbyC2I', 'docker_cleanup_frequency' => '0 5 * * *', 'server_disk_usage_check_frequency' => '0 6 * * *', 'patch_check_frequency' => '0 7 * * 1'],
+        Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3],
         ApplicationPreview::class => ['fqdn' => 'https://pr-fuzz.example.test', 'domain_port_overrides' => null],
         ServiceApplication::class => ['fqdn' => 'https://fuzz-service.example.test', 'domain_port_overrides' => null, 'noindex_domains' => []],
         GithubRunnerConfig::class => ['labels' => ['fuzz-label'], 'max_runners' => 5, 'runner_image' => 'ghcr.io/fuzz/runner:2', 'cpu_limit' => '1.5', 'memory_limit' => '2g', 'capacity_wait_timeout' => 33, 'idle_timeout' => 44, 'job_timeout' => 55],
@@ -244,6 +253,10 @@ test('every exported value arrives unchanged on the target', function () {
         GithubApp::class => ['html_url' => 'https://github.fuzz.example.test', 'api_url' => 'https://api.github.fuzz.example.test'],
         GitlabApp::class => ['html_url' => 'https://gitlab.fuzz.example.test', 'api_url' => 'https://gitlab.fuzz.example.test/api/v4'],
         GiteaApp::class => ['html_url' => 'https://gitea.fuzz.example.test', 'api_url' => 'https://gitea.fuzz.example.test/api/v1'],
+        // The import accepts only plain host names and IPs as certificate names.
+        SslCertificate::class => ['common_name' => 'fuzz-db', 'subject_alternative_names' => ['DNS:fuzz-db.example.test', 'IP:10.0.0.9']],
+        // The import accepts only public endpoints and valid bucket names, as the API does.
+        S3Storage::class => ['type' => 's3', 'endpoint' => 'https://93.184.216.34', 'bucket' => 'fuzz-bucket'],
         ScheduledTask::class => ['frequency' => '*/7 * * * *'],
         ScheduledDatabaseBackup::class => ['frequency' => '0 3 * * *'],
         ScheduledVolumeBackup::class => ['frequency' => '0 4 * * *'],
@@ -252,6 +265,7 @@ test('every exported value arrives unchanged on the target', function () {
         StandaloneMysql::class => ['mysql_user' => 'fuzz_user', 'mysql_database' => 'fuzz_db', 'ports_mappings' => '13306:3306', 'public_port' => 13306],
         StandaloneMariadb::class => ['mariadb_user' => 'fuzz_user', 'mariadb_database' => 'fuzz_db', 'ports_mappings' => '13307:3306', 'public_port' => 13307],
         StandaloneClickhouse::class => ['clickhouse_admin_user' => 'fuzz_user', 'ports_mappings' => '18123:8123', 'public_port' => 18123],
+        StandaloneInfluxdb::class => ['influxdb_admin_user' => 'fuzz_user', 'influxdb_org' => 'fuzz_org', 'influxdb_bucket' => 'fuzz_bucket', 'ports_mappings' => '18086:8086', 'public_port' => 18086],
         StandaloneRedis::class => ['ports_mappings' => '16379:6379', 'public_port' => 16379],
         StandaloneKeydb::class => ['ports_mappings' => '16380:6379', 'public_port' => 16380],
         StandaloneDragonfly::class => ['ports_mappings' => '16381:6379', 'public_port' => 16381],
@@ -275,12 +289,20 @@ test('every exported value arrives unchanged on the target', function () {
     $before = ServerTransferSnapshot::take($this->server->uuid);
     $bundle = app(ServerTransferExporter::class)->export($this->server->fresh());
 
+    // The target has none of these rows. PostgreSQL checks foreign keys that are not deferrable even with
+    // disableForeignKeyConstraints(), so the replica role turns them off there (the test user is a superuser).
     Schema::disableForeignKeyConstraints();
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        DB::statement('SET session_replication_role = replica');
+    }
     foreach (array_keys(ServerTransferCoverage::TRANSFERRED) as $class) {
         DB::table((new $class)->getTable())->delete();
     }
     foreach (['taggables', 'scheduled_database_backup_s3_storage', 'scheduled_volume_backup_s3_storage'] as $pivot) {
         DB::table($pivot)->delete();
+    }
+    if (DB::connection()->getDriverName() === 'pgsql') {
+        DB::statement('SET session_replication_role = DEFAULT');
     }
     Schema::enableForeignKeyConstraints();
     Server::flushIdentityMap();
@@ -292,6 +314,9 @@ test('every exported value arrives unchanged on the target', function () {
     $changedOnPurpose = [
         'last_online_at' => 'The import sets the status, which sets the time.',
         'GithubRunnerConfig.is_enabled' => 'The target disables the runners until the user enables them.',
+        'ServerSetting.ssh_host_key_source' => 'The import marks a moved host key as transfer.',
+        'LocalFileVolume.compose_status' => 'The import keeps only a known Compose status, and the fixture has a random one.',
+        'S3Storage.is_usable' => 'The target tests the storage connection before it uses the storage.',
     ];
     expect(ServerTransferSnapshot::diff($before, ServerTransferSnapshot::take($this->server->uuid), $changedOnPurpose)['unexplained'])->toBe([]);
 });

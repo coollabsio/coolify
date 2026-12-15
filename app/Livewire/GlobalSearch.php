@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Application;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
@@ -13,6 +14,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -23,6 +25,7 @@ use App\Models\StandaloneSqlite;
 use App\Services\Access\AccessResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 class GlobalSearch extends Component
@@ -207,12 +210,15 @@ class GlobalSearch extends Component
             'new mysql' => 'mysql',
             'new mariadb' => 'mariadb',
             'new redis' => 'redis',
+            'new valkey' => 'redis',
             'new keydb' => 'keydb',
             'new dragonfly' => 'dragonfly',
             'new sqlite' => 'sqlite',
             'new mongodb' => 'mongodb',
             'new mongo' => 'mongodb',
             'new clickhouse' => 'clickhouse',
+            'new influxdb' => 'influxdb',
+            'new influx' => 'influxdb',
         ];
 
         foreach ($resourceMap as $command => $type) {
@@ -252,7 +258,7 @@ class GlobalSearch extends Component
             'dockerfile', 'docker-compose-empty', 'docker-image',
             // Databases
             'postgresql', 'mysql', 'mariadb', 'redis', 'keydb',
-            'dragonfly', 'mongodb', 'clickhouse', 'sqlite',
+            'dragonfly', 'mongodb', 'clickhouse', 'influxdb', 'sqlite',
         ]) || str_starts_with($type, 'one-click-service-')) {
             return $user->can('createAnyResource');
         }
@@ -288,16 +294,11 @@ class GlobalSearch extends Component
 
         // Get all applications
         $applications = Application::ownedByCurrentTeam()
-            ->with(['environment.project', 'previews:id,application_id,pull_request_id'])
+            ->with(['environment.project', 'previews:id,application_id,pull_request_id', 'settings'])
             ->get()
             ->map(function ($app) {
-                // Collect all FQDNs from the application
-                $fqdns = collect([]);
-
                 // For regular applications
-                if ($app->fqdn) {
-                    $fqdns = collect(explode(',', $app->fqdn))->map(fn ($fqdn) => trim($fqdn));
-                }
+                $fqdns = collect($app->publicUrls());
 
                 // For docker compose based applications
                 if ($app->build_pack === 'dockercompose' && $app->docker_compose_domains) {
@@ -477,7 +478,7 @@ class GlobalSearch extends Component
                         'link' => $db->link(),
                         'project' => $db->environment->project->name ?? null,
                         'environment' => $db->environment->name ?? null,
-                        'search_text' => strtolower($db->name.' '.$db->uuid.' redis '.$db->description.' database databases db'),
+                        'search_text' => strtolower($db->name.' '.$db->uuid.' redis valkey '.$db->description.' database databases db'),
                     ];
                 })
         );
@@ -541,6 +542,27 @@ class GlobalSearch extends Component
                         'project' => $db->environment->project->name ?? null,
                         'environment' => $db->environment->name ?? null,
                         'search_text' => strtolower($db->name.' '.$db->uuid.' clickhouse '.$db->description.' database databases db'),
+                    ];
+                })
+        );
+
+        // InfluxDB
+        $databases = $databases->merge(
+            StandaloneInfluxdb::ownedByCurrentTeam()
+                ->with(['environment.project'])
+                ->get()
+                ->map(function ($db) {
+                    return [
+                        'id' => $db->id,
+                        'name' => $db->name,
+                        'type' => 'database',
+                        'subtype' => 'influxdb',
+                        'uuid' => $db->uuid,
+                        'description' => $db->description,
+                        'link' => $db->link(),
+                        'project' => $db->environment->project->name ?? null,
+                        'environment' => $db->environment->name ?? null,
+                        'search_text' => strtolower($db->name.' '.$db->uuid.' influxdb '.$db->description.' database databases db'),
                     ];
                 })
         );
@@ -781,7 +803,7 @@ class GlobalSearch extends Component
                 'type' => 'navigation',
                 'description' => 'Configure email, Discord, Telegram notifications',
                 'link' => route('notifications.email'),
-                'search_text' => 'notifications alerts email discord telegram slack pushover',
+                'search_text' => 'notifications alerts email discord telegram slack pushover ntfy gotify',
             ],
             [
                 'name' => 'Analytics',
@@ -818,6 +840,20 @@ class GlobalSearch extends Component
                 'link' => route('team.audit-log'),
                 'search_text' => 'team audit log activity history events',
             ] : null,
+            [
+                'name' => 'Vulnerabilities',
+                'type' => 'navigation',
+                'description' => 'What each resource of your team needs, from its last image scan',
+                'link' => route('vulnerabilities'),
+                'search_text' => 'vulnerabilities cve ghsa image scanning fixable packages security',
+            ],
+            [
+                'name' => 'Team Image Scanning',
+                'type' => 'navigation',
+                'description' => 'Scan rules and ignored vulnerabilities of the team',
+                'link' => route('team.image-scanning'),
+                'search_text' => 'team image scanning vulnerabilities cve scan rules alert block deploys ignored security',
+            ],
             isInstanceAdmin() ? [
                 'name' => 'Team Admin View',
                 'type' => 'navigation',
@@ -882,11 +918,18 @@ class GlobalSearch extends Component
                 'search_text' => 'notifications alerts pushover',
             ],
             [
+                'name' => 'Ntfy Notifications',
+                'type' => 'navigation',
+                'description' => 'Configure Ntfy notifications',
+                'link' => route('notifications.ntfy'),
+                'search_text' => 'notifications alerts ntfy push',
+            ],
+            [
                 'name' => 'Gotify Notifications',
                 'type' => 'navigation',
                 'description' => 'Configure Gotify notifications',
                 'link' => route('notifications.gotify'),
-                'search_text' => 'notifications alerts gotify',
+                'search_text' => 'notifications alerts gotify push',
             ],
             [
                 'name' => 'Webhook Notifications',
@@ -936,6 +979,13 @@ class GlobalSearch extends Component
                     'search_text' => 'settings updates auto update upgrade version frequency',
                 ],
                 [
+                    'name' => 'Image Scanning Settings',
+                    'type' => 'navigation',
+                    'description' => 'Allow image scanning, the vulnerability database, and default scan rules',
+                    'link' => route('settings.image-scanning'),
+                    'search_text' => 'settings image scanning vulnerabilities cve scan rules grype database mirror alert block deploys security',
+                ],
+                [
                     'name' => 'Instance Backup',
                     'type' => 'navigation',
                     'description' => 'Back up the Coolify instance database',
@@ -968,6 +1018,7 @@ class GlobalSearch extends Component
                 route('profile'),
                 route('profile.appearance'),
                 route('security.api-tokens'),
+                route('vulnerabilities'),
             ];
             $navigation = $navigation->whereIn('link', $projectPages)->values();
         }
@@ -1183,8 +1234,8 @@ class GlobalSearch extends Component
         // Storage - can be created if user is admin or owner
         if ($user->isAdmin() || $user->isOwner()) {
             $items->push([
-                'name' => 'S3 Storage',
-                'description' => 'Add S3 storage for backups and file uploads',
+                'name' => 'Storage',
+                'description' => 'Add S3, SFTP, FTPS, or WebDAV storage for backups',
                 'quickcommand' => '(type: new storage)',
                 'type' => 'storage',
                 'category' => 'Quick Actions',
@@ -1331,12 +1382,12 @@ class GlobalSearch extends Component
             ]);
 
             $items->push([
-                'name' => 'Redis',
-                'description' => 'In-memory data structure store',
-                'quickcommand' => '(type: new redis)',
+                'name' => 'Redis / Valkey',
+                'description' => 'In-memory data structure store (Redis or Valkey)',
+                'quickcommand' => '(type: new redis or new valkey)',
                 'type' => 'redis',
                 'category' => 'Databases',
-                'logo' => 'svgs/redis.svg',
+                'logo' => 'svgs/resources/redis-valkey.svg',
                 'resourceType' => 'database',
             ]);
 
@@ -1377,6 +1428,16 @@ class GlobalSearch extends Component
                 'type' => 'clickhouse',
                 'category' => 'Databases',
                 'logo' => 'svgs/clickhouse-icon.svg',
+                'resourceType' => 'database',
+            ]);
+
+            $items->push([
+                'name' => 'InfluxDB',
+                'description' => 'Time series database for metrics and events',
+                'quickcommand' => '(type: new influxdb)',
+                'type' => 'influxdb',
+                'category' => 'Databases',
+                'logo' => 'svgs/resources/influxdb.svg',
                 'resourceType' => 'database',
             ]);
 
@@ -1464,7 +1525,7 @@ class GlobalSearch extends Component
             return;
         }
         $this->loadingServers = true;
-        $servers = Server::isUsable()->get()->sortBy('name');
+        $servers = Server::isUsable()->get()->filter(fn (Server $server) => Gate::allows('placeResource', $server))->sortBy('name');
         $this->availableServers = $servers->map(fn ($s) => [
             'id' => $s->id,
             'name' => $s->name,
@@ -1618,10 +1679,13 @@ class GlobalSearch extends Component
                 'server_id' => $this->selectedServerId,
             ];
 
-            redirectRoute($this, 'project.resource.create', [
+            $parameters = [
                 'project_uuid' => $this->selectedProjectUuid,
                 'environment_uuid' => $this->selectedEnvironmentUuid,
-            ] + $queryParams);
+            ] + $queryParams;
+            ResourceCreate::rememberChosenCreation($parameters);
+
+            redirectRoute($this, 'project.resource.create', $parameters);
         }
     }
 
@@ -1788,6 +1852,7 @@ class GlobalSearch extends Component
             ] + service_logo_urls(data_get($service, 'logo')) + array_filter([
                 'amd_only' => data_get($service, 'amd_only') ? true : null,
                 'arm_only' => data_get($service, 'arm_only') ? true : null,
+                'outdated' => data_get($service, 'outdated') ? true : null,
             ]));
         }
 

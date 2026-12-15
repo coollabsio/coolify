@@ -57,14 +57,84 @@ Use the following workflow to test a self-hosted upgrade:
 php artisan test --compact                          # all tests
 php artisan test --compact --filter=testName         # single test
 php artisan test --compact tests/Feature/SomeTest.php  # specific file
+node --test resources/js/*.test.js                   # JavaScript unit tests
+scripts/test-ratchet                                # CI check: Feature + Unit + Golden; fails on a failure not in tests/known-failures.txt or a listed test that passes (--help)
 
 # Code formatting (Pint, Laravel preset)
 vendor/bin/pint --dirty --format agent              # format changed files
 
 # Frontend
-npm run dev                     # vite dev server
-npm run build                   # production build
+aube run dev                    # vite dev server
+aube run build                  # production build
 ```
+
+## Writing tests
+
+A test states behavior that a user, an API client, or a server can observe. Coolify can move to another stack later. After such a move, a test of behavior at these boundaries can still run, because its HTTP calls and its data files do not depend on PHP. A test of PHP internals is deleted together with the PHP code. These rules take precedence over the `testing-best-practices` skill where the two differ.
+
+### Test the change at its outer boundary
+
+| Change | Test through | Assert |
+| --- | --- | --- |
+| REST API (`/api/v1`) | An HTTP request with a real token (`withToken()` or a `Bearer` header) | The status, the JSON fields, and the state read back. Also 401 without a token, 403 for a missing ability, 404 for a resource of another team, and the 422 error body |
+| Inbound webhook | An HTTP request with a realistic payload and its signature headers | The queued deployment or preview. Also the rejection of a wrong signature |
+| Commands or files that Coolify sends to a server | `fakeRemoteProcesses()` in `tests/Support/RemoteProcessTestHelpers.php` | The commands in order and the full content of each written file. A substring check misses a changed flag or a doubled command. Add a case with a non-root user |
+| A whole server operation (golden) | A fixture in `tests/Fixtures/golden/<area>/<case>.yaml` (state in API field names, fixed ids, time and versions, scripted server replies), run by `tests/Golden/<Area>GoldenTest.php`. Operations: `database.start`, and `application.deploy` (runs the real deployment job). The format is in the docblock of `tests/Golden/Support/GoldenHarness.php` | The whole transcript in `expected/<case>.yaml`: the calls in order, every written file (`helper:<path>` for a file in the deployment helper container), the HTTP calls, and the error. Add a non-root variant. Accept an intended change with `UPDATE_GOLDEN_SNAPSHOTS=1` and review the diff. Compare a code change with `scripts/golden-snapshot-diff` |
+| Compose parser | A case in `service-reference.yaml` or `application-reference.yaml` | The golden output (see [Testing the Service Parser](#testing-the-service-parser)) |
+| Livewire action | `Livewire::test()` | The result that stays after the request: database state, a dispatched job or event, a redirect, or an authorization error. `assertSet()` alone and HTML checks do not count |
+| Authorization | A row for each actor in `tests/Fixtures/authz/matrix.yaml` (run by `tests/Feature/AuthorizationMatrixTest.php`). Add the rows when you add a protected API route, page, or UI action. A UI action without a route gets a key in the adapter of the runner | The result for each actor: `allow`, `403`, `404`, or `login`. Derive it from the access rules at the top of the file, not from a run. Also add a test through the real route or action for a rule that the matrix cannot show (see [Authorization](#authorization)) |
+| JavaScript logic | A `node:test` file next to the module in `resources/js/` | The return values and the calls to browser APIs |
+| Behavior that needs a real page | A browser test in `tests/v4/Browser` | What the user sees, found by role, label, or `name` attribute |
+| Behavior that another stack must keep (an API contract or a user journey) | A Playwright spec in `e2e/api/` or `e2e/ui/` against a running instance (`BASE_URL=... ROOT_USER_EMAIL=... ROOT_USER_PASSWORD=... npx playwright test` in `e2e/`) | The status and the body, which the `api` fixture checks against `openapi.yaml`, and the state read back through `/api/v1`. Or what the browser shows, found by role and label through the helper of the screen in `e2e/ui/pages/`. Create data through `/api/v1` with the `name()` prefix. No SQL, artisan, or PHP. A journey that needs a server uses the SSH target of `e2e/ssh-target.sh` (`SSH_TARGET_*`), and skips without it |
+| Pure function or validation rule | A Pest dataset | The output for each input |
+| A project-wide rule over every model or file | A guard test that scans the files, for example `tests/Unit/StackCoupledTestsGuardTest.php` | No violation. A list of older exceptions, such as `tests/stack-coupled-tests.txt`, can only get shorter: the guard also fails for a listed file that is fixed |
+
+### Do not write these tests
+
+- A test that reads a source file under `app/`, `bootstrap/`, `resources/views/`, or `routes/` and matches its text.
+- A test that calls a private or protected member through reflection (`ReflectionMethod`, `setAccessible`). Use the public entry point, for example `handle()` of a job.
+- A test that asserts only that a mock or fake was called and checks no result.
+- A test of markup, CSS classes, static text, or an HTML snapshot.
+- A test of a constant, a config value, or a framework feature.
+- A test that pins the text of a service template. `ServiceParserReferenceTest` parses every template.
+- A test that gets its expected value from the code under test.
+
+A guard test that checks a project-wide rule over every model or file is allowed, for example `tests/Unit/ServerTransfer/ServerTransferCoverageTest.php`. Keep it free of false positives.
+
+`tests/Unit/StackCoupledTestsGuardTest.php` fails when a test file reads a file under `app/`, `bootstrap/`, `resources/views/`, or `routes/`, or calls a private member of an App class through reflection. Do not add a line to `tests/stack-coupled-tests.txt`. Remove the line of a file that you fix.
+
+### Prove that each test catches a defect
+
+1. Write the test.
+2. Break the code under test once. For example, change a value or remove a check.
+3. Run the test, and see it fail.
+4. Restore the code, and see the test pass.
+
+- Derive the expected value from the requirement, the issue, or a fixture file.
+- For a bug fix, write the test first. It must fail for the reason that the report gives.
+- Name the test after the behavior, for example `member cannot stop an application of another team`.
+
+### Keep test data in data files
+
+- Use a Pest dataset for a table of inputs and expected outputs.
+- When a table has many cases or large outputs, put the cases in YAML or JSON files under `tests/Fixtures/`, as `tests/Fixtures/parser/` does. Data files can move to another stack. PHP test code cannot.
+
+### Keep tests stable
+
+- Fix the time with `$this->travelTo()`. Fix the UUIDs and passwords that appear in the output.
+- Do not call `sleep()`.
+- Create all data in the test. Do not depend on the order of tests.
+- Do not connect to a real server. `tests/TestCase.php` refuses each SSH or SCP command that `Process::fake()` does not match, and each HTTP request that `Http::fake()` does not match. A test also fails when the code catches that error. Use `fakeRemoteProcesses()` or `Http::fake()`. A stub `ssh` in a directory under `sys_get_temp_dir()` on `PATH` can run commands locally. For a local test server, call `Http::allowStrayRequests(["http://{$address}/*"])`. The URL rules (`SafeWebhookUrl` and its subclasses) send no DNS queries in tests: each host name resolves to `93.184.216.34`, and names under `.invalid`, `.test`, and `.example` do not resolve. For other answers, give the rule a resolver or call `SafeWebhookUrl::resolveHostsUsing()`.
+- The suite runs on SQLite, and production runs on Postgres. Read the SQLite and Postgres items in `.ai/lessons.md` before you write a query, a cast, or a boolean check.
+- The CI job `PHP tests (PostgreSQL)` (`.github/workflows/tests-pgsql.yaml`) runs the suite on Postgres 15 and checks it against `tests/known-failures-pgsql.txt`. To run a test on Postgres, start `docker run -d --name coolify-test-pgsql -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=coolify_testing -p 127.0.0.1:5432:5432 postgres:15`, then run `php artisan test -c phpunit.pgsql.xml --compact <file>` (set `DB_PORT` for another port). The test database is `coolify_testing`. Each test that refreshes the database starts with fresh id sequences there, as on SQLite (`restartIdSequences()` in `tests/Pest.php`). When you fix a listed test, remove its line. The parser test writes the gitignored template expected files on its first run, so delete `tests/Fixtures/parser/expected/templates` when you switch between SQLite and Postgres in one checkout.
+
+### When an existing test fails
+
+1. Find the commit that changed the behavior, with `git log` or `git bisect`.
+2. If the change was intended, update the test to the new requirement.
+3. If the change was not intended, fix the code and keep the test.
+4. Do not copy the new actual value into the expected value if you do not know why it changed.
+5. If the failing test is one of the kinds in [Do not write these tests](#do-not-write-these-tests), report it and propose to delete it. Do not delete it without approval.
 
 ## Testing the Service Parser
 
@@ -121,7 +191,7 @@ function loginAsRoot(): mixed
 
 `visit()` does NOT hit the dev app on `localhost:8000`. Instead the Pest Browser Plugin:
 
-1. Starts a local Playwright server (`node node_modules/.bin/playwright run-server`) and launches a **headless Chromium** from `~/.cache/ms-playwright` (install once with `npm install && npx playwright install chromium`).
+1. Starts a local Playwright server (`node node_modules/.bin/playwright run-server`) and launches a **headless Chromium** from `~/.cache/ms-playwright` (install once with `aube install && aube exec playwright install chromium`).
 2. Boots an **in-process amphp HTTP server** on a random port that serves the Laravel app from the test process itself.
 
 Because the "server" and the test share one PHP process, they share the phpunit env (sqlite `:memory:`, array cache) — so `config()->set(...)`, model writes, and `Cache` calls in the test are visible to browser-issued requests, and `RefreshDatabase` never touches the dev Postgres.
@@ -167,6 +237,7 @@ Because the "server" and the test share one PHP process, they share the phpunit 
 - Authorize every server-side read and mutation where access can vary by user, role, team, or resource. Use policies, gates, or `$this->authorize(...)`; never rely on hidden Blade/Livewire controls such as `@can` for security.
 - Scope queries to the current team before returning records. Treat route and model identifiers as untrusted, and prevent users from reading or changing resources owned by another team.
 - Use the session team (`currentTeam()`, `Model::ownedByCurrentTeam()`) only to find or open records, for "my team" lists, to create new top-level records, and on team pages. A user can switch teams in another tab while a page stays open, and every user owns a personal team.
+- Exception: a GET request to a page with a team-owned record in the route (`project_uuid`, `server_uuid`, `storage_uuid`, and the other parameters in `SwitchToResourceTeam`) first switches the session to the team of that record when the user is a member of it. So a direct link to a record of another team of the user opens the page instead of a 404. Other requests (Livewire updates, POST, and routes without such a parameter, for example the canvas API) do not switch, and a team that the user is not a member of is never switched to.
 - Once a component, action, or controller works on a loaded resource, use that resource's team for everything after it:
   - Roles and redaction: use the policy (`$this->authorize('update', $resource)`) or `auth()->user()->isAdminOfTeam($resource->team()->id)`. Never use `isMember()`, `isAdmin()`, or `role()` for resource permissions; they read the role in the session team.
   - Related records the user can pick (S3 storages, keys, servers, sources, tags, tokens): query with `->where('team_id', $resource->team()->id)` and validate submitted IDs against that team.
@@ -175,7 +246,7 @@ Because the "server" and the test share one PHP process, they share the phpunit 
 - Apply authorization consistently across Livewire actions, API and web controllers, actions, downloads, exports, search, event listeners, and any other path that exposes or changes protected data.
 - Default to denying access when a policy or ownership relationship is missing or ambiguous. Members must not gain access to administrative, credential, security, billing, or instance-wide data merely because they belong to the team.
 - Add authorization regression tests for protected changes. Cover permitted access, member restrictions where applicable, and cross-team access; verify unauthorized reads and writes return `403` or otherwise reveal no protected data.
-- Do not add a `TRUSTED_PROXIES` setting or change `TrustProxies` to use one. This caused problems in supported Coolify deployments. Fix IP-based rate limits and allow-lists at their call sites instead of changing proxy trust as a shortcut.
+- Do not add a `TRUSTED_PROXIES` env setting or change `TrustProxies` (it stays `'*'`). This caused problems in supported Coolify deployments. Get the client IP for rate limits, allow-lists, and audit logs only from `client_ip()`. It uses forwarded headers only from the proxies in the `Trusted proxies` instance setting (`Settings` > `Advanced`), or, when that is empty, from loopback and the Docker networks of the Coolify container.
 
 ### Security threat model (read before you report or rate a vulnerability)
 
@@ -184,17 +255,21 @@ Before you rate a vulnerability or write an advisory, find the security boundary
 - Trusted by design (attacks that need these roles are low severity):
   - A team admin or owner, and an API token with `write` or `root` ability, already has root on every server of that team (terminal, any Compose file with host mounts, scheduled commands, all team secrets).
   - An instance admin (admin or owner of the root team) already controls the Coolify instance and its host.
+  - A member with write access on a resource (an access grant) already has root on the server of that resource. In the root team, this includes the Coolify host when the resource runs on localhost.
   - Repository, Dockerfile, and Compose content that a team admin deploys is trusted for that deployment.
 - Real boundaries:
   - No login -> any access.
   - Team member (read-only) -> write, command execution, or secrets in the own team.
+  - Member with access grants -> resources, servers, or credentials outside the grants (use `ServerPolicy::placeResource` for servers and `useTeamCredentials` for team credentials).
   - One team -> another team.
   - Team user -> the Coolify container or the Coolify host, when the user is not an instance admin.
   - Token -> more than its abilities allow.
+- Do not report the items in "Intended behavior (not a vulnerability)" in `SECURITY.md` (for example, MCP that works while REST API access is disabled). Add a new item there when a report is closed as intended behavior.
 - Rate with the real role that the attack needs, not the role that the reporter claims. Read the policy or gate that protects the path. Admin needed means `PR:H`. Use `S:C` only when the impact reaches another team, the Coolify instance, or a server that the attacker does not manage.
 - If a path is reachable by a member only because of a different missing authorization check, report that check as the main issue, with high severity. Rate each injection behind it by the role it needs when the check works.
 - Always fix low-severity findings (escape shell arguments, validate input, confine paths) when you find them. Do not dismiss them because the attacker is an admin.
 - Do not put exploit details, payloads, or unreleased advisory IDs in commits, PR descriptions, code comments, or this file.
+- To reply on a security advisory, add a comment. Do not edit the advisory description. Comments API (public preview): `gh api repos/coollabsio/coolify/security-advisories/<GHSA-ID>/comments` lists comments, and `gh api -X POST repos/coollabsio/coolify/security-advisories/<GHSA-ID>/comments -F body=@comment.md` adds one. The API cannot delete comments. `gh api -X PATCH repos/coollabsio/coolify/security-advisories/<GHSA-ID>/comments/<comment-id> -F body=@comment.md` edits one. Advisory comments do not link bare commit SHAs: write `[<short-sha>](https://github.com/coollabsio/coolify/commit/<full-sha>)`.
 
 ### Event Broadcasting
 - Laravel Reverb WebSocket server for real-time updates (port 6001) and a Node terminal WebSocket server (port 6002), both run inside the `coolify` container as s6 services
@@ -276,10 +351,10 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 
 - Use `php artisan make:*` commands with `--no-interaction` to create files
 - Use Eloquent relationships, avoid `DB::` facade — prefer `Model::query()`
-- PHP 8.5: constructor property promotion, explicit return types, type hints
+- PHP 8.4 (the version in `docker/production/Dockerfile`; the host CLI can be newer, so do not use 8.5-only syntax): constructor property promotion, explicit return types, type hints
 - Validation uses inline `Validator` facade in controllers/Livewire components and custom rules in `app/Rules/` — not Form Request classes
 - Run `vendor/bin/pint --dirty --format agent` before finalizing changes
-- Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see Test Enforcement below)
+- Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see [Writing tests](#writing-tests) and Test Enforcement below)
 - Check sibling files for conventions before creating new files
 - Nixpacks is deprecated. Never recommend it to users (issue replies, docs, UI copy, workarounds). Recommend the Dockerfile build pack, or Railpack where it fits.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.
@@ -287,21 +362,66 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 ## Git Workflow
 
 - Production branch: `main`. It takes fixes only. A new minor or major version gets to `main` as a merge of `next` or a release branch.
+- Merge `next` or a release branch into `main` only right before its release, on the same day. To freeze a minor for longer, publish an RC on `next` or cut a `release/v*` branch.
 - Development branch: `next`. It takes features and publishes prereleases only.
 - Fix PRs target `main`. Feature PRs target `next`.
 - Name a branch after its change: `fix/<topic>` or `feat/<topic>`. Name a backport branch after the version that releases it: `fix/<topic>-v4.4.8`.
 - Merge `next`, `release/v*` branches, and patch branches (`v4.x`, `v4.4.x`) with a merge commit. Never squash merge them, because their commits then come back as conflicts in each later merge.
 - Create `release/v*` and patch branches only when the user asks.
 
+## Change Files
+
+Each change that users of Coolify can see gets a file in `.changes/`, in the same commit as the change. `scripts/release.sh` writes the files into `CHANGELOG.md`, and the release notes come from there.
+
+Write a file with `scripts/change.sh` and its flags:
+
+```bash
+scripts/change.sh --type fixed --summary 'Ignored concurrent build limit of build servers' --detail 'Each build counts on the server that runs it'
+scripts/change.sh --type changed --breaking --summary 'Required the `delete` ability for every delete through the API'
+scripts/change.sh --notes   # the entries of the next release
+```
+
+- Write one file for each change. When a commit changes something that an unreleased change file describes, edit that file instead of adding a second one.
+- Pass `--commit <commit>` only to describe a commit that exists already.
+- Pass `--order <number>` only when the user asks to put a change at the top of its section. The lowest number comes first.
+- Tests, documentation, refactors, and CI, scripts, or release tooling that users do not see need no file. Use `maintenance` only for a change that matters to people who build or release Coolify.
+
+| Type | For | Next release |
+| --- | --- | --- |
+| `added` | Something new for users | minor |
+| `changed` | Existing behavior that works differently | minor |
+| `deprecated` | A feature that is going away | minor |
+| `removed` | A feature that is gone | minor |
+| `fixed` | A bug that users can see | patch |
+| `security` | A closed vulnerability or hardening | patch |
+| `maintenance` | A notable change that only maintainers see | patch |
+
+Add `--breaking` when users must act after the upgrade. The entry moves to `Breaking Changes`, and the next release is a major.
+
+The summary reads as one sentence with the heading of its section, never in the imperative of a commit subject:
+
+| Section | The summary | Example |
+| --- | --- | --- |
+| `Added`, `Changed`, `Deprecated`, `Removed` | What the heading acts on | Added `Automatic cancelling of the older queued webhook deployments` |
+| `Fixed` | The bug, not the fix | Fixed `Ignored concurrent build limit of build servers`, not `Apply the concurrent build limit` |
+| `Breaking Changes`, `Security`, `Maintenance` | Starts with a verb in the past tense | `Compressed the layers with zstd instead of gzip` |
+| A `--detail` under any section | How it works now, in the present tense | `The default is none` |
+
+- Start with a capital letter or a code span, and end without a period. A reason follows after a comma.
+- Write for the person who runs Coolify. Name the page, setting, or API field that changes, not the class or the file.
+- Link the issues that a change fixes or closes at the end of the summary, for example `([#1234](https://github.com/coollabsio/coolify/issues/1234))`. Do not link pull requests.
+- Do not use bold. Put each UI name, such as a page, tab, button, setting, or label, in its own code span, for example `Advanced` > `Deployment`.
+- Do not put exploit details, payloads, or unreleased advisory IDs in a change file.
+
 ## Releases
 
 [`RELEASE.md`](RELEASE.md) is the source of truth for releases. Read it before you do a release, a backport, or a major version, and before you change `upstream.json`, `scripts/release.sh`, `scripts/plan-version.sh`, `scripts/sync-cdn.sh`, or the release, nightly, pull request, or merge forward workflows.
 
-- Describe each change that users can see under `## [Unreleased]` in `CHANGELOG.md`. The release notes come from these entries.
+- Do not edit `CHANGELOG.md`. Describe each change in a change file (see [Change Files](#change-files)).
 - A push that changes `release.json` publishes a release.
 - NEVER edit `release.json` by hand. `scripts/release.sh` changes it.
 - `scripts/plan-version.sh` shows what the current branch releases. `scripts/plan-version.sh --nightly` shows the next nightly.
-- `scripts/release.sh` is interactive and makes a signed commit. Do not run it, push a release commit, or start the release or nightly workflow yourself. Give the user the commands from `RELEASE.md` for the release type:
+- `scripts/release.sh` is interactive and makes a signed commit, or an unsigned commit when git cannot sign. Do not run it, push a release commit, or start the release or nightly workflow yourself. Give the user the commands from `RELEASE.md` for the release type:
 
 | Release | Branch | Command |
 | --- | --- | --- |
@@ -314,18 +434,26 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 | Pull request image `pr-<number>` | PR from a branch of this repository | Automatic, on each push |
 
 - `upstream.json` pins the helper, Sentinel, and Traefik versions. A change of `upstream.json` releases nothing. `RELEASE.md` tells how to ship it.
-- The helper image is in [coollabsio/coolify-helper](https://github.com/coollabsio/coolify-helper). Change it there, not in this repository.
+- The helper image is in [coollabsio/coolify-helper](https://github.com/coollabsio/coolify-helper). Change it there, not in this repository. The releases of the helper and Sentinel set their versions on the CDN.
+
+### Image scanning pins
+
+`image_scan.images` in `config/constants.php` pins the Syft, Grype, and regctl images that image scanning runs on managed servers. Each pin has the vendor `repo`, the `version` shown in the UI, the vendor `tag`, and the `digest`. With `'ghcr' => true`, the image also comes from `ghcr.io/<repo>` when `Settings` > `Updates` > `Docker registry` is `ghcr.io`, so the digest must be the same on both registries. regctl uses the `-alpine` tag, because its shell also sets up the scanner storage.
+
+To change a pin:
+
+1. Set the new `version` and `tag`, and copy the digest that the tag gives (`regctl image digest <repo>:<tag>`, or `docker buildx imagetools inspect <repo>:<tag>`).
+2. Run `scripts/verify-scanner-images.sh`. It checks that the tag gives the pinned digest on Docker Hub and, for `ghcr` images, on GHCR. For images with a signer in its `SIGNERS` list (today regctl, signed by `github.com/regclient/regclient`), it also checks the cosign keyless signature at the digest. It exits 1 when a check fails. It needs `curl`, `python3`, and `cosign` or Docker.
+3. Do not ship a pin that fails. A pin whose image is not on GHCR must not have `'ghcr' => true`.
 
 <laravel-boost-guidelines>
 === foundation rules ===
 
 # Laravel Boost Guidelines
 
-The Laravel Boost guidelines are specifically curated by Laravel maintainers for this application. These guidelines should be followed closely to ensure the best experience when building Laravel applications.
-
 ## Foundational Context
 
-This application is a Laravel application running on PHP 8.5. You are an expert with the Laravel ecosystem. Always use the APIs that match the installed major version of each package — do not assume a version.
+This application is a Laravel application running on PHP 8.5. Always use the APIs that match the installed major version of each package — do not assume a version.
 
 Before relying on a package's API, confirm its installed version:
 - PHP packages: run `composer show --direct` to list direct dependencies with versions, or `composer show <vendor/package>` for a single package.
@@ -352,15 +480,11 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Frontend Bundling
 
-- If the user doesn't see a frontend change reflected in the UI, it could mean they need to run `npm run build`, `npm run dev`, or `composer run dev`. Ask them.
+- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `aube run build` or ask the user to run `aube run dev`.
 
 ## Documentation Files
 
 - You must only create documentation files if explicitly requested by the user.
-
-## Replies
-
-- Be concise in your explanations - focus on what's important rather than explaining obvious details.
 
 === boost rules ===
 
@@ -390,8 +514,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Project Rules
 
-- This project contains committed, area-grouped rules in `.ai/rules` when that directory exists (settled decisions, non-obvious traps, standing constraints). Framework and package guidelines that only apply to specific paths (testing, frontend, components) also live there, under `.ai/rules/boost` — this is not just recorded decisions, it is load-bearing guidance you have not seen inline. Before you enter plan mode or create/edit any file, you MUST first: open @.ai/rules/index.md (it maps file globs to rule files), read every rule file whose globs cover the path(s) in scope, and run `grep -rin 'keyword' .ai/rules` to catch what a path match alone misses. Do not write code until you have read and are following every matching rule. If `.ai/rules` does not exist, continue without it.
-- Record a rule with `record-rule` only when the user explicitly asks for one. Instructions for the work at hand are not rules, no matter how emphatic: "remove this typo", "use X here" are work to do, not rules to record. Never record a rule on your own initiative, as a byproduct of a change, or to summarize what you just did. When the user does ask, pass a `glob` (e.g. `app/Http/Controllers/**`), a short `title`, and a few-line `note`. Use `record-rule` rather than your native memory or notes tool, because native memory is personal and session-scoped, while only `.ai/rules` is shared with the team and persists in the repo.
+- This project contains committed, area-grouped rules in `.ai/rules` when that directory exists, including path-scoped framework guidelines under `.ai/rules/boost`. Before you enter plan mode or create/edit any file, you MUST first: open @.ai/rules/index.md (it maps file globs to rule files), read every rule file whose globs cover the path(s) in scope, and run `grep -rin 'keyword' .ai/rules` to catch what a path match alone misses. Do not write code until you have read and are following every matching rule. If `.ai/rules` does not exist, continue without it.
 
 ## Artisan
 
@@ -421,7 +544,6 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 # Deployment
 
 - Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
-- Activate the `deploying-to-cloud` skill whenever deploying to Laravel Cloud, configuring Cloud environments or resources, using the Cloud CLI, or troubleshooting Cloud deployments.
 
 === tests rules ===
 
@@ -458,10 +580,6 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - When creating models for tests, use the factories for the models. Check if the factory has custom states that can be used before manually setting up the model.
 - Faker: Use methods such as `$this->faker->word()` or `fake()->randomDigit()`. Follow existing conventions whether to use `$this->faker` or `fake()`.
 - When creating tests, make use of `php artisan make:test [options] {name}` to create a feature test, and pass `--unit` to create a unit test. Most tests should be feature tests.
-
-## Vite Error
-
-- If you receive an "Illuminate\Foundation\ViteException: Unable to locate file in Vite manifest" error, you can run `npm run build` or ask the user to run `npm run dev` or `composer run dev`.
 
 === laravel/v12 rules ===
 
@@ -519,6 +637,5 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 - Run the narrowest set of tests that covers the change. Pass a file path or `--filter=testName` to `php artisan test --compact`.
 - Rerun a test after each change to it.
 - Run `vendor/bin/pest` to call the test runner directly. It accepts the same file path and `--filter=testName` arguments.
-- After the feature tests pass, ask the user to run the complete suite with `php artisan test --compact`.
 
 </laravel-boost-guidelines>

@@ -1,7 +1,7 @@
 <?php
 
+use App\Actions\Server\ProcessSentinelReport;
 use App\Events\SentinelSynchronized;
-use App\Http\Controllers\Api\SentinelController;
 use App\Jobs\PushServerUpdateJob;
 use App\Models\AuditEvent;
 use App\Models\Server;
@@ -65,11 +65,10 @@ it('skips dispatch decision when sentinel lock acquisition times out', function 
         ->with('sentinel:push-lock:'.$this->server->id, 10)
         ->andReturn($lock);
 
-    $controller = new SentinelController;
-    $method = new ReflectionMethod($controller, 'shouldDispatchUpdate');
-    $method->setAccessible(true);
+    $action = new ProcessSentinelReport;
+    $method = new ReflectionMethod($action, 'shouldDispatchUpdate');
 
-    expect($method->invoke($controller, $this->server, sentinelPayload($running())))->toBeFalse();
+    expect($method->invoke($action, $this->server, sentinelPayload($running())))->toBeFalse();
 });
 
 it('dispatches the job on the first push', function () use ($running) {
@@ -97,7 +96,7 @@ it('does not audit successful sentinel pushes', function () use ($running) {
 it('updates the heartbeat even when the job is skipped', function () use ($running) {
     pushSentinel($this->token, sentinelPayload($running()))->assertOk();
 
-    $this->server->update(['sentinel_updated_at' => now()->subHour()]);
+    $this->server->forceFill(['sentinel_updated_at' => now()->subHour()])->save();
 
     pushSentinel($this->token, sentinelPayload($running()))->assertOk();
 
@@ -107,7 +106,7 @@ it('updates the heartbeat even when the job is skipped', function () use ($runni
 
 it('broadcasts when a successful push restores sentinel synchronization', function () use ($running) {
     Event::fake([SentinelSynchronized::class]);
-    $this->server->update(['sentinel_updated_at' => now()->subHour()]);
+    $this->server->forceFill(['sentinel_updated_at' => now()->subHour()])->save();
 
     pushSentinel($this->token, sentinelPayload($running()))->assertOk();
 
@@ -132,7 +131,7 @@ it('does not broadcast synchronization for each healthy sentinel push', function
 });
 
 it('accepts an empty container list as a heartbeat when no containers are running', function () {
-    $this->server->update(['sentinel_updated_at' => now()->subHour()]);
+    $this->server->forceFill(['sentinel_updated_at' => now()->subHour()])->save();
 
     pushSentinel($this->token, sentinelPayload([]))->assertOk();
 
@@ -141,7 +140,7 @@ it('accepts an empty container list as a heartbeat when no containers are runnin
 });
 
 it('rejects malformed sentinel payloads before touching server state', function (array $payload) {
-    $this->server->update(['sentinel_updated_at' => now()->subHour()]);
+    $this->server->forceFill(['sentinel_updated_at' => now()->subHour()])->save();
     $originalHeartbeat = $this->server->fresh()->sentinel_updated_at;
 
     pushSentinel($this->token, $payload)

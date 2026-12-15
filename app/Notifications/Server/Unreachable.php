@@ -6,8 +6,10 @@ use App\Models\Server;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class Unreachable extends CustomEmailNotification
@@ -20,6 +22,11 @@ class Unreachable extends CustomEmailNotification
         $this->isRateLimited = isEmailRateLimited(
             limiterKey: 'server-unreachable:'.$this->server->id,
         );
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->server;
     }
 
     public function via(object $notifiable): array
@@ -71,12 +78,21 @@ class Unreachable extends CustomEmailNotification
         );
     }
 
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: 'Server unreachable',
+            message: "Your server '{$this->server->name}' is unreachable.\nAll automations & integrations are turned off!\n\nIMPORTANT: We automatically try to revive your server and turn on all automations & integrations.",
+            level: 'error',
+        );
+    }
+
     public function toGotify(): GotifyMessage
     {
         return new GotifyMessage(
             title: 'Server unreachable',
+            message: "Your server '{$this->server->name}' is unreachable.\nAll automations & integrations are turned off!\n\nIMPORTANT: We automatically try to revive your server and turn on all automations & integrations.",
             level: 'error',
-            message: "Your server '{$this->server->name}' is unreachable.<br/>All automations & integrations are turned off!<br/><br/><b>IMPORTANT:</b> We automatically try to revive your server and turn on all automations & integrations.",
         );
     }
 

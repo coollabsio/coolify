@@ -1,5 +1,6 @@
 <?php
 
+use App\Helpers\SshMultiplexingHelper;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\EnvironmentVariable;
 use App\Models\S3Storage;
@@ -9,6 +10,7 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -18,13 +20,18 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Services\Access\AccessResolver;
+use App\Support\DeletesEmptyDirectories;
+use App\Support\PostgresUser;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\HttpFoundation\File\Exception\FileNotFoundException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-function create_standalone_postgresql($environmentId, StandaloneDocker|SwarmDocker $destination, ?array $otherData = null, string $databaseImage = 'postgres:16-alpine'): StandalonePostgresql
+function create_standalone_postgresql($environmentId, StandaloneDocker|SwarmDocker $destination, ?array $otherData = null, string $databaseImage = 'postgres:19-alpine'): StandalonePostgresql
 {
     $database = new StandalonePostgresql;
     $database->uuid = new_public_id();
@@ -36,6 +43,9 @@ function create_standalone_postgresql($environmentId, StandaloneDocker|SwarmDock
     $database->destination_type = $destination->getMorphClass();
     if ($otherData) {
         $database->fill($otherData);
+    }
+    if (blank($otherData['postgres_user'] ?? null) && PostgresUser::isSupabaseImage($database->getAttributes()['image'])) {
+        $database->postgres_user = PostgresUser::SUPABASE_ADMIN;
     }
     $database->save();
 
@@ -185,12 +195,30 @@ function create_standalone_clickhouse($environment_id, StandaloneDocker|SwarmDoc
     return $database;
 }
 
+function create_standalone_influxdb($environment_id, StandaloneDocker|SwarmDocker $destination, ?array $otherData = null): StandaloneInfluxdb
+{
+    $database = new StandaloneInfluxdb;
+    $database->uuid = new_public_id();
+    $database->name = 'influxdb-database-'.$database->uuid;
+    $database->influxdb_admin_password = Str::password(length: 64, symbols: false);
+    $database->influxdb_admin_token = Str::password(length: 64, symbols: false);
+    $database->environment_id = $environment_id;
+    $database->destination_id = $destination->id;
+    $database->destination_type = $destination->getMorphClass();
+    if ($otherData) {
+        $database->fill($otherData);
+    }
+    $database->save();
+
+    return $database;
+}
+
 function create_standalone_sqlite($environment_id, StandaloneDocker|SwarmDocker $destination, ?array $otherData = null): StandaloneSqlite
 {
     $database = new StandaloneSqlite;
     $database->uuid = new_public_id();
     $database->name = 'sqlite-database-'.$database->uuid;
-    $database->image = 'peakimages/sqlite:3.54.1-v0.2.0';
+    $database->image = 'peakimages/sqlite:3.54.1-v0.4.0';
     $database->environment_id = $environment_id;
     $database->destination_id = $destination->id;
     $database->destination_type = $destination->getMorphClass();
@@ -227,6 +255,30 @@ function deleteBackupsLocally(string|array|null $filenames, Server $server, bool
     $foldersToCheck->each(fn ($folder) => deleteEmptyBackupFolder($folder, $server));
 }
 
+/**
+ * Creates a local backup directory that only its owner can open. Backup files are written by a root shell with the
+ * default umask (0644), so the closed directory keeps them from other users of the server. On a server with a
+ * non-root SSH user, the directory gets the ownership step that the sudo parser adds only to unquoted paths, as
+ * every other directory that Coolify creates there. Backup downloads read the files with sudo.
+ *
+ * @return list<string>
+ */
+function backupDirectoryCommands(string $directory, Server $server): array
+{
+    $directory = escapeshellarg($directory);
+    $commands = [...closeDataDirectoryCommands($server), 'mkdir -p '.$directory];
+    if ($server->isNonRoot()) {
+        $commands[] = ownershipCommand($directory, $server);
+    }
+    $commands[] = 'chmod 700 '.$directory;
+
+    return $commands;
+}
+
+/**
+ * Streams a backup file from the server through the server's SSH connection: the same host key check, Cloudflare
+ * tunnel, and sudo rules as every other command on the server.
+ */
 function streamBackupFromServer(Server $server, string $filename, string $contentType): StreamedResponse
 {
     $privateKey = $server->privateKey;
@@ -234,35 +286,48 @@ function streamBackupFromServer(Server $server, string $filename, string $conten
         throw new RuntimeException('Private key not found for this server.');
     }
 
-    $disk = Storage::build([
-        'driver' => 'sftp',
-        'host' => formatHostForUrl($server->ip),
-        'port' => (int) $server->port,
-        'username' => $server->user,
-        'privateKey' => $privateKey->getKeyLocation(),
-        'root' => '/',
-    ]);
-
-    if (! $disk->exists($filename)) {
+    $file = escapeshellarg($filename);
+    $size = instant_remote_process(["test -f {$file} && stat -c %s -- {$file}"], $server, throwError: false);
+    if (! is_string($size) || ! ctype_digit($size)) {
         throw new FileNotFoundException($filename);
     }
+    $readCommand = $server->isNonRoot() ? parseCommandsByLineForSudo(collect(["cat -- {$file}"]), $server)[0] : "cat -- {$file}";
+    // No timeout: a large backup can take longer than the command timeout to download.
+    $sshCommand = SshMultiplexingHelper::generateSshStdinCommand($server, $readCommand, commandTimeout: 0);
 
-    return new StreamedResponse(function () use ($disk, $filename) {
+    return new StreamedResponse(function () use ($sshCommand, $size, $filename) {
         if (ob_get_level()) {
             ob_end_clean();
         }
-        $stream = $disk->readStream($filename);
-        if ($stream === false || is_null($stream)) {
+        $stderr = tmpfile();
+        $process = proc_open($sshCommand, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => $stderr], $pipes);
+        if (! is_resource($process)) {
             abort(500, 'Failed to open stream for the requested file.');
         }
-        while (! feof($stream)) {
-            echo fread($stream, 2048);
+        $sentBytes = 0;
+        while (! feof($pipes[1])) {
+            $chunk = fread($pipes[1], 65536);
+            if ($chunk === false) {
+                break;
+            }
+            $sentBytes += strlen($chunk);
+            echo $chunk;
             flush();
         }
+        fclose($pipes[1]);
+        $exitCode = proc_close($process);
 
-        fclose($stream);
+        // The status line is sent already. A body shorter than the Content-Length makes the client mark the download
+        // as incomplete, so only report the failure: an error page here would become part of the file.
+        if ($exitCode !== 0 || $sentBytes !== (int) $size) {
+            rewind($stderr);
+            report(new RuntimeException("Backup download of {$filename} failed after {$sentBytes} of {$size} bytes (exit code {$exitCode}): ".trim((string) stream_get_contents($stderr))));
+        }
+        fclose($stderr);
     }, 200, [
         'Content-Type' => $contentType,
+        // A browser marks a download that ends early (lost connection, failed read) as incomplete.
+        'Content-Length' => $size,
         'Content-Disposition' => 'attachment; filename="'.basename($filename).'"',
     ]);
 }
@@ -276,19 +341,37 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
         $filenames = [$filenames];
     }
 
-    $disk = Storage::build([
-        'driver' => 's3',
-        'key' => $s3->key,
-        'secret' => $s3->secret,
-        'region' => $s3->region,
-        'bucket' => $s3->bucket,
-        'endpoint' => $s3->endpoint,
-        'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
-        'aws_url' => $s3->awsUrl(),
-        'throw' => true,
-    ]);
+    if (! $s3->isS3()) {
+        deleteBackupsFromFileStorage($filenames, $s3);
+
+        return;
+    }
 
     try {
+        $disk = Storage::build([
+            'driver' => 's3',
+            'key' => $s3->key,
+            'secret' => $s3->secret,
+            'credentials' => $s3->awsCredentials(),
+            'region' => $s3->region,
+            'bucket' => $s3->bucket,
+            'endpoint' => $s3->endpoint,
+            'use_path_style_endpoint' => $s3->usesPathStyleEndpoint(),
+            'aws_url' => $s3->awsUrl(),
+            'http_handler' => $s3->httpHandler(),
+            // Without timeouts, an endpoint that accepts the connection and never answers blocks the caller forever.
+            'http' => array_merge($s3->httpClientOptions(), [
+                'connect_timeout' => S3Storage::CONNECTION_TIMEOUT_SECONDS,
+                'timeout' => S3Storage::REQUEST_TIMEOUT_SECONDS,
+                // Redirects are not followed, and the S3 client reads an unfollowed redirect as a deleted file.
+                'on_headers' => function (ResponseInterface $response): void {
+                    if ($response->getStatusCode() >= 300 && $response->getStatusCode() < 400) {
+                        throw new RuntimeException("The S3 endpoint answered the delete with a redirect (HTTP {$response->getStatusCode()}).");
+                    }
+                },
+            ]),
+            'throw' => true,
+        ]);
         $deleted = $disk->delete($filenames);
     } catch (Throwable $exception) {
         throw new RuntimeException('One or more S3 backup files could not be deleted.', previous: $exception);
@@ -296,6 +379,52 @@ function deleteBackupsS3(string|array|null $filenames, S3Storage $s3): void
 
     if (! $deleted) {
         throw new RuntimeException('One or more S3 backup files could not be deleted.');
+    }
+}
+
+/**
+ * Deletes backup files from an SFTP, FTPS, or WebDAV storage. A file that is gone already counts as deleted, as on S3.
+ *
+ * @param  array<int, string>  $filenames
+ */
+function deleteBackupsFromFileStorage(array $filenames, S3Storage $storage): void
+{
+    try {
+        $disk = $storage->filesystem();
+        foreach ($filenames as $filename) {
+            if ($disk->exists($filename) && ! $disk->delete($filename)) {
+                throw new RuntimeException("{$filename} could not be deleted.");
+            }
+        }
+    } catch (Throwable $exception) {
+        throw new RuntimeException('One or more backup files could not be deleted from the '.$storage->type->label().' storage.', previous: $exception);
+    }
+
+    deleteEmptyFileStorageDirectories($disk, $filenames);
+}
+
+/**
+ * Deletes the directories of deleted backup files that are empty now, and their empty parents, below the base path of
+ * the storage. The server refuses a directory with content, so a file that another backup writes now stays.
+ *
+ * @param  array<int, string>  $filenames
+ */
+function deleteEmptyFileStorageDirectories(FilesystemAdapter $disk, array $filenames): void
+{
+    $adapter = $disk->getAdapter();
+    if (! $adapter instanceof DeletesEmptyDirectories) {
+        return;
+    }
+
+    $directories = collect($filenames)->map(fn (string $filename): string => dirname(trim($filename, '/')))->unique();
+    foreach ($directories as $directory) {
+        try {
+            while ($directory !== '.' && $directory !== '' && $adapter->deleteEmptyDirectory($directory)) {
+                $directory = dirname($directory);
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Could not delete an empty backup directory: '.$exception->getMessage());
+        }
     }
 }
 
@@ -315,14 +444,23 @@ function deleteEmptyBackupFolder($folderPath, Server $server): void
     }
 }
 
+/**
+ * Applies the retention settings. When the server cannot delete the local files, their executions stay and the error
+ * is thrown after the S3 retention ran, so the next run tries again.
+ */
 function removeOldBackups($backup): void
 {
-    // When local backups are disabled, retain the local file until an S3 copy is available.
-    $localBackupsToDelete = deleteOldBackupsLocally($backup);
-    if ($localBackupsToDelete->isNotEmpty()) {
-        $backup->executions()
-            ->whereIn('id', $localBackupsToDelete->pluck('id'))
-            ->update(['local_storage_deleted' => true]);
+    $localDeletionError = null;
+    try {
+        // When local backups are disabled, retain the local file until an S3 copy is available.
+        $localBackupsToDelete = deleteOldBackupsLocally($backup);
+        if ($localBackupsToDelete->isNotEmpty()) {
+            $backup->executions()
+                ->whereIn('id', $localBackupsToDelete->pluck('id'))
+                ->update(['local_storage_deleted' => true]);
+        }
+    } catch (Throwable $e) {
+        $localDeletionError = $e;
     }
 
     if ($backup->save_s3) {
@@ -334,44 +472,69 @@ function removeOldBackups($backup): void
         ->where('local_storage_deleted', true)
         ->withoutLiveS3Copies()
         ->delete();
+
+    if ($localDeletionError) {
+        throw $localDeletionError;
+    }
 }
 
 /**
- * Successful executions that fall outside the retention settings, newest execution first.
+ * Successful executions that fall outside the retention settings, newest execution first. The amount and the days
+ * apply to each database that the schedule still backs up. The storage limit applies to all databases together and
+ * keeps the newest backup of each of these databases. The backups of a database that the schedule no longer backs up
+ * count against the whole schedule, so they expire as new backups come in.
  *
  * @param  Collection<int, ScheduledDatabaseBackupExecution>  $executions  Sorted newest first.
+ * @param  array<int, string>|null  $activeDatabaseNames  The databases that the schedule backs up; null for all of them.
  * @return Collection<int, ScheduledDatabaseBackupExecution>
  */
-function backupExecutionsOutsideRetention(Collection $executions, ?int $retentionAmount, ?int $retentionDays, int|float|null $maxStorageGB): Collection
+function backupExecutionsOutsideRetention(Collection $executions, ?int $retentionAmount, ?int $retentionDays, int|float|null $maxStorageGB, ?array $activeDatabaseNames = null): Collection
 {
     if ($executions->isEmpty()) {
         return collect();
     }
 
     $backupsToDelete = collect();
+    $isActive = fn (string $databaseName): bool => $activeDatabaseNames === null || in_array($databaseName, $activeDatabaseNames, true);
+    $executionsByDatabase = $executions->groupBy(fn (ScheduledDatabaseBackupExecution $execution) => (string) $execution->database_name);
+    $activeExecutionsByDatabase = $executionsByDatabase->filter(fn (Collection $databaseExecutions, $databaseName) => $isActive((string) $databaseName));
+    $inactiveExecutions = $executions->reject(fn (ScheduledDatabaseBackupExecution $execution) => $isActive((string) $execution->database_name));
+
+    foreach ($activeExecutionsByDatabase as $databaseExecutions) {
+        if ($retentionAmount > 0) {
+            $backupsToDelete = $backupsToDelete->merge($databaseExecutions->skip($retentionAmount));
+        }
+
+        if ($retentionDays > 0) {
+            $oldestAllowedDate = $databaseExecutions->first()->created_at->clone()->utc()->subDays($retentionDays);
+            $backupsToDelete = $backupsToDelete->merge(
+                $databaseExecutions->filter(fn ($execution) => $execution->created_at->utc() < $oldestAllowedDate)
+            );
+        }
+    }
 
     if ($retentionAmount > 0) {
-        $backupsToDelete = $backupsToDelete->merge($executions->skip($retentionAmount));
+        $backupsToDelete = $backupsToDelete->merge(
+            $executions->skip($retentionAmount)->reject(fn ($execution) => $isActive((string) $execution->database_name))
+        );
     }
 
     if ($retentionDays > 0) {
         $oldestAllowedDate = $executions->first()->created_at->clone()->utc()->subDays($retentionDays);
         $backupsToDelete = $backupsToDelete->merge(
-            $executions->filter(fn ($execution) => $execution->created_at->utc() < $oldestAllowedDate)
+            $inactiveExecutions->filter(fn ($execution) => $execution->created_at->utc() < $oldestAllowedDate)
         );
     }
 
     if ($maxStorageGB > 0) {
         $maxStorageBytes = $maxStorageGB * pow(1024, 3);
+        $newestIds = $activeExecutionsByDatabase->map(fn (Collection $databaseExecutions) => $databaseExecutions->first()->id);
         $totalSize = 0;
 
-        foreach ($executions->skip(1) as $backupExecution) {
+        foreach ($executions->reject(fn ($execution) => $newestIds->contains($execution->id)) as $backupExecution) {
             $totalSize += (int) $backupExecution->size;
             if ($totalSize > $maxStorageBytes) {
-                $backupsToDelete = $backupsToDelete->merge($executions->filter(
-                    fn ($b) => $b->created_at->utc() <= $backupExecution->created_at->utc()
-                )->skip(1));
-                break;
+                $backupsToDelete->push($backupExecution);
             }
         }
     }
@@ -401,6 +564,7 @@ function deleteOldBackupsLocally($backup): Collection
         $backup->database_backup_retention_amount_locally,
         $backup->database_backup_retention_days_locally,
         $backup->database_backup_retention_max_storage_locally,
+        $backup->activeDatabaseNames(),
     );
 
     if ($backupsToDelete->isEmpty()) {
@@ -426,7 +590,7 @@ function deleteOldBackupsLocally($backup): Collection
         return collect();
     }
 
-    deleteBackupsLocally($filesToDelete, $server);
+    deleteBackupsLocally($filesToDelete, $server, throwError: true);
 
     return $backupsToDelete;
 }
@@ -453,6 +617,7 @@ function deleteOldBackupsFromS3($backup): Collection
         ->get();
 
     $deletedReplicas = $liveReplicas->filter(fn (DatabaseBackupS3Replica $replica) => ! $replica->s3);
+    $activeDatabaseNames = $backup->activeDatabaseNames();
 
     foreach ($liveReplicas->filter(fn (DatabaseBackupS3Replica $replica) => $replica->s3)->groupBy('s3_storage_id') as $replicas) {
         $successfulBackups = $backup->executions()
@@ -466,6 +631,7 @@ function deleteOldBackupsFromS3($backup): Collection
             $backup->database_backup_retention_amount_s3,
             $backup->database_backup_retention_days_s3,
             $backup->database_backup_retention_max_storage_s3,
+            $activeDatabaseNames,
         );
 
         $filesToDelete = $backupsToDelete

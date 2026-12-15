@@ -7,6 +7,7 @@ use App\Actions\Proxy\DeleteTraefikCertificate;
 use App\Actions\Proxy\GetTraefikCertificates;
 use App\Actions\Proxy\ListTraefikAcmeBackups;
 use App\Actions\Proxy\RestoreTraefikAcmeBackup;
+use App\Jobs\RenewTraefikCertificateJob;
 use App\Jobs\RestartProxyJob;
 use App\Models\Server;
 use Illuminate\Contracts\View\View;
@@ -118,7 +119,74 @@ class Certificates extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $certificate = DeleteTraefikCertificate::run($this->server, $certificateId);
+            $this->certificatesDeleted(DeleteTraefikCertificate::run($this->server, [$certificateId]));
+            $this->dispatch('success', 'TLS certificate deleted. Restart Traefik to remove it from the running proxy.');
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /** Deletes the certificates that no route and no resource on the server uses, so Traefik stops renewing them. */
+    public function deleteUnusedTraefikCertificates(string $password = ''): void
+    {
+        try {
+            $this->authorize('update', $this->server);
+            $unusedIds = collect(GetTraefikCertificates::run($this->server))
+                ->where('in_use', false)
+                ->pluck('id')
+                ->all();
+            if ($unusedIds === []) {
+                $this->traefikCertificates = GetTraefikCertificates::run($this->server);
+                $this->dispatch('info', 'No unused TLS certificates found.');
+
+                return;
+            }
+
+            $deleted = DeleteTraefikCertificate::run($this->server, $unusedIds);
+            $this->certificatesDeleted($deleted);
+            $this->dispatch('success', count($deleted).' unused TLS certificates deleted. Restart Traefik to remove them from the running proxy.');
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    public function renewAsP384(string $certificateId, string $password = ''): void
+    {
+        try {
+            $this->authorize('manageProxy', $this->server);
+            $certificate = collect(GetTraefikCertificates::run($this->server))->firstWhere('id', $certificateId);
+            if ($certificate === null || ! $this->canRenewAsP384($certificate)) {
+                $this->dispatch('error', 'This certificate cannot be renewed as P-384.');
+
+                return;
+            }
+
+            RenewTraefikCertificateJob::dispatch($this->server, $certificateId);
+            auditLog('ui.proxy.certificate_renewed', [
+                'team_id' => $this->server->team_id,
+                'server_uuid' => $this->server->uuid,
+                'server_name' => $this->server->name,
+                'domain' => $certificate['main_domain'],
+            ]);
+            $this->dispatch('success', "The proxy restarts and requests a P-384 certificate for {$certificate['main_domain']}. Refresh this page in a few minutes.");
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /** @param array{resolver: string, in_use: ?bool, key_type: ?string} $certificate */
+    public function canRenewAsP384(array $certificate): bool
+    {
+        return $this->server->proxyRequestsP384Certificates() === true
+            && $certificate['resolver'] === 'letsencrypt'
+            && $certificate['in_use'] !== false
+            && $certificate['key_type'] !== 'ECDSA P-384';
+    }
+
+    /** @param array<int, array{main_domain: string, resolver: string}> $certificates */
+    private function certificatesDeleted(array $certificates): void
+    {
+        foreach ($certificates as $certificate) {
             auditLog('ui.proxy.certificate_deleted', [
                 'team_id' => $this->server->team_id,
                 'server_uuid' => $this->server->uuid,
@@ -126,13 +194,11 @@ class Certificates extends Component
                 'domain' => $certificate['main_domain'],
                 'resolver' => $certificate['resolver'],
             ]);
-            $this->traefikCertificates = GetTraefikCertificates::run($this->server);
-            $this->loadTraefikAcmeBackups();
-            $this->dispatch('refreshServerShow');
-            $this->dispatch('success', 'TLS certificate deleted. Restart Traefik to remove it from the running proxy.');
-        } catch (\Throwable $e) {
-            handleError($e, $this);
         }
+
+        $this->traefikCertificates = GetTraefikCertificates::run($this->server);
+        $this->loadTraefikAcmeBackups();
+        $this->dispatch('refreshServerShow');
     }
 
     public function render(): View

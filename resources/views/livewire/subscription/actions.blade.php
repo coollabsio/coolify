@@ -97,7 +97,7 @@
                         <div x-show="showModal" class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"
                             @click="closeAdjust()">
                         </div>
-                        <div x-show="showModal" x-trap.inert.noscroll="showModal"
+                        <div x-show="showModal" x-trap.inert.noscroll="showModal" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-adjust-server-limit-title"
                             x-transition:enter="ease-out duration-100"
                             x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                             x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -106,19 +106,18 @@
                             x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                             class="application-settings-section application-settings-form relative flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col shadow-modal">
                             <div class="flex min-h-11 shrink-0 items-center justify-between px-4">
-                                <h3 class="text-[13px]! font-semibold!">Adjust server limit</h3>
+                                <h3 id="{{ $this->getId() }}-adjust-server-limit-title" class="text-[13px]! font-semibold!">Adjust server limit</h3>
                                 <button type="button" @click="closeAdjust()"
                                     class="flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
                                     <x-reicon name="x" class="size-3.5" />
                                 </button>
                             </div>
-                            <div class="application-settings-section-body relative w-auto space-y-4 overflow-y-auto p-4"
-                                style="-webkit-overflow-scrolling: touch;">
+                            <div class="application-settings-section-body relative w-auto space-y-4 overflow-y-auto p-4">
                                 {{-- Server count input --}}
                                 <div>
-                                    <label class="mb-1.5 block">Paid servers</label>
+                                    <label for="{{ $this->getId() }}-paid-servers" class="mb-1.5 block">Paid servers</label>
                                     <div class="flex items-center gap-3">
-                                        <input type="number" min="{{ $minServerLimit }}" max="{{ $maxServerLimit }}" step="1"
+                                        <input id="{{ $this->getId() }}-paid-servers" type="number" min="{{ $minServerLimit }}" max="{{ $maxServerLimit }}" step="1"
                                             x-model.number="qty"
                                             @input="preview = null"
                                             @change="qty = Math.min({{ $maxServerLimit }}, Math.max({{ $minServerLimit }}, qty || {{ $minServerLimit }}))"
@@ -227,7 +226,8 @@
                         @php
                             $deleteAccountCheckbox = [
                                 'id' => 'deleteAccount',
-                                'label' => 'Delete my account. Servers, projects, and Git sources of teams where I am the only member are removed from Coolify. Nothing is stopped on the servers.',
+                                'label' => 'Delete my account',
+                                'actions' => $deleteAccountActions,
                             ];
                         @endphp
                         @if ($isRefundEligible)
@@ -267,6 +267,8 @@
                 </div>
                 @if (currentTeam()->subscription->stripe_cancel_at_period_end)
                     <p class="text-sm text-neutral-500">Your subscription is set to cancel at the end of the billing period.</p>
+                @elseif (isCloud() && $deleteAccountBlockers)
+                    <p class="text-sm text-neutral-500">To also delete your account, first: {{ implode(' ', $deleteAccountBlockers) }}</p>
                 @endif
             </section>
 

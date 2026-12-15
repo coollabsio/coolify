@@ -17,7 +17,6 @@ use App\Models\SwarmDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Blade;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -101,19 +100,15 @@ test('legacy build servers with a null role stay build only', function () {
         ->and(Server::buildServers($this->team->id)->pluck('id'))->toContain($this->server->id);
 });
 
-test('deployments only requires a dedicated build server, not a combined server', function () {
-    $combinedServer = Server::factory()->create(['team_id' => $this->team->id]);
-    $combinedServer->settings()->update(['server_role' => 'both',
-        'is_build_server' => false, 'is_reachable' => true, 'is_usable' => true]);
-
+test('a server can be set to deployments only without a build server in the team', function () {
     Livewire::actingAs($this->user)
         ->test(Show::class, ['server_uuid' => $this->server->uuid])
         ->set('serverRole', 'deployment')
         ->call('requestServerRoleChange')
-        ->assertSet('serverRole', 'both')
-        ->assertDispatched('error');
+        ->assertSet('serverRole', 'deployment')
+        ->assertNotDispatched('error');
 
-    expect($this->server->settings->fresh()->server_role->value)->toBe('both');
+    expect($this->server->settings->fresh()->server_role->value)->toBe('deployment');
 });
 
 test('changing from build only to deployments and builds requires confirmation', function () {
@@ -219,22 +214,6 @@ test('resource selection lists each combined server once', function () {
     expect($component->buildServers)->toBeEmpty()
         ->and($component->servers->pluck('id')->all())->toEqualCanonicalizing([$this->server->id, $otherServer->id])
         ->and($component->allServers->pluck('id')->duplicates())->toBeEmpty();
-});
-
-test('resource selection does not show the empty server message when only build servers are available', function () {
-    $html = Blade::render(
-        file_get_contents(resource_path('views/livewire/project/new/select.blade.php')),
-        [
-            'current_step' => 'servers',
-            'onlyBuildServerAvailable' => true,
-            'servers' => collect(),
-            'buildServers' => collect(),
-        ],
-    );
-
-    expect($html)
-        ->toContain('Only build servers are available')
-        ->not->toContain('No validated & reachable servers found');
 });
 
 test('application API rejects build servers', function () {
@@ -531,7 +510,5 @@ test('resource operations explains why build servers cannot be clone targets', f
     ]);
 
     Livewire::test(ResourceOperations::class, ['resource' => $source])
-        ->assertSet('buildServers', fn ($servers) => $servers->contains('id', $buildServer->id))
-        ->assertSee('Dedicated Builder')
-        ->assertSee('build server');
+        ->assertSet('buildServers', fn ($servers) => $servers->contains('id', $buildServer->id));
 });

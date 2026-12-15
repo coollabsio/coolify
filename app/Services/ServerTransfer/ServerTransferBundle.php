@@ -2,8 +2,13 @@
 
 namespace App\Services\ServerTransfer;
 
+use App\Enums\BackupStorageType;
+use App\Helpers\SslHelper;
+use App\Rules\SafeWebhookUrl;
+use App\Rules\ValidS3BucketName;
 use App\Support\ValidationPatterns;
 use Closure;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -52,6 +57,8 @@ class ServerTransferBundle
         'dns_zones' => 1000,
         'managed_dns_records' => 10000,
         'ssl_certificates' => 10000,
+        'image_scan_policies' => 10000,
+        'image_scan_ignores' => 20000,
         'warnings' => 1000,
         'post_transfer_checklist' => 1000,
     ];
@@ -170,6 +177,12 @@ class ServerTransferBundle
             return $errors;
         }
 
+        // Coolify writes an md5 hash here, and the proxy save puts it into shell commands.
+        self::check($errors, 'server.proxy.last_saved_settings', data_get($bundle, 'server.proxy.last_saved_settings'), ['nullable', 'string', 'regex:/\A[0-9a-f]{32}\z/']);
+        // Line breaks would add blocks to the generated proxy configuration. Older servers may have
+        // any URL here, so the check is only for control characters.
+        self::check($errors, 'server.proxy.redirect_url', data_get($bundle, 'server.proxy.redirect_url'), ['nullable', 'string', 'not_regex:/[\x00-\x1F\x7F]/']);
+
         foreach (self::items(data_get($bundle, 'destinations')) as $i => $destination) {
             self::check($errors, "destinations.{$i}.network", $destination['network'] ?? null, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::DOCKER_NETWORK_PATTERN]);
         }
@@ -189,14 +202,59 @@ class ServerTransferBundle
             }
         }
 
+        // Coolify connects to a backup storage from this instance, so the endpoint gets the same check as a storage
+        // made with the API: no local or private address, unless the instance allows it.
+        foreach (self::items(data_get($bundle, 's3_storages')) as $i => $storage) {
+            $type = BackupStorageType::tryFrom((string) ($storage['type'] ?? '')) ?? BackupStorageType::S3;
+            $rules = ['endpoint' => ['required', 'string', 'max:255', new SafeWebhookUrl(schemes: $type->endpointSchemes())]];
+            if ($type === BackupStorageType::S3) {
+                $rules['bucket'] = ['required', new ValidS3BucketName];
+            }
+            // SafeWebhookUrl names the field in some messages without the :attribute placeholder, so the path is a prefix.
+            foreach (Validator::make($storage, $rules)->errors()->all() as $message) {
+                $errors[] = "s3_storages.{$i}: {$message}";
+            }
+        }
+
         foreach (self::items(data_get($bundle, 'ssl_certificates')) as $i => $certificate) {
+            foreach (['ssl_certificate', 'ssl_private_key'] as $field) {
+                if (SslHelper::isFilePath($certificate[$field] ?? null)) {
+                    $errors[] = "The ssl_certificates.{$i}.{$field} must be PEM content, not a file path.";
+                }
+            }
             self::checkPath($errors, "ssl_certificates.{$i}.configuration_dir", $certificate['configuration_dir'] ?? null);
             self::checkPath($errors, "ssl_certificates.{$i}.mount_path", $certificate['mount_path'] ?? null);
+            // Coolify makes the certificate again from these names, so they must be plain host names or IPs.
+            $commonName = $certificate['common_name'] ?? null;
+            if ($commonName !== null && $commonName !== '' && ! SslHelper::isValidCommonName($commonName)) {
+                $errors[] = "The ssl_certificates.{$i}.common_name is not a valid certificate name.";
+            } elseif (is_string($commonName) && $commonName !== '' && ! ($certificate['is_ca_certificate'] ?? false) && ! SslHelper::isValidSubjectAlternativeName('DNS:'.$commonName)) {
+                // A server certificate also gets its common name as a DNS name.
+                $errors[] = "The ssl_certificates.{$i}.common_name must be a valid DNS name for a server certificate.";
+            }
+            $alternativeNames = $certificate['subject_alternative_names'] ?? null;
+            if ($alternativeNames !== null && ! (is_array($alternativeNames) && array_is_list($alternativeNames))) {
+                $errors[] = "The ssl_certificates.{$i}.subject_alternative_names must be a list.";
+            } else {
+                foreach ((array) $alternativeNames as $n => $name) {
+                    if (! SslHelper::isValidSubjectAlternativeName($name)) {
+                        $errors[] = "The ssl_certificates.{$i}.subject_alternative_names.{$n} is not a valid subject alternative name.";
+                    }
+                }
+            }
         }
 
         foreach (self::items(data_get($bundle, 'volume_backups')) as $i => $backup) {
             self::checkCron($errors, "volume_backups.{$i}.frequency", $backup['frequency'] ?? null);
         }
+
+        // The scheduler evaluates these on every run for every server, so a value that it cannot evaluate stops it.
+        foreach (['docker_cleanup_frequency', 'server_disk_usage_check_frequency', 'patch_check_frequency'] as $field) {
+            self::checkCron($errors, "server.settings.{$field}", data_get($bundle, "server.settings.{$field}"));
+        }
+
+        // Coolify hashes the basic auth password with these costs itself, so they get the limits of the API.
+        $hashCostRules = Arr::only(sharedDataApplications(), ['http_basic_auth_bcrypt_cost', 'http_basic_auth_argon2id_memory_cost', 'http_basic_auth_argon2id_time_cost']);
 
         foreach (self::items(data_get($bundle, 'projects')) as $p => $project) {
             foreach (self::items($project['environments'] ?? null) as $e => $environment) {
@@ -204,10 +262,15 @@ class ServerTransferBundle
 
                 foreach (self::items($environment['applications'] ?? null) as $a => $application) {
                     self::checkDomains($errors, "{$at}.applications.{$a}.fqdn", data_get($application, 'attributes.fqdn'));
+                    self::checkComposeDomains($errors, "{$at}.applications.{$a}.docker_compose_domains", data_get($application, 'attributes.docker_compose_domains'));
                     self::checkStorages($errors, "{$at}.applications.{$a}", $application);
                     self::checkScheduledTasks($errors, "{$at}.applications.{$a}", $application);
+                    foreach ($hashCostRules as $field => $rules) {
+                        self::check($errors, "{$at}.applications.{$a}.attributes.{$field}", data_get($application, "attributes.{$field}"), ['nullable', ...explode('|', $rules)]);
+                    }
                     foreach (self::items($application['previews'] ?? null) as $r => $preview) {
                         self::checkDomains($errors, "{$at}.applications.{$a}.previews.{$r}.fqdn", $preview['fqdn'] ?? null);
+                        self::checkComposeDomains($errors, "{$at}.applications.{$a}.previews.{$r}.docker_compose_domains", $preview['docker_compose_domains'] ?? null);
                         self::checkStorages($errors, "{$at}.applications.{$a}.previews.{$r}", $preview);
                     }
                 }
@@ -221,10 +284,12 @@ class ServerTransferBundle
                 foreach (self::items($environment['services'] ?? null) as $s => $service) {
                     self::checkScheduledTasks($errors, "{$at}.services.{$s}", $service);
                     foreach (self::items($service['applications'] ?? null) as $a => $serviceApplication) {
+                        self::checkServiceName($errors, "{$at}.services.{$s}.applications.{$a}.name", $serviceApplication);
                         self::checkDomains($errors, "{$at}.services.{$s}.applications.{$a}.fqdn", data_get($serviceApplication, 'attributes.fqdn', $serviceApplication['fqdn'] ?? null));
                         self::checkStorages($errors, "{$at}.services.{$s}.applications.{$a}", $serviceApplication);
                     }
                     foreach (self::items($service['databases'] ?? null) as $d => $serviceDatabase) {
+                        self::checkServiceName($errors, "{$at}.services.{$s}.databases.{$d}.name", $serviceDatabase);
                         self::checkStorages($errors, "{$at}.services.{$s}.databases.{$d}", $serviceDatabase);
                         self::checkScheduledBackups($errors, "{$at}.services.{$s}.databases.{$d}", $serviceDatabase);
                     }
@@ -305,12 +370,42 @@ class ServerTransferBundle
     }
 
     /**
+     * The name of a service application or database starts its container name, which Coolify writes into
+     * Compose files, commands, and proxy configurations. The importer takes the flat name when the attributes have none.
+     *
+     * @param  list<string>  $errors
+     * @param  array<string, mixed>  $item
+     */
+    private static function checkServiceName(array &$errors, string $at, array $item): void
+    {
+        $name = data_get($item, 'attributes.name') ?: ($item['name'] ?? null);
+        self::check($errors, $at, $name, ['nullable', 'string', 'max:255', 'regex:'.ValidationPatterns::CONTAINER_NAME_PATTERN]);
+    }
+
+    /**
      * @param  list<string>  $errors
      */
     private static function checkDomains(array &$errors, string $at, mixed $value): void
     {
         foreach (ValidationPatterns::validateApplicationDomains($value) as $message) {
             $errors[] = "{$at}: {$message}";
+        }
+    }
+
+    /**
+     * @param  list<string>  $errors
+     */
+    private static function checkComposeDomains(array &$errors, string $at, mixed $value): void
+    {
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+        if (! is_array($value)) {
+            return;
+        }
+
+        foreach ($value as $service => $config) {
+            self::checkDomains($errors, "{$at}.{$service}.domain", data_get($config, 'domain'));
         }
     }
 
@@ -382,6 +477,7 @@ class ServerTransferBundle
             self::check($errors, "{$at}.scheduled_tasks.{$i}.command", $task['command'] ?? null, ['required', 'string']);
             self::check($errors, "{$at}.scheduled_tasks.{$i}.container", $task['container'] ?? null, ['nullable', ...ValidationPatterns::containerNameRules()]);
             self::checkCron($errors, "{$at}.scheduled_tasks.{$i}.frequency", $task['frequency'] ?? '');
+            self::check($errors, "{$at}.scheduled_tasks.{$i}.disabled_reason", $task['disabled_reason'] ?? null, ['nullable', 'string', 'max:1000']);
         }
     }
 

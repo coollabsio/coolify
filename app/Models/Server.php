@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Application\StopApplicationOneServer;
 use App\Actions\Proxy\StartProxy;
 use App\Actions\Server\InstallDocker;
 use App\Actions\Server\InstallPrerequisites;
@@ -18,6 +19,7 @@ use App\Jobs\CheckTraefikVersionForServerJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Livewire\Server\Proxy;
+use App\Notifications\Server\HostKeyChanged;
 use App\Notifications\Server\Reachable;
 use App\Notifications\Server\Unreachable;
 use App\Services\DigitalOceanService;
@@ -29,9 +31,13 @@ use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasMetrics;
 use App\Traits\HasSafeStringAttribute;
+use App\Traits\HasStars;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -122,7 +128,7 @@ use Symfony\Component\Yaml\Yaml;
 
 class Server extends BaseModel
 {
-    use Auditable, ClearsGlobalSearchCache, HasFactory, HasMetrics, SchemalessAttributesTrait, SoftDeletes;
+    use Auditable, ClearsGlobalSearchCache, HasFactory, HasMetrics, HasStars, SchemalessAttributesTrait, SoftDeletes;
 
     /**
      * Sentinel IP for servers that do not have a real address yet
@@ -136,11 +142,23 @@ class Server extends BaseModel
     protected array $auditExclude = ['canvas_position'];
 
     /**
-     * Serves the proxy error pages (503.html) for the Traefik and Caddy catch-all.
+     * Serves the proxy error pages (404.html, 503.html) for the Traefik and Caddy catch-all.
      */
     public const PROXY_ERROR_PAGE_CONTAINER = 'coolify-proxy-error-pages';
 
     public const PROXY_ERROR_PAGE_IMAGE = 'busybox:musl';
+
+    /**
+     * Statuses of the catch-all error page. For each status, the error page container has a page
+     * (/<status>.html) and a CGI script (/cgi-bin/<status>) that sends the page with that status.
+     */
+    public const PROXY_ERROR_PAGE_STATUSES = [404 => 'Not Found', 503 => 'Service Unavailable'];
+
+    /**
+     * Status of the catch-all for unknown hosts on servers created before the 404 option
+     * (proxy.unknown_host_status is missing). New servers get 404.
+     */
+    public const LEGACY_UNKNOWN_HOST_STATUS = 503;
 
     /**
      * Maximum size of a custom error or maintenance page. The page goes to the server with scp
@@ -176,13 +194,18 @@ class Server extends BaseModel
 
     protected static function booted()
     {
+        static::creating(function ($server) {
+            if ($server->proxy->get('unknown_host_status') === null) {
+                $server->proxy->set('unknown_host_status', 404);
+            }
+        });
         static::saving(function ($server) {
             $payload = [];
             if ($server->user) {
-                $payload['user'] = str($server->user)->trim();
+                $payload['user'] = trim($server->user);
             }
             if ($server->ip) {
-                $payload['ip'] = str($server->ip)->trim();
+                $payload['ip'] = trim($server->ip);
 
                 // Update ip_previous when ip is being changed
                 if ($server->isDirty('ip') && $server->getOriginal('ip')) {
@@ -192,6 +215,9 @@ class Server extends BaseModel
             $server->fill($payload);
         });
         static::saved(function ($server) {
+            if ($server->wasChanged(['ip', 'port'])) {
+                $server->settings?->forgetSshHostKey('address_changed');
+            }
             if ($server->wasChanged('private_key_id') || $server->privateKey?->isDirty()) {
                 refresh_server_connection($server->privateKey);
             } elseif ($server->wasChanged(['user', 'ip', 'port'])) {
@@ -269,8 +295,10 @@ class Server extends BaseModel
             }
             $server->githubRunnerConfig()->delete();
             $server->settings()->delete();
+            SshMultiplexingHelper::deleteStaleKnownHostsFiles($server->uuid, null);
             $server->sslCertificates()->delete();
             $server->notificationThrottles()->delete();
+            ImageScanPolicy::query()->where('scope_type', $server->getMorphClass())->where('scope_id', $server->id)->delete();
         });
 
         static::deleted(function (Server $server) {
@@ -294,7 +322,7 @@ class Server extends BaseModel
                 $updated = ApplicationDeploymentQueue::query()
                     ->whereKey($deployment->id)
                     ->where('status', ApplicationDeploymentStatus::QUEUED->value)
-                    ->update(['status' => ApplicationDeploymentStatus::FAILED->value]);
+                    ->update(['status' => ApplicationDeploymentStatus::FAILED->value, 'finished_at' => now()]);
 
                 if ($updated > 0) {
                     $deployment->addLogEntry('The server was deleted.', 'stderr');
@@ -333,11 +361,12 @@ class Server extends BaseModel
     }
 
     protected $casts = [
+        'high_disk_usage_notification_sent' => 'boolean',
+        'is_validating' => 'boolean',
+        'log_drain_notification_sent' => 'boolean',
         'proxy' => SchemalessAttributes::class,
         'traefik_outdated_info' => 'array',
         'server_metadata' => 'array',
-        'logdrain_axiom_api_key' => 'encrypted',
-        'logdrain_newrelic_license_key' => 'encrypted',
         'delete_unused_volumes' => 'boolean',
         'delete_unused_networks' => 'boolean',
         'force_disabled' => 'boolean',
@@ -351,8 +380,6 @@ class Server extends BaseModel
      * `read:sensitive` or `root` token ability.
      */
     protected $hidden = [
-        'logdrain_axiom_api_key',
-        'logdrain_newrelic_license_key',
         'proxy_error_page',
     ];
 
@@ -441,6 +468,8 @@ class Server extends BaseModel
         $this->forceFill(['ip' => $ip]);
         $this->syncOriginalAttribute('ip');
         static::flushIdentityMap();
+        // The query update skips the saved hook, which forgets the host key of the old address.
+        $this->settings?->forgetSshHostKey('address_changed');
 
         return true;
     }
@@ -703,6 +732,21 @@ class Server extends BaseModel
         return $this->hasOne(ServerSetting::class);
     }
 
+    public function imageScans(): HasMany
+    {
+        return $this->hasMany(ImageScan::class);
+    }
+
+    public function imageSboms(): HasMany
+    {
+        return $this->hasMany(ImageSbom::class);
+    }
+
+    public function hostScan(): HasOne
+    {
+        return $this->hasOne(ServerHostScan::class);
+    }
+
     public function dockerCleanupExecutions()
     {
         return $this->hasMany(DockerCleanupExecution::class);
@@ -719,30 +763,35 @@ class Server extends BaseModel
      */
     public function setupDefaultRedirect()
     {
+        // Only Traefik and Caddy are managed; the saved settings apply after a switch to one of them.
+        if (! in_array($this->proxyType(), [ProxyTypes::TRAEFIK->value, ProxyTypes::CADDY->value], true)) {
+            return;
+        }
+
         $banner =
             "# This file is generated by Coolify, do not edit it manually.\n".
             "# Disable the default redirect to customize (only if you know what are you doing).\n\n";
         $dynamic_conf_path = $this->proxyPath().'/dynamic';
         $proxy_type = $this->proxyType();
-        $redirect_enabled = $this->proxy->redirect_enabled ?? true;
-        if ($proxy_type === ProxyTypes::TRAEFIK->value) {
-            $default_redirect_file = "$dynamic_conf_path/default_redirect_503.yaml";
-        } elseif ($proxy_type === ProxyTypes::CADDY->value) {
-            $default_redirect_file = "$dynamic_conf_path/default_redirect_503.caddy";
-        }
+        // The file is named after the status, so servers that keep the legacy 503 keep their file.
+        $status = $this->unknownHostStatus();
+        $otherStatus = $status === 404 ? 503 : 404;
+        $extension = $proxy_type === ProxyTypes::CADDY->value ? 'caddy' : 'yaml';
+        $default_redirect_file = "$dynamic_conf_path/default_redirect_$status.$extension";
 
         instant_remote_process([
             "mkdir -p $dynamic_conf_path",
-            "rm -f $dynamic_conf_path/default_redirect_404.yaml",
-            "rm -f $dynamic_conf_path/default_redirect_404.caddy",
+            "rm -f $dynamic_conf_path/default_redirect_$otherStatus.yaml",
+            "rm -f $dynamic_conf_path/default_redirect_$otherStatus.caddy",
         ], $this);
         // The error page container must run before the catch-all points to it.
         $this->setupProxyErrorPageContainer();
 
-        if ($redirect_enabled === false) {
+        $configuration = $this->defaultRedirectFileContents();
+        if ($configuration === null) {
             instant_remote_process(["rm -f $default_redirect_file"], $this);
         } else {
-            $conf = $banner.$this->defaultRedirectConfiguration();
+            $conf = $banner.$configuration;
             $base64 = base64_encode($conf);
             instant_remote_process([
                 "echo '$base64' | base64 -d | tee $default_redirect_file > /dev/null",
@@ -752,15 +801,96 @@ class Server extends BaseModel
         if ($proxy_type === 'CADDY') {
             $this->reloadCaddy();
         }
+
+        // Only the hash: the rest of this proxy copy can be older than the row (queued refresh job).
+        $hash = md5($configuration ?? '');
+        static::query()->whereKey($this->id)->update(['proxy->default_redirect_hash' => $hash]);
+        $this->proxy->set('default_redirect_hash', $hash);
+    }
+
+    /**
+     * Whether the catch-all on the running Traefik or Caddy proxy is outdated: the status was saved
+     * in another Coolify version, or a resource domain was added or removed after it was written.
+     * Claims the refresh for 10 minutes, so that the frequent server checks queue only one, and
+     * returns the claimed hash. A successful refresh releases the claim; a failed one keeps it.
+     * Compares at most once a minute per server, because building the catch-all reads every resource domain.
+     */
+    public function claimOutdatedDefaultRedirectRefresh(): ?string
+    {
+        // Servers from before the 404 option keep their catch-all until the status is saved.
+        if ($this->proxy->get('unknown_host_status') === null
+            || ! in_array($this->proxyType(), [ProxyTypes::TRAEFIK->value, ProxyTypes::CADDY->value], true)) {
+            return null;
+        }
+
+        if (! Cache::add("default-redirect-check:{$this->uuid}", true, now()->addMinute())) {
+            return null;
+        }
+
+        $hash = md5($this->defaultRedirectFileContents() ?? '');
+        if ($this->proxy->get('default_redirect_hash') === $hash) {
+            return null;
+        }
+
+        return Cache::add($this->defaultRedirectRefreshClaimKey($hash), true, now()->addMinutes(10)) ? $hash : null;
+    }
+
+    public function releaseDefaultRedirectRefresh(string $hash): void
+    {
+        Cache::forget($this->defaultRedirectRefreshClaimKey($hash));
+    }
+
+    private function defaultRedirectRefreshClaimKey(string $hash): string
+    {
+        return "default-redirect-refresh:{$this->uuid}:{$hash}";
+    }
+
+    /**
+     * Status for requests to hosts that no resource on this server uses: 404 or 503.
+     */
+    public function unknownHostStatus(): int
+    {
+        return (int) $this->proxy->get('unknown_host_status') === 404 ? 404 : self::LEGACY_UNKNOWN_HOST_STATUS;
+    }
+
+    /**
+     * Contents of the catch-all file without the banner, or null when the server has no catch-all file.
+     */
+    private function defaultRedirectFileContents(): ?string
+    {
+        return ($this->proxy->redirect_enabled ?? true) === false ? null : $this->defaultRedirectConfiguration();
+    }
+
+    /**
+     * Hosts of the application and service domains on this server. The catch-all answers them
+     * with 503: the resource exists, but it is stopped, deploying, or unhealthy.
+     *
+     * @return Collection<int, string>
+     */
+    public function resourceHosts(): Collection
+    {
+        return $this->applications()->load('settings')
+            ->concat($this->services()->with('applications')->get())
+            ->flatMap(fn (Application|Service $resource) => $resource->maintenanceHosts())
+            ->unique()
+            ->sort()
+            ->values();
     }
 
     /**
      * Catch-all proxy configuration (without the banner) for an enabled default redirect.
+     * Unknown hosts get unknownHostStatus(). With 404, search engines remove the URLs of deleted
+     * resources, and the domains of resources on this server still get a 503, so a stopped or
+     * deploying resource keeps its URLs (not on Swarm servers). Null means no catch-all: Traefik then
+     * answers 404 itself.
      */
-    public function defaultRedirectConfiguration(): string
+    public function defaultRedirectConfiguration(): ?string
     {
         $redirect_url = $this->proxy->redirect_url;
         $usesErrorPage = $this->usesProxyErrorPage();
+        $unknownHostStatus = $this->unknownHostStatus();
+        // Swarm servers get no 503 for resource hosts: with 404, they get no catch-all file, like the maintenance page.
+        $hosts = filled($redirect_url) || $unknownHostStatus === 503 || $this->isSwarm() ? collect() : $this->resourceHosts();
 
         if ($this->proxyType() === ProxyTypes::CADDY->value) {
             if (filled($redirect_url)) {
@@ -768,100 +898,97 @@ class Server extends BaseModel
    redir $redirect_url
 }";
             }
-            if ($usesErrorPage) {
-                // busybox httpd answers 200, so copy_response sets the 503 status.
-                return ':80, :443 {
-    reverse_proxy '.self::PROXY_ERROR_PAGE_CONTAINER.':80 {
-        rewrite /503.html
-        handle_response {
-            copy_response 503
-        }
-    }
-}';
-            }
+            $respond = fn (int $status) => $usesErrorPage
+                // busybox httpd answers 400 to PUT, DELETE, PATCH, and OPTIONS, so every request goes as GET.
+                ? 'reverse_proxy '.self::PROXY_ERROR_PAGE_CONTAINER.":80 {\n            method GET\n            rewrite /cgi-bin/$status\n        }"
+                : "respond $status";
+            $resources = $hosts->isEmpty() ? '' : '    @resources host '.$hosts->implode(' ')."\n    handle @resources {\n        {$respond(503)}\n    }\n";
 
-            return ':80, :443 {
-    respond 503
-}';
+            return ":80, :443 {\n{$resources}    handle {\n        {$respond($unknownHostStatus)}\n    }\n}";
         }
 
-        $dynamic_conf = [
-            'http' => [
-                'routers' => [
-                    'catchall' => [
-                        'entryPoints' => [
-                            0 => 'http',
-                            1 => 'https',
-                        ],
-                        'service' => 'noop',
-                        'rule' => 'PathPrefix(`/`)',
-                        'tls' => $this->traefikCertificateResolver() ? ['certResolver' => $this->traefikCertificateResolver()] : [],
-                        'priority' => -1000,
-                    ],
-                ],
-                'services' => [
-                    'noop' => [
-                        'loadBalancer' => [
-                            'servers' => [],
-                        ],
-                    ],
-                ],
-            ],
-        ];
+        $router = fn (string $rule, string $service, array $tls, int $priority, array $middlewares = []) => [
+            'entryPoints' => ['http', 'https'],
+            'service' => $service,
+            'rule' => $rule,
+            'tls' => $tls,
+            'priority' => $priority,
+        ] + ($middlewares === [] ? [] : ['middlewares' => $middlewares]);
+        $certificateResolver = $this->traefikCertificateResolver() ? ['certResolver' => $this->traefikCertificateResolver()] : [];
+        $routers = [];
+        $middlewares = [];
+        $services = [];
+
         if (filled($redirect_url)) {
-            $dynamic_conf['http']['routers']['catchall']['middlewares'] = [
-                0 => 'redirect-regexp',
-            ];
-
-            $dynamic_conf['http']['services']['noop']['loadBalancer']['servers'][0] = [
-                'url' => '',
-            ];
-            $dynamic_conf['http']['middlewares'] = [
-                'redirect-regexp' => [
-                    'redirectRegex' => [
-                        'regex' => '(.*)',
-                        'replacement' => $redirect_url,
-                        'permanent' => false,
-                    ],
+            $routers['catchall'] = $router('PathPrefix(`/`)', 'noop', $certificateResolver, -1000, ['redirect-regexp']);
+            $middlewares['redirect-regexp'] = [
+                'redirectRegex' => [
+                    'regex' => '(.*)',
+                    'replacement' => $redirect_url,
+                    'permanent' => false,
                 ],
             ];
-        } elseif ($usesErrorPage) {
-            // The noop service (no servers) keeps the 503; the errors middleware only replaces the body.
-            $dynamic_conf['http']['routers']['catchall']['middlewares'] = [
-                0 => 'error-pages',
-            ];
-            $dynamic_conf['http']['middlewares'] = [
-                'error-pages' => [
-                    'errors' => [
-                        'status' => ['503'],
-                        'service' => 'error-pages',
-                        'query' => '/503.html',
-                    ],
-                ],
-            ];
-            $dynamic_conf['http']['services']['error-pages'] = [
-                'loadBalancer' => [
-                    'servers' => [
-                        ['url' => 'http://'.self::PROXY_ERROR_PAGE_CONTAINER.':80'],
-                    ],
-                ],
-            ];
+            $services['noop'] = ['loadBalancer' => ['servers' => [['url' => '']]]];
+        } else {
+            $catchAlls = ['catchall' => ['PathPrefix(`/`)', -1000, $unknownHostStatus, $certificateResolver]];
+            if ($hosts->isNotEmpty()) {
+                // HostRegexp, not Host: when two routers of one host have different TLS options, Traefik
+                // applies the default options to both, so Host() would drop the TLS options of the resource.
+                // No certResolver: Traefik uses the stored certificate of the resource and orders no new one.
+                $pattern = '^(?:'.$hosts->map(fn (string $host) => str_replace('.', '\\.', $host))->implode('|').')$';
+                $rule = str_starts_with(ltrim((string) $this->detected_traefik_version, 'v'), '2.')
+                    ? "HostRegexp(`{host:$pattern}`)"
+                    : "HostRegexp(`$pattern`)";
+                $catchAlls['catchall-resources'] = [$rule, -999, 503, []];
+            }
+            // busybox httpd answers 400 to PUT, DELETE, PATCH, and OPTIONS, so older Traefik versions
+            // answer them with 400 instead of 404.
+            $rewritesErrorStatus = version_compare(ltrim((string) $this->detected_traefik_version, 'v'), '3.4', '>=');
+            foreach ($catchAlls as $name => [$rule, $priority, $status, $tls]) {
+                if ($usesErrorPage && ($status === 503 || $rewritesErrorStatus)) {
+                    // The noop service answers 503 to every method; the errors middleware replaces the body
+                    // and, for 404, the status (statusRewrites needs Traefik 3.4).
+                    $routers[$name] = $router($rule, 'noop', $tls, $priority, ["error-page-$status"]);
+                    $middlewares["error-page-$status"] = ['errors' => ['status' => ['503'], 'service' => 'error-pages', 'query' => "/$status.html"]
+                        // A range key: YAML would write the key 503 as a number, and Traefik reads only string keys.
+                        + ($status === 503 ? [] : ['statusRewrites' => ['500-599' => $status]])];
+                    $services['noop'] = ['loadBalancer' => ['servers' => []]];
+                    $services['error-pages'] = ['loadBalancer' => ['servers' => [['url' => 'http://'.self::PROXY_ERROR_PAGE_CONTAINER.':80']]]];
+                } elseif ($usesErrorPage) {
+                    $routers[$name] = $router($rule, 'error-pages', $tls, $priority, ["error-page-$status"]);
+                    $middlewares["error-page-$status"] = ['replacePath' => ['path' => "/cgi-bin/$status"]];
+                    $services['error-pages'] = ['loadBalancer' => ['servers' => [['url' => 'http://'.self::PROXY_ERROR_PAGE_CONTAINER.':80']]]];
+                } elseif ($status === 503) {
+                    // The noop service has no servers, so Traefik answers 503. Without a router, Traefik answers 404.
+                    $routers[$name] = $router($rule, 'noop', $tls, $priority);
+                    $services['noop'] = ['loadBalancer' => ['servers' => []]];
+                }
+            }
         }
 
-        // A router with `tls` matches only HTTPS, so plain HTTP needs its own catch-all router.
+        if ($routers === []) {
+            return null;
+        }
+
+        // A router with `tls` matches only HTTPS, so plain HTTP needs its own router.
         if (! $this->isSwarm()) {
-            $catchall = $dynamic_conf['http']['routers']['catchall'];
-            $dynamic_conf['http']['routers']['catchall']['entryPoints'] = ['https'];
-            unset($catchall['tls']);
-            $dynamic_conf['http']['routers']['catchall-http'] = array_merge($catchall, ['entryPoints' => ['http']]);
+            foreach ($routers as $name => $config) {
+                $routers[$name]['entryPoints'] = ['https'];
+                unset($config['tls']);
+                $routers["$name-http"] = array_merge($config, ['entryPoints' => ['http']]);
+            }
         }
 
-        return Yaml::dump($dynamic_conf, 12, 2);
+        return Yaml::dump(['http' => array_filter([
+            'routers' => $routers,
+            'middlewares' => $middlewares,
+            'services' => $services,
+        ])], 12, 2);
     }
 
     /**
      * True when the catch-all shows the error page: a standalone Traefik or Caddy proxy with
-     * the default redirect enabled and no redirect URL. Swarm servers keep the plain 503.
+     * the default redirect enabled and no redirect URL. Swarm servers get a plain 404 or 503.
      */
     public function usesProxyErrorPage(): bool
     {
@@ -877,11 +1004,11 @@ class Server extends BaseModel
     }
 
     /**
-     * The custom error page HTML, or the Coolify default page.
+     * The custom error page HTML, or the Coolify default page for the status.
      */
-    public function proxyErrorPageHtml(): string
+    public function proxyErrorPageHtml(int $status = 404): string
     {
-        return filled($this->proxy_error_page) ? $this->proxy_error_page : view('proxy.error-page')->render();
+        return filled($this->proxy_error_page) ? $this->proxy_error_page : view('proxy.error-page', ['status' => $status])->render();
     }
 
     /**
@@ -900,7 +1027,7 @@ class Server extends BaseModel
     }
 
     /**
-     * Writes 503.html and starts the error page container, or removes the container when
+     * Writes the error pages and starts the error page container, or removes the container when
      * neither the catch-all nor a maintenance page uses it. Swarm servers are not supported.
      */
     public function setupProxyErrorPageContainer(): void
@@ -920,10 +1047,14 @@ class Server extends BaseModel
         $mount = devHostDockerPath($this, $path);
         $restart = RESTART_MODE;
 
-        instant_remote_process(["mkdir -p $path"], $this);
-        $this->uploadProxyFile("$path/503.html", $this->proxyErrorPageHtml());
+        instant_remote_process(["mkdir -p $path", "mkdir -p $path/cgi-bin"], $this);
+        // busybox httpd answers 200 for a file (501 for POST), so a CGI script sends each page with its status.
+        foreach (self::PROXY_ERROR_PAGE_STATUSES as $status => $reason) {
+            $this->uploadProxyFile("$path/$status.html", $this->proxyErrorPageHtml($status));
+            $this->uploadProxyFile("$path/cgi-bin/$status", "#!/bin/sh\nprintf 'HTTP/1.1 $status $reason\\r\\nContent-Type: text/html; charset=utf-8\\r\\nCache-Control: no-store\\r\\n\\r\\n'\ncat /www/$status.html\n", '755');
+        }
         instant_remote_process([
-            dockerNetworkEnsureCommand('coolify'),
+            dockerProxyNetworkEnsureCommand('coolify'),
             "docker start $container >/dev/null 2>&1 || docker run -d --name $container --network coolify --restart $restart --label coolify.managed=true -v $mount:/www:ro ".self::PROXY_ERROR_PAGE_IMAGE.' httpd -f -p 80 -h /www',
             // A proxy on custom networks only must still reach the error page container.
             'docker network connect coolify coolify-proxy >/dev/null 2>&1 || true',
@@ -932,13 +1063,16 @@ class Server extends BaseModel
 
     /**
      * Writes $contents to $path on this server with scp. A shell command is limited to 128 KiB,
-     * so large pages and proxy files cannot go inside one command.
+     * so large pages and proxy files cannot go inside one command. The file gets $mode before it
+     * replaces $path, so the live file never has the wrong mode.
      */
-    public function uploadProxyFile(string $path, string $contents): void
+    public function uploadProxyFile(string $path, string $contents, string $mode = '644'): void
     {
         $uploadPath = '/tmp/coolify-upload-'.bin2hex(random_bytes(8));
         $localPath = tempnam(sys_get_temp_dir(), 'coolify-proxy-file-');
         try {
+            // scp creates the file in /tmp with the mode of the local file, so other users cannot read it.
+            chmod($localPath, 0600);
             file_put_contents($localPath, $contents);
             instant_scp($localPath, $uploadPath, $this);
         } finally {
@@ -946,7 +1080,7 @@ class Server extends BaseModel
         }
 
         // The proxy and the page container read the file as root, other users do not need it.
-        instant_remote_process(["mv -f $uploadPath $path", "chmod 644 $path"], $this);
+        instant_remote_process(["chmod $mode $uploadPath", "mv -f $uploadPath $path"], $this);
     }
 
     /**
@@ -991,9 +1125,9 @@ class Server extends BaseModel
     }
 
     /**
-     * Traefik routers that use the same rule as the resource routers, with a priority one
-     * higher. Traefik uses the rule length as the default priority, so a resource on a longer
-     * path of the same host keeps its own router.
+     * Traefik routers that use the same rule as the resource routers (from the domains, or
+     * from custom labels), with a priority one higher. Traefik uses the rule length as the
+     * default priority, so a resource on a longer path of the same host keeps its own router.
      *
      * @param  Collection<int, Application|Service>  $resources
      */
@@ -1002,7 +1136,7 @@ class Server extends BaseModel
         $routers = [];
         $middlewares = [];
         foreach ($resources as $resource) {
-            $routes = $resource->maintenanceRoutes();
+            $routes = $resource->maintenanceTraefikRouters();
             if ($routes->isEmpty()) {
                 continue;
             }
@@ -1014,22 +1148,15 @@ class Server extends BaseModel
                     'query' => '/'.$resource->maintenancePageFile(),
                 ],
             ];
-            foreach ($routes as $index => $route) {
-                $rule = "Host(`{$route['host']}`) && PathPrefix(`{$route['path']}`)";
-                $router = [
-                    'entryPoints' => ['http'],
-                    'rule' => $rule,
+            foreach ($routes as $route) {
+                $routers["coolify-maintenance-{$resource->uuid}-{$route['name']}"] = array_filter([
+                    'entryPoints' => $route['entryPoints'],
+                    'rule' => $route['rule'],
                     'service' => 'coolify-maintenance-noop',
                     'middlewares' => ['coolify-maintenance-headers', $middleware],
-                    'priority' => strlen($rule) + 1,
-                ];
-                $routers["coolify-maintenance-{$resource->uuid}-{$index}-http"] = $router;
-                if ($route['scheme'] === 'https') {
-                    $routers["coolify-maintenance-{$resource->uuid}-{$index}-https"] = array_merge($router, [
-                        'entryPoints' => ['https'],
-                        'tls' => ['certResolver' => 'letsencrypt'],
-                    ]);
-                }
+                    'priority' => $route['priority'],
+                    'tls' => $route['tls'],
+                ], fn ($value) => $value !== null);
             }
         }
 
@@ -1068,11 +1195,10 @@ class Server extends BaseModel
         $resources ??= $this->maintenanceResources();
         $sites = [];
         foreach ($resources as $resource) {
-            foreach ($resource->maintenanceRoutes() as $index => $route) {
-                $address = caddySiteAddress($route['scheme'], $route['host'], $route['force_https']);
+            foreach ($resource->maintenanceCaddySites() as $index => $site) {
                 $matcher = "@coolify-maintenance-{$resource->uuid}-{$index}";
-                $sites[$address][] = implode("\n", [
-                    "\t{$matcher} path {$route['path']}*",
+                $sites[$site['address']][] = implode("\n", [
+                    "\t{$matcher} path {$site['path']}",
                     "\thandle {$matcher} {",
                     "\t\treverse_proxy ".self::PROXY_ERROR_PAGE_CONTAINER.':80 {',
                     "\t\t\trewrite /{$resource->maintenancePageFile()}",
@@ -1239,13 +1365,17 @@ class Server extends BaseModel
 $siteAddress {
     encode zstd gzip
     handle /app/* {
-        reverse_proxy coolify:6001
+        reverse_proxy coolify:6001 {
+            stream_close_delay ".CADDY_STREAM_CLOSE_DELAY.'
+        }
     }
     handle /terminal/ws {
-        reverse_proxy coolify:6002
+        reverse_proxy coolify:6002 {
+            stream_close_delay '.CADDY_STREAM_CLOSE_DELAY.'
+        }
     }
     reverse_proxy coolify:8080
-}";
+}';
                 $base64 = base64_encode($caddy_file);
                 instant_remote_process([
                     "echo '$base64' | base64 -d | tee $file > /dev/null",
@@ -1326,14 +1456,34 @@ $siteAddress {
         return filled($savedSettings) && filled($appliedSettings) && $savedSettings !== $appliedSettings;
     }
 
+    public function proxyRequestsP384Certificates(): ?bool
+    {
+        $configuration = (string) $this->proxy->get('last_saved_proxy_configuration');
+        $option = match ($this->proxyType()) {
+            ProxyTypes::TRAEFIK->value => str_contains($configuration, '--certificatesresolvers.letsencrypt.') ? '--certificatesresolvers.letsencrypt.acme.keytype=' : null,
+            ProxyTypes::CADDY->value => $configuration === '' ? null : 'caddy.key_type=',
+            default => null,
+        };
+
+        return match (true) {
+            $option === null => null,
+            str_contains($configuration, $option.'EC384') || str_contains($configuration, $option.'p384') => true,
+            str_contains($configuration, $option) => null,
+            default => false,
+        };
+    }
+
     /**
      * Record the configuration the proxy runs with after a start or restart.
      */
     public function markProxyConfigurationApplied(string $configuration): void
     {
-        $this->proxy->last_applied_settings = str(base64_encode($configuration))->pipe('md5')->value();
+        $hash = ProxyConfigurationVersion::hashOf($configuration);
+        $this->proxy->last_applied_settings = $hash;
         $this->proxy->certificates_restart_required = false;
         $this->save();
+
+        $this->proxyConfigurationVersions()->where('hash', $hash)->first()?->update(['applied_at' => now()]);
     }
 
     public function hasCurrentTraefikOutdatedInfo(): bool
@@ -1410,6 +1560,15 @@ $siteAddress {
     public function isForceDisabled()
     {
         return $this->settings->force_disabled;
+    }
+
+    /**
+     * On self-hosted, only the unreachable cleanup disables a server, so a working connection can enable it again.
+     * On Cloud the flag enforces the plan server limit, and a transferred server stays an archive.
+     */
+    public function canBeReEnabled(): bool
+    {
+        return $this->settings->force_disabled === true && ! isCloud() && ! $this->isTransferredAway();
     }
 
     /**
@@ -1687,6 +1846,48 @@ $siteAddress {
         return $version !== null && $version < self::MINIMUM_CURRENT_CADDY_PROXY_VERSION ? $image : null;
     }
 
+    public function traefikVersion(): ?string
+    {
+        if ($this->detected_traefik_version) {
+            return $this->detected_traefik_version;
+        }
+
+        if ($this->proxy->get('status') !== 'running' || $this->hasPendingProxyConfiguration()) {
+            return null;
+        }
+
+        $configuration = $this->proxy->get('last_saved_proxy_configuration');
+        if (! is_string($configuration) || ! preg_match('/^\s*image:\s*[\'\"]?traefik:(v?\d+\.\d+(?:\.\d+)?|latest)[\'\"]?\s*$/mi', $configuration, $matches)) {
+            return null;
+        }
+
+        return $matches[1];
+    }
+
+    public function proxySupportsPostQuantumTls(): ?bool
+    {
+        $caddyVersion = self::caddyDockerProxyImageVersion($this->configuredCaddyProxyImage());
+
+        return match ($this->proxyType()) {
+            ProxyTypes::TRAEFIK->value => self::traefikSupportsPostQuantumTls($this->traefikVersion()),
+            ProxyTypes::CADDY->value => $caddyVersion === null ? null : $caddyVersion >= [2, 10],
+            default => null,
+        };
+    }
+
+    public static function traefikSupportsPostQuantumTls(?string $version): ?bool
+    {
+        if (preg_match('/^v?(\d+\.\d+)(?:\.(\d+))?$/', (string) $version, $matches) !== 1) {
+            return null;
+        }
+        $minimum = ['2.11' => '2.11.26', '3.4' => '3.4.2'][$matches[1]] ?? null;
+        if ($minimum === null) {
+            return version_compare($matches[1], '3.4', '>');
+        }
+
+        return ! isset($matches[2]) || version_compare("{$matches[1]}.{$matches[2]}", $minimum, '>=');
+    }
+
     /**
      * True when the Caddy proxy runs caddy-docker-proxy 2.9+ (Caddy 2.8+). The 2.8 image (the default before 2.13)
      * runs Caddy 2.7.6, which rejects the whole Caddyfile when it contains newer directives. A saved change that
@@ -1726,6 +1927,15 @@ $siteAddress {
             && self::caddyDockerProxyImageVersion($this->configuredCaddyProxyImage()) >= [2, 11];
     }
 
+    /**
+     * The cookie policy got `max_age` in Caddy 2.9 (caddy-docker-proxy 2.10).
+     */
+    public function caddySupportsStickyCookieMaxAge(): bool
+    {
+        return $this->caddyRunsCurrentVersion()
+            && self::caddyDockerProxyImageVersion($this->configuredCaddyProxyImage()) >= [2, 10];
+    }
+
     public function isServerApiEnabled(): bool
     {
         return $this->settings->is_sentinel_enabled;
@@ -1751,6 +1961,105 @@ $siteAddress {
         return $applications->concat($databases)->concat($services->get());
     }
 
+    /**
+     * The number of resources of each server, as `definedResources()->count()` counts them, with a fixed number
+     * of count queries for all servers instead of loading every resource of every server.
+     *
+     * @param  Collection<int, Server>  $servers
+     * @return array<int, int> server ID => resource count
+     */
+    public static function definedResourceCounts(Collection $servers): array
+    {
+        $serverIds = $servers->pluck('id');
+        $counts = array_fill_keys($serverIds->all(), 0);
+        $serverOfDestination = [
+            StandaloneDocker::class => StandaloneDocker::whereIn('server_id', $serverIds)->pluck('server_id', 'id'),
+            SwarmDocker::class => SwarmDocker::whereIn('server_id', $serverIds)->pluck('server_id', 'id'),
+        ];
+        $models = [Application::class, StandalonePostgresql::class, StandaloneRedis::class, StandaloneMongodb::class, StandaloneMysql::class,
+            StandaloneMariadb::class, StandaloneKeydb::class, StandaloneDragonfly::class, StandaloneClickhouse::class, StandaloneSqlite::class];
+
+        foreach ($models as $model) {
+            foreach ($serverOfDestination as $destinationType => $serverOf) {
+                if ($serverOf->isEmpty()) {
+                    continue;
+                }
+                // withRelations (Application) adds count subqueries that PostgreSQL rejects in a GROUP BY.
+                $model::query()
+                    ->withoutGlobalScope('withRelations')
+                    ->where('destination_type', $destinationType)
+                    ->whereIn('destination_id', $serverOf->keys())
+                    ->when($model === StandalonePostgresql::class, fn ($query) => $query->whereKeyNot(0))
+                    ->toBase()
+                    ->selectRaw('destination_id, count(*) as aggregate')
+                    ->groupBy('destination_id')
+                    ->pluck('aggregate', 'destination_id')
+                    ->each(function ($count, $destinationId) use ($serverOf, &$counts) {
+                        $counts[$serverOf[$destinationId]] += (int) $count;
+                    });
+            }
+        }
+
+        $additional = DB::table('additional_destinations')->whereIn('server_id', $serverIds)->get(['server_id', 'application_id']);
+        $existingApplicationIds = Application::whereIn('id', $additional->pluck('application_id')->unique())->pluck('id')->flip();
+        foreach ($additional as $row) {
+            if ($existingApplicationIds->has($row->application_id)) {
+                $counts[$row->server_id]++;
+            }
+        }
+
+        Service::query()->whereIn('server_id', $serverIds)->toBase()
+            ->selectRaw('server_id, count(*) as aggregate')
+            ->groupBy('server_id')
+            ->pluck('aggregate', 'server_id')
+            ->each(function ($count, $serverId) use (&$counts) {
+                $counts[$serverId] += (int) $count;
+            });
+
+        return $counts;
+    }
+
+    /**
+     * The resources that deleting this server with "Delete all resources" deletes. An application that has this server
+     * only as an additional destination runs on another server, so it is detached instead.
+     *
+     * @return Collection<int, Model>
+     */
+    public function primaryResources(): Collection
+    {
+        return $this->primaryApplications()
+            ->concat($this->databases())
+            ->concat($this->services()->get());
+    }
+
+    /**
+     * Remove this server from the applications that use it only as an additional destination.
+     * The applications keep running on their other servers.
+     *
+     * @param  bool  $stopContainers  stop and remove the containers of the applications on this server (best effort)
+     */
+    public function detachAdditionalApplications(bool $stopContainers = true): void
+    {
+        $applications = $this->additionalApplications();
+        if ($stopContainers) {
+            foreach ($applications as $application) {
+                try {
+                    StopApplicationOneServer::run($application, $this);
+                } catch (\Throwable $e) {
+                    logger()->warning('Could not stop the containers of an application on a deleted server.', [
+                        'application_id' => $application->id,
+                        'server_id' => $this->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
+        DB::table('additional_destinations')
+            ->where('server_id', $this->id)
+            ->whereIn('application_id', $applications->pluck('id'))
+            ->delete();
+    }
+
     public function stopUnmanaged($id)
     {
         return instant_remote_process([dockerStopCommand(0, escapeshellarg($id), $this)], $this);
@@ -1771,9 +2080,9 @@ $siteAddress {
         $containers = collect([]);
         $containerReplicates = collect([]);
         if ($this->isSwarm()) {
-            $containers = instant_remote_process_with_timeout(["docker service inspect $(docker service ls -q) --format '{{json .}}'"], $this, false);
+            $containers = instant_remote_process_with_timeout([remoteCommandWithTimeout('docker service inspect $('.remoteCommandWithTimeout('docker service ls -q', 10).") --format '{{json .}}'", 15)], $this, false);
             $containers = format_docker_command_output_to_json($containers);
-            $containerReplicates = instant_remote_process_with_timeout(["docker service ls --format '{{json .}}'"], $this, false);
+            $containerReplicates = instant_remote_process_with_timeout([remoteCommandWithTimeout("docker service ls --format '{{json .}}'")], $this, false);
             if ($containerReplicates) {
                 $containerReplicates = format_docker_command_output_to_json($containerReplicates);
                 foreach ($containerReplicates as $containerReplica) {
@@ -1797,7 +2106,7 @@ $siteAddress {
                 }
             }
         } else {
-            $containers = instant_remote_process_with_timeout(["docker container inspect $(docker container ls -aq) --format '{{json .}}'"], $this, false);
+            $containers = instant_remote_process_with_timeout([remoteCommandWithTimeout('docker container inspect $('.remoteCommandWithTimeout('docker container ls -aq', 10).") --format '{{json .}}'", 15)], $this, false);
             $containers = format_docker_command_output_to_json($containers);
             $containerReplicates = collect([]);
         }
@@ -1811,7 +2120,7 @@ $siteAddress {
     public function loadAllContainers(): Collection
     {
         if ($this->isFunctional()) {
-            $containers = instant_remote_process(["docker ps -a --format '{{json .}}'"], $this);
+            $containers = instant_remote_process([remoteCommandWithTimeout("docker ps -a --format '{{json .}}'", 30)], $this, timeout: 45);
             $containers = format_docker_command_output_to_json($containers);
 
             return collect($containers);
@@ -1823,7 +2132,7 @@ $siteAddress {
     public function loadUnmanagedContainers(): Collection
     {
         if ($this->isFunctional()) {
-            $containers = instant_remote_process(["docker ps -a --format '{{json .}}'"], $this);
+            $containers = instant_remote_process([remoteCommandWithTimeout("docker ps -a --format '{{json .}}'", 30)], $this, timeout: 45);
             $containers = format_docker_command_output_to_json($containers);
             $containers = $containers->map(function ($container) {
                 $labels = data_get($container, 'Labels');
@@ -1839,18 +2148,6 @@ $siteAddress {
         } else {
             return collect([]);
         }
-    }
-
-    public function hasDefinedResources()
-    {
-        $applications = $this->applications()->count() > 0;
-        $databases = $this->databases()->count() > 0;
-        $services = $this->services()->count() > 0;
-        if ($applications || $databases || $services) {
-            return true;
-        }
-
-        return false;
     }
 
     public function databases()
@@ -1878,6 +2175,7 @@ $siteAddress {
         $keydbs = StandaloneKeydb::where($destinationCondition)->get();
         $dragonflies = StandaloneDragonfly::where($destinationCondition)->get();
         $clickhouses = StandaloneClickhouse::where($destinationCondition)->get();
+        $influxdbs = StandaloneInfluxdb::where($destinationCondition)->get();
         $sqlites = StandaloneSqlite::where($destinationCondition)->get();
 
         return $postgresqls
@@ -1888,26 +2186,18 @@ $siteAddress {
             ->concat($keydbs)
             ->concat($dragonflies)
             ->concat($clickhouses)
+            ->concat($influxdbs)
             ->concat($sqlites)
             ->reject(fn ($item) => $item instanceof StandalonePostgresql && $item->isInstanceDatabase());
     }
 
+    /**
+     * The applications whose primary destination is on this server, plus the applications that use this server as an
+     * additional destination.
+     */
     public function applications()
     {
-        // Get destination IDs for this server in two efficient queries
-        $standaloneDockerIds = StandaloneDocker::where('server_id', $this->id)->pluck('id');
-        $swarmDockerIds = SwarmDocker::where('server_id', $this->id)->pluck('id');
-
-        // Query all applications in a single query using polymorphic conditions
-        $applications = Application::where(function ($query) use ($standaloneDockerIds, $swarmDockerIds) {
-            $query->where(function ($q) use ($standaloneDockerIds) {
-                $q->where('destination_type', StandaloneDocker::class)
-                    ->whereIn('destination_id', $standaloneDockerIds);
-            })->orWhere(function ($q) use ($swarmDockerIds) {
-                $q->where('destination_type', SwarmDocker::class)
-                    ->whereIn('destination_id', $swarmDockerIds);
-            });
-        })->get();
+        $applications = $this->primaryApplications();
 
         // Get additional server applications
         $additionalApplicationIds = DB::table('additional_destinations')
@@ -1920,6 +2210,45 @@ $siteAddress {
         }
 
         return $applications;
+    }
+
+    /**
+     * The applications whose primary destination is on this server.
+     *
+     * @return Collection<int, Application>
+     */
+    public function primaryApplications(): Collection
+    {
+        // Get destination IDs for this server in two efficient queries
+        $standaloneDockerIds = StandaloneDocker::where('server_id', $this->id)->pluck('id');
+        $swarmDockerIds = SwarmDocker::where('server_id', $this->id)->pluck('id');
+
+        // Query all applications in a single query using polymorphic conditions
+        return Application::where(function ($query) use ($standaloneDockerIds, $swarmDockerIds) {
+            $query->where(function ($q) use ($standaloneDockerIds) {
+                $q->where('destination_type', StandaloneDocker::class)
+                    ->whereIn('destination_id', $standaloneDockerIds);
+            })->orWhere(function ($q) use ($swarmDockerIds) {
+                $q->where('destination_type', SwarmDocker::class)
+                    ->whereIn('destination_id', $swarmDockerIds);
+            });
+        })->get();
+    }
+
+    /**
+     * The applications that use this server only as an additional destination. Their primary destination is on
+     * another server.
+     *
+     * @return Collection<int, Application>
+     */
+    public function additionalApplications(): Collection
+    {
+        $applicationIds = DB::table('additional_destinations')
+            ->where('server_id', $this->id)
+            ->whereNotIn('application_id', $this->primaryApplications()->pluck('id'))
+            ->pluck('application_id');
+
+        return Application::query()->with('destination.server')->whereIn('id', $applicationIds)->get();
     }
 
     public function dockerComposeBasedApplications()
@@ -1988,6 +2317,19 @@ $siteAddress {
     public static function normalizeIp(?string $value): string
     {
         return normalizeIpAddress(preg_replace('/[^0-9a-zA-Z.:%-]/', '', (string) $value));
+    }
+
+    /**
+     * Whether a server of any team already uses this SSH endpoint. The port is part of the endpoint,
+     * so servers behind one NAT address with different forwarded SSH ports are different servers.
+     */
+    public static function sshEndpointInUse(?string $ip, int|string|null $port, ?int $exceptServerId = null): bool
+    {
+        return self::query()
+            ->where('ip', self::normalizeIp($ip))
+            ->where('port', (int) ($port ?? 22))
+            ->when($exceptServerId !== null, fn ($query) => $query->whereKeyNot($exceptServerId))
+            ->exists();
     }
 
     public function getIp(): Attribute
@@ -2071,14 +2413,26 @@ $siteAddress {
         return Attribute::get(fn (): bool => NotificationThrottle::wasSent($this, Unreachable::class));
     }
 
+    /**
+     * @return HasMany<ProxyConfigurationVersion, $this>
+     */
+    public function proxyConfigurationVersions(): HasMany
+    {
+        return $this->hasMany(ProxyConfigurationVersion::class)->orderByDesc('id');
+    }
+
     public function sslCertificates()
     {
         return $this->hasMany(SslCertificate::class);
     }
 
-    public function muxFilename()
+    /**
+     * The name has the id, because a server import can give the uuid of a deleted server to a new server
+     * while the SSH master of the deleted server is still open. Ids are never used again.
+     */
+    public function muxFilename(): string
     {
-        return 'mux_'.$this->uuid;
+        return 'mux_'.$this->uuid.'_'.$this->id;
     }
 
     public function team()
@@ -2180,15 +2534,15 @@ $siteAddress {
             return false;
         }
 
-        (new ServerConnectionCheckJob($this, disableMux: false))->handle();
+        (new ServerConnectionCheckJob($this))->handle();
         $this->settings->refresh();
 
         return $this->isFunctional();
     }
 
-    public function isLogDrainEnabled()
+    public function isLogDrainEnabled(): bool
     {
-        return $this->isFluentBitLogDrainEnabled() || $this->settings->is_logdrain_cloudwatch_enabled;
+        return $this->settings->logdrain_type !== null;
     }
 
     /**
@@ -2196,8 +2550,10 @@ $siteAddress {
      */
     public function isFluentBitLogDrainEnabled(): bool
     {
-        return $this->settings->is_logdrain_newrelic_enabled || $this->settings->is_logdrain_axiom_enabled || $this->settings->is_logdrain_custom_enabled;
+        return $this->settings->logdrain_type?->usesFluentBit() ?? false;
     }
+
+    public const UNSUPPORTED_OS_MESSAGE = 'Server OS type is not supported. See the <a target="_blank" class="underline" href="https://coolify.io/docs/start-with-self-hosted#2-supported-operating-systems">supported operating systems</a>. Amazon Linux 2 reached its end of life: use Amazon Linux 2023.';
 
     public function validateOS(): bool|Stringable
     {
@@ -2208,6 +2564,7 @@ $siteAddress {
 
     /**
      * Match /etc/os-release against SUPPORTED_OS: ID first, then each ID_LIKE token (e.g. Manjaro: ID=manjaro, ID_LIKE=arch).
+     * Amazon Linux 2 is rejected: it reached its end of life on 2026-06-30 and has yum instead of dnf.
      */
     public static function supportedOsFromOsRelease(?string $osRelease): bool|Stringable
     {
@@ -2217,6 +2574,10 @@ $siteAddress {
 
                 return [$item->before('=')->value() => $item->after('=')->lower()->replace(['"', "'"], '')->value()];
             });
+
+        if (data_get($collectedData, 'ID') === 'amzn' && data_get($collectedData, 'VERSION_ID') === '2') {
+            return false;
+        }
 
         $candidates = collect([data_get($collectedData, 'ID')])
             ->merge(explode(' ', (string) data_get($collectedData, 'ID_LIKE')))
@@ -2230,6 +2591,13 @@ $siteAddress {
         }
 
         return false;
+    }
+
+    public function acceptsPostQuantumSshKeys(): ?bool
+    {
+        return preg_match('/^OpenSSH_(\d+\.\d+)/', (string) data_get($this->server_metadata, 'ssh_server_software'), $matches) === 1
+            ? version_compare($matches[1], '10.6', '>=')
+            : null;
     }
 
     public function gatherServerMetadata(): ?array
@@ -2273,6 +2641,10 @@ $siteAddress {
                 'nvidia_container_toolkit' => ($sectionLines['NVIDIA_TOOLKIT'] ?? []) !== [],
                 'collected_at' => now()->toIso8601String(),
             ];
+            try {
+                $metadata += SshMultiplexingHelper::probeConnection($this);
+            } catch (\Throwable) {
+            }
 
             // Merge into the saved row: server_metadata also holds the transfer and migration state.
             DB::transaction(function () use ($metadata) {
@@ -2441,17 +2813,31 @@ $siteAddress {
 
     public function sendUnreachableNotification()
     {
+        if ($this->team->getEnabledChannels('server_unreachable') === []) {
+            return;
+        }
+
         NotificationThrottle::sendOnce($this, Unreachable::class, null, fn () => $this->team->notify(new Unreachable($this)));
     }
 
     public function validateConnection(bool $justCheckingNewKey = false)
     {
+        // A validation enables a disabled self-hosted server again, but only when the connection works.
+        $isReEnabling = $this->canBeReEnabled() && ! $this->hasPlaceholderIp();
+        if ($isReEnabling) {
+            $this->forceEnableServer();
+        }
         if ($this->skipServer()) {
             return ['uptime' => false, 'error' => 'Server skipped.'];
         }
         try {
+            // Enforce mode cannot connect without the key, so it reads the key first. Warn mode learns it after the connection.
+            if (SshMultiplexingHelper::hostKeyCheckingMode($this) === 'enforce') {
+                SshMultiplexingHelper::learnHostKey($this, evenIfUnreachable: true);
+            }
             // One attempt only: retries would repeat failed logins on a host that may not belong to the user.
             instant_remote_process(['ls /'], $this, disableMultiplexing: true, maxAttempts: 1);
+            SshMultiplexingHelper::learnHostKey($this, evenIfUnreachable: true);
             $this->refundValidationAttempt();
             if ($this->settings->is_reachable === false) {
                 $this->settings->is_reachable = true;
@@ -2461,17 +2847,73 @@ $siteAddress {
 
             return ['uptime' => true, 'error' => null];
         } catch (\Throwable $e) {
-            if ($justCheckingNewKey) {
-                return ['uptime' => false, 'error' => 'This key is not valid for this server.'];
+            if ($isReEnabling) {
+                $this->forceDisableServer();
             }
-            if ($this->settings->is_reachable === true) {
+            $error = $e->getMessage();
+            if ($error === SshMultiplexingHelper::HOST_KEY_CHANGED_MESSAGE && ! $this->recordHostKeyMismatch()) {
+                $error = 'SSH host key verification failed, but the server still sends the trusted host key.';
+            }
+            if (! $justCheckingNewKey && $this->settings->is_reachable === true) {
                 $this->settings->is_reachable = false;
                 $this->settings->save();
                 ServerReachabilityChanged::dispatch($this);
             }
 
-            return ['uptime' => false, 'error' => $e->getMessage()];
+            return ['uptime' => false, 'error' => $error];
         }
+    }
+
+    /**
+     * ssh reported a host key problem. Returns true when the server sends a host key that is not pinned, and
+     * saves that key as pending, so that an admin can compare and trust it. Returns false when the server
+     * still sends the pinned key or the key cannot be read: then it is a normal connection error.
+     * A key is reported once a day, and the team gets at most one notification an hour, because a load
+     * balancer in front of several hosts can switch between keys on every connection. While a key is
+     * pending, the server is scanned at most every ten minutes.
+     *
+     * @param  string|null  $sshErrorOutput  The stderr of ssh. When it shows the fingerprint of the pending key, no scan is needed.
+     */
+    public function recordHostKeyMismatch(?string $sshErrorOutput = null): bool
+    {
+        $settings = $this->settings;
+        if (filled($settings->ssh_host_key_pending) && preg_match_all('/SHA256:[A-Za-z0-9+\/]+/', (string) $sshErrorOutput, $matches) > 0) {
+            $pendingFingerprints = array_map(fn (string $fingerprint) => strtok($fingerprint, ' '), ServerSetting::sshHostKeyFingerprints($settings->ssh_host_key_pending));
+            if (array_diff($matches[0], $pendingFingerprints) === []) {
+                return true;
+            }
+        }
+        // Each scan is a failed login on the server (fail2ban), so a pending key is scanned again at most every ten minutes.
+        $scannedCacheKey = 'ssh_host_key_mismatch_scanned_'.$this->uuid.'_'.hash('sha256', (string) $settings->ssh_host_key);
+        if (filled($settings->ssh_host_key_pending) && Cache::has($scannedCacheKey)) {
+            return true;
+        }
+
+        $newKey = SshMultiplexingHelper::scanHostKey($this);
+        Cache::put($scannedCacheKey, true, now()->addMinutes(10));
+        if ($newKey === null || array_diff(explode("\n", $newKey), explode("\n", (string) $settings->ssh_host_key)) === []) {
+            return false;
+        }
+        if ($newKey === $settings->ssh_host_key_pending) {
+            return true;
+        }
+
+        $settings->forceFill(['ssh_host_key_pending' => $newKey])->save();
+        if (! Cache::add('ssh_host_key_reported_'.$this->uuid.'_'.hash('sha256', $newKey), true, now()->addDay())) {
+            return true;
+        }
+        Log::warning('SSH host key of server changed', ['server_uuid' => $this->uuid, 'mode' => SshMultiplexingHelper::hostKeyCheckingMode($this)]);
+        auditLog('server.ssh_host_key_changed', [
+            'team_id' => $this->team_id,
+            'server_uuid' => $this->uuid,
+            'server_name' => $this->name,
+            'fingerprints' => ServerSetting::sshHostKeyFingerprints($newKey),
+        ], 'warning');
+        if (Cache::add('ssh_host_key_changed_notified_'.$this->uuid, true, now()->addHour())) {
+            $this->team?->notify(new HostKeyChanged($this));
+        }
+
+        return true;
     }
 
     public function installDocker()
@@ -2597,6 +3039,10 @@ $siteAddress {
 
             return false;
         }
+        $closeDataDirectory = closeDataDirectoryCommands($this);
+        if ($closeDataDirectory !== []) {
+            instant_remote_process($closeDataDirectory, $this, false);
+        }
         $this->settings->is_reachable = true;
         $this->settings->is_usable = true;
         $this->settings->save();
@@ -2632,7 +3078,7 @@ $siteAddress {
         if ($isSwarm) {
             return instant_remote_process(['docker network create --attachable --driver overlay coolify-overlay >/dev/null 2>&1 || true'], $this, false);
         } else {
-            return instant_remote_process(['docker network create coolify --attachable >/dev/null 2>&1 || true'], $this, false);
+            return instant_remote_process([dockerProxyNetworkEnsureCommand('coolify')], $this, false);
         }
     }
 

@@ -33,7 +33,7 @@ class EnvironmentCanvasController extends Controller
 
         $user = $request->user();
         $token = $user->currentAccessToken();
-        $canEdit = $user->isAdminOfTeam((int) $environment->project->team_id)
+        $canEdit = $user->can('update', $environment)
             && ($token->can('root') || $token->can('write'));
 
         return response()->json($this->canvas->payload(
@@ -224,8 +224,9 @@ class EnvironmentCanvasController extends Controller
         }
 
         $environmentNameOrUuid = $request->route('environment_name_or_uuid');
-        $environment = $project->environments()->whereName($environmentNameOrUuid)->first()
-            ?? $project->environments()->whereUuid($environmentNameOrUuid)->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = $project->environments()->whereUuid($environmentNameOrUuid)->first()
+            ?? $project->environments()->whereName($environmentNameOrUuid)->first();
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);
         }

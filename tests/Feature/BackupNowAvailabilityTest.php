@@ -1,7 +1,7 @@
 <?php
 
 use App\Jobs\DatabaseBackupJob;
-use App\Livewire\Project\Database\BackupEdit;
+use App\Livewire\Project\Database\BackupNowButton;
 use App\Livewire\Project\Service\VolumeBackup\Index;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -60,8 +60,8 @@ beforeEach(function () {
 });
 
 dataset('database backup controls', [
-    'standalone settings' => [BackupEdit::class, 'standalone'],
-    'service settings' => [BackupEdit::class, 'service'],
+    'standalone settings' => [BackupNowButton::class, 'standalone'],
+    'service settings' => [BackupNowButton::class, 'service'],
     'service list' => [Index::class, 'service'],
 ]);
 
@@ -71,7 +71,7 @@ it('only enables and queues database backups for running targets', function (str
     $backup = $this->backups[$type]->fresh();
     $parameters = $componentClass === Index::class
         ? ['service' => $this->service]
-        : ['backup' => $backup, ...($componentClass === BackupEdit::class ? ['availableS3Storages' => collect()] : [])];
+        : ['backup' => $backup];
     $component = Livewire::test($componentClass, $parameters);
     $dom = new DOMDocument;
     @$dom->loadHTML($component->html());
@@ -105,7 +105,7 @@ it('checks current database status before queuing from a stale page', function (
     $backup = $this->backups[$type]->fresh();
     $parameters = $componentClass === Index::class
         ? ['service' => $this->service]
-        : ['backup' => $backup, ...($componentClass === BackupEdit::class ? ['availableS3Storages' => collect()] : [])];
+        : ['backup' => $backup];
     $component = Livewire::test($componentClass, $parameters);
     $database->update(['status' => 'exited:unhealthy']);
 
@@ -119,7 +119,7 @@ it('refreshes service backup buttons when the service status changes', function 
     $database->update(['status' => 'exited:unhealthy']);
     $parameters = $componentClass === Index::class
         ? ['service' => $this->service]
-        : ['backup' => $this->backups['service']->fresh(), 'availableS3Storages' => collect()];
+        : ['backup' => $this->backups['service']->fresh()];
     $component = Livewire::test($componentClass, $parameters);
     $disabledButton = '/<button(?=[^>]*\sdisabled\b)(?=[^>]*wire:click(\.stop)?="backupNow)[^>]*>/s';
     $database->update(['status' => 'running:healthy']);
@@ -132,5 +132,5 @@ it('refreshes service backup buttons when the service status changes', function 
     expect($component->html())->toMatch($disabledButton);
 })->with([
     'service list' => Index::class,
-    'service settings' => BackupEdit::class,
+    'service settings' => BackupNowButton::class,
 ])->with(['ServiceChecked', 'ServiceStatusChanged']);

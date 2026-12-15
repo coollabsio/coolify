@@ -4,6 +4,7 @@ namespace App\Support\DatabaseImport;
 
 use App\Models\ServiceDatabase;
 use App\Support\PostgresUser;
+use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 
 class DatabaseImportCommandBuilder
@@ -55,6 +56,68 @@ tolower($0) ~ /^[ \t]*create[ \t]+(database|schema)[ \t]/ { if (is_system(databa
 AWK;
 
     /**
+     * Prints each statement of a MySQL dump on its own line, so the account change check
+     * sees statements that span lines and ignores SQL data. It removes the contents of
+     * string literals and comments, keeps the contents of executable comments (MySQL runs
+     * them), quoted identifiers and double-quoted text (an identifier with ANSI_QUOTES), and
+     * ends a statement at ";", at a custom delimiter (DELIMITER or \d) and at a client command.
+     * The quotes of a line are split once, so long extended INSERT lines take linear time.
+     */
+    private const MYSQL_STATEMENT_FILTER = <<<'AWK'
+function emit(t,   r, k) {
+  if (dl != ";") { r = ""; while ((k = index(t, dl)) > 0) { r = r substr(t, 1, k - 1) ";"; t = substr(t, k + length(dl)) } t = r t }
+  gsub(/;/, "\n", t)
+  printf "%s", t
+}
+function lex(t,   c) {
+  while (t != "") {
+    if (st == "l") { return }
+    if (st == "c") { if (!match(t, /\*\//)) { return } t = substr(t, RSTART + 2); st = ""; emit(" "); continue }
+    if (st == "b") { if (!match(t, /`/)) { emit(t); return } emit(substr(t, 1, RSTART)); t = substr(t, RSTART + 1); st = ""; continue }
+    if (st == "d") {
+      if (!match(t, /["\\]/)) { emit(t); return }
+      if (substr(t, RSTART, 1) == "\\") { emit(substr(t, 1, RSTART + 1)); t = substr(t, RSTART + 2); continue }
+      emit(substr(t, 1, RSTART)); t = substr(t, RSTART + 1); st = ""; continue
+    }
+    if (!match(t, /["`#\\]|--|\/\*|\*\//)) { emit(t); return }
+    emit(substr(t, 1, RSTART - 1)); c = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+    if (c == "\"") { st = "d"; emit(c) }
+    else if (c == "`") { st = "b"; emit(c) }
+    else if (c == "#") { st = "l" }
+    else if (c == "--") { if ((t == "" && eol) || t ~ /^[ \t\r\f\v]/) { st = "l" } else { emit(c) } }
+    else if (c == "/*") { if (t ~ /^M?!/) { sub(/^M?![0-9]*/, "", t) } else { st = "c" } emit(" ") }
+    else if (c == "*/") { emit(" ") }
+    else {
+      if (substr(t, 1, 1) == "d") { sub(/^d[ \t]*/, "", t); dl = t; sub(/[ \t].*$/, "", dl); t = substr(t, length(dl) + 1); if (dl == "") { dl = ";" } }
+      else { t = substr(t, 2) }
+      emit(";")
+    }
+  }
+}
+BEGIN { dl = ";" }
+{
+  if (st == "l") { st = "" }
+  if (st == "" && tolower($0) ~ /^[ \t]*delimiter[ \t]/) {
+    dl = $0; sub(/^[ \t]*[^ \t]+[ \t]+/, "", dl); sub(/[ \t].*$/, "", dl); if (dl == "") { dl = ";" }
+    printf "\n"; next
+  }
+  n = split($0, p, "'")
+  for (i = 1; i <= n; i++) {
+    eol = i == n
+    if (i > 1) {
+      if (st == "s") { if (!esc) { st = ""; emit("''") } }
+      else if (st == "") { st = "s" }
+      else { p[i] = "'" p[i] }
+    }
+    if (st == "s") { esc = match(p[i], /\\+$/) && RLENGTH % 2 } else { lex(p[i]) }
+  }
+  esc = 0
+  printf " "
+}
+END { printf "\n" }
+AWK;
+
+    /**
      * mysql and mariadb client commands that run a shell command, write or read a file:
      * system, tee, pager, edit and source, as a long command at the start of a line or as
      * a short command (\!, \T, \P, \e, \.) anywhere. An odd backslash run starts a short
@@ -66,9 +129,59 @@ AWK;
     private const MYSQL_NAMED_CLIENT_COMMAND_PATTERN = '^[[:space:]]*(system|tee|pager|edit|source)([[:space:]]|;|$)';
 
     /**
-     * Prints a PostgreSQL SQL dump without the table data of its COPY ... FROM stdin blocks.
+     * Prints a PostgreSQL SQL dump without the table data of its COPY ... FROM stdin blocks. Same
+     * rules as DatabaseBackupFileValidator::withoutCopyData(), which documents them: a block starts
+     * at a "COPY ... FROM stdin;" line at the top level of the psql lexer and ends at "\." or "\.\r".
+     * After a line that psql can read in another way (unsure), every later line is printed.
      */
-    private const POSTGRES_COPY_DATA_FILTER = 'data { if ($0 == "\\\\.") data = 0; next } { print } /^COPY .* FROM stdin;$/ { data = 1 }';
+    private const POSTGRES_COPY_DATA_FILTER = <<<'AWK'
+data { if ($0 == "\\." || $0 == "\\.\r") data = 0; next }
+{ print }
+unsure { next }
+/[\200-\377][\\'"$*\/:-]/ { unsure = 1; next }
+{
+  top = state == ""; copies = 0; commented = 0
+  lex($0)
+  if (copies && !unsure) {
+    if (top && copies == 1 && !commented && state == "" && $0 ~ /^COPY .* FROM stdin;$/) data = 1
+    else unsure = 1
+  }
+}
+function lex(line,   i, tok) {
+  while (line != "") {
+    if (state == "c") {
+      if (!match(line, /\/\*|\*\//)) return
+      if (substr(line, RSTART, 1) == "/") depth++
+      else if (--depth == 0) state = ""
+      line = substr(line, RSTART + 2)
+    } else if (state == "q") {
+      if (!match(line, /\\*'/)) return
+      if (RLENGTH % 2 == 0) { unsure = 1; return }
+      state = ""; line = substr(line, RSTART + RLENGTH)
+    } else if (state == "d" || state == "$") {
+      tok = state == "d" ? "\"" : tag
+      if (!(i = index(line, tok))) return
+      state = ""; line = substr(line, i + length(tok))
+    } else {
+      if (!match(line, /--|\/\*|['"$:\\]|[A-Za-z_\200-\377][A-Za-z0-9_$\200-\377]*/)) return
+      tok = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+      if (tok == "--") { commented = 1; return }
+      if (tok == "/*") { commented = 1; state = "c"; depth = 1 }
+      else if (tok == "'") state = "q"
+      else if (tok == "\"") state = "d"
+      else if (tok == "$") {
+        if (match(line, /^([A-Za-z_\200-\377][A-Za-z0-9_\200-\377]*)?\$/)) { state = "$"; tag = "$" substr(line, 1, RLENGTH); line = substr(line, RLENGTH + 1) }
+      } else if (tok == ":") {
+        if (substr(line, 1, 1) == ":") line = substr(line, 2)
+        else if (line ~ /^[A-Za-z0-9_\200-\377'"]/) { unsure = 1; return }
+      } else if (tok == "\\") {
+        if (line ~ /^[;:]/) line = substr(line, 2)
+        else { if (!(line ~ /^(connect|c|restrict|unrestrict)([ \t]|$)/ && !index(line, "\\"))) unsure = 1; return }
+      } else if (tolower(tok) == "copy") copies++
+    }
+  }
+}
+AWK;
 
     /**
      * @param  bool  $keepOwners  PostgreSQL archives: restore object owners and privileges. Off by default,
@@ -81,11 +194,12 @@ AWK;
     public function buildRestoreCommand(object $resource, string $path, bool $dumpAll, bool $replaceExisting = false, bool $keepOwners = false, ?string $sqliteDatabase = null, bool $restoreMysqlUsers = false): string
     {
         $script = match ($this->databaseType($resource)) {
-            'postgresql' => $this->postgresqlPrelude().($dumpAll ? $this->postgresqlDumpAll() : $this->postgresqlSingle($replaceExisting, $keepOwners)),
+            'postgresql' => $this->postgresqlPrelude($resource).($dumpAll ? $this->postgresqlDumpAll() : $this->postgresqlSingle($replaceExisting, $keepOwners)),
             'mysql' => $this->mysql('mysql', 'MYSQL', $dumpAll, $restoreMysqlUsers),
             'mariadb' => $this->mysql('mariadb', 'MARIADB', $dumpAll, $restoreMysqlUsers),
             'mongodb' => $this->mongodb($replaceExisting),
             'sqlite' => $this->sqlite($resource->databaseFilePath($sqliteDatabase)),
+            'influxdb' => $this->influxdb(),
             default => throw new InvalidArgumentException('Database import is not supported for this database type.'),
         };
 
@@ -197,7 +311,7 @@ SH;
 
     public function supports(object $resource): bool
     {
-        return in_array($this->databaseType($resource), ['postgresql', 'mysql', 'mariadb', 'mongodb', 'sqlite'], true);
+        return in_array($this->databaseType($resource), ['postgresql', 'mysql', 'mariadb', 'mongodb', 'sqlite', 'influxdb'], true);
     }
 
     public function databaseType(object $resource): string
@@ -213,6 +327,7 @@ SH;
             str_contains($type, 'mysql') => 'mysql',
             str_contains($type, 'mongo') => 'mongodb',
             str_contains($type, 'sqlite') => 'sqlite',
+            str_contains($type, 'influxdb') => 'influxdb',
             default => 'unsupported',
         };
     }
@@ -222,9 +337,12 @@ SH;
      * backup format is accepted and before the first change. When no user variable is set,
      * "postgres" is a guess, so a failed connection must stop the restore with a clear error.
      */
-    private function postgresqlPrelude(): string
+    private function postgresqlPrelude(object $resource): string
     {
-        return 'pg_user='.PostgresUser::shellExpression()."\n".<<<'SH'
+        $host = PostgresUser::clientHost($resource instanceof Model ? $resource->image : null);
+        $hostExport = $host === null ? '' : 'export PGHOST='.escapeshellarg($host)."\n";
+
+        return $hostExport.'pg_user='.PostgresUser::shellExpression()."\n".<<<'SH'
 check_connection() {
   psql -U "$pg_user" -d template1 -Atc 'SELECT 1' >/dev/null 2>&1 || fail "Cannot connect to PostgreSQL as user \"$pg_user\". Set POSTGRES_USER on the database container to its superuser. Nothing was changed."
 }
@@ -337,7 +455,13 @@ SH;
     {
         $commandPattern = escapeshellarg(self::MYSQL_CLIENT_COMMAND_PATTERN);
         $namedCommandPattern = escapeshellarg(self::MYSQL_NAMED_CLIENT_COMMAND_PATTERN);
-        $preflight = <<<SH
+        // MariaDB images also read the MYSQL_ variables, and some service images (for example
+        // linuxserver.io) set only those.
+        $variables = $prefix === 'MYSQL' ? '' : implode('', array_map(
+            fn (string $name): string => ": \"\${{$prefix}_{$name}:=\${MYSQL_{$name}:-}}\"\n",
+            ['USER', 'PASSWORD', 'DATABASE', 'ROOT_PASSWORD'],
+        ));
+        $preflight = $variables.<<<SH
 if is_tar; then
   extract_tar
   use_single_tar_member || fail 'A tar backup must contain exactly one SQL dump. Nothing was changed.'
@@ -358,33 +482,73 @@ fi
 
 SH;
 
+        // linuxserver.io images keep root@localhost without a password next to root@% with
+        // the root password, so root without a password is used when only that login works.
+        $rootLogin = '-u root ${root_password:+"-p$root_password"}';
+        $root = "{$binary} {$rootLogin}";
+        $selectRootLogin = <<<SH
+root_password=\${{$prefix}_ROOT_PASSWORD:-}
+if ! {$root} -N -e 'SELECT 1' >/dev/null 2>&1 && {$binary} -u root -N -e 'SELECT 1' >/dev/null 2>&1; then
+  root_password=
+fi
+
+SH;
+        $database = "\${{$prefix}_DATABASE:-default}";
+
         if (! $dumpAll) {
+            // Service images without an application user (no MYSQL_USER) restore as root.
             return $preflight.$clientSafety.<<<SH
 if [ "$(stream | grep -c '^USE `')" -gt 1 ]; then
   fail 'This backup contains more than one database. Select "Backup contains all databases" to restore it. Nothing was changed.'
 fi
-stream | {$binary} \$client_safety -u \${$prefix}_USER -p\${$prefix}_PASSWORD \${$prefix}_DATABASE
+if [ -n "\${{$prefix}_USER:-}" ]; then
+  stream | {$binary} \$client_safety -u \${$prefix}_USER -p\${$prefix}_PASSWORD \${$prefix}_DATABASE
+  exit \$?
+fi
+{$selectRootLogin}stream | {$binary} \$client_safety {$rootLogin} \${$prefix}_DATABASE
 SH;
         }
-
-        $root = "{$binary} -u root -p\${{$prefix}_ROOT_PASSWORD}";
-        $database = "\${{$prefix}_DATABASE:-default}";
 
         if ($restoreMysqlUsers) {
             $source = 'stream';
         } else {
             // Without pipefail a failing filter would feed an empty restore, so it ends the
             // input with an invalid statement and the client fails instead.
-            $preflight .= "command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'\n";
             $source = '{ stream | awk '.escapeshellarg(self::MYSQL_SYSTEM_DATABASE_FILTER)." || echo 'Coolify could not filter the system databases of the backup;'; }";
+            $statements = escapeshellarg(self::MYSQL_STATEMENT_FILTER);
+            $accountChangePattern = escapeshellarg($this->mysqlAccountChangePattern());
+            $preflight .= <<<SH
+command -v awk >/dev/null 2>&1 || fail 'awk is required to skip the system databases of the backup. Nothing was changed.'
+if {$source} | LC_ALL=C awk {$statements} | LC_ALL=C grep -Eiq {$accountChangePattern}; then
+  fail 'Blocked restore: the backup changes users, passwords, or privileges outside the system databases. Turn on "Restore users and privileges" to restore them. Nothing was changed.'
+fi
+
+SH;
         }
 
-        return $preflight.$clientSafety.<<<SH
+        return $preflight.$clientSafety.$selectRootLogin.<<<SH
 for pid in \$({$root} -N -e "SELECT id FROM information_schema.processlist WHERE user != 'root';"); do {$root} -e "KILL \$pid" 2>/dev/null || true; done
 {$root} -N -e "SELECT CONCAT('DROP DATABASE IF EXISTS \\`',schema_name,'\\`;') FROM information_schema.schemata WHERE schema_name NOT IN ('information_schema','mysql','performance_schema','sys');" | {$root} || exit 1
 {$root} -e "CREATE DATABASE IF NOT EXISTS \\`{$database}\\`;" || exit 1
-{$source} | {$binary} \$client_safety -u root -p\${{$prefix}_ROOT_PASSWORD} {$database}
+{$source} | {$binary} \$client_safety {$rootLogin} {$database}
 SH;
+    }
+
+    /**
+     * Matches a statement (one line of MYSQL_STATEMENT_FILTER) that the system database filter
+     * keeps but that still changes users, passwords or privileges: an account statement
+     * (GRANT, REVOKE, CREATE/ALTER/DROP/RENAME USER or ROLE, SET PASSWORD, SET DEFAULT ROLE),
+     * a USE of a system database, or a user or privilege table of the mysql database named
+     * with its schema.
+     */
+    private function mysqlAccountChangePattern(): string
+    {
+        $end = '([^a-z0-9_$]|$)';
+        $account = "^[[:space:]]*(grant|revoke|(create([[:space:]]+or[[:space:]]+replace)?|alter|drop|rename)[[:space:]]+(user|role)|set[[:space:]]+(password|default[[:space:]]+role)){$end}";
+        $use = "^[[:space:]]*use[[:space:]]+[`\"]?(mysql|sys|performance_schema|information_schema)([`\"]|{$end})";
+        $table = "(^|[^a-z0-9_$.])[`\"]?mysql[`\"]?[[:space:]]*[.][[:space:]]*[`\"]?(user|global_priv|db|tables_priv|columns_priv|procs_priv|proxies_priv|roles_mapping|role_edges|default_roles|password_history|global_grants){$end}";
+
+        return "{$account}|{$use}|{$table}";
     }
 
     /**
@@ -425,6 +589,46 @@ SH;
 stream > "\$backup.db" || fail 'The backup cannot be read. Nothing was changed.'
 [ "\$(head -c 15 "\$backup.db")" = 'SQLite format 3' ] || { rm -f "\$backup.db"; fail 'The backup is not a SQLite database. Nothing was changed.'; }
 sqlite3 -bail {$file} '.timeout 10000' ".restore \$backup.db"; status=\$?; rm -f "\$backup.db"; exit \$status
+SH;
+    }
+
+    /**
+     * InfluxDB restores a tar or tar.gz of an `influx backup` directory with one bucket (or the
+     * configured bucket) into a temporary bucket first. Only after that succeeds is the current
+     * bucket deleted and the temporary bucket renamed, so a failed restore changes nothing.
+     * Credentials come from the DOCKER_INFLUXDB_INIT_* variables of the container.
+     */
+    private function influxdb(): string
+    {
+        return <<<'SH'
+cli() { influx "$@" --host http://127.0.0.1:8086 --token "$DOCKER_INFLUXDB_INIT_ADMIN_TOKEN"; }
+bucket="$DOCKER_INFLUXDB_INIT_BUCKET"
+org="$DOCKER_INFLUXDB_INIT_ORG"
+is_tar || fail 'Unsupported InfluxDB backup format. Use an influx backup directory packed as tar or tar.gz. Nothing was changed.'
+extract_tar
+manifest=$(find "$work" -type f -name '*.manifest' | head -n 1)
+[ -n "$manifest" ] || fail 'The tar backup does not contain an influx backup directory. Nothing was changed.'
+names=$(grep -o '"bucketName": *"[^"]*"' "$manifest" | sed 's/.*"\([^"]*\)"$/\1/' | sort -u)
+if [ "$(printf '%s\n' "$names" | grep -c .)" = 1 ]; then
+  source="$names"
+elif printf '%s\n' "$names" | grep -qx "$bucket"; then
+  source="$bucket"
+else
+  fail "The backup contains more than one bucket and none is named $bucket. Nothing was changed."
+fi
+source_org=$(grep -o '"organizationName": *"[^"]*"' "$manifest" | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+staging="$bucket-restore-$$"
+cli restore "$(dirname "$manifest")" --bucket "$source" --org "$source_org" --new-bucket "$staging" --new-org "$org" || {
+  cli bucket delete --name "$staging" --org "$org" >/dev/null 2>&1
+  fail 'The restore failed. Nothing was changed.'
+}
+staging_id=$(cli bucket list --name "$staging" --org "$org" --hide-headers | awk '{print $1}')
+[ -n "$staging_id" ] || fail "The data was restored into bucket $staging, but Coolify cannot find it."
+if cli bucket list --name "$bucket" --org "$org" >/dev/null 2>&1; then
+  cli bucket delete --name "$bucket" --org "$org" >/dev/null || fail "The data was restored into bucket $staging, but bucket $bucket cannot be deleted."
+fi
+cli bucket update --id "$staging_id" --name "$bucket" >/dev/null || fail "The data was restored into bucket $staging, but it cannot be renamed to $bucket."
+echo "Restored bucket $source into $bucket."
 SH;
     }
 }

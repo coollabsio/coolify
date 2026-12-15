@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use Illuminate\Validation\ValidationException;
+
 /**
  * Shared validation patterns for consistent use across the application
  */
@@ -10,36 +12,43 @@ class ValidationPatterns
     /**
      * Pattern for names excluding all dangerous characters
      */
-    public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/u';
+    public const NAME_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]+$/uD';
+
+    /**
+     * Pattern for removing characters not allowed in names (the opposite of NAME_PATTERN).
+     */
+    public const INVALID_NAME_CHARACTERS_PATTERN = '/[^\p{L}\p{M}\p{N}\s\-_.@\/&()#,:+]/u';
 
     /**
      * Pattern for descriptions excluding all dangerous characters with some additional allowed characters
      */
-    public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/u';
+    public const DESCRIPTION_PATTERN = '/^[\p{L}\p{M}\p{N}\s\-_.,!?()\'\"+=*@\/&]+$/uD';
 
     /**
      * Pattern for file paths (dockerfile location, docker compose location, etc.)
      * Allows alphanumeric, dots, hyphens, underscores, slashes, @, ~, and +
      */
-    public const FILE_PATH_PATTERN = '/^\/[a-zA-Z0-9._\-\/~@+]+$/';
+    public const FILE_PATH_PATTERN = '/^\/[a-zA-Z0-9._\-\/~@+]+$/D';
 
     /**
      * Pattern for directory paths (base_directory, publish_directory, etc.)
      * Like FILE_PATH_PATTERN but also allows bare "/" (root directory)
      */
-    public const DIRECTORY_PATH_PATTERN = '/^\/([a-zA-Z0-9._\-\/~@+]*)?$/';
+    public const DIRECTORY_PATH_PATTERN = '/^\/([a-zA-Z0-9._\-\/~@+]*)?$/D';
 
     /**
      * Pattern for Docker build target names (multi-stage build stage names)
      * Allows alphanumeric, dots, hyphens, and underscores
      */
-    public const DOCKER_TARGET_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/';
+    public const DOCKER_TARGET_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for SSH usernames.
-     * Allows alphanumeric characters, dots, hyphens, and underscores.
+     * Allows alphanumeric characters, dots, hyphens, and underscores. The first character must not be
+     * a hyphen, so ssh and scp cannot read the user as an option.
+     * The terminal server uses the same rule (docker/coolify-terminal/terminal-utils.js).
      */
-    public const SERVER_USERNAME_PATTERN = '/^[a-zA-Z0-9._-]+$/';
+    public const SERVER_USERNAME_PATTERN = '/^[a-zA-Z0-9_.][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for removing characters not allowed in SSH usernames.
@@ -71,14 +80,14 @@ class ValidationPatterns
      *   docker compose up -d --build-arg VERSION="1.0.0"
      *   --entrypoint "sh -c 'npm start'"
      */
-    public const SHELL_SAFE_COMMAND_PATTERN = '/^(?:[ \t]+|&&|\|\||"[^"$`\\\\\n\r]*"|\'[^\'\n\r]*\'|[a-zA-Z0-9._\-\/=:@,+\[\]{}#%^~*?!]+)+$/';
+    public const SHELL_SAFE_COMMAND_PATTERN = '/^(?:[ \t]+|&&|\|\||"[^"$`\\\\\n\r]*"|\'[^\'\n\r]*\'|[a-zA-Z0-9._\-\/=:@,+\[\]{}#%^~*?!]+)+$/D';
 
     /**
      * Pattern for Docker volume names
      * Must start with alphanumeric, followed by alphanumeric, dots, hyphens, or underscores
      * Matches Docker's volume naming rules
      */
-    public const VOLUME_NAME_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/';
+    public const VOLUME_NAME_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for Docker container names
@@ -91,7 +100,7 @@ class ValidationPatterns
      * Must start with alphanumeric, followed by alphanumeric, dots, hyphens, or underscores
      * Matches Docker's network naming rules and prevents shell injection
      */
-    public const DOCKER_NETWORK_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/';
+    public const DOCKER_NETWORK_PATTERN = '/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/D';
 
     /**
      * Pattern for S3 bucket names.
@@ -115,23 +124,24 @@ class ValidationPatterns
 
     /**
      * Characters that are valid in some URL positions but unsafe for values
-     * that are later reused in shell assignment contexts.
+     * that are later reused in shell assignment contexts, and the braces of a
+     * shared variable reference, which the Compose parsers would resolve.
      */
-    public const APPLICATION_DOMAIN_FORBIDDEN_PATTERN = '/[`$;&|<>()\\\\\r\n]/';
+    public const APPLICATION_DOMAIN_FORBIDDEN_PATTERN = '/[`$;&|<>()\\\\\r\n]|\{\{|\}\}/';
 
     /**
      * Pattern for SQL-safe unquoted database identifiers (usernames, database names).
      * Allows letters, digits, underscore; first char must be letter or underscore.
      * Excludes all shell metacharacters. Max 63 chars (Postgres identifier limit).
      */
-    public const DB_IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,62}$/';
+    public const DB_IDENTIFIER_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,62}$/D';
 
     /**
      * Pattern for database passwords.
      * Excludes shell-dangerous characters: backtick, $, ;, |, &, <, >, \, ', ", space, newline, CR, tab, null.
      * Allows a broad set of printable characters so passwords remain strong.
      */
-    public const DB_PASSWORD_PATTERN = '/^[A-Za-z0-9!@#%^*()_+\-=\[\]{}:,.?\/~]+$/';
+    public const DB_PASSWORD_PATTERN = '/^[A-Za-z0-9!@#%^*()_+\-=\[\]{}:,.?\/~]+$/D';
 
     /**
      * Pattern for Docker image repository names without a tag.
@@ -274,6 +284,18 @@ class ValidationPatterns
         }
 
         return $key;
+    }
+
+    /**
+     * Rejects an environment variable value with a NUL byte. A container cannot start with one.
+     *
+     * @throws ValidationException
+     */
+    public static function rejectNulByteInEnvironmentVariableValue(?string $value): void
+    {
+        if ($value !== null && str_contains($value, "\0")) {
+            throw ValidationException::withMessages(['value' => 'The value cannot contain a NUL character.']);
+        }
     }
 
     /**
@@ -488,14 +510,16 @@ class ValidationPatterns
 
     /**
      * Get validation rules for name fields
+     *
+     * Set $nullable to false for optional fields that may be left out but not set to null.
      */
-    public static function nameRules(bool $required = true, int $minLength = 3, int $maxLength = 255): array
+    public static function nameRules(bool $required = true, int $minLength = 3, int $maxLength = 255, bool $nullable = true): array
     {
         $rules = [];
 
         if ($required) {
             $rules[] = 'required';
-        } else {
+        } elseif ($nullable) {
             $rules[] = 'nullable';
         }
 
@@ -816,7 +840,7 @@ class ValidationPatterns
             (?:(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[[\da-fA-F:]+\]):)?
             \d+(?:-\d+)?(?:\/(?:tcp|udp|sctp))?
         )*
-    $/x';
+    $/xD';
 
     /**
      * Get validation rules for container name fields
@@ -841,6 +865,58 @@ class ValidationPatterns
     {
         return [
             "{$field}.regex" => 'Port mappings must be a comma-separated list of port pairs or ranges with optional IP and protocol (e.g. 3000:3000, 8080:80/udp, 127.0.0.1:8080:80, [::1]::80).',
+        ];
+    }
+
+    /**
+     * Get validation rules for exposed ports: a comma-separated list of ports from 1 to 65535.
+     */
+    public static function exposedPortsRules(): array
+    {
+        return ['string', 'regex:/^(\d+)(,\d+)*$/', function (string $attribute, mixed $value, \Closure $fail): void {
+            foreach (explode(',', (string) $value) as $port) {
+                if ((int) $port < 1 || (int) $port > 65535) {
+                    $fail('Each exposed port must be between 1 and 65535.');
+
+                    return;
+                }
+            }
+        }];
+    }
+
+    /**
+     * Get validation rules for a CPU limit: a number (integer or decimal), 0 for no limit.
+     */
+    public static function cpuLimitRules(): array
+    {
+        return ['string', 'regex:/^\d*\.?\d+$/'];
+    }
+
+    /**
+     * Get validation rules for a CPU set: CPU numbers or ranges, for example 0-2 or 0,1,3.
+     */
+    public static function cpusetRules(): array
+    {
+        return ['string', 'regex:/^\d+([,-]\d+)*$/'];
+    }
+
+    /**
+     * Get validation rules for the container path of a persistent volume:
+     * an absolute path with safe characters and without '..' segments.
+     */
+    public static function volumeMountPathRules(): array
+    {
+        return ['string', 'max:255', 'regex:'.self::DIRECTORY_PATH_PATTERN, 'not_regex:#(^|/)\.\.(/|$)#'];
+    }
+
+    /**
+     * Get validation messages for the container path of a persistent volume.
+     */
+    public static function volumeMountPathMessages(string $field = 'mount_path'): array
+    {
+        return [
+            "{$field}.regex" => 'The mount path must be an absolute path (start with /) and contain only letters, numbers, and . _ - / ~ @ +.',
+            "{$field}.not_regex" => "The mount path must not contain '..' segments.",
         ];
     }
 

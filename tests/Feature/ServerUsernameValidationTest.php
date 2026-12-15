@@ -55,6 +55,39 @@ it('creates a server through the API with a dotted SSH username', function () {
     ]);
 });
 
+it('creates a server through the API with a "0" SSH username', function () {
+    $response = $this->withHeaders([
+        'Authorization' => 'Bearer '.$this->token,
+        'Content-Type' => 'application/json',
+    ])->postJson('/api/v1/servers', [
+        'ip' => '192.0.2.11',
+        'private_key_uuid' => $this->privateKey->uuid,
+        'user' => '0',
+    ]);
+
+    $response->assertCreated();
+    $this->assertDatabaseHas('servers', [
+        'ip' => '192.0.2.11',
+        'user' => '0',
+    ]);
+});
+
+it('creates a server through the API with the root SSH username when no username is sent', function () {
+    $response = $this->withHeaders([
+        'Authorization' => 'Bearer '.$this->token,
+        'Content-Type' => 'application/json',
+    ])->postJson('/api/v1/servers', [
+        'ip' => '192.0.2.12',
+        'private_key_uuid' => $this->privateKey->uuid,
+    ]);
+
+    $response->assertCreated();
+    $this->assertDatabaseHas('servers', [
+        'ip' => '192.0.2.12',
+        'user' => 'root',
+    ]);
+});
+
 it('updates a server through the API with a dotted SSH username', function () {
     $server = Server::factory()->create([
         'team_id' => $this->team->id,
@@ -191,6 +224,6 @@ it('does not disclose another team through the duplicate server IP message', fun
         Livewire::test(ByIp::class, ['private_keys' => collect([$this->privateKey])])
             ->set('ip', $ip)
             ->call('submit')
-            ->assertDispatched('error', 'A server with this IP/Domain already exists.');
+            ->assertDispatched('error', 'A server with this IP/Domain and SSH port already exists.');
     }
 });

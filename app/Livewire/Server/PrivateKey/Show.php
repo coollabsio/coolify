@@ -39,7 +39,7 @@ class Show extends Component
 
     public function setPrivateKey($privateKeyId)
     {
-        $ownedPrivateKey = PrivateKey::where('team_id', $this->server->team_id)->find($privateKeyId);
+        $ownedPrivateKey = PrivateKey::where('team_id', $this->server->team_id)->find(filter_var($privateKeyId, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
         if (is_null($ownedPrivateKey)) {
             $this->dispatch('error', 'You are not allowed to use this private key.');
 
@@ -62,7 +62,7 @@ class Show extends Component
                 $this->server->save();
                 ['uptime' => $uptime, 'error' => $error] = $this->server->validateConnection(justCheckingNewKey: true);
                 if (! $uptime) {
-                    throw new \Exception($error);
+                    throw new \Exception($this->unreachableMessage($error));
                 }
             });
             $this->loadPrivateKeys();
@@ -81,7 +81,7 @@ class Show extends Component
             $this->authorize('create', PrivateKey::class);
             $this->authorize('update', $this->server);
 
-            if (! in_array($type, ['ed25519', 'rsa'], true)) {
+            if (! in_array($type, PrivateKey::GENERATABLE_TYPES, true)) {
                 $this->dispatch('error', 'Invalid private key type.');
 
                 return;
@@ -113,14 +113,20 @@ class Show extends Component
                 $this->dispatch('success', 'Server is reachable.');
                 $this->dispatch('refreshServerShow');
             } else {
-                $sanitizedError = htmlspecialchars($error ?? '', ENT_QUOTES, 'UTF-8');
-                $this->dispatch('error', 'Server is not reachable.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help.<br><br>Error: '.$sanitizedError);
+                $this->dispatch('error', $this->unreachableMessage($error));
 
                 return;
             }
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
+    }
+
+    private function unreachableMessage(?string $error): string
+    {
+        $sanitizedError = htmlspecialchars($error ?? '', ENT_QUOTES, 'UTF-8');
+
+        return 'Server is not reachable.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help.<br><br>Error: '.$sanitizedError;
     }
 
     public function render()

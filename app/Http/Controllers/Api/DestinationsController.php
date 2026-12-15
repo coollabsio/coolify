@@ -258,11 +258,12 @@ class DestinationsController extends Controller
         }
 
         try {
-            $destination = $class::create([
+            // In an open transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+            $destination = $class::query()->withSavepointIfNeeded(fn () => $class::create([
                 'name' => $name,
                 'network' => $request->input('network'),
                 'server_id' => $server->id,
-            ]);
+            ]));
         } catch (QueryException $exception) {
             if ($this->isUniqueConstraintViolation($exception)) {
                 return response()->json(['message' => 'A destination with this network already exists on the server.'], 409);
@@ -447,6 +448,7 @@ class DestinationsController extends Controller
                 || (method_exists($destination, 'keydbs') && $destination->keydbs()->exists())
                 || (method_exists($destination, 'dragonflies') && $destination->dragonflies()->exists())
                 || (method_exists($destination, 'clickhouses') && $destination->clickhouses()->exists())
+                || (method_exists($destination, 'influxdbs') && $destination->influxdbs()->exists())
                 || (method_exists($destination, 'sqlites') && $destination->sqlites()->exists())
                 || (method_exists($destination, 'services') && $destination->services()->exists());
             if ($hasAttached) {

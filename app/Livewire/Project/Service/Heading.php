@@ -11,6 +11,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Support\ResourceStartActivity;
+use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -35,11 +36,18 @@ class Heading extends Component
 
     public $title = 'Configuration';
 
+    /**
+     * The container statuses of the stack resources at the last check.
+     * The heading polls them, so it tells the resource cards when they change.
+     */
+    public ?string $resourceStatuses = null;
+
     public function mount()
     {
         $this->authorizeService('view');
 
         $this->checkDeployments();
+        $this->resourceStatuses = $this->currentResourceStatuses();
 
         if (str($this->service->status)->contains('running') && is_null($this->service->config_hash)) {
             $this->service->isConfigurationChanged(true);
@@ -64,12 +72,32 @@ class Heading extends Component
         $this->authorizeService('view');
 
         $this->checkDeployments();
+        $this->dispatchIfResourceStatusesChanged();
 
-        if ($this->service->server->isFunctional()) {
-            GetContainersStatus::dispatch($this->service->server);
+        $server = $this->service->server;
+        if ($server?->isFunctional()) {
+            GetContainersStatus::dispatch($server);
         } else {
             $this->dispatch('error', 'Server is not functional.');
         }
+    }
+
+    private function dispatchIfResourceStatusesChanged(): void
+    {
+        $statuses = $this->currentResourceStatuses();
+        if ($statuses === $this->resourceStatuses) {
+            return;
+        }
+
+        $this->resourceStatuses = $statuses;
+        $this->dispatch('serviceResourceStatusesChanged');
+    }
+
+    private function currentResourceStatuses(): string
+    {
+        return $this->service->applications->pluck('status', 'uuid')
+            ->merge($this->service->databases->pluck('status', 'uuid'))
+            ->toJson();
     }
 
     public function manualCheckStatus()
@@ -182,7 +210,9 @@ class Heading extends Component
     {
         try {
             $this->authorizeService('stop');
+            StopProgress::start($this->service, StopService::stopTimeoutSeconds($this->service->applications()->count() + $this->service->databases()->count()));
             StopService::dispatch($this->service, false, $this->docker_cleanup);
+            $this->dispatch('resourceStopStarted');
             $this->auditServiceAction('ui.service.stopped');
         } catch (\Throwable $e) {
             return handleError($e, $this);

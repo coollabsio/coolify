@@ -62,7 +62,7 @@ test('can clear application domains and save successfully', function () {
         'base_directory' => '/',
         'ports_exposes' => '3000',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     Livewire::test(General::class, ['application' => $application])
@@ -88,7 +88,7 @@ test('can clear application domains via empty string and save successfully', fun
         'base_directory' => '/',
         'ports_exposes' => '3000',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     Livewire::test(General::class, ['application' => $application])
@@ -113,7 +113,7 @@ test('can update general settings when the application has a wildcard domain', f
         'base_directory' => '/',
         'ports_exposes' => '3000',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
     // Legacy wildcard domains can no longer be entered (the model normalizes them away on save),
     // so seed the stored value directly, as it exists on older installs.

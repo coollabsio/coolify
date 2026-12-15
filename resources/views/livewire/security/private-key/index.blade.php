@@ -33,7 +33,7 @@
                     </button>
 
                     <div x-cloak x-show="dropdownOpen" x-transition.origin.top.right role="menu"
-                        class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                        class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
                         <button type="button" class="listbox-option justify-start! gap-2.5!"
                             wire:click="generatePrivateKey('ed25519')" @click="dropdownOpen = false"
                             role="menuitem">
@@ -45,6 +45,13 @@
                             role="menuitem">
                             <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                             Generate RSA
+                        </button>
+                        <button type="button" class="listbox-option justify-start! gap-2.5!"
+                            wire:click="generatePrivateKey('mldsa44-ed25519')" @click="dropdownOpen = false"
+                            role="menuitem">
+                            <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
+                            Generate ML-DSA
+                            <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
                         </button>
                         <x-modal-input title="Add Private Key Manually">
                             <x-slot:content>
@@ -86,10 +93,18 @@
                                 class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
                                 <x-reicon name="keys" class="size-4" />
                             </div>
-                            <div class="min-w-0 flex-1">
+                            <div class="flex min-w-0 flex-1 items-center gap-2">
                                 <h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
                                     {{ data_get($key, 'name') }}
                                 </h3>
+                                @if ($key->isWeak())
+                                    <button type="button" class="shrink-0"
+                                        title="Weak key. Open it and rotate it to a new Ed25519 key."
+                                        @click="$dispatch('open-private-key-editor', { name: @js($key->name), description: @js($key->description ?? '') })"
+                                        wire:click="openEditor('{{ $key->uuid }}')">
+                                        <x-status-badge size="sm" label="Weak key" type="warning" />
+                                    </button>
+                                @endif
                             </div>
                         </div>
                         <p class="hidden truncate text-[12px] text-neutral-500 sm:block dark:text-fg-dim">
@@ -167,7 +182,7 @@
         </div>
         @if ($selectedPrivateKeyUuid)
             <div wire:loading.remove wire:target="openEditor">
-                <livewire:security.private-key.show :private_key_uuid="$selectedPrivateKeyUuid" :modalMode="true"
+                <livewire:security.private-key.show :private_key_uuid="$selectedPrivateKeyUuid"
                     :key="'private-key-editor-'.$selectedPrivateKeyUuid" />
             </div>
         @endif

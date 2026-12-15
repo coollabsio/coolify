@@ -15,7 +15,7 @@ class GetDatabase extends Tool
 {
     protected string $name = 'get_database';
 
-    protected string $description = 'Get full details for a standalone database by UUID. Detects type across postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly, clickhouse, sqlite. Custom configuration (database config file, docker run options) needs read:sensitive.';
+    protected string $description = 'Get full details for a standalone database by UUID. Detects type across postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly, clickhouse, influxdb, sqlite. Custom configuration (database config file, docker run options) needs read:sensitive.';
 
     use BuildsResponse;
     use ResolvesTeam;
@@ -49,7 +49,7 @@ class GetDatabase extends Tool
         $database->makeVisible($visibleSensitiveKeys);
 
         return $this->mcpSuccess($request, $this->respond(
-            $this->scrubSensitive($database->toArray(), $visibleSensitiveKeys),
+            redactLockedApiResourceValues($database, $this->scrubSensitive($database->toArray(), $visibleSensitiveKeys)),
             $this->actionsForDatabase($uuid, $database->status ?? null),
         ), ['resource_uuid' => $uuid]);
     }

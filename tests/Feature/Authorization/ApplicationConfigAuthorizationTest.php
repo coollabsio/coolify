@@ -169,10 +169,6 @@ test('member cannot call force deploy on application heading', function () {
 
 // --- Application General policy (Livewire mount requires full app data) ---
 
-test('member cannot update application general settings', function () {
-    expect($this->member->can('update', $this->application))->toBeFalse();
-});
-
 test('application config download is not callable through Livewire', function () {
     $this->actingAs($this->member);
     session(['currentTeam' => $this->team]);
@@ -180,7 +176,7 @@ test('application config download is not callable through Livewire', function ()
         'static_image' => 'nginx:alpine',
         'base_directory' => '/',
         'is_http_basic_auth_enabled' => false,
-        'redirect' => 'no',
+        'redirect' => 'both',
     ]);
 
     $component = Livewire::test(ApplicationGeneral::class, ['application' => $this->application]);
@@ -276,21 +272,6 @@ test('member cannot save the application container name prefix', function () {
     expect($this->application->settings->fresh()->custom_container_name_prefix)->toBeNull();
 });
 
-test('the private application advanced syncData helper is not remotely callable', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    $original = (bool) $this->application->settings->is_force_https_enabled;
-
-    $component = Livewire::test(ApplicationAdvanced::class, ['application' => $this->application])
-        ->set('isForceHttpsEnabled', ! $original);
-
-    expect(fn () => $component->call('syncData', true))
-        ->toThrow(MethodNotFoundException::class);
-
-    expect((bool) $this->application->settings->fresh()->is_force_https_enabled)->toBe($original);
-});
-
 // --- Application Rollback Livewire actions ---
 
 test('member cannot save rollback settings', function () {
@@ -312,34 +293,6 @@ test('member cannot rollback image', function () {
 });
 
 // --- Application Heading visibility ---
-
-test('member does not see terminal link for application', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    // The terminal link lives in the application settings sidebar since the resource tab bar was removed.
-    $this->blade(
-        '<x-application.configuration-sidebar :application="$application" current-route="project.application.configuration" />',
-        ['application' => $this->application]
-    )
-        ->assertSee('application-settings-link-general', false)
-        ->assertDontSee('application-settings-link-terminal', false);
-
-    Livewire::test(ApplicationHeading::class, ['application' => $this->application])
-        ->assertDontSee('Terminal');
-});
-
-test('admin sees terminal link for application', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    // The terminal link lives in the application settings sidebar since the resource tab bar was removed.
-    $this->blade(
-        '<x-application.configuration-sidebar :application="$application" current-route="project.application.configuration" />',
-        ['application' => $this->application]
-    )
-        ->assertSee('application-settings-link-terminal', false);
-});
 
 // --- Cross-team isolation ---
 

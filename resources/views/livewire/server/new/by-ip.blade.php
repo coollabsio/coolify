@@ -42,7 +42,7 @@
                                     <x-reicon name="chevron-down" class="size-3 opacity-55" />
                                 </button>
                                 <div x-cloak x-show="dropdownOpen" x-transition.origin.top.right role="menu"
-                                    class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                                    class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
                                     <button type="button" class="listbox-option justify-start! gap-2.5!"
                                         wire:click="generatePrivateKey('ed25519')"
                                         @click="dropdownOpen = false" role="menuitem">
@@ -54,6 +54,13 @@
                                         role="menuitem">
                                         <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                                         Generate RSA
+                                    </button>
+                                    <button type="button" class="listbox-option justify-start! gap-2.5!"
+                                        wire:click="generatePrivateKey('mldsa44-ed25519')" @click="dropdownOpen = false"
+                                        role="menuitem">
+                                        <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
+                                        Generate ML-DSA
+                                        <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
                                     </button>
                                     <x-modal-input title="Add Private Key Manually">
                                         <x-slot:content>
@@ -87,11 +94,12 @@
                         helper="Choose whether this server runs deployments, application builds, or both. GitHub Actions runners need the Builds only or the Deployments and builds role."
                         label="Server role" :options="[
                             ['value' => 'deployment', 'label' => 'Deployments only', 'description' => 'Runs your resources. Images are built on a build server.'],
-                            ['value' => 'build', 'label' => 'Builds only', 'description' => 'Builds images for other servers and runs GitHub Actions runners.'],
-                            ['value' => 'both', 'label' => 'Deployments and builds', 'description' => 'Builds and runs your resources on this server. Can also run GitHub Actions runners.'],
+                            ['value' => 'build', 'label' => 'Builds only', 'description' => 'The only role that builds images for other servers. Can also run GitHub Actions runners.'],
+                            ['value' => 'both', 'label' => 'Deployments and builds', 'description' => 'Builds and runs only the resources on this server. Not used as a build server for other servers. Can also run GitHub Actions runners.'],
                         ]" />
                 </x-forms.collapsible>
             </x-application.settings-section>
+            @include('livewire.server.new.partials.image-scanning')
         </form>
     @endif
 </div>

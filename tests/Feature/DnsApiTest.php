@@ -17,6 +17,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Dns\CloudflareDnsProvider;
 use App\Services\Dns\ManagedDnsHostnameLock;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
@@ -466,6 +467,106 @@ describe('resource dns', function () {
     });
 });
 
+describe('dns changes of a member with access grants', function () {
+    beforeEach(function () {
+        $this->team->members()->updateExistingPivot($this->member->id, ['access' => json_encode([
+            ['scope' => 'environment', 'uuid' => $this->environment->uuid, 'levels' => ['read', 'write']],
+        ])]);
+        $token = $this->member->createToken('dns-member', ['read', 'write'], null, $this->team->id);
+        $token->accessToken->forceFill(['scopes' => [['scope' => 'environment', 'uuid' => $this->environment->uuid]]])->save();
+        $this->memberBearer = $token->plainTextToken;
+        $this->otherApplication = Application::factory()->create([
+            'environment_id' => Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $this->team->id])->id])->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+            'fqdn' => 'https://victim.example.com',
+        ]);
+    });
+
+    test('a record that coolify did not create is not replaced', function () {
+        dnsApiFakeCloudflare([['id' => 'record-old', 'type' => 'A', 'name' => 'app.example.com', 'content' => '192.0.2.80']]);
+
+        $conflict = $this->withToken($this->memberBearer)
+            ->postJson("/api/v1/applications/{$this->application->uuid}/dns", ['hostname' => 'app.example.com'])
+            ->assertConflict()
+            ->json('conflict');
+        $this->withToken($this->memberBearer)->postJson("/api/v1/applications/{$this->application->uuid}/dns/replace", [
+            'hostname' => 'app.example.com', 'record_id' => $conflict['record_id'], 'current' => $conflict['current'],
+        ])->assertForbidden()->assertJson(['message' => CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE]);
+
+        Http::assertNotSent(fn (HttpRequest $request): bool => $request->method() === 'PATCH');
+    });
+
+    test('a record of a hostname that another resource uses is neither created nor replaced', function () {
+        dnsApiFakeCloudflare([['id' => 'record-old', 'type' => 'A', 'name' => 'victim.example.com', 'content' => '198.51.100.9']]);
+        $this->application->update(['fqdn' => 'https://app.example.com,https://victim.example.com']);
+
+        $this->withToken($this->memberBearer)
+            ->postJson("/api/v1/applications/{$this->application->uuid}/dns", ['hostname' => 'victim.example.com'])
+            ->assertForbidden();
+        $this->withToken($this->memberBearer)->postJson("/api/v1/applications/{$this->application->uuid}/dns/replace", [
+            'hostname' => 'victim.example.com', 'record_id' => 'record-old', 'current' => '198.51.100.9',
+        ])->assertForbidden();
+
+        Http::assertNothingSent();
+    });
+
+    test('an unused record that coolify created is replaced', function () {
+        $record = ManagedDnsRecord::factory()->create([
+            'team_id' => $this->team->id, 'integration_token_id' => $this->token->id, 'dns_provider_zone_id' => $this->zone->id,
+            'provider_record_id' => 'record-old', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.7', 'owned' => true,
+        ]);
+        dnsApiFakeCloudflare([[
+            'id' => 'record-old', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.7', 'comment' => $record->ownershipComment(),
+        ]]);
+
+        $this->withToken($this->memberBearer)->postJson("/api/v1/applications/{$this->application->uuid}/dns/replace", [
+            'hostname' => 'app.example.com', 'record_id' => 'record-old', 'current' => '198.51.100.7',
+        ])->assertOk()->assertJson(['record' => ['address' => '203.0.113.10', 'owned' => true]]);
+
+        Http::assertSent(fn (HttpRequest $request): bool => $request->method() === 'PATCH' && $request['content'] === '203.0.113.10');
+    });
+
+    test('a record that coolify created for another resource is not replaced', function () {
+        $record = ManagedDnsRecord::factory()->create([
+            'team_id' => $this->team->id, 'integration_token_id' => $this->token->id, 'dns_provider_zone_id' => $this->zone->id,
+            'provider_record_id' => 'record-old', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.7', 'owned' => true,
+        ]);
+        $record->addReference($this->otherApplication);
+        dnsApiFakeCloudflare([[
+            'id' => 'record-old', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.7', 'comment' => $record->ownershipComment(),
+        ]]);
+
+        $this->withToken($this->memberBearer)->postJson("/api/v1/applications/{$this->application->uuid}/dns/replace", [
+            'hostname' => 'app.example.com', 'record_id' => 'record-old', 'current' => '198.51.100.7',
+        ])->assertForbidden();
+
+        Http::assertNotSent(fn (HttpRequest $request): bool => $request->method() === 'PATCH');
+    });
+
+    test('no record is queued for an added domain that another resource uses', function () {
+        Queue::fake([CheckDomainDnsJob::class, ConfigureDnsRecordJob::class]);
+
+        $this->withToken($this->memberBearer)->patchJson("/api/v1/applications/{$this->application->uuid}", [
+            'domains' => 'https://app.example.com,https://victim.example.com,https://new.example.com', 'force_domain_override' => true,
+        ])->assertOk();
+
+        Queue::assertPushed(ConfigureDnsRecordJob::class, 1);
+        Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === 'new.example.com');
+    });
+
+    test('an admin can still replace a record of a hostname that another resource uses', function () {
+        dnsApiFakeCloudflare([['id' => 'record-old', 'type' => 'A', 'name' => 'victim.example.com', 'content' => '198.51.100.9']]);
+        $this->application->update(['fqdn' => 'https://app.example.com,https://victim.example.com']);
+
+        $this->withToken(dnsApiToken($this->user, $this->team))->postJson("/api/v1/applications/{$this->application->uuid}/dns/replace", [
+            'hostname' => 'victim.example.com', 'record_id' => 'record-old', 'current' => '198.51.100.9',
+        ])->assertOk();
+
+        Http::assertSent(fn (HttpRequest $request): bool => $request->method() === 'PATCH');
+    });
+});
+
 describe('automatic dns on api domain changes', function () {
     test('an added application domain queues a record when the zone has automatic dns', function () {
         Queue::fake([CheckDomainDnsJob::class, ConfigureDnsRecordJob::class]);
@@ -490,6 +591,75 @@ describe('automatic dns on api domain changes', function () {
         Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === 'shop.example.com'
             && $job->resourceId === $serviceApplication->id);
         Queue::assertNotPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === 'web.example.com');
+    });
+
+    test('an application created through the api queues a record for its domain', function () {
+        Queue::fake([CheckDomainDnsJob::class, ConfigureDnsRecordJob::class]);
+        $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+
+        $uuid = $this->withToken(dnsApiToken($this->user, $this->team))
+            ->postJson('/api/v1/applications/dockerimage', [
+                'project_uuid' => $this->environment->project->uuid,
+                'environment_uuid' => $this->environment->uuid,
+                'server_uuid' => $this->server->uuid,
+                'docker_registry_image_name' => 'nginx',
+                'docker_registry_image_tag' => 'latest',
+                'ports_exposes' => '80',
+                'domains' => 'https://api-created.example.com',
+                'instant_deploy' => false,
+            ])
+            ->assertCreated()
+            ->json('uuid');
+
+        Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === 'api-created.example.com'
+            && $job->content === '203.0.113.10' && $job->resourceId === Application::query()->where('uuid', $uuid)->value('id'));
+    });
+
+    test('a service created through the api queues a record for its domain', function () {
+        Queue::fake([CheckDomainDnsJob::class, ConfigureDnsRecordJob::class]);
+        $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+
+        $this->withToken(dnsApiToken($this->user, $this->team))
+            ->postJson('/api/v1/services', [
+                'project_uuid' => $this->environment->project->uuid,
+                'environment_uuid' => $this->environment->uuid,
+                'server_uuid' => $this->server->uuid,
+                'docker_compose_raw' => base64_encode("services:\n  web:\n    image: nginx:alpine\n"),
+                'urls' => [['name' => 'web', 'url' => 'https://web-created.example.com']],
+                'instant_deploy' => false,
+            ])
+            ->assertCreated();
+
+        Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === 'web-created.example.com'
+            && $job->resourceType === (new ServiceApplication)->getMorphClass());
+    });
+
+    test('a clone queues records only for the domains that the source does not use', function () {
+        Queue::fake([CheckDomainDnsJob::class, ConfigureDnsRecordJob::class]);
+        $this->application->settings()->update(['is_container_label_readonly_enabled' => false]);
+        $this->application->update(['fqdn' => 'https://app.example.com,https://cloned.example.com']);
+        $source = $this->application->fresh();
+
+        $clone = clone_application($source, $this->destination, ['fqdn' => 'https://app.example.com,https://clone-only.example.com']);
+
+        Queue::assertPushed(ConfigureDnsRecordJob::class, 1);
+        Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === 'clone-only.example.com'
+            && $job->resourceId === $clone->id);
+    });
+
+    test('a cloned service queues records for its generated domains', function () {
+        Queue::fake([CheckDomainDnsJob::class, ConfigureDnsRecordJob::class]);
+        $this->server->settings()->update(['wildcard_domain' => 'https://example.com']);
+        $source = dnsApiService($this, 'https://web.example.com')->service;
+        $source->update(['docker_compose_raw' => "services:\n  web:\n    image: nginx:alpine\n    environment:\n      - SERVICE_FQDN_WEB\n"]);
+
+        $clone = clone_service($source->fresh(), $this->destination);
+
+        $cloneHostnames = array_keys(app(ResourceDnsRecords::class)->hostnameUsers($clone));
+        expect($cloneHostnames)->not->toBeEmpty()->not->toContain('web.example.com');
+        foreach ($cloneHostnames as $hostname) {
+            Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === $hostname);
+        }
     });
 
     test('no record is queued when automatic dns is off', function () {

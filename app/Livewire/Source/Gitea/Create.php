@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Source\Gitea;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\GiteaApp;
 use App\Rules\SafeExternalUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -12,8 +13,17 @@ use Livewire\Component;
 class Create extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
+
+    /** @var array<string, string> Hosted instances that the provider choice fills in. */
+    public const HOSTED_PROVIDERS = [
+        'gitea.com' => 'https://gitea.com',
+        'codeberg.org' => 'https://codeberg.org',
+    ];
 
     public string $name;
+
+    public string $provider = 'gitea.com';
 
     public string $html_url = 'https://gitea.com';
 
@@ -34,6 +44,20 @@ class Create extends Component
         $this->name = substr(generate_random_name(), 0, 30);
     }
 
+    public function selectProvider(string $provider): void
+    {
+        $this->provider = $provider;
+
+        if (! isset(self::HOSTED_PROVIDERS[$provider])) {
+            return;
+        }
+
+        $this->html_url = self::HOSTED_PROVIDERS[$provider];
+        $this->api_url = $this->giteaApiUrlFromHtmlUrl($this->html_url);
+        $this->custom_user = 'git';
+        $this->custom_port = 22;
+    }
+
     public function updatingHtmlUrl(): void
     {
         $this->shouldDeriveApiUrlAfterHtmlUrlUpdate = blank($this->api_url)
@@ -51,6 +75,7 @@ class Create extends Component
     {
         try {
             $this->authorize('create', GiteaApp::class);
+            $teamId = $this->mountedTeamId();
 
             $this->html_url = rtrim($this->html_url, '/');
             $this->api_url = filled($this->api_url)
@@ -80,7 +105,7 @@ class Create extends Component
                 'is_system_wide' => $this->is_system_wide,
                 'organization' => $this->organization,
                 'webhook_secret' => Str::random(32),
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
             ]);
 
             if (session('from')) {

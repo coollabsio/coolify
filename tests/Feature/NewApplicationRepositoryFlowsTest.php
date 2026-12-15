@@ -1,16 +1,20 @@
 <?php
 
 use App\Enums\ServerRole;
+use App\Jobs\ConfigureDnsRecordJob;
 use App\Livewire\Project\New\GiteaPrivateRepository;
 use App\Livewire\Project\New\GithubPrivateRepository;
+use App\Livewire\Project\New\GithubPrivateRepositoryDeployKey;
 use App\Livewire\Project\New\GitlabPrivateRepository;
 use App\Livewire\Project\New\PublicGitRepository;
 use App\Models\Application;
+use App\Models\DnsProviderZone;
 use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
+use App\Models\IntegrationToken;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
@@ -81,7 +85,6 @@ function githubAppRepositoryFlow(): Testable
         'is_system_wide' => false,
     ]);
     Http::fake([
-        'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, ['Date' => now()->toRfc7231String()]),
         'https://api.github.com/app/installations/67890/access_tokens' => Http::response(['token' => 'installation-token'], 201),
         'https://api.github.com/installation/repositories*' => Http::response([
             'total_count' => 1,
@@ -183,3 +186,58 @@ test('repository flows do not create an application on a build-only server', fun
 
     expect(Application::query()->count())->toBe(0);
 })->with('repository flows');
+
+test('repository flows queue a dns record for the generated domain when automatic dns is on', function (string $flow) {
+    $this->server->update(['ip' => '203.0.113.10']);
+    $this->server->settings->update(['wildcard_domain' => 'https://apps.example.com']);
+    Server::flushIdentityMap();
+    $token = IntegrationToken::factory()->for($this->team)->create(['provider' => 'cloudflare', 'token' => 'cf-secret-value', 'capabilities' => ['dns']]);
+    DnsProviderZone::factory()->for($token)->create(['provider_zone_id' => 'zone-1', 'name' => 'example.com']);
+
+    $flow()->call('submit');
+
+    $application = Application::query()->sole();
+    $hostname = parse_url($application->fqdn, PHP_URL_HOST);
+    expect($hostname)->toEndWith('.apps.example.com');
+    Queue::assertPushed(ConfigureDnsRecordJob::class, fn (ConfigureDnsRecordJob $job): bool => $job->hostname === $hostname
+        && $job->content === '203.0.113.10' && $job->resourceId === $application->id);
+})->with('repository flows');
+
+function deployKeyRepositoryFlow(): Testable
+{
+    $privateKey = PrivateKey::create(['name' => 'Deploy key', 'private_key' => PrivateKey::generateNewKeyPair()['private_key'], 'team_id' => test()->team->id]);
+
+    return repositoryFlowTarget(Livewire::test(GithubPrivateRepositoryDeployKey::class, ['type' => 'private-deploy-key']))
+        ->call('setPrivateKey', $privateKey->id)
+        ->set('repository_url', 'git@github.com:acme/web.git')
+        ->set('branch', 'main');
+}
+
+dataset('repository flows with a publish directory', [
+    'public repository' => 'publicRepositoryFlow',
+    'deploy key' => 'deployKeyRepositoryFlow',
+    'github app' => 'githubAppRepositoryFlow',
+    'gitlab' => 'gitlabRepositoryFlow',
+    'gitea' => 'giteaRepositoryFlow',
+]);
+
+test('repository flows keep the entered publish directory', function (string $flow) {
+    $flow()
+        ->set('build_pack', 'static')
+        ->set('publish_directory', '/dist/web')
+        ->call('submit');
+
+    expect(Application::query()->sole()->publish_directory)->toBe('/dist/web');
+})->with('repository flows with a publish directory');
+
+test('repository flows reject a publish directory that is not a plain path', function (string $flow, string $publishDirectory) {
+    $flow()
+        ->set('build_pack', 'static')
+        ->set('publish_directory', $publishDirectory)
+        ->call('submit');
+
+    expect(Application::query()->count())->toBe(0);
+})->with('repository flows with a publish directory')->with([
+    'new line' => ["/dist\nRUN true #"],
+    'shell characters' => ['/dist; true'],
+]);

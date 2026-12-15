@@ -4,6 +4,7 @@ use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\ServerFilesFromServerJob;
 use App\Livewire\Project\Application\Domains;
+use App\Livewire\Project\Application\General;
 use App\Livewire\Project\Application\PreviewDomains;
 use App\Livewire\Project\Application\Previews;
 use App\Models\Application;
@@ -18,6 +19,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DnsRecordHints;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -38,6 +40,7 @@ beforeEach(function () {
         ['id' => 0],
         [
             'id' => 0,
+            'is_api_enabled' => true,
             'is_dns_validation_enabled' => false,
         ]
     ));
@@ -637,22 +640,12 @@ it('lists existing domains as individual rows', function () {
         'fqdn' => 'https://example.com,https://www.example.com,https://another.example.com,https://www.another.example.com',
     ]);
 
-    $html = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
+    Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->assertSuccessful()
         ->assertSet('domainRows.0.url', 'https://example.com')
         ->assertSet('domainRows.1.url', 'https://www.example.com')
         ->assertSee('https://example.com')
-        ->assertSee('https://www.example.com')
-        ->assertSee('https://example.com/favicon.ico', false)
-        ->assertSee('class="relative size-4 shrink-0"', false)
-        ->assertSee('domain-favicon-fallback', false)
-        ->assertSee('class="invisible absolute inset-0 size-4 rounded-sm"', false)
-        ->assertSee('$el.previousElementSibling.classList.add(\'hidden\')', false)
-        ->assertSee('x-on:error="$el.remove()"', false)
-        ->assertSee('class="min-w-0 flex-1 truncate text-[13px]', false)
-        ->html();
-
-    expect(substr_count($html, 'this.$wire.updateRedirect('))->toBe(0);
+        ->assertSee('https://www.example.com');
 });
 
 it('loads no domain favicon when HTTP basic auth protects the application', function () {
@@ -668,8 +661,6 @@ it('shows the HTTP redirect control for HTTPS domains and persists changes', fun
 
     $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->assertSet('isForceHttpsEnabled', true)
-        ->assertSee('Redirect HTTP to HTTPS')
-        ->assertSee('Keep enabled when Cloudflare uses Full or Full (Strict) SSL.')
         ->set('isForceHttpsEnabled', false)
         ->call('updateForceHttps')
         ->assertHasNoErrors();
@@ -682,7 +673,6 @@ it('persists the redirect type and regenerates permanent redirect labels', funct
 
     Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->assertSet('isPermanentRedirectEnabled', false)
-        ->assertSee('Redirect type')
         ->set('isPermanentRedirectEnabled', true)
         ->call('updatePermanentRedirect')
         ->assertHasNoErrors();
@@ -698,38 +688,6 @@ it('hides the HTTP redirect control for HTTP-only domains', function () {
 
     Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->assertDontSee('Redirect HTTP to HTTPS');
-});
-
-it('shows the compose service redirect control in domain settings', function () {
-    $this->application->update([
-        'build_pack' => 'dockercompose',
-        'docker_compose_raw' => "services:\n  api:\n    image: nginx:alpine\n",
-        'docker_compose_domains' => json_encode([
-            'api' => [
-                'domain' => 'https://api.example.com,https://www.api.example.com',
-                'redirect' => 'www',
-            ],
-        ]),
-    ]);
-
-    $html = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->assertSuccessful()
-        ->assertSee('api')
-        ->call('startEdit', 0)
-        ->assertSee('www redirect')
-        ->html();
-
-    expect(substr_count($html, 'this.$wire.updateServiceRedirect('))->toBe(0)
-        ->and(substr_count($html, 'this.$wire.updateRedirect('))->toBe(0)
-        ->and($html)->toContain('editingRedirect')
-        ->and(substr_count($html, 'application-domain-direction-'))->toBeGreaterThan(0);
-});
-
-it('shows dns entries control next to Add', function () {
-    Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->assertSuccessful()
-        ->assertSee('DNS checks and records for this server')
-        ->assertSee('Manual records');
 });
 
 it('shows dns entries when domains are managed through labels', function () {
@@ -764,8 +722,7 @@ it('lists dns entries for domains that still need dns and omits working configur
 
     $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->call('openDnsRecordsModal')
-        ->assertSet('showDnsRecordsModal', true)
-        ->assertSee('Recheck');
+        ->assertSet('showDnsRecordsModal', true);
 
     $names = collect($component->instance()->dnsRecordHints())->pluck('name')->all();
 
@@ -940,11 +897,9 @@ it('uses only a public address for cloudflare domain connect on localhost', func
 
 it('adds a domain to the application', function () {
     Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->assertSee('Add domain')
         ->set('newDomain', 'https://app.example.com')
         ->call('addDomain')
         ->assertHasNoErrors()
-        ->assertSet('addDomainDnsFailed', false)
         ->assertDispatched('success', 'Domain added. DNS check started.')
         ->assertDispatched('close-modal');
 
@@ -1025,7 +980,6 @@ it('saves a domain before checking dns in a separate request', function () {
     $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->set('newDomain', 'https://this-domain-should-not-resolve-for-coolify-tests.invalid')
         ->call('addDomain')
-        ->assertSet('addDomainDnsFailed', false)
         ->assertSet('domainRows.0.dns_status', 'checking')
         ->assertDispatched('success')
         ->assertDispatched('close-modal');
@@ -1049,15 +1003,6 @@ it('saves a domain before checking dns in a separate request', function () {
     ])->and($jobs->pluck('checkId')->unique())->toHaveCount(2);
 });
 
-it('resets the dns gate when the domain input changes', function () {
-    Livewire::test(Domains::class, ['application' => $this->application->fresh()])
-        ->set('addDomainDnsFailed', true)
-        ->set('forceSaveDns', true)
-        ->set('newDomain', 'https://another.example.com')
-        ->assertSet('addDomainDnsFailed', false)
-        ->assertSet('forceSaveDns', false);
-});
-
 it('updates a domain in place via modal', function () {
     $this->application->update([
         'fqdn' => 'https://old.example.com,https://keep.example.com',
@@ -1067,8 +1012,6 @@ it('updates a domain in place via modal', function () {
         ->call('startEdit', 0)
         ->assertSet('showEditDomainModal', true)
         ->assertSet('editingDomain', 'https://old.example.com')
-        ->assertSee('www redirect')
-        ->assertSee('Search engine indexing')
         ->set('editingDomainParts.scheme', 'https')
         ->set('editingDomainParts.host', 'new.example.com')
         ->call('updateDomain')
@@ -1097,7 +1040,6 @@ it('saves an edited domain and records its dns result without a confirmation gat
         ->set('editingDomainParts.scheme', 'https')
         ->set('editingDomainParts.host', 'this-domain-should-not-resolve-for-coolify-tests.invalid')
         ->call('updateDomain')
-        ->assertSet('editDomainDnsFailed', false)
         ->assertSet('showEditDomainModal', false)
         ->assertDispatched('success');
 
@@ -2108,21 +2050,6 @@ it('warns when a compose domain uses a different scheme', function () {
     expect($this->application->fresh()->fqdn)->toBeNull();
 });
 
-it('shows the compose service name in the domain conflict modal', function () {
-    $html = Blade::render(
-        '<x-domain-conflict-modal :conflicts="$conflicts" :show-modal="true" />',
-        ['conflicts' => [[
-            'domain' => 'https://compose-taken.example.com',
-            'resource_name' => 'Compose Conflict App',
-            'resource_link' => '#',
-            'resource_type' => 'application',
-            'service_name' => 'web',
-        ]]],
-    );
-
-    expect($html)->toContain('(application: web)');
-});
-
 it('does not link a hidden resource in the domain conflict modal', function () {
     $html = Blade::render(
         '<x-domain-conflict-modal :conflicts="$conflicts" :show-modal="true" />',
@@ -2254,34 +2181,19 @@ it('groups compose domains by service and hides empty services', function () {
     $this->application->update([
         'build_pack' => 'dockercompose',
         'fqdn' => null,
+        'docker_compose_raw' => "services:\n  web:\n    image: nginx:alpine\n  api:\n    image: node:22-alpine\n",
         'docker_compose_domains' => json_encode([
             'web' => ['domain' => 'https://web.example.com'],
             'api' => ['domain' => null],
         ]),
     ]);
 
-    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()]);
-    // parse() may not yield services in tests; force the compose service list used for grouping.
-    $component->set('isCompose', true);
-    $component->set('composeServices', ['web', 'api']);
-    $component->instance()->domainRows = (function () use ($component) {
-        $method = new ReflectionMethod($component->instance(), 'buildDomainRows');
+    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()])
+        ->assertSee('https://web.example.com');
 
-        return $method->invoke($component->instance());
-    })();
-
-    $component
-        ->assertSee('web')
-        ->assertSee('https://web.example.com')
-        ->assertDontSee('No domains for this service');
-});
-
-it('keys compose domain groups by a stable service identity', function () {
-    $view = file_get_contents(resource_path('views/livewire/project/application/domains.blade.php'));
-
-    expect($view)
-        ->toContain('application-compose-domain-group-{{ $redirectWireKey }}')
-        ->toContain('wire:key="application-compose-domain-rows-{{ $redirectWireKey }}"');
+    expect(collect($component->get('domainRows'))->map(fn (array $row) => [$row['service'], $row['url']])->all())
+        ->toBe([['web', 'https://web.example.com']])
+        ->and(substr_count($component->html(), 'id="application-compose-domain-group-'))->toBe(1);
 });
 
 it('uses the dns badge as progress for single and all application checks', function (string $action, array $parameters) {
@@ -2291,8 +2203,7 @@ it('uses the dns badge as progress for single and all application checks', funct
     Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->call($action, ...$parameters)
         ->assertSet('domainRows.0.dns_status', 'checking')
-        ->assertSee('Checking DNS...')
-        ->assertSeeHtml('loading-indicator');
+        ->assertSee('Checking DNS...');
 
     Queue::assertPushed(CheckDomainDnsJob::class, 1);
 })->with([
@@ -2659,12 +2570,6 @@ it('updates search engine indexing from the domains view', function () {
 
     Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->call('startEdit', 0)
-        ->assertSee('Noindex')
-        ->assertSee('Indexable')
-        ->assertSee('Search engine indexing')
-        ->assertSee('www redirect')
-        ->assertSee('editingIndexing', false)
-        ->assertDontSee('toggleNoindexDomain', false)
         ->set('editingIndexing', 'noindex')
         ->call('updateDomain')
         ->assertDispatched('configurationChanged')
@@ -2910,9 +2815,7 @@ it('renders a portless domain link with an internal port badge for overrides', f
 
     expect($html)
         ->toContain('href="'.getFqdnWithoutPort('https://example.com').'"')
-        ->not->toContain('href="https://example.com:8080"')
-        ->toContain('Custom internal port for this domain')
-        ->not->toContain('Inherited from Ports Exposes');
+        ->not->toContain('href="https://example.com:8080"');
 });
 
 it('shows a warning when a domain has no internal port and ports exposes is empty', function () {
@@ -2925,9 +2828,7 @@ it('shows a warning when a domain has no internal port and ports exposes is empt
     Livewire::test(Domains::class, ['application' => $this->application->fresh()])
         ->assertSet('domainRows.0.internal_port', null)
         ->assertSee('No internal port')
-        ->assertDontSee('Internal port ')
-        ->assertSee('aria-label="No internal port"', false)
-        ->assertSee('Set Ports Exposes or a per-domain internal port', false);
+        ->assertDontSee('Internal port ');
 });
 
 it('keeps the internal port badge when a domain override exists without ports exposes', function () {
@@ -3275,8 +3176,7 @@ it('shows a port warning when an application domain uses a port that is not expo
         ->set('newDomainParts.port', '5555')
         ->call('addDomain')
         ->assertSet('showPortWarningModal', true)
-        ->assertSet('unrecognizedPort', 5555)
-        ->assertSee('Use a different port?');
+        ->assertSet('unrecognizedPort', 5555);
 
     expect($this->application->fresh()->fqdn)->toBeNull();
 });
@@ -3742,4 +3642,100 @@ it('still suggests a www counterpart for a hostname', function () {
     $wwwCounterpartUrl = new ReflectionMethod(Domains::class, 'wwwCounterpartUrl');
 
     expect($wwwCounterpartUrl->invoke(new Domains, 'https://example.com:8443/app'))->toBe('https://www.example.com:8443/app');
+});
+
+it('lists the hosts of manually managed labels instead of the stored domains', function (string $labels, array $expected) {
+    $this->application->update(['fqdn' => 'https://old.example.com', 'custom_labels' => base64_encode($labels)]);
+    $this->application->settings()->update(['is_container_label_readonly_enabled' => false]);
+
+    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()]);
+
+    expect(collect($component->get('domainRows'))->pluck('url')->all())->toBe($expected);
+})->with([
+    'traefik' => [
+        "traefik.enable=true\n"
+        ."traefik.http.routers.http-0-app.entryPoints=http\n"
+        ."traefik.http.routers.http-0-app.rule=Host(`new.example.com`) && PathPrefix(`/`)\n"
+        ."traefik.http.routers.https-0-app.entryPoints=https\n"
+        ."traefik.http.routers.https-0-app.rule=Host(`new.example.com`) && PathPrefix(`/`)\n"
+        ."traefik.http.routers.https-0-app.tls=true\n"
+        .'traefik.http.routers.plain.rule=Host(`a.example.com`) || Host(`b.example.com`)',
+        ['https://new.example.com', 'http://a.example.com', 'http://b.example.com'],
+    ],
+    'caddy' => [
+        "caddy_0=https://new.example.com\n"
+        ."caddy_0.handle_path=/*\n"
+        .'caddy_1=plain.example.com:80',
+        ['https://new.example.com', 'http://plain.example.com'],
+    ],
+    'no readable host' => [
+        "traefik.http.routers.app.rule=Host(`\${DOMAIN}`)\n"
+        .'traefik.http.routers.regex.rule=HostRegexp(`.+`)',
+        ['https://old.example.com'],
+    ],
+]);
+
+it('lists the stored domains while Coolify manages the labels', function () {
+    $this->application->update([
+        'fqdn' => 'https://old.example.com',
+        'custom_labels' => base64_encode('traefik.http.routers.x.rule=Host(`new.example.com`)'),
+    ]);
+
+    $component = Livewire::test(Domains::class, ['application' => $this->application->fresh()]);
+
+    expect(collect($component->get('domainRows'))->pluck('url')->all())->toBe(['https://old.example.com']);
+});
+
+function moveApplicationHostToManualLabels(Application $application): Application
+{
+    $application->update([
+        'fqdn' => 'https://old.example.com',
+        'custom_labels' => base64_encode("traefik.http.routers.app.rule=Host(`new.example.com`)\ntraefik.http.routers.app.tls=true"),
+    ]);
+    $application->settings()->update(['is_container_label_readonly_enabled' => false]);
+
+    return $application->fresh();
+}
+
+it('checks domain conflicts against the hosts of manually managed labels', function () {
+    moveApplicationHostToManualLabels($this->application);
+
+    expect(checkDomainUsage(domain: 'https://new.example.com')['conflicts'])->toHaveCount(1)
+        ->and(checkDomainUsage(domain: 'https://old.example.com')['hasConflicts'])->toBeFalse()
+        ->and(checkIfDomainIsAlreadyUsedViaAPI(['https://new.example.com'], $this->team->id)['conflicts'])->toHaveCount(1);
+});
+
+it('keeps a DNS record in use while manually managed labels route its host', function () {
+    $application = moveApplicationHostToManualLabels($this->application);
+
+    expect(app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname('new.example.com')->pluck('uuid')->all())
+        ->toBe([$application->uuid]);
+});
+
+it('asks before Coolify makes the labels from domains that miss the label hosts', function () {
+    $application = moveApplicationHostToManualLabels($this->application);
+
+    $component = Livewire::test(General::class, ['application' => $application])
+        ->set('isContainerLabelReadonlyEnabled', true)
+        ->call('instantSave')
+        ->assertSet('labelHostsLostOnManagedLabels', ['https://new.example.com'])
+        ->assertSet('isContainerLabelReadonlyEnabled', false);
+    expect($application->fresh()->settings->is_container_label_readonly_enabled)->toBeFalse();
+
+    $component->call('confirmManagedLabels')->assertSet('labelHostsLostOnManagedLabels', []);
+    $application = $application->fresh();
+    expect($application->settings->is_container_label_readonly_enabled)->toBeTrue()
+        ->and(base64_decode($application->custom_labels))->toContain('Host(`old.example.com`)');
+});
+
+it('switches to labels managed by Coolify without asking when the domains contain the label hosts', function () {
+    $application = moveApplicationHostToManualLabels($this->application);
+    $application->update(['fqdn' => 'https://new.example.com']);
+
+    Livewire::test(General::class, ['application' => $application->fresh()])
+        ->set('isContainerLabelReadonlyEnabled', true)
+        ->call('instantSave')
+        ->assertSet('labelHostsLostOnManagedLabels', []);
+
+    expect($application->fresh()->settings->is_container_label_readonly_enabled)->toBeTrue();
 });

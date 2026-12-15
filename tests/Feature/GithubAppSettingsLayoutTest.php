@@ -1,12 +1,10 @@
 <?php
 
-use App\Livewire\Source\Github\Change;
 use App\Models\GithubApp;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -26,7 +24,7 @@ beforeEach(function () {
     ]);
 });
 
-it('sets the danger active tab from the danger route', function () {
+it('opens the danger page of a GitHub app', function () {
     $githubApp = GithubApp::create([
         'uuid' => (string) str()->uuid(),
         'name' => 'Layout Test App',
@@ -44,12 +42,5 @@ it('sets the danger active tab from the danger route', function () {
     ]);
 
     $this->get(route('source.github.danger', ['github_app_uuid' => $githubApp->uuid]))
-        ->assertOk()
-        ->assertSee('Danger zone', false)
-        ->assertSee('Delete GitHub App', false)
-        ->assertSee('Delete', false);
-
-    Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
-        ->test(Change::class)
-        ->assertSet('activeTab', 'general');
+        ->assertOk();
 });

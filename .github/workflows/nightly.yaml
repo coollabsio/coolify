@@ -2,7 +2,7 @@ name: Nightly
 
 on:
   schedule:
-    - cron: "10 9,21 * * *"
+    - cron: "10 8,16 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -38,8 +38,10 @@ jobs:
       - name: Plan the nightly
         id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           BRANCH: next
         run: |
+          gh auth setup-git
           labels="$(docker buildx imagetools inspect ghcr.io/coollabsio/coolify:nightly --format '{{ json (index .Image "linux/amd64").Config.Labels }}')" || labels='{}'
           NIGHTLY_VERSION="$(jq -r '.["org.opencontainers.image.version"] // empty' <<< "$labels")"
           NIGHTLY_REVISION="$(jq -r '.["org.opencontainers.image.revision"] // empty' <<< "$labels")"
@@ -79,14 +81,14 @@ jobs:
           path: ${{ runner.temp }}/images
 
       - name: Log in to ghcr.io
-        uses: docker/login-action@v4.7.0
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to docker.io
-        uses: docker/login-action@v4.7.0
+        uses: docker/login-action@v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}

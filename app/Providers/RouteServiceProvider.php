@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\ReiconSpriteController;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
@@ -34,6 +35,10 @@ class RouteServiceProvider extends ServiceProvider
             Route::prefix('webhooks')
                 ->group(base_path('routes/webhooks.php'));
 
+            // Outside the web group: the icon sprite needs no session, and the redirects of
+            // that group (password reset, onboarding, two-factor) would break every icon.
+            Route::get('/reicons.svg', ReiconSpriteController::class)->name('reicons');
+
             Route::middleware('web')
                 ->group(base_path('routes/web.php'));
         });
@@ -51,8 +56,25 @@ class RouteServiceProvider extends ServiceProvider
 
             return Limit::perMinute((int) config('api.rate_limit'))->by($request->user()?->id ?: client_ip($request));
         });
+
+        RateLimiter::for('terminal-api-exec', function (Request $request) {
+            $token = $request->user()?->currentAccessToken();
+            $teamId = data_get($token, 'team_id', 'unknown');
+            $tokenId = $token?->getKey() ?: $request->user()?->id ?: $request->ip();
+
+            return Limit::perMinute(30)
+                ->by("terminal-api-exec:team:{$teamId}:token:{$tokenId}")
+                ->response(fn (Request $request, array $headers) => response()->json([
+                    'message' => 'Too many terminal command requests. Please retry in '.($headers['Retry-After'] ?? 60).' seconds.',
+                    'retry_after' => (int) ($headers['Retry-After'] ?? 60),
+                ], 429, $headers));
+        });
         RateLimiter::for('5', function (Request $request) {
             return Limit::perMinute(5)->by($request->user()?->id ?: client_ip($request));
+        });
+
+        RateLimiter::for('trusted-publisher', function (Request $request) {
+            return Limit::perMinute(30)->by('trusted-publisher:'.client_ip($request));
         });
 
         RateLimiter::for('feedback', function (Request $request) {

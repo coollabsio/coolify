@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Forms;
 
+use App\Services\Access\Grant;
 use Laravel\Sanctum\PersonalAccessToken;
 use Livewire\Form;
 
@@ -55,52 +56,67 @@ class ApiTokenForm extends Form
             'description' => $token->name,
             'permissions' => $permissions,
             'scopeMode' => $token->scopes === null ? 'team' : 'selected',
-            'selectedScopes' => collect($token->scopes ?? [])->map(fn (array $scope) => "{$scope['scope']}:{$scope['uuid']}")->values()->all(),
+            'selectedScopes' => array_map(fn (Grant $scope) => "{$scope->scope->value}:{$scope->uuid}", Grant::listFrom($token->scopes)),
             'expiresInDays' => self::KEEP_EXPIRY,
             'keepLabel' => 'Keep current ('.($token->expires_at?->isPast() ? 'expired '.$currentExpiry : $currentExpiry).')',
         ];
     }
 
+    /**
+     * The browser sends checkbox changes by list position, so keep the order of the list it edits.
+     * Do not sort here; the stored abilities are sorted when the token is saved.
+     */
     public function updatedPermissions($permissionToUpdate)
     {
         // Re-evaluate policies fresh — never trust stored snapshot booleans.
         if ($permissionToUpdate == 'root' && ! auth()->user()->can('useRootPermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use root permissions.');
-            $this->permissions = array_diff($this->permissions, ['root']);
+            $this->permissions = array_values(array_diff($this->permissions, ['root']));
 
             return;
         }
 
         if (in_array($permissionToUpdate, ['write', 'write:sensitive'], true) && ! auth()->user()->can('useWritePermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use write permissions.');
-            $this->permissions = array_diff($this->permissions, ['write', 'write:sensitive']);
+            $this->permissions = array_values(array_diff($this->permissions, ['write', 'write:sensitive']));
 
             return;
         }
 
         if ($permissionToUpdate == 'deploy' && ! auth()->user()->can('useDeployPermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use deploy permissions.');
-            $this->permissions = array_diff($this->permissions, ['deploy']);
+            $this->permissions = array_values(array_diff($this->permissions, ['deploy']));
 
             return;
         }
 
         if ($permissionToUpdate == 'read:sensitive' && ! auth()->user()->can('useSensitivePermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use read:sensitive permissions.');
-            $this->permissions = array_diff($this->permissions, ['read:sensitive']);
+            $this->permissions = array_values(array_diff($this->permissions, ['read:sensitive']));
+
+            return;
+        }
+
+        if ($permissionToUpdate == 'terminal' && ! auth()->user()->can('useTerminalPermissions', PersonalAccessToken::class)) {
+            $this->getComponent()->dispatch('error', 'You do not have permission to use terminal permissions.');
+            $this->permissions = array_diff($this->permissions, ['terminal']);
 
             return;
         }
 
         if ($permissionToUpdate == 'delete' && ! auth()->user()->can('useDeletePermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use delete permissions.');
-            $this->permissions = array_diff($this->permissions, ['delete']);
+            $this->permissions = array_values(array_diff($this->permissions, ['delete']));
 
             return;
         }
 
         if ($permissionToUpdate == 'root' && in_array('root', $this->permissions, true)) {
             $this->permissions = ['root'];
+        } elseif ($permissionToUpdate == 'terminal' && in_array('terminal', $this->permissions, true)) {
+            $this->permissions = ['terminal'];
+        } elseif (in_array('terminal', $this->permissions, true) && in_array($permissionToUpdate, $this->permissions, true)) {
+            $this->permissions = [$permissionToUpdate];
         } elseif ($permissionToUpdate == 'read:sensitive' && ! in_array('read', $this->permissions, true)) {
             $this->permissions[] = 'read';
         } else {
@@ -108,6 +124,5 @@ class ApiTokenForm extends Form
                 $this->permissions = ['read'];
             }
         }
-        sort($this->permissions);
     }
 }

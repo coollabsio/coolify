@@ -7,6 +7,7 @@ use App\Models\Server;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,11 @@ class ContainerRestarted extends CustomEmailNotification implements ThrottledNot
     public function __construct(public string $name, public Server $server, public ?string $url = null, public ?Model $restartedResource = null)
     {
         $this->onQueue('high');
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->restartedResource ?? $this->server;
     }
 
     public function via(object $notifiable): array
@@ -103,21 +109,39 @@ class ContainerRestarted extends CustomEmailNotification implements ThrottledNot
         );
     }
 
+    public function toNtfy(): NtfyMessage
+    {
+        $buttons = [];
+        if ($this->url) {
+            $buttons[] = [
+                'text' => 'Check Resource in Coolify',
+                'url' => $this->url,
+            ];
+        }
+
+        return new NtfyMessage(
+            title: 'Resource restarted',
+            message: "A resource ({$this->name}) has been restarted automatically on {$this->server->name}",
+            buttons: $buttons,
+            level: 'warning',
+        );
+    }
+
     public function toGotify(): GotifyMessage
     {
         $buttons = [];
         if ($this->url) {
             $buttons[] = [
-                'text' => 'Check Proxy in Coolify',
+                'text' => 'Check Resource in Coolify',
                 'url' => $this->url,
             ];
         }
 
         return new GotifyMessage(
             title: 'Resource restarted',
-            level: 'warning',
             message: "A resource ({$this->name}) has been restarted automatically on {$this->server->name}",
             buttons: $buttons,
+            level: 'warning',
         );
     }
 

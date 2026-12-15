@@ -68,7 +68,7 @@ class Show extends Component
 
     public function setCloudProviderToken($tokenId)
     {
-        $ownedToken = CloudProviderToken::where('team_id', $this->server->team_id)->find($tokenId);
+        $ownedToken = CloudProviderToken::where('team_id', $this->server->team_id)->find(filter_var($tokenId, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
         if (is_null($ownedToken)) {
             $this->dispatch('error', 'You are not allowed to use this token.');
 
@@ -186,6 +186,7 @@ class Show extends Component
     public function validateToken()
     {
         try {
+            $this->authorize('update', $this->server);
             $token = $this->server->cloudProviderToken;
             if (! $token) {
                 $this->dispatch('error', "No {$this->providerName} token is associated with this server.");

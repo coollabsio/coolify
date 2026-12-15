@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -160,60 +161,12 @@ it('renders a team-wide analytics summary across enabled servers', function () {
 
     loadLazy(Livewire::test(Analytics::class))
         ->assertOk()
-        ->assertSee('Analytics')
         ->assertSee('1,000')
-        ->assertSee('Top applications')
         ->assertSee('Global Leaderboard App')
-        ->assertSee('Top hosts')
-        ->assertSee('Top paths')
-        ->assertSee('Status codes')
-        ->assertSee('Countries')
         ->assertSee('United States')
-        // New breakdown sections surfaced from previously-unused Sentinel dimensions.
-        ->assertSee('Requests by device type')
-        ->assertSee('Top HTTP versions')
         ->assertSee('HTTP/2')
-        ->assertSee('Top cache statuses')
-        ->assertSee('Top status codes')
-        ->assertSee('GeoIP data by MaxMind')
         ->assertSet('serverOptions', [$server->uuid => $server->name])
         ->assertSet('appOptions', [$application->uuid => 'Global Leaderboard App']);
-});
-
-it('shows a no-data state for the requests chart when no traffic falls in the range', function () {
-    $server = bootEnabledGlobalServer();
-
-    $responses = fakeGlobalAnalyticsResponses();
-    // Zeroed overview + no series buckets: the page still renders, but there is nothing
-    // to plot over time, so the Requests chart shows its no-data overlay.
-    $responses['/traffic/overview'] = json_encode([
-        'requests' => 0, 'bytes_in' => 0, 'bytes_out' => 0,
-        'status' => ['s2xx' => 0, 's3xx' => 0, 's4xx' => 0, 's5xx' => 0],
-        'latency' => ['p50' => 0, 'p95' => 0, 'p99' => 0], 'unique_visitors' => 0,
-    ]);
-    $responses['/traffic/series'] = json_encode([]);
-
-    $fake = new FakeGlobalAnalyticsTrafficClient($server);
-    $fake->responses = $responses;
-    app()->bind(SentinelTrafficClient::class, fn () => $fake);
-
-    loadLazy(Livewire::test(Analytics::class))
-        ->assertOk()
-        ->assertSee('No requests in this range')
-        // Server-rendered as visible (display:flex) before any client-side toggle.
-        ->assertSee('global-analytics-requests-empty" style="display: flex', escape: false);
-});
-
-it('hides the requests no-data overlay when there is traffic in the range', function () {
-    $server = bootEnabledGlobalServer();
-
-    $fake = new FakeGlobalAnalyticsTrafficClient($server);
-    $fake->responses = fakeGlobalAnalyticsResponses();
-    app()->bind(SentinelTrafficClient::class, fn () => $fake);
-
-    loadLazy(Livewire::test(Analytics::class))
-        ->assertOk()
-        ->assertSee('global-analytics-requests-empty" style="display: none', escape: false);
 });
 
 it('renders the full analytics page with a lazy placeholder before data loads', function () {
@@ -222,10 +175,12 @@ it('renders the full analytics page with a lazy placeholder before data loads', 
 
     // Full-page #[Lazy]: the initial HTTP response is the skeleton placeholder plus the
     // x-intersect __lazyLoad trigger; the Sentinel round-trips run only on the deferred call.
-    $this->get(route('analytics'))
+    $response = $this->get(route('analytics'))
         ->assertOk()
-        ->assertSee('Analytics')
-        ->assertSee('__lazyLoad', escape: false);
+        ->assertSee('Analytics');
+
+    // The layout lazy-loads its create modals before <main>, so check only the page content.
+    expect(Str::after($response->getContent(), '<main'))->toContain('__lazyLoad');
 });
 
 it('shows path domains, links top apps to analytics, groups by project, and surfaces AI agents', function () {

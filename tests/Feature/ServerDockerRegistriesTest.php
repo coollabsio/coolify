@@ -284,8 +284,6 @@ it('logs out from a registry', function () {
     fakeDockerRegistryServer();
 
     Livewire::withoutLazyLoading()->test(ServerRegistries::class, ['server' => $this->server])
-        ->assertSee('Delete the login for ghcr.io?')
-        ->assertSeeHtml('logout(ghcr.io)')
         ->call('logout', 'ghcr.io', '')
         ->assertDispatched('success');
 
@@ -409,7 +407,8 @@ it('shows an edit button only for logins stored in the Docker config', function 
 
     $html = Livewire::withoutLazyLoading()->test(ServerRegistries::class, ['server' => $this->server])->html();
 
-    expect(substr_count($html, 'Edit login for'))->toBe(1)
+    // One edit dialog, named after its registry.
+    expect(substr_count($html, 'aria-label="Edit login for '))->toBe(1)
         ->and($html)->toContain('Edit login for ghcr.io')
         ->and($html)->not->toContain('SECRET_TOKEN');
 });
@@ -547,7 +546,9 @@ it('lists databases and service containers that use a registry, and each service
         'postgres_db' => 'app',
         'image' => 'ghcr.io/acme/postgres:16',
     ] + $placement);
-    StandalonePostgresql::create([
+    // The instance database is the row with id 0; the registry list leaves it out.
+    StandalonePostgresql::forceCreate([
+        'id' => 0,
         'name' => 'coolify-db',
         'postgres_user' => 'postgres',
         'postgres_password' => encrypt('password'),

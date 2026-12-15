@@ -16,6 +16,7 @@
             $resource->getMorphClass() == 'App\Models\StandaloneKeydb' ||
             $resource->getMorphClass() == 'App\Models\StandaloneDragonfly' ||
             $resource->getMorphClass() == 'App\Models\StandaloneClickhouse' ||
+            $resource->getMorphClass() == 'App\Models\StandaloneInfluxdb' ||
             $resource->getMorphClass() == 'App\Models\StandaloneMongodb' ||
             $resource->getMorphClass() == 'App\Models\StandaloneMysql' ||
             $resource->getMorphClass() == 'App\Models\StandaloneSqlite')
@@ -53,7 +54,8 @@
                                     x-transition.origin.top.left
                                     class="listbox-panel left-0! right-auto! z-[90]! w-52! min-w-52! sm:left-auto! sm:right-0!">
                                     <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
-                                        @click="volumeModalOpen = true; dropdownOpen = false">
+                                        @click="volumeModalOpen = true; dropdownOpen = false"
+                                        wire:click="loadExistingVolumes">
                                         <x-reicon name="storages" class="size-3.5 shrink-0 opacity-70" />
                                         Volume mount
                                     </button>
@@ -84,7 +86,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="volumeModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="volumeModalOpen" x-trap.inert.noscroll="volumeModalOpen"
+                                    <div x-show="volumeModalOpen" x-trap.inert.noscroll="volumeModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-volume-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -93,7 +95,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add volume mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-volume-mount-title">Add volume mount</h3>
                                             <button @click="volumeModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -120,11 +122,45 @@
                                             <form class="flex w-full flex-col gap-4"
                                                 wire:submit='submitPersistentVolume'>
                                                 <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">
-                                                    Mount a Docker volume inside the container.
+                                                    Mount a Docker volume inside the container. Coolify adds the
+                                                    prefix <code class="break-all">{{ $resource->uuid }}-</code> to the
+                                                    name of a new volume, so that the volume name is unique on the server.
+                                                    An existing volume keeps its name.
                                                 </p>
                                                 <div class="flex flex-col gap-4">
-                                                    <x-forms.input canGate="update" :canResource="$resource" placeholder="pv-name"
-                                                        id="name" label="Name" required helper="Volume name." />
+                                                    <div class="relative" wire:key="existing-volumes-loading"
+                                                        @if ($existingVolumesLoaded) wire:loading.block wire:target="loadExistingVolumes" @endif>
+                                                        <x-forms.listbox htmlId="existing_volume_loading" :wire="false" disabled
+                                                            label="Existing Volume" placeholder="Loading volumes from the server…"
+                                                            helper="Select an existing Docker volume, or create a new one." />
+                                                        <x-loading compact class="pointer-events-none absolute right-8" style="bottom: 0; height: 2rem" />
+                                                    </div>
+                                                    @if ($existingVolumesLoaded)
+                                                        <div wire:key="existing-volumes-{{ md5(json_encode($existingVolumes)) }}"
+                                                            wire:loading.remove wire:target="loadExistingVolumes">
+                                                            <x-forms.listbox searchable live id="existing_volume"
+                                                                label="Existing Volume" placeholder="Create a new volume"
+                                                                searchPlaceholder="Search volumes on this server"
+                                                                searchEmptyText="No matching volume"
+                                                                helper="Select an existing Docker volume, or create a new one."
+                                                                :options="collect($existingVolumes)
+                                                                    ->map(fn (string $volume) => ['value' => $volume, 'label' => $volume])
+                                                                    ->prepend(['value' => '', 'label' => 'Create a new volume'])
+                                                                    ->all()"
+                                                                canGate="update" :canResource="$resource" />
+                                                        </div>
+                                                    @endif
+                                                    @if (filled($existing_volume))
+                                                        <x-callout type="warning" title="Data corruption risk" class="p-3">
+                                                            If another container writes to this volume at the same time, data can become corrupted.
+                                                            Coolify does not delete or copy an existing volume.
+                                                        </x-callout>
+                                                    @endif
+                                                    @if (blank($existing_volume))
+                                                        <x-forms.input canGate="update" :canResource="$resource"
+                                                            placeholder="pv-name" id="name" label="Name" required
+                                                            helper="Name for the new volume." />
+                                                    @endif
                                                     <x-forms.input canGate="update" :canResource="$resource"
                                                         placeholder="/tmp/root" id="mount_path" label="Destination Path"
                                                         required helper="Directory inside the container." />
@@ -150,7 +186,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="fileModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="fileModalOpen" x-trap.inert.noscroll="fileModalOpen"
+                                    <div x-show="fileModalOpen" x-trap.inert.noscroll="fileModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-file-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -159,7 +195,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add file mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-file-mount-title">Add file mount</h3>
                                             <button @click="fileModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -235,7 +271,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="hostFileModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="hostFileModalOpen" x-trap.inert.noscroll="hostFileModalOpen"
+                                    <div x-show="hostFileModalOpen" x-trap.inert.noscroll="hostFileModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-host-file-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -244,7 +280,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add host file mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-host-file-mount-title">Add host file mount</h3>
                                             <button @click="hostFileModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -299,7 +335,7 @@
                                         x-transition:leave="ease-in duration-100" x-transition:leave-start="opacity-100"
                                         x-transition:leave-end="opacity-0" @click="directoryModalOpen=false"
                                         class="absolute inset-0 w-full h-full bg-black/20 backdrop-blur-xs"></div>
-                                    <div x-show="directoryModalOpen" x-trap.inert.noscroll="directoryModalOpen"
+                                    <div x-show="directoryModalOpen" x-trap.inert.noscroll="directoryModalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-add-directory-mount-title"
                                         x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
@@ -308,7 +344,7 @@
                                         x-transition:leave-end="opacity-0 -translate-y-2 sm:scale-95"
                                         class="application-settings-form application-settings-section relative w-full min-w-full lg:min-w-[36rem] lg:max-w-2xl">
                                         <header>
-                                            <h3>Add directory mount</h3>
+                                            <h3 id="{{ $this->getId() }}-add-directory-mount-title">Add directory mount</h3>
                                             <button @click="directoryModalOpen=false"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
                                                 <svg class="w-5 h-5" xmlns="http://www.w3.org/2000/svg" fill="none"
@@ -356,24 +392,7 @@
                     @endcan
                 @endif
                 @if ($hasVolumes || $hasFiles || $hasDirectories)
-                    <div
-                        class="inline-flex items-center gap-0.5 rounded-lg bg-neutral-100 p-1 dark:bg-white/[0.04]">
-                        <button type="button" wire:click="setActiveTab('volumes')"
-                            @disabled(!$hasVolumes)
-                            @class([$tabButtonBase, $activeTab === 'volumes' ? $tabButtonActive : $tabButtonInactive])>
-                            Volumes ({{ $this->volumeCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('files')"
-                            @disabled(!$hasFiles)
-                            @class([$tabButtonBase, $activeTab === 'files' ? $tabButtonActive : $tabButtonInactive])>
-                            Files ({{ $this->fileCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('directories')"
-                            @disabled(!$hasDirectories)
-                            @class([$tabButtonBase, $activeTab === 'directories' ? $tabButtonActive : $tabButtonInactive])>
-                            Directories ({{ $this->directoryCount }})
-                        </button>
-                    </div>
+                    @include('livewire.project.service.partials.storage-tabs')
                 @endif
             </x-slot:actions>
 
@@ -381,38 +400,12 @@
             <x-empty size="sm" title="No persistent storage"
                 description="Add a volume, file, or directory mount to preserve data between deployments."
                 icon-name="storages" />
-        @elseif ($activeTab === 'volumes')
-            @if ($hasVolumes)
-                <livewire:project.shared.storages.all wire:key="volumes-{{ $resource->id }}"
-                    :resource="$resource" />
-            @else
-                <x-empty size="sm" title="No volumes configured"
-                    description="Switch tabs or add a volume mount." icon-name="storages" />
-            @endif
-        @elseif ($activeTab === 'files')
-            <div class="flex flex-col gap-4 p-4">
-                @if ($hasFiles)
-                    @foreach ($this->files as $fs)
-                        <livewire:project.service.file-storage :fileStorage="$fs"
-                            wire:key="file-{{ $fs->id }}" />
-                    @endforeach
-                @else
-                    <x-empty size="sm" title="No file mounts configured"
-                        description="Switch tabs or add a file mount." icon-name="file" />
-                @endif
-            </div>
         @else
-            <div class="flex flex-col gap-4 p-4">
-                @if ($hasDirectories)
-                    @foreach ($this->directories as $fs)
-                        <livewire:project.service.file-storage :fileStorage="$fs"
-                            wire:key="directory-{{ $fs->id }}" />
-                    @endforeach
-                @else
-                    <x-empty size="sm" title="No directory mounts configured"
-                        description="Switch tabs or add a directory mount." icon-name="folder" />
-                @endif
-            </div>
+            @include('livewire.project.service.partials.storage-tab-panes', [
+                'volumesKey' => 'volumes-' . $resource->id,
+                'emptyVolumesDescription' => 'Switch tabs or add a volume mount.',
+                'emptyMountsDescription' => 'Switch tabs or add a mount.',
+            ])
         @endif
         </x-application.settings-section>
     @else
@@ -422,24 +415,7 @@
             helper="Volume mounts for this compose service. Compose-managed mounts are read-only in the dashboard.">
             <x-slot:actions>
                 @if ($hasVolumes || $hasFiles || $hasDirectories)
-                    <div
-                        class="inline-flex items-center gap-0.5 rounded-lg bg-neutral-100 p-1 dark:bg-white/[0.04]">
-                        <button type="button" wire:click="setActiveTab('volumes')"
-                            @disabled(!$hasVolumes)
-                            @class([$tabButtonBase, $activeTab === 'volumes' ? $tabButtonActive : $tabButtonInactive])>
-                            Volumes ({{ $this->volumeCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('files')"
-                            @disabled(!$hasFiles)
-                            @class([$tabButtonBase, $activeTab === 'files' ? $tabButtonActive : $tabButtonInactive])>
-                            Files ({{ $this->fileCount }})
-                        </button>
-                        <button type="button" wire:click="setActiveTab('directories')"
-                            @disabled(!$hasDirectories)
-                            @class([$tabButtonBase, $activeTab === 'directories' ? $tabButtonActive : $tabButtonInactive])>
-                            Directories ({{ $this->directoryCount }})
-                        </button>
-                    </div>
+                    @include('livewire.project.service.partials.storage-tabs')
                 @endif
             </x-slot:actions>
 
@@ -447,39 +423,12 @@
                 <x-empty size="sm" title="No storage found"
                     description="No volumes, files, or directories are defined for this service."
                     icon-name="storages" />
-            @elseif ($activeTab === 'volumes')
-                @if ($hasVolumes)
-                    <livewire:project.shared.storages.all
-                        wire:key="svc-volumes-{{ $resource->id }}"
-                        :resource="$resource" />
-                @else
-                    <x-empty size="sm" title="No volumes configured"
-                        description="This service has no volume mounts." icon-name="storages" />
-                @endif
-            @elseif ($activeTab === 'files')
-                <div class="flex flex-col gap-4 p-4">
-                    @if ($hasFiles)
-                        @foreach ($this->files as $fs)
-                            <livewire:project.service.file-storage :fileStorage="$fs"
-                                wire:key="file-{{ $fs->id }}" />
-                        @endforeach
-                    @else
-                        <x-empty size="sm" title="No file mounts configured"
-                            description="This service has no file mounts." icon-name="file" />
-                    @endif
-                </div>
             @else
-                <div class="flex flex-col gap-4 p-4">
-                    @if ($hasDirectories)
-                        @foreach ($this->directories as $fs)
-                            <livewire:project.service.file-storage :fileStorage="$fs"
-                                wire:key="directory-{{ $fs->id }}" />
-                        @endforeach
-                    @else
-                        <x-empty size="sm" title="No directory mounts configured"
-                            description="This service has no directory mounts." icon-name="folder" />
-                    @endif
-                </div>
+                @include('livewire.project.service.partials.storage-tab-panes', [
+                    'volumesKey' => 'svc-volumes-' . $resource->id,
+                    'emptyVolumesDescription' => 'This service has no volume mounts.',
+                    'emptyMountsDescription' => 'This service has no mounts of this type.',
+                ])
             @endif
         </x-application.settings-section>
     @endif

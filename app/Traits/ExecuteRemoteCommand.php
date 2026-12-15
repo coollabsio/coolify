@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Services\Security\SensitiveDataRedactor;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Illuminate\Support\Stringable;
 
 trait ExecuteRemoteCommand
@@ -86,6 +87,7 @@ trait ExecuteRemoteCommand
             $append = data_get($single_command, 'append', true);
             $command_hidden = data_get($single_command, 'command_hidden', false);
             $skip_command_log = data_get($single_command, 'skip_command_log', false);
+            $sensitive = (bool) data_get($single_command, 'sensitive', false);
             $input = data_get($single_command, 'input');
             $skip_cancellation_check = data_get($single_command, 'skip_cancellation_check', false);
             $this->save = data_get($single_command, 'save');
@@ -110,21 +112,22 @@ trait ExecuteRemoteCommand
             $lastError = null;
             $commandExecuted = false;
 
-            while ($attempt < $maxRetries && ! $commandExecuted) {
+            while (! $commandExecuted) {
                 try {
-                    $this->executeCommandWithProcess($command, $hidden, $customType, $append, $ignore_errors, $command_hidden, $skip_command_log, $input);
+                    $this->executeCommandWithProcess($command, $hidden, $customType, $append, $ignore_errors, $command_hidden, $skip_command_log, $input, $sensitive);
                     $commandExecuted = true;
                 } catch (\RuntimeException|DeploymentException $e) {
                     $lastError = $e;
                     $errorMessage = $e->getMessage();
+                    $attemptLimit = $this->sshAttemptLimit($e, $maxRetries);
                     // Only retry if it's an SSH connection error and we haven't exhausted retries
-                    if ($this->isRetryableSshFailure($e) && $attempt < $maxRetries - 1) {
+                    if ($this->isRetryableSshFailure($e) && $attempt < $attemptLimit - 1) {
                         $attempt++;
                         $delay = $this->calculateRetryDelay($attempt - 1);
 
                         // Add log entry for the retry
                         if (isset($this->application_deployment_queue)) {
-                            $this->addRetryLogEntry($attempt, $maxRetries, $delay, $errorMessage);
+                            $this->addRetryLogEntry($attempt, $attemptLimit, $delay, $e instanceof DeploymentException ? $e->summary() : $errorMessage, $e instanceof DeploymentException ? $e->sensitiveDetail() : null);
 
                             // Check for cancellation during retry wait
                             if (! $skip_cancellation_check) {
@@ -154,6 +157,7 @@ trait ExecuteRemoteCommand
                         ->where('status', '!=', ApplicationDeploymentStatus::FINISHED->value)
                         ->update([
                             'status' => ApplicationDeploymentStatus::FAILED->value,
+                            'finished_at' => now(),
                         ]);
                 }
                 throw $lastError;
@@ -166,7 +170,7 @@ trait ExecuteRemoteCommand
      * over SSH stdin, so its secrets are not in a command line on the Coolify host. With $input, the command
      * is the SSH argument and the content goes to it over SSH stdin.
      */
-    private function executeCommandWithProcess($command, $hidden, $customType, $append, $ignore_errors, $command_hidden = false, $skip_command_log = false, ?string $input = null)
+    private function executeCommandWithProcess($command, $hidden, $customType, $append, $ignore_errors, $command_hidden = false, $skip_command_log = false, ?string $input = null, bool $sensitive = false)
     {
         if ($command_hidden && ! $skip_command_log && isset($this->application_deployment_queue)) {
             $this->application_deployment_queue->addLogEntry('[CMD]: '.$this->redact_sensitive_info($command), hidden: true);
@@ -178,7 +182,7 @@ trait ExecuteRemoteCommand
         } else {
             $remote_command = SshMultiplexingHelper::generateSshStdinCommand($this->server, $command);
         }
-        $addLogEntry = function (string $type, string $output) use ($command, $hidden, $customType, $command_hidden, $skip_command_log): void {
+        $addLogEntry = function (string $type, string $output) use ($command, $hidden, $customType, $command_hidden, $skip_command_log, $sensitive): void {
             // Sanitize output to ensure valid UTF-8 encoding before JSON encoding
             $log_output = str(sanitize_utf8_text($output))->trim();
             if ($log_output->startsWith('╔')) {
@@ -191,11 +195,12 @@ trait ExecuteRemoteCommand
                 hidden: $hidden,
                 command: $skip_command_log || $command_hidden ? null : $command,
                 batch: static::$batch_counter,
+                sensitive: $sensitive,
             );
         };
         // Output is logged per complete line, so a secret split across two output chunks is still redacted.
         $pending = [];
-        $process = Process::timeout(config('constants.ssh.command_timeout'))->idleTimeout(3600)->input($input)->start($remote_command, function (string $type, string $output) use ($addLogEntry, $append, &$pending) {
+        $handleOutput = function (string $type, string $output) use ($addLogEntry, $append, &$pending): void {
             $pending[$type] = ($pending[$type] ?? '').$output;
             $complete_output = RunRemoteProcess::takeCompleteOutput($pending[$type]);
             if ($complete_output !== '') {
@@ -203,6 +208,26 @@ trait ExecuteRemoteCommand
             }
 
             $this->saveCommandOutput(sanitize_utf8_text($output), $append);
+        };
+        // The changed host key warning of ssh is left out of logs and saved output; noticeHostKeyMismatch() reads the raw stderr.
+        $heldStderr = '';
+        $releaseHeldStderr = function () use ($handleOutput, &$heldStderr): void {
+            $stderr = SshMultiplexingHelper::filterHostKeyChangedWarning($heldStderr, '', final: true);
+            if ($stderr !== '') {
+                $handleOutput('err', $stderr);
+            }
+        };
+        $process = Process::timeout(config('constants.ssh.command_timeout'))->idleTimeout(3600)->input($input)->start($remote_command, function (string $type, string $output) use ($handleOutput, $releaseHeldStderr, &$heldStderr) {
+            if ($type === 'err') {
+                $output = SshMultiplexingHelper::filterHostKeyChangedWarning($heldStderr, $output);
+                if ($output === '') {
+                    return;
+                }
+            } else {
+                $releaseHeldStderr();
+            }
+
+            $handleOutput($type, $output);
         });
         $this->application_deployment_queue->update([
             'current_process_id' => $process->id(),
@@ -211,6 +236,7 @@ trait ExecuteRemoteCommand
         try {
             $process_result = $process->wait();
         } finally {
+            $releaseHeldStderr();
             foreach ($pending as $type => $output) {
                 $remaining_output = RunRemoteProcess::takeCompleteOutput($pending[$type], final: true);
                 if ($remaining_output !== '') {
@@ -218,6 +244,7 @@ trait ExecuteRemoteCommand
                 }
             }
         }
+        SshMultiplexingHelper::noticeHostKeyMismatch($this->server, $process_result);
         if ($process_result->exitCode() !== 0) {
             if (! $ignore_errors) {
                 // Check if deployment was cancelled while command was running
@@ -232,9 +259,18 @@ trait ExecuteRemoteCommand
                 // This prevents premature status changes during retryable SSH errors
                 $error = $process_result->errorOutput();
                 if (empty($error)) {
+                    // A silent exit 255 can be a refused SSH handshake or the remote command itself (a PHP fatal error in a
+                    // pre-deployment command), so it must not look like a retryable SSH error: a retry would run the command again.
                     $error = $process_result->output() ?: 'Command failed with no error output';
                 }
-                throw new DeploymentException($this->commandFailureMessage((string) $command, (int) $process_result->exitCode(), (string) $error, $skip_command_log), (int) $process_result->exitCode());
+                $failureMessage = $this->commandFailureMessage((string) $command, (int) $process_result->exitCode(), (string) $error, $skip_command_log);
+                if ($sensitive) {
+                    // The error is output of the application (for example a pre-deployment command), which only users
+                    // who can change the application may read, like the other output of this command.
+                    $summary = Str::before($failureMessage, "\nError: ");
+                    throw DeploymentException::withSensitiveDetail($summary, ltrim(Str::after($failureMessage, $summary), "\n"), (int) $process_result->exitCode());
+                }
+                throw new DeploymentException($failureMessage, (int) $process_result->exitCode());
             }
         }
     }
@@ -254,7 +290,33 @@ trait ExecuteRemoteCommand
 
         $error = $this->redact_sensitive_info($error);
 
-        return "Command execution failed (exit code {$exitCode}): {$commandText}\nError: {$error}".$this->dockerNetworkGatewayHint($error);
+        return "Command execution failed (exit code {$exitCode}): {$commandText}\nError: {$error}".$this->dockerNetworkGatewayHint($error).$this->registryLoginHint($error).$this->sshConnectionLostHint($exitCode);
+    }
+
+    /**
+     * A registry that refuses a pull or push gives only a generic Docker error, which does not tell on which server
+     * the login is missing. With a build server or a Coolify host that is not the deployment server, users often log
+     * in on the wrong server, or as another user than the SSH user.
+     */
+    private function registryLoginHint(string $error): string
+    {
+        if (! preg_match('~pull access denied|requested access to the resource is denied|no basic auth credentials|unauthorized: authentication required|/v2/[^"\s]*": (?:unauthorized|denied)~i', $error)) {
+            return '';
+        }
+
+        return "\nThe registry refused access to the image. Deployments use the Docker registry logins of the SSH user ({$this->server->user}) on the server {$this->server->name}. Log in to the registry on the Registries page of this server, then deploy again. If a 'docker pull' of the image on the server also fails, the token cannot read the image: check its scopes.";
+    }
+
+    /**
+     * SSH exits with 255 when the connection closes, so the output of the remote command stops without an error.
+     */
+    private function sshConnectionLostHint(int $exitCode): string
+    {
+        if ($exitCode !== 255) {
+            return '';
+        }
+
+        return "\nExit code 255 usually means that the SSH connection to the server closed before the command finished. Check the network between Coolify and the server, and the sshd logs and memory usage of the server, then deploy again.";
     }
 
     /**
@@ -321,7 +383,7 @@ trait ExecuteRemoteCommand
     /**
      * Add a log entry for SSH retry attempts
      */
-    private function addRetryLogEntry(int $attempt, int $maxRetries, int $delay, string $errorMessage)
+    private function addRetryLogEntry(int $attempt, int $maxRetries, int $delay, string $errorMessage, ?string $sensitiveDetail = null)
     {
         $retryMessage = "SSH connection failed. Retrying... (Attempt {$attempt}/{$maxRetries}, waiting {$delay}s)\nError: {$errorMessage}";
 
@@ -330,5 +392,12 @@ trait ExecuteRemoteCommand
             message: $retryMessage,
             batch: static::$batch_counter,
         );
+        if ($sensitiveDetail !== null) {
+            $this->application_deployment_queue->addLogEntry(
+                message: $sensitiveDetail,
+                batch: static::$batch_counter,
+                sensitive: true,
+            );
+        }
     }
 }

@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\Team;
 use App\Support\ValidationPatterns;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
@@ -22,7 +23,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'value', type: 'string', nullable: true),
         new OA\Property(property: 'is_literal', type: 'boolean'),
         new OA\Property(property: 'is_multiline', type: 'boolean'),
-        new OA\Property(property: 'is_shown_once', type: 'boolean', description: 'If true, the saved value is hidden in the UI and API responses. MCP never returns environment variable values.'),
+        new OA\Property(property: 'is_shown_once', type: 'boolean', description: 'If true, the saved value is hidden in the UI and API responses. A lock is permanent: false does not unlock a locked variable, but a new value can still replace the locked one. MCP never returns environment variable values.'),
         new OA\Property(property: 'comment', type: 'string', maxLength: 256, nullable: true),
     ],
 )]
@@ -35,7 +36,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'value', type: 'string', nullable: true),
         new OA\Property(property: 'is_literal', type: 'boolean'),
         new OA\Property(property: 'is_multiline', type: 'boolean'),
-        new OA\Property(property: 'is_shown_once', type: 'boolean', description: 'If true, the saved value is hidden in the UI and API responses. MCP never returns environment variable values.'),
+        new OA\Property(property: 'is_shown_once', type: 'boolean', description: 'If true, the saved value is hidden in the UI and API responses. A lock is permanent: false does not unlock a locked variable, but a new value can still replace the locked one. MCP never returns environment variable values.'),
         new OA\Property(property: 'comment', type: 'string', maxLength: 256, nullable: true),
     ],
 )]
@@ -53,7 +54,7 @@ class SharedEnvironmentVariablesController extends Controller
             'version',
         ]);
 
-        if (request()->attributes->get('can_read_sensitive', false) === true) {
+        if (canReadResourceSecretsFromApi($env)) {
             $env->makeVisible(['value']);
         }
 
@@ -203,24 +204,28 @@ class SharedEnvironmentVariablesController extends Controller
         ], fn ($value) => ! is_null($value));
 
         if ($this->keyExistsInScope($teamId, $request->key, $type, $scope)) {
-            return response()->json([
-                'message' => 'Environment variable already exists. Use PATCH request to update it.',
-            ], 409);
+            return environmentVariableExistsResponse();
         }
 
-        $env = SharedEnvironmentVariable::create([
-            'key' => $request->key,
-            'value' => $request->value,
-            'is_literal' => $request->boolean('is_literal'),
-            'is_multiline' => $request->boolean('is_multiline'),
-            'is_shown_once' => $request->boolean('is_shown_once'),
-            'comment' => $request->comment,
-            'type' => $type,
-            'team_id' => $teamId,
-            'project_id' => $attributes['project_id'] ?? null,
-            'environment_id' => $attributes['environment_id'] ?? null,
-            'server_id' => $attributes['server_id'] ?? null,
-        ]);
+        try {
+            // In an open transaction, a savepoint keeps a failed insert from stopping the rest of a PostgreSQL transaction.
+            $env = SharedEnvironmentVariable::query()->withSavepointIfNeeded(fn () => SharedEnvironmentVariable::create([
+                'key' => $request->key,
+                'value' => $request->value,
+                'is_literal' => $request->boolean('is_literal'),
+                'is_multiline' => $request->boolean('is_multiline'),
+                'is_shown_once' => $request->boolean('is_shown_once'),
+                'comment' => $request->comment,
+                'type' => $type,
+                'team_id' => $teamId,
+                'project_id' => $attributes['project_id'] ?? null,
+                'environment_id' => $attributes['environment_id'] ?? null,
+                'server_id' => $attributes['server_id'] ?? null,
+            ]));
+        } catch (UniqueConstraintViolationException) {
+            // Another request added the key after the check above.
+            return environmentVariableExistsResponse();
+        }
 
         auditLog('api.shared_env.created', [
             'team_id' => $teamId,
@@ -332,9 +337,10 @@ class SharedEnvironmentVariablesController extends Controller
 
     private function resolveEnvironment(Project $project, string $environmentNameOrUuid): Environment|JsonResponse
     {
-        $environment = $project->environments()->whereName($environmentNameOrUuid)->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = $project->environments()->whereUuid($environmentNameOrUuid)->first();
         if (! $environment) {
-            $environment = $project->environments()->whereUuid($environmentNameOrUuid)->first();
+            $environment = $project->environments()->whereName($environmentNameOrUuid)->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);

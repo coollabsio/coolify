@@ -268,7 +268,9 @@ it('renders a big markdown commit message as plain safe text', function () {
 
 it('keeps the email working when a commit message has invalid utf-8 bytes', function () {
     enableCommitDetails($this->team);
-    $deployment = createDeploymentRow($this->application, ['commit_message' => "Fix caf\xE9 menu (latin-1 byte)"]);
+    $deployment = createDeploymentRow($this->application);
+    // Not saved: PostgreSQL rejects invalid UTF-8, so only a value that is not stored yet can have these bytes.
+    $deployment->commit_message = "Fix caf\xE9 menu (latin-1 byte)";
 
     $html = renderDeploymentMail(DeploymentSuccess::class, $this->application, $deployment, $this->team);
 

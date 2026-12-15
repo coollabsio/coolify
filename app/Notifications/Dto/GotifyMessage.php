@@ -14,45 +14,65 @@ class GotifyMessage
     public function getLevelIcon(): string
     {
         return match ($this->level) {
-            'info' => 'ℹ️',
             'error' => '❌',
-            'success' => '✅ ',
+            'success' => '✅',
             'warning' => '⚠️',
+            default => 'ℹ️',
         };
     }
 
+    /**
+     * Gotify clients show priority 8 and higher as a high-priority notification.
+     */
     public function getPriority(): int
     {
         return match ($this->level) {
-            'warning' => 6,
             'error' => 8,
+            'warning' => 6,
             default => 4,
         };
     }
 
+    /**
+     * Build the body of a Gotify "POST /message" request.
+     *
+     * The message is plain text (the Gotify default), so names and command output
+     * cannot add Markdown links or images. Buttons are added as text lines, and the
+     * first one opens when the user taps the notification.
+     *
+     * @see https://gotify.net/docs/msgextras
+     */
     public function toPayload(): array
     {
-        $levelIcon = $this->getLevelIcon();
         $message = $this->message;
+        $clickUrl = null;
 
         foreach ($this->buttons as $button) {
             $buttonUrl = data_get($button, 'url');
-            $text = data_get($button, 'text', 'Click here');
-            if ($buttonUrl && str_contains($buttonUrl, 'http://localhost')) {
+            if (! $buttonUrl) {
+                continue;
+            }
+            if (str_contains($buttonUrl, 'http://localhost')) {
                 $buttonUrl = str_replace('http://localhost', config('app.url'), $buttonUrl);
             }
-            $message .= "\n\n[".$text.']('.$buttonUrl.')';
+            $clickUrl ??= $buttonUrl;
+            $message .= "\n\n".data_get($button, 'text', 'Open').': '.$buttonUrl;
         }
 
-        return [
-            'title' => "{$levelIcon} {$this->title}",
+        $payload = [
+            'title' => "{$this->getLevelIcon()} {$this->title}",
             'message' => $message,
             'priority' => $this->getPriority(),
-            'extras' => [
-                'client::display' => [
-                    'contentType' => 'text/markdown',
-                ],
-            ],
         ];
+
+        if ($clickUrl) {
+            $payload['extras'] = [
+                'client::notification' => [
+                    'click' => ['url' => $clickUrl],
+                ],
+            ];
+        }
+
+        return $payload;
     }
 }

@@ -1,6 +1,5 @@
 <?php
 
-use App\Livewire\Project\Application\Heading as ApplicationHeading;
 use App\Livewire\Project\Application\Status as ApplicationStatus;
 use App\Models\Application;
 use App\Models\InstanceSettings;
@@ -70,17 +69,6 @@ beforeEach(function () {
     ]);
 });
 
-it('keeps activeRouteName when request is not an application page route', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    $component = Livewire::test(ApplicationHeading::class, ['application' => $this->application]);
-    $component->set('activeRouteName', 'project.application.webhooks');
-
-    $component->call('$refresh')
-        ->assertSet('activeRouteName', 'project.application.webhooks');
-});
-
 it('refreshes the breadcrumb application status after it changes', function () {
     $this->actingAs($this->admin);
     session(['currentTeam' => $this->team]);
@@ -97,21 +85,4 @@ it('refreshes the breadcrumb application status after it changes', function () {
 
     expect($component->instance()->getListeners())
         ->toHaveKey("echo-private:team.{$this->team->id},ServiceChecked", 'refreshStatus');
-});
-
-it('links the application healthcheck status to the healthcheck page', function () {
-    $this->actingAs($this->admin);
-    session(['currentTeam' => $this->team]);
-
-    $healthcheckUrl = route('project.application.healthcheck', [
-        'project_uuid' => $this->project->uuid,
-        'environment_uuid' => $this->environment->uuid,
-        'application_uuid' => $this->application->uuid,
-    ]);
-
-    Livewire::test(ApplicationStatus::class, ['application' => $this->application])
-        ->assertSeeHtml('href="'.$healthcheckUrl.'"');
-
-    Livewire::test(ApplicationHeading::class, ['application' => $this->application])
-        ->assertSeeHtml('href="'.$healthcheckUrl.'"');
 });

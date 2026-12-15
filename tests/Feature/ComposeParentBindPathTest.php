@@ -241,9 +241,7 @@ services:
         content: hello
 YAML;
 
-        validateDockerComposeForInjection($compose);
-
-        expect(true)->toBeTrue();
+        expect(fn () => validateDockerComposeForInjection($compose))->not->toThrow(Exception::class);
     });
 
     it('rejects shell metacharacters in a resolved parent directory path', function () {
@@ -275,9 +273,7 @@ describe('storage', function () {
             'resource_type' => $web->getMorphClass(),
         ]);
 
-        $method = new ReflectionMethod(LocalFileVolume::class, 'isAdminControlledComposeMount');
-
-        expect($method->invoke($volume->fresh()))->toBeTrue();
+        expect($volume->fresh()->usesComposeBindSource())->toBeTrue();
     })->with([
         'resolved path' => [base_configuration_dir().'/services/outside'],
         'old path' => [base_configuration_dir().'/services/{uuid}./outside'],

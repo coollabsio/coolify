@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Service\FileStorage;
 use App\Livewire\Project\Service\StackForm;
 use App\Models\Application;
 use App\Models\Environment;
@@ -131,12 +132,28 @@ function contentHostPathUseServerUser(string $user): void
  */
 function contentHostPathFakeServer(): void
 {
-    Process::fake(fn ($process) => Process::result(output: match (true) {
-        str_contains(remoteProcessScript($process), 'empty-directory') => remoteFileStatesOutput('missing'),
-        str_contains(remoteProcessScript($process), 'readlink -f') => 'OK',
-        str_contains(remoteProcessScript($process), 'test -') => 'NOK',
-        default => '',
-    }));
+    Process::fake(function ($process) {
+        $script = remoteProcessScript($process);
+        if (str_contains($script, 'config --format json')) {
+            $services = [];
+            foreach (LocalFileVolume::query()->get() as $volume) {
+                $owner = $volume->resource;
+                $name = data_get($owner, 'service') ? $owner->name : 'app';
+                $workdir = data_get($owner, 'service') ? $owner->service->workdir() : $owner->workdir();
+                $path = str_starts_with($volume->fs_path, '/') ? $volume->fs_path : $workdir.'/'.ltrim($volume->fs_path, './');
+                $services[$name]['volumes'][] = ['type' => 'bind', 'source' => $path, 'target' => $volume->mount_path];
+            }
+
+            return Process::result(output: json_encode(['services' => $services]));
+        }
+
+        return Process::result(output: match (true) {
+            str_contains($script, 'empty-directory') => remoteFileStatesOutput('missing'),
+            str_contains($script, 'readlink -f') => 'OK',
+            str_contains($script, 'test -') => 'NOK',
+            default => '',
+        });
+    });
 }
 
 /**
@@ -190,6 +207,7 @@ test('the service parser stores a content volume at its host path and Coolify wr
 
     [$fsPath, $writePath] = contentHostPathExpected($target, $service->workdir());
     $fileVolume = LocalFileVolume::query()->where('mount_path', $target)->sole();
+    contentHostPathFakeServer();
     expect($fileVolume->fs_path)->toBe($fsPath)
         ->and($fileVolume->content)->toBe($content)
         ->and($fileVolume->is_directory)->toBeFalse()
@@ -208,6 +226,7 @@ test('the application parser stores a content volume at its host path and Coolif
 
     [$fsPath, $writePath] = contentHostPathExpected($target, $application->workdir());
     $fileVolume = LocalFileVolume::query()->where('mount_path', $target)->sole();
+    contentHostPathFakeServer();
     expect($fileVolume->fs_path)->toBe($fsPath)
         ->and($fileVolume->content)->toBe($content)
         ->and($fileVolume->contentPathOnServer())->toBe($writePath);
@@ -226,13 +245,15 @@ test('loading files for a service writes content inside the resource directory',
     [, $writePath] = contentHostPathExpected($target, $service->workdir());
 
     contentHostPathFakeServer();
+    $fileVolume->forceFill(['pending_initialization' => false])->saveQuietly();
     getFilesystemVolumesFromServer($fileVolume->resource, true);
 
     $sudo = $user === 'root' ? '' : 'sudo ';
     $escapedPath = escapeshellarg($writePath);
     $base64 = base64_encode($content);
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "{$sudo}mkdir -p -- \"$({$sudo}dirname -- {$escapedPath})\""));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "{$sudo}mkdir -p -- ".escapeshellarg(dirname($writePath))));
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "echo '{$base64}' | {$sudo}base64 -d | {$sudo}tee -- {$escapedPath}"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "\n{$sudo}chmod a+rx -- {$escapedPath}"));
 })->with([
     'home directory' => ['/etc/b.conf', 'b'],
     'bare relative path' => ['/etc/c.conf', 'c'],
@@ -246,6 +267,7 @@ test('loading files for a service does not write content outside the resource di
     $fileVolume = LocalFileVolume::query()->where('mount_path', $target)->sole();
 
     contentHostPathFakeServer();
+    $fileVolume->forceFill(['pending_initialization' => false])->saveQuietly();
     getFilesystemVolumesFromServer($fileVolume->resource, true);
 
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), base64_encode($content)));
@@ -273,9 +295,9 @@ test('a quote in a content path is shell-escaped in every write command', functi
 
 test('the parsers reject shell injection in a content volume source', function () {
     expect(fn () => serviceParser(contentHostPathService(CONTENT_HOST_PATH_INJECTION_COMPOSE)))
-        ->toThrow(Exception::class, 'Invalid Docker volume definition (array syntax)')
+        ->toThrow(Exception::class, 'Invalid Docker volume definition')
         ->and(fn () => applicationParser(contentHostPathApplication(CONTENT_HOST_PATH_INJECTION_COMPOSE)))
-        ->toThrow(Exception::class, 'Invalid Docker volume definition (array syntax)');
+        ->toThrow(Exception::class, 'Invalid Docker volume definition');
 
     expect(LocalFileVolume::query()->count())->toBe(0);
 });
@@ -422,7 +444,7 @@ test('the service API rejects shell injection in a content volume source', funct
 
     contentHostPathPatchService($service, CONTENT_HOST_PATH_INJECTION_COMPOSE)
         ->assertStatus(422)
-        ->assertJsonPath('errors.docker_compose_raw', fn (string $error): bool => str_contains($error, 'Invalid Docker volume definition'));
+        ->assertJsonPath('errors.docker_compose_raw.0', fn (string $error): bool => str_contains($error, 'Invalid Docker volume definition'));
 
     expect($service->fresh()->docker_compose_raw)->toBe(CONTENT_HOST_PATH_SAFE_COMPOSE)
         ->and(LocalFileVolume::query()->count())->toBe(0);
@@ -438,4 +460,78 @@ test('loading files for a service does not create directories outside the resour
     getFilesystemVolumesFromServer($fileVolume->resource, true);
 
     Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), '/etc/cron.d/coolify-test') && str_contains(remoteProcessScript($process), 'mkdir'));
+});
+
+const CONTENT_NESTED_IN_WRITABLE_FOLDER_COMPOSE = <<<'YAML'
+services:
+  functions:
+    image: denoland/deno
+    volumes:
+      - ./volumes/functions:/home/deno/functions
+      - type: bind
+        source: ./volumes/functions/main/index.ts
+        target: /home/deno/functions/main/index.ts
+        content: 'console.log("main");'
+YAML;
+
+/**
+ * Fakes the server for a content file whose parent directory a container replaced with a symbolic
+ * link out of the resource directory: the confinement check fails, the file exists.
+ */
+function contentHostPathFakeEscapingServer(string $fileState = 'file'): void
+{
+    Process::fake(fn ($process) => Process::result(output: match (true) {
+        str_contains(remoteProcessScript($process), 'empty-directory') => remoteFileStatesOutput($fileState),
+        str_contains(remoteProcessScript($process), 'readlink -f') => '',
+        str_contains(remoteProcessScript($process), 'test -') => 'OK',
+        default => '',
+    }));
+}
+
+function contentHostPathNestedFileVolume(): LocalFileVolume
+{
+    $service = contentHostPathService(CONTENT_NESTED_IN_WRITABLE_FOLDER_COMPOSE);
+    serviceParser($service);
+
+    return LocalFileVolume::query()->where('mount_path', '/home/deno/functions/main/index.ts')->sole();
+}
+
+function contentHostPathAssertNoAccessThroughLink(): void
+{
+    Process::assertNotRan(fn ($process) => preg_match('/\b(tee|head -c|rm -rf|chmod a\+rx)\b.*main\/index\.ts/', remoteProcessScript($process)) === 1);
+}
+
+test('a content file inside the resource directory is not written, read or deleted when a link takes its path out', function (string $operation, string $user) {
+    contentHostPathUseServerUser($user);
+    $fileVolume = contentHostPathNestedFileVolume();
+    contentHostPathFakeEscapingServer();
+
+    expect(fn () => $fileVolume->{$operation}())->toThrow(RuntimeException::class);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'readlink -f'));
+    contentHostPathAssertNoAccessThroughLink();
+})->with(['saveStorageOnServer', 'loadStorageOnServer', 'deleteStorageOnServer'])->with(['root', 'coolify']);
+
+test('loading files for a service writes nothing through a link that takes a content path out', function (string $user) {
+    contentHostPathUseServerUser($user);
+    $fileVolume = contentHostPathNestedFileVolume();
+    contentHostPathFakeEscapingServer('missing');
+
+    getFilesystemVolumesFromServer($fileVolume->resource, true);
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), base64_encode('console.log("main");')));
+    contentHostPathAssertNoAccessThroughLink();
+})->with(['root', 'coolify']);
+
+test('the file storage editor keeps the stored content when the save is refused', function () {
+    $fileVolume = contentHostPathNestedFileVolume();
+    contentHostPathFakeEscapingServer();
+    $this->actingAs($this->user);
+
+    Livewire::test(FileStorage::class, ['fileStorage' => $fileVolume])
+        ->set('content', 'edited')
+        ->call('submit');
+
+    expect($fileVolume->fresh()->content)->toBe('console.log("main");');
+    contentHostPathAssertNoAccessThroughLink();
 });

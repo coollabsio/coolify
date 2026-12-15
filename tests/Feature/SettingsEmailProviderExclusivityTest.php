@@ -54,8 +54,8 @@ test('enabling Resend disables SMTP in storage', function () {
 
     Livewire::test(SettingsEmail::class)
         ->set('resendApiKey', 're_test_key')
-        ->set('smtpFromAddress', 'from@example.com')
-        ->set('smtpFromName', 'Coolify')
+        ->set('resendFromAddress', 'from@example.com')
+        ->set('resendFromName', 'Coolify')
         ->call('toggleResend');
 
     $this->settings->refresh();
@@ -80,10 +80,24 @@ test('a user who is no longer an instance admin cannot toggle email providers', 
     $member->teams()->attach($this->rootTeam, ['role' => 'member']);
     $this->actingAs($member);
 
-    $component->call($action)->assertDispatched('error');
+    $component->call($action)->assertForbidden();
 
     expect($this->settings->refresh()->{$column})->toBeTrue();
 })->with([
     'SMTP' => ['toggleSmtp', 'smtp_enabled'],
     'Resend' => ['toggleResend', 'resend_enabled'],
 ]);
+
+test('a user who is no longer an instance admin does not get the current email credentials', function (string $action) {
+    $component = Livewire::test(SettingsEmail::class);
+
+    $this->settings->update(['smtp_password' => 'new-smtp-password', 'resend_api_key' => 're_new_key']);
+    $member = User::factory()->create();
+    $member->teams()->attach($this->rootTeam, ['role' => 'member']);
+    $this->actingAs($member);
+
+    $component->call($action)->assertForbidden();
+
+    expect($component->get('smtpPassword'))->not->toBe('new-smtp-password')
+        ->and($component->get('resendApiKey'))->not->toBe('re_new_key');
+})->with(['cancelNewSmtpServer', 'toggleSmtp', 'toggleResend']);

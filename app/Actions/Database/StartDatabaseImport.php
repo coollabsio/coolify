@@ -9,10 +9,12 @@ use App\Models\Server;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
+use App\Services\RcloneTransfer;
 use App\Support\DatabaseBackupFileValidator;
 use App\Support\DatabaseImport\DatabaseImportCleanup;
 use App\Support\DatabaseImport\DatabaseImportCommandBuilder;
 use App\Support\DatabaseImport\DatabaseImportException;
+use App\Support\DatabaseImport\DatabaseImportS3Upload;
 use App\Support\DatabaseImport\DatabaseImportSource;
 use App\Support\DatabaseOperationReservation;
 use App\Support\ResourceStartActivity;
@@ -150,7 +152,7 @@ class StartDatabaseImport
         if ($source->type === 'upload') {
             $staged = $source->uploadId
                 ? "upload/imports/{$teamId}/{$resource->uuid}/{$source->uploadId}/restore"
-                : "upload/{$resource->uuid}/restore";
+                : "upload/{$teamId}/{$resource->uuid}/restore";
             if (! Storage::exists($staged)) {
                 throw new DatabaseImportException('The completed upload was not found.');
             }
@@ -161,6 +163,10 @@ class StartDatabaseImport
             }
             $serverPath = "/tmp/database-import-{$operation}";
             $magic = bin2hex((string) file_get_contents($local, length: 6));
+            // scp gives the file on the server the mode of the local file. Mode 0600 keeps the file private in the shared /tmp.
+            if (! chmod($local, 0600)) {
+                throw new DatabaseImportException('Could not protect the uploaded backup before the copy to the server.');
+            }
             instant_scp($local, $serverPath, $server);
             $source->uploadId ? Storage::deleteDirectory(dirname($staged)) : Storage::delete($staged);
             $commandList = [...$commandList, ...$this->copyIntoContainer($serverPath, $magic, $server, $operation, $container, $containerPath, $cleanup)];
@@ -177,11 +183,13 @@ class StartDatabaseImport
             }
             $magic = (string) instant_remote_process(['head -c 6 -- '.escapeshellarg($source->path).' | od -An -tx1'], $server);
             $commandList = [...$commandList, ...$this->copyIntoContainer($source->path, $magic, $server, $operation, $container, $containerPath, $cleanup)];
+        } elseif ($source->type === 's3-upload') {
+            $commandList = $this->downloadBrowserUpload($resource, $source, $teamId, $server, $operation, $network, $container, $containerPath, $cleanup);
         } else {
             $storage = S3Storage::ownedByCurrentTeamAPI($teamId)
                 ->where(fn ($query) => $query->whereUuid($source->s3StorageUuid)->orWhere('id', ctype_digit((string) $source->s3StorageUuid) ? (int) $source->s3StorageUuid : -1))
                 ->where('is_usable', true)->first();
-            if (! $storage || ! ValidationPatterns::isValidS3BucketName($storage->bucket)) {
+            if (! $storage || ($storage->isS3() && ! ValidationPatterns::isValidS3BucketName($storage->bucket))) {
                 throw new DatabaseImportException('S3 storage was not found or has an invalid bucket.');
             }
             $key = ltrim((string) $source->path, '/');
@@ -194,10 +202,22 @@ class StartDatabaseImport
                 throw new DatabaseImportException('The S3 backup was not found or exceeds the 10 GiB limit.');
             }
             $helper = "s3-restore-{$operation}";
-            $resolveOptions = $this->startS3Helper($storage, $server, $helper, $network);
-            $sourceArg = escapeshellarg("s3temp/{$storage->bucket}/{$key}");
+            if ($storage->isS3()) {
+                $downloadCommand = $this->startS3Helper($storage, $server, $helper, $network, $key);
+            } else {
+                // The rclone image has the BusyBox tools that streamFromHelper() needs.
+                $transfer = new RcloneTransfer($storage, $server, $helper);
+                try {
+                    $transfer->start(network: $network);
+                } catch (Throwable) {
+                    instant_remote_process([$transfer->removeCommand()], $server, throwError: false);
+
+                    throw new DatabaseImportException('Unable to start the restore helper.');
+                }
+                $downloadCommand = $transfer->downloadCommand($key, '/tmp/restore');
+            }
             $commandList = [
-                'docker exec '.escapeshellarg($helper).' mc cp'.$resolveOptions.' '.$sourceArg.' /tmp/restore',
+                $downloadCommand,
                 ...$this->streamFromHelper($helper, $container, $containerPath),
                 'docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true',
             ];
@@ -226,6 +246,46 @@ class StartDatabaseImport
             'operation_uuid' => $operation,
             DatabaseImportCleanup::PROPERTY => DatabaseImportCleanup::storable($cleanup),
         ]);
+    }
+
+    /**
+     * Downloads a file that the browser uploaded to the instance's import storage. That storage belongs to the root
+     * team, so the server gets only a presigned URL of the one object, never the keys of the storage.
+     *
+     * @param  array<string, mixed>  $cleanup
+     * @return list<string>
+     */
+    private function downloadBrowserUpload(Model $resource, DatabaseImportSource $source, int $teamId, Server $server, string $operation, string $network, string $container, string $containerPath, array &$cleanup): array
+    {
+        $upload = DatabaseImportS3Upload::find($teamId, $source->uploadId);
+        $storage = $upload?->storage();
+        if (! $upload || ! $storage || ! $upload->belongsTo($resource) || ! $upload->isCompleted()) {
+            throw new DatabaseImportException('The uploaded file was not found. Please upload it again.');
+        }
+
+        $helper = "s3-restore-{$operation}";
+        try {
+            instant_remote_process([
+                'docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true',
+                'docker run -d --network '.escapeshellarg($network).' --name '.escapeshellarg($helper).' '.escapeshellarg(coolifyHelperImage().':'.getHelperVersion()).' sleep 86400',
+            ], $server);
+            $downloadCommand = $storage->prepareCurlDownload($server, $helper, $upload->marker['key'], '/tmp/restore');
+        } catch (Throwable) {
+            instant_remote_process(['docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true'], $server, throwError: false);
+
+            throw new DatabaseImportException('Unable to start the S3 restore helper.');
+        }
+        $cleanup['containerName'] = $helper;
+        $cleanup['uploadTeamId'] = $teamId;
+        $cleanup['uploadId'] = $upload->marker['upload_id'];
+        // The cleanup deletes the file after the import; the marker stays as a fallback for the cleanup command.
+        $upload->touch();
+
+        return [
+            $downloadCommand,
+            ...$this->streamFromHelper($helper, $container, $containerPath),
+            'docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true',
+        ];
     }
 
     private function target(Model $resource): array
@@ -257,17 +317,18 @@ class StartDatabaseImport
 
     /**
      * Server backups can have any file name; the restore script checks the format.
+     * Paths must be valid UTF-8: escapeshellarg() drops invalid bytes, so the shell would get another path.
      */
     private function assertServerPath(?string $path): void
     {
-        if (! $path || ! str_starts_with($path, '/') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path)) {
+        if (! $path || ! mb_check_encoding($path, 'UTF-8') || ! str_starts_with($path, '/') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path)) {
             throw new DatabaseImportException('The server path is invalid.');
         }
     }
 
     private function assertS3Path(string $path): void
     {
-        if ($path === '' || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path) || ! DatabaseBackupFileValidator::hasAllowedExtension(basename($path))) {
+        if ($path === '' || ! mb_check_encoding($path, 'UTF-8') || preg_match('/\.\.|[$()`|;&><\r\n\0\'"\\\\]/', $path) || ! DatabaseBackupFileValidator::hasAllowedExtension(basename($path))) {
             throw new DatabaseImportException('The S3 path is invalid.');
         }
     }
@@ -326,13 +387,13 @@ class StartDatabaseImport
     }
 
     /**
-     * Starts the S3 restore helper and sets its `s3temp` mc alias. The S3 keys go to mc through the
-     * stdin of a separate SSH process, so they are not in the arguments of any process on Coolify or
-     * on the server. The helper is removed when either step fails.
+     * Starts the S3 restore helper and sets its `s3temp` mc alias, or the curl config for endpoints with a path.
+     * The S3 keys go to mc through the stdin of a separate SSH process, so they are not in the arguments of any
+     * process on Coolify or on the server. The helper is removed when either step fails.
      *
-     * @return string The mc `--resolve` option that pins the endpoint host.
+     * @return string The command that downloads $key to /tmp/restore in the helper.
      */
-    private function startS3Helper(S3Storage $storage, Server $server, string $helper, string $network): string
+    private function startS3Helper(S3Storage $storage, Server $server, string $helper, string $network, string $key): string
     {
         $image = coolifyHelperImage().':'.getHelperVersion();
 
@@ -341,13 +402,16 @@ class StartDatabaseImport
                 'docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true',
                 'docker run -d --network '.escapeshellarg($network)
                     .' --name '.escapeshellarg($helper)
-                    .' '.$storage->minioClientRegionOption()
+                    .' '.$storage->minioClientEnvOptions()
                     .' '.escapeshellarg($image).' sleep 86400',
             ], $server);
+            if ($storage->usesCurlTransfer()) {
+                return $storage->prepareCurlDownload($server, $helper, $key, '/tmp/restore');
+            }
             $resolveOptions = $storage->minioClientResolveOptions($server, $image, $network);
             $this->setMinioClientAlias($storage, $server, $helper, $resolveOptions);
 
-            return $resolveOptions;
+            return 'docker exec '.escapeshellarg($helper).' mc cp'.$resolveOptions.' '.escapeshellarg("s3temp/{$storage->bucket}/{$key}").' /tmp/restore';
         } catch (Throwable) {
             instant_remote_process(['docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true'], $server, throwError: false);
 

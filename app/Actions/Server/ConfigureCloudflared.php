@@ -13,6 +13,11 @@ class ConfigureCloudflared
 
     public const DIRECTORY = '/data/coolify/cloudflared';
 
+    /**
+     * https://hub.docker.com/r/peakimages/cloudflared/tags
+     */
+    public const IMAGE = 'peakimages/cloudflared:2026.12.0-v0.2.0';
+
     public function handle(Server $server, string $cloudflare_token, string $ssh_domain): Activity
     {
         try {
@@ -20,7 +25,7 @@ class ConfigureCloudflared
                 'services' => [
                     'coolify-cloudflared' => [
                         'container_name' => 'coolify-cloudflared',
-                        'image' => 'cloudflare/cloudflared:latest',
+                        'image' => self::IMAGE,
                         'restart' => RESTART_MODE,
                         'network_mode' => 'host',
                         'command' => 'tunnel run',
@@ -44,12 +49,12 @@ class ConfigureCloudflared
                 'mkdir -p '.self::DIRECTORY,
                 'cd '.self::DIRECTORY,
                 "echo '$docker_compose_yml_base64' | base64 -d | tee docker-compose.yml > /dev/null",
-                'echo Pulling latest Cloudflare Tunnel image.',
+                'echo Pulling Cloudflare Tunnel image.',
                 'docker compose pull',
                 'echo Stopping existing Cloudflare Tunnel container.',
                 'docker rm -f coolify-cloudflared || true',
                 'echo Starting new Cloudflare Tunnel container.',
-                'docker compose up --wait --wait-timeout 180 --remove-orphans || docker logs coolify-cloudflared',
+                'docker compose up --wait --wait-timeout 180 --remove-orphans || '.remoteCommandWithTimeout('docker logs coolify-cloudflared', 30),
             ]);
 
             return remote_process($commands, $server, callEventOnFinish: 'CloudflareTunnelChanged', callEventData: [

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Notifications;
 
+use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\DiscordNotificationSettings;
 use App\Models\Team;
@@ -13,7 +14,7 @@ use Livewire\Component;
 
 class Discord extends Component
 {
-    use AuthorizesRequests, TogglesNotificationEvents;
+    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
 
     public Team $team;
 
@@ -68,10 +69,19 @@ class Discord extends Component
     public bool $serverPatchDiscordNotifications = false;
 
     #[Validate(['boolean'])]
+    public bool $serverAutoUpdateDiscordNotifications = true;
+
+    #[Validate(['boolean'])]
     public bool $traefikOutdatedDiscordNotifications = true;
 
     #[Validate(['boolean'])]
+    public bool $imageVulnerabilitiesDiscordNotifications = false;
+
+    #[Validate(['boolean'])]
     public bool $discordPingEnabled = true;
+
+    #[Validate(['nullable', 'string', 'max:500'])]
+    public ?string $discordPingText = null;
 
     public function mount()
     {
@@ -106,9 +116,12 @@ class Discord extends Component
             $this->settings->server_reachable_discord_notifications = $this->serverReachableDiscordNotifications;
             $this->settings->server_unreachable_discord_notifications = $this->serverUnreachableDiscordNotifications;
             $this->settings->server_patch_discord_notifications = $this->serverPatchDiscordNotifications;
+            $this->settings->server_auto_update_discord_notifications = $this->serverAutoUpdateDiscordNotifications;
             $this->settings->traefik_outdated_discord_notifications = $this->traefikOutdatedDiscordNotifications;
+            $this->settings->image_vulnerabilities_discord_notifications = $this->imageVulnerabilitiesDiscordNotifications;
 
             $this->settings->discord_ping_enabled = $this->discordPingEnabled;
+            $this->settings->discord_ping_text = $this->discordPingText;
 
             $changedFields = array_keys($this->settings->getDirty());
             $this->settings->save();
@@ -134,9 +147,12 @@ class Discord extends Component
             $this->serverReachableDiscordNotifications = $this->settings->server_reachable_discord_notifications;
             $this->serverUnreachableDiscordNotifications = $this->settings->server_unreachable_discord_notifications;
             $this->serverPatchDiscordNotifications = $this->settings->server_patch_discord_notifications;
+            $this->serverAutoUpdateDiscordNotifications = $this->settings->server_auto_update_discord_notifications;
             $this->traefikOutdatedDiscordNotifications = $this->settings->traefik_outdated_discord_notifications;
+            $this->imageVulnerabilitiesDiscordNotifications = $this->settings->image_vulnerabilities_discord_notifications;
 
             $this->discordPingEnabled = $this->settings->discord_ping_enabled;
+            $this->discordPingText = $this->settings->discord_ping_text;
         }
     }
 
@@ -229,8 +245,10 @@ class Discord extends Component
     {
         try {
             $this->authorize('sendTest', $this->settings);
-            $this->team->notify(new Test(channel: 'discord'));
-            $this->dispatch('success', 'Test notification sent.');
+            $this->throttleTestNotification('discord', function () {
+                $this->team->notify(new Test(channel: 'discord'));
+                $this->dispatch('success', 'Test notification sent.');
+            });
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

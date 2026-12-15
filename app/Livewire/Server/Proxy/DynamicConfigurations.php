@@ -51,6 +51,10 @@ class DynamicConfigurations extends Component
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
+        // Only a validated server: this logs in over SSH outside the validation limit.
+        if (! $this->server->isFunctional()) {
+            return;
+        }
         $proxy_path = $this->server->proxyPath();
         $fileLimit = self::MAX_CONFIGURATION_FILES + 1;
         $files = instant_remote_process(["mkdir -p $proxy_path/dynamic && ls -1 {$proxy_path}/dynamic | head -n {$fileLimit}"], $this->server);

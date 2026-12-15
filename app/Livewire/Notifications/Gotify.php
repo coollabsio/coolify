@@ -76,7 +76,13 @@ class Gotify extends Component
     public bool $serverPatchGotifyNotifications = false;
 
     #[Validate(['boolean'])]
+    public bool $serverAutoUpdateGotifyNotifications = true;
+
+    #[Validate(['boolean'])]
     public bool $traefikOutdatedGotifyNotifications = true;
+
+    #[Validate(['boolean'])]
+    public bool $imageVulnerabilitiesGotifyNotifications = false;
 
     public function mount()
     {
@@ -112,7 +118,9 @@ class Gotify extends Component
             $this->settings->server_reachable_gotify_notifications = $this->serverReachableGotifyNotifications;
             $this->settings->server_unreachable_gotify_notifications = $this->serverUnreachableGotifyNotifications;
             $this->settings->server_patch_gotify_notifications = $this->serverPatchGotifyNotifications;
+            $this->settings->server_auto_update_gotify_notifications = $this->serverAutoUpdateGotifyNotifications;
             $this->settings->traefik_outdated_gotify_notifications = $this->traefikOutdatedGotifyNotifications;
+            $this->settings->image_vulnerabilities_gotify_notifications = $this->imageVulnerabilitiesGotifyNotifications;
 
             $changedFields = array_keys($this->settings->getDirty());
             $this->settings->save();
@@ -142,7 +150,9 @@ class Gotify extends Component
             $this->serverReachableGotifyNotifications = $this->settings->server_reachable_gotify_notifications;
             $this->serverUnreachableGotifyNotifications = $this->settings->server_unreachable_gotify_notifications;
             $this->serverPatchGotifyNotifications = $this->settings->server_patch_gotify_notifications;
+            $this->serverAutoUpdateGotifyNotifications = $this->settings->server_auto_update_gotify_notifications;
             $this->traefikOutdatedGotifyNotifications = $this->settings->traefik_outdated_gotify_notifications;
+            $this->imageVulnerabilitiesGotifyNotifications = $this->settings->image_vulnerabilities_gotify_notifications;
         }
     }
 

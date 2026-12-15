@@ -19,6 +19,7 @@ beforeEach(function () {
     if (! InstanceSettings::query()->whereKey(0)->exists()) {
         $settings = new InstanceSettings;
         $settings->id = 0;
+        $settings->is_api_enabled = true;
         $settings->save();
     }
     Once::flush();
@@ -70,8 +71,8 @@ function teamKey(Team $team): PrivateKey
 
 function assertMuxStops(Server $server, int $times): void
 {
-    Process::assertRanTimes(fn ($process) => str_contains($process->command, 'ssh -O stop')
-        && str_contains($process->command, 'mux_'.$server->uuid), $times);
+    Process::assertRanTimes(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop')
+        && str_contains($process->command, $server->muxFilename()), $times);
 }
 
 test('a key used by one or many active servers is in use', function () {
@@ -143,7 +144,7 @@ test('changing the key content refreshes each server connection once', function 
     $newKey = PrivateKey::generateNewKeyPair('ed25519')['private_key'];
 
     Livewire::test(Show::class, ['private_key_uuid' => $this->privateKey->uuid])
-        ->set('privateKeyValue', $newKey)
+        ->set('newPrivateKey', $newKey)
         ->call('changePrivateKey')
         ->assertDispatched('success');
 
@@ -158,7 +159,7 @@ test('a team member cannot change a key used by servers', function () {
     $this->actingAs($member);
 
     Livewire::test(Show::class, ['private_key_uuid' => $this->privateKey->uuid])
-        ->set('privateKeyValue', PrivateKey::generateNewKeyPair('ed25519')['private_key'])
+        ->set('newPrivateKey', PrivateKey::generateNewKeyPair('ed25519')['private_key'])
         ->call('changePrivateKey');
 
     expect($this->privateKey->fresh()->private_key)->toBe($this->privateKey->private_key);

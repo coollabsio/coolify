@@ -105,9 +105,6 @@ function sendGithubAppMergePush(TestCase $test, string $before = PUSH_WATCH_PATH
 function fakeGithubAppPushApi(array $compareResponse): void
 {
     Http::fake([
-        'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, [
-            'Date' => now()->toRfc7231String(),
-        ]),
         'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
             'token' => 'fake-installation-token',
         ], 201),
@@ -167,3 +164,16 @@ it('does not call the compare API when no application has watch paths', function
     expect(deployedApplicationIds())->toBe([$this->payments->id, $this->dashboard->id]);
     Http::assertNothingSent();
 });
+
+it('does not let the watch path of one application stop the other applications of the push', function (string $watchPaths) {
+    $this->payments->update(['watch_paths' => $watchPaths]);
+    fakeGithubAppPushApi(['status' => 'ahead', 'files' => [['filename' => 'apps/dashboard/page.tsx']]]);
+
+    sendGithubAppMergePush($this)->assertOk();
+
+    expect(deployedApplicationIds())->toBe([$this->dashboard->id]);
+})->with([
+    'unclosed bracket' => 'docs/[draft',
+    'hash' => 'docs/#1.md',
+    'reversed range' => 'docs/[z-a].md',
+]);

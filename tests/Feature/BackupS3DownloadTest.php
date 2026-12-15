@@ -2,6 +2,7 @@
 
 use App\Jobs\DeleteFileDownloadJob;
 use App\Jobs\PrepareFileDownloadJob;
+use App\Livewire\Project\Database\Backup\ExecutionHistory;
 use App\Livewire\Project\Database\BackupExecutions;
 use App\Livewire\Project\Service\BackupExecutions as ServiceBackupExecutions;
 use App\Livewire\Project\Shared\Storages\VolumeBackups;
@@ -29,6 +30,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -98,6 +101,54 @@ function fakeBackupFileSize(int|string $size): void
     Process::fake(['*' => Process::result(output: (string) $size)]);
 }
 
+/**
+ * One of the four pages that prepare backup downloads, after the user clicked Download once.
+ */
+function backupPageWithPendingDownload(string $page): Testable
+{
+    fakeBackupFileSize(1024);
+
+    if ($page === 'backup') {
+        return Livewire::test(BackupExecutions::class, ['backup' => test()->backup])
+            ->call('download_file', test()->execution->id);
+    }
+    if ($page === 'database') {
+        return Livewire::test(ExecutionHistory::class, ['database' => test()->database])
+            ->call('downloadExecution', test()->execution->uuid);
+    }
+    if ($page === 'service') {
+        $serviceDatabase = ServiceDatabase::create(['service_id' => test()->service->id, 'name' => 'service-db', 'image' => 'postgres:16-alpine']);
+        $execution = ScheduledDatabaseBackupExecution::create([
+            'scheduled_database_backup_id' => ScheduledDatabaseBackup::create([
+                'team_id' => test()->team->id,
+                'frequency' => 'daily',
+                'database_id' => $serviceDatabase->id,
+                'database_type' => $serviceDatabase->getMorphClass(),
+            ])->id,
+            'status' => 'success',
+            'filename' => '/data/coolify/backups/service/db.dmp',
+        ]);
+
+        return Livewire::test(ServiceBackupExecutions::class, ['service' => test()->service])
+            ->call('downloadExecution', $execution->uuid);
+    }
+
+    $volume = LocalPersistentVolume::create([
+        'name' => 'db-data',
+        'mount_path' => '/data',
+        'resource_id' => test()->database->id,
+        'resource_type' => test()->database->getMorphClass(),
+    ]);
+    $execution = ScheduledVolumeBackupExecution::create([
+        'scheduled_volume_backup_id' => $volume->scheduledBackups()->create(['team_id' => test()->team->id, 'frequency' => 'daily'])->id,
+        'status' => 'success',
+        'filename' => '/data/coolify/backups/volumes/db/archive.tar.gz',
+    ]);
+
+    return Livewire::test(VolumeBackups::class, ['storage' => $volume, 'resource' => test()->database])
+        ->call('downloadBackup', $execution->id);
+}
+
 it('uploads a database backup through S3 for an admin of its team after a team switch', function () {
     fakeBackupFileSize(1024);
     $component = Livewire::test(BackupExecutions::class, ['backup' => $this->backup]);
@@ -114,6 +165,23 @@ it('uploads a database backup through S3 for an admin of its team after a team s
         && $job->downloadName === 'pg-dump-orders-1.dmp'
         && $job->s3StorageId === $this->downloadStorage->id
         && $job->userId === $this->user->id);
+});
+
+it('counts the pending S3 downloads of a user on all pages together', function () {
+    fakeBackupFileSize(1024);
+    $firstPage = Livewire::test(BackupExecutions::class, ['backup' => $this->backup]);
+    foreach (range(1, 4) as $attempt) {
+        $firstPage->call('download_file', $this->execution->id);
+    }
+    $firstPage->assertCount('pendingDownloads', 3)
+        ->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
+
+    Livewire::test(BackupExecutions::class, ['backup' => $this->backup])
+        ->call('download_file', $this->execution->id)
+        ->assertDispatched('error', 'Too many downloads are in progress. Wait for them to finish, then try again.')
+        ->assertCount('pendingDownloads', 0);
+
+    Bus::assertDispatchedTimes(PrepareFileDownloadJob::class, 3);
 });
 
 it('streams through the download route when no download storage is set', function () {
@@ -161,6 +229,37 @@ it('refuses team members', function () {
     Process::assertNothingRan();
     Bus::assertNotDispatched(PrepareFileDownloadJob::class);
 });
+
+it('lets the download route serve members with write access on the resource', function (string $levels, int $status) {
+    $this->user->teams()->updateExistingPivot($this->team->id, [
+        'role' => 'member',
+        'access' => json_encode([['scope' => 'team', 'uuid' => null, 'levels' => [$levels]]]),
+    ]);
+    $this->user->unsetRelation('teams');
+    $this->execution->update(['local_storage_deleted' => true]);
+    $application = Application::factory()->create([
+        'environment_id' => $this->database->environment_id,
+        'destination_id' => $this->database->destination_id,
+        'destination_type' => $this->database->destination_type,
+    ]);
+    $volume = LocalPersistentVolume::create([
+        'name' => 'app-data',
+        'mount_path' => '/data',
+        'resource_id' => $application->id,
+        'resource_type' => $application->getMorphClass(),
+    ]);
+    $volumeExecution = ScheduledVolumeBackupExecution::create([
+        'scheduled_volume_backup_id' => $volume->scheduledBackups()->create(['team_id' => $this->team->id, 'frequency' => 'daily'])->id,
+        'status' => 'success',
+        'filename' => '',
+    ]);
+
+    $this->get(route('download.backup', $this->execution->id))->assertStatus($status);
+    $this->get(route('download.volume-backup', $volumeExecution->id))->assertStatus($status);
+})->with([
+    'read grant' => ['read', 403],
+    'write grant' => ['write', 404],
+]);
 
 it('does not download an execution of another backup', function () {
     Process::fake();
@@ -260,6 +359,32 @@ it('opens a finished link only for the user who asked for it', function () {
         ->assertDispatched('open-backup-download', url: 'https://s3.example.com/get')
         ->assertCount('pendingDownloads', 0);
 });
+
+it('does not open a finished link after the user lost write access', function (string $page) {
+    $component = backupPageWithPendingDownload($page)->assertCount('pendingDownloads', 1);
+    $cacheKey = PrepareFileDownloadJob::cacheKey($component->get('pendingDownloads')[0]);
+    Cache::put($cacheKey, ['user_id' => $this->user->id, 'status' => 'ready', 'url' => 'https://s3.example.com/get']);
+
+    $this->user->teams()->updateExistingPivot($this->team->id, ['role' => 'member']);
+    $this->user->unsetRelation('teams');
+
+    $component->call('checkDownloads')->assertForbidden();
+    expect(Cache::has($cacheKey))->toBeTrue();
+})->with(['backup', 'database', 'service', 'volume']);
+
+it('does not take a download id from the browser', function (string $page) {
+    $component = backupPageWithPendingDownload($page);
+    $ownDownloadId = $component->get('pendingDownloads')[0];
+    Cache::put(PrepareFileDownloadJob::cacheKey('started-elsewhere'), ['user_id' => $this->user->id, 'status' => 'ready', 'url' => 'https://s3.example.com/other']);
+
+    expect(fn () => $component->set('pendingDownloads', ['started-elsewhere']))
+        ->toThrow(CannotUpdateLockedPropertyException::class);
+
+    $component->call('checkDownloads')
+        ->assertNotDispatched('open-backup-download')
+        ->assertSet('pendingDownloads', [$ownDownloadId]);
+    expect(Cache::has(PrepareFileDownloadJob::cacheKey('started-elsewhere')))->toBeTrue();
+})->with(['backup', 'database', 'service', 'volume']);
 
 it('uploads the backup file from the server host with curl', function () {
     Bus::fake([DeleteFileDownloadJob::class]);

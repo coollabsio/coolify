@@ -74,7 +74,7 @@ afterEach(function () {
  */
 function serverSettingsAuditRows(string $event): Collection
 {
-    return AuditEvent::query()->where('event', $event)->get();
+    return AuditEvent::query()->where('event', $event)->orderBy('id')->get();
 }
 
 function serverSettingsAuditVultrPrivateKey(): string

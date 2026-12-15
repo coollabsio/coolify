@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Webhook\Concerns;
 
 use App\Exceptions\InvalidWebhookPayloadException;
 use App\Models\Application;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -34,12 +35,42 @@ trait ReadsWebhookPushPayload
     protected const WEBHOOK_MAX_URL_LENGTH = 255;
 
     /**
+     * Payload of a delivery, read from the raw body alone. A signature covers
+     * only the raw body, and the request middleware trims strings, which can
+     * turn a pushed branch into the name of another branch.
+     *
+     * The query string must not add to it: $request->collect() merges the query
+     * string into the body. The Content-Type header must not choose how the body
+     * is parsed: a JSON body read as a form is split at every "&". The body is
+     * therefore read as JSON first, and otherwise as the form delivery of GitHub
+     * and Gitea, "payload=<URL-encoded JSON>", which is never valid JSON.
+     *
+     * A body that is neither gives an empty payload.
+     *
+     * @return Collection<array-key, mixed>
+     */
+    protected function webhookBodyPayload(Request $request): Collection
+    {
+        $body = $request->getContent();
+        $payload = json_decode($body, true);
+        if (! is_array($payload) && str_starts_with($body, 'payload=')) {
+            $payload = json_decode(urldecode(Str::before(Str::after($body, 'payload='), '&')), true);
+        }
+
+        return collect(is_array($payload) ? $payload : []);
+    }
+
+    /**
      * Branch name from a ref such as "refs/heads/main", or null when the ref is
-     * missing or not a string.
+     * missing, not a string or not a branch.
+     *
+     * Git hosts send push events for tags too. A ref outside "refs/heads/" is
+     * not a branch, also when its name contains "refs/heads/": the tag
+     * "refs/tags/refs/heads/main" does not move the branch "main".
      */
     protected function webhookPushBranch(mixed $ref): ?string
     {
-        if (! is_string($ref) || $ref === '') {
+        if (! is_string($ref) || ! Str::startsWith($ref, 'refs/heads/')) {
             return null;
         }
 

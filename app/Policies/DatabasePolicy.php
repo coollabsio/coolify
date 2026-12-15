@@ -5,6 +5,8 @@ namespace App\Policies;
 use App\Enums\AccessLevel;
 use App\Models\Environment;
 use App\Models\User;
+use App\Services\Access\AccessResolver;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Auth\Access\Response;
 
 class DatabasePolicy
@@ -42,6 +44,9 @@ class DatabasePolicy
      */
     public function update(User $user, $database): Response
     {
+        if (ManagedResources::isManaged($database)) {
+            return Response::deny(ManagedResources::denyReason($database));
+        }
         if ($this->allows($user, AccessLevel::Write, $database)) {
             return Response::allow();
         }
@@ -74,7 +79,15 @@ class DatabasePolicy
     }
 
     /**
-     * Determine whether the user can start, stop, restart, and flush the database.
+     * Determine whether the user can start, stop, and restart the database.
+     */
+    public function deploy(User $user, $database): bool
+    {
+        return $this->allows($user, AccessLevel::Deploy, $database);
+    }
+
+    /**
+     * Determine whether the user can flush the database.
      * Needs write access because flushing deletes the data.
      */
     public function manage(User $user, $database): bool
@@ -120,11 +133,12 @@ class DatabasePolicy
 
     /**
      * The instance database (coolify-db) belongs to the root team; only its owners and admins can change it.
+     * It has no environment, so the check uses the root team grants and the API token limits.
      */
     private function allows(User $user, AccessLevel $level, $database): bool
     {
         if ($this->isInstanceDatabase($database)) {
-            return $user->isAdminOfTeam(0);
+            return $user->isAdminOfTeam(0) && app(AccessResolver::class)->allowsTeamWide($user, $level, 0);
         }
 
         return $user->canAccess($level, $database);

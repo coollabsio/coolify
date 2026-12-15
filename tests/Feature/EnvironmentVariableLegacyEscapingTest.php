@@ -25,7 +25,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     if (! InstanceSettings::query()->whereKey(0)->exists()) {
-        InstanceSettings::forceCreate(['id' => 0]);
+        InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     }
 
     $this->team = Team::factory()->create();
@@ -127,6 +127,50 @@ test('legacy literal and multiline variables with a single quote get a line that
         ->and($this->service->composeEnvironmentFileLine($multiline))->toBe("MULTILINE_QUOTE=\"it's\n\\\"two\\\"\"")
         ->and($this->service->composeEnvironmentFileLine($withoutQuote))->toBe("LITERAL_PLAIN='x\$y'")
         ->and($this->service->legacyEscapingChangesValue($literal))->toBeFalse();
+});
+
+test('legacy multiline json variables get a line that docker compose can read', function (array $flags) {
+    $json = "{\n  \"type\": \"service_account\"\n}";
+    $multiline = legacyVariable($this->service, ['key' => 'GOOGLE_CREDENTIALS_JSON', 'value' => $json, ...$flags]);
+    $singleLine = legacyVariable($this->service, ['key' => 'SINGLE_LINE_JSON', 'value' => '{"a":"b"}', ...$flags]);
+
+    expect($this->service->composeEnvironmentFileLine($multiline))->toBe("GOOGLE_CREDENTIALS_JSON=\"{\n  \\\"type\\\": \\\"service_account\\\"\n}\"")
+        ->and($this->service->composeEnvironmentFileLine($singleLine))->toBe('SINGLE_LINE_JSON={"a":"b"}')
+        ->and($this->service->legacyEscapingChangesValue($multiline))->toBeFalse();
+})->with([
+    'multiline' => [['is_multiline' => true]],
+    'plain' => [[]],
+]);
+
+test('legacy plain variables with a multiline value get a line that docker compose can read (#4595)', function () {
+    SharedEnvironmentVariable::create([
+        'key' => 'SSH_KEY',
+        'value' => "-----BEGIN KEY-----\nab+c/d=\n-----END KEY-----\n",
+        'is_multiline' => true,
+        'type' => 'project',
+        'project_id' => $this->environment->project_id,
+        'team_id' => $this->team->id,
+    ]);
+    $serviceVariable = legacyVariable($this->service, ['key' => 'SSH_KEY', 'value' => '{{project.SSH_KEY}}']);
+    $application = Application::factory()->create($this->resourceAttributes);
+    $applicationVariable = legacyVariable($application, ['key' => 'SSH_KEY', 'value' => '{{project.SSH_KEY}}']);
+
+    expect($this->service->composeEnvironmentFileLine($serviceVariable))->toBe("SSH_KEY=\"-----BEGIN KEY-----\nab+c/d=\n-----END KEY-----\n\"")
+        ->and($application->useExactEscaping($applicationVariable))->toBeTrue()
+        ->and($this->service->legacyEscapingChangesValue($serviceVariable))->toBeFalse();
+});
+
+test('legacy plain variables with only a trailing line break keep the old env file line', function () {
+    SharedEnvironmentVariable::create([
+        'key' => 'TOKEN',
+        'value' => "abc\n",
+        'type' => 'project',
+        'project_id' => $this->environment->project_id,
+        'team_id' => $this->team->id,
+    ]);
+    $variable = legacyVariable($this->service, ['key' => 'TOKEN', 'value' => '{{project.TOKEN}}']);
+
+    expect($this->service->useExactEscaping($variable))->toBeFalse();
 });
 
 test('legacy database variables keep the old compose environment format', function () {

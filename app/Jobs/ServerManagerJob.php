@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\InstanceSettings;
 use App\Models\Server;
+use App\Models\Team;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -88,7 +89,34 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
 
             // Process server-specific scheduled tasks
             $this->processScheduledTasks($servers);
+
+            $this->dispatchImageScanDigests($servers);
         }
+    }
+
+    /**
+     * One image vulnerability digest per team and day, for teams with a server that scans images (spec 8).
+     */
+    private function dispatchImageScanDigests(Collection $servers): void
+    {
+        $servers->filter(fn (Server $server): bool => (bool) $server->settings?->is_image_scan_enabled && ! $server->isTransferredAway())
+            ->pluck('team_id')
+            ->unique()
+            ->each(function ($teamId): void {
+                try {
+                    if (shouldRunCronNow(self::imageScanDigestCron((int) $teamId), $this->instanceTimezone, "image-scan-digest:{$teamId}", $this->executionTime)) {
+                        $team = Team::find($teamId);
+                        if ($team instanceof Team) {
+                            ImageScanDigestJob::dispatch($team);
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::channel('scheduled-errors')->error('Failed to dispatch ImageScanDigestJob', [
+                        'team_id' => $teamId,
+                        'error' => get_class($e).': '.$e->getMessage(),
+                    ]);
+                }
+            });
     }
 
     /**
@@ -144,7 +172,7 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
                     return;
                 }
                 ServerConnectionCheckJob::dispatch($server);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::channel('scheduled-errors')->error('Failed to dispatch ServerConnectionCheck', [
                     'server_id' => $server->id,
                     'server_name' => $server->name,
@@ -159,7 +187,7 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
         foreach ($servers as $server) {
             try {
                 $this->processServerTasks($server);
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 Log::channel('scheduled-errors')->error('Error processing server tasks', [
                     'server_id' => $server->id,
                     'server_name' => $server->name,
@@ -205,6 +233,14 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
             CheckAndStartSentinelJob::dispatch($server);
         }
 
+        if ($server->settings->is_sentinel_pull_enabled
+            && $server->isSentinelEnabled()
+            && $server->isFunctional()
+            && Cache::add(self::sentinelPullDueCacheKey($server), true, self::sentinelPullSpacingSeconds($server))
+        ) {
+            PullSentinelReportJob::dispatch($server);
+        }
+
         // Dispatch ServerStorageCheckJob if due (only when Sentinel is out of sync or disabled)
         // When Sentinel is active, PushServerUpdateJob handles storage checks with real-time data
         if ($sentinelOutOfSync) {
@@ -228,6 +264,21 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
             ServerPatchCheckJob::dispatch($server);
         }
 
+        if (data_get($server->settings, 'is_auto_security_updates_enabled')
+            && shouldRunCronNow(self::autoSecurityUpdatesCheckCron($server), $serverTimezone, "server-auto-security-updates-check:{$server->id}", $this->executionTime)
+        ) {
+            ServerAutoSecurityUpdatesCheckJob::dispatch($server);
+        }
+
+        // Daily image rescan, staggered per server. The cron is read only for servers that can be scanned, so a
+        // server that comes back catches up a missed day.
+        if ($server->settings?->is_image_scan_enabled
+            && ImageRescanJob::canRunOn($server)
+            && shouldRunCronNow(self::imageRescanCron($server), $serverTimezone, "image-rescan:{$server->id}", $this->executionTime)
+        ) {
+            ImageRescanJob::dispatch($server);
+        }
+
         // Crash recovery is handled by sentinelOutOfSync → ServerCheckJob → CheckAndStartSentinelJob.
     }
 
@@ -240,6 +291,31 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
     public static function sentinelVersionCheckCron(Server $server): string
     {
         return sprintf('%d * * * *', $server->id % 60);
+    }
+
+    /**
+     * Hourly check for a new run of the automatic security updates, at a stable per-server minute that is
+     * half an hour away from the Sentinel version check.
+     */
+    public static function autoSecurityUpdatesCheckCron(Server $server): string
+    {
+        return sprintf('%d * * * *', ($server->id + 30) % 60);
+    }
+
+    /**
+     * Pull mode reads one report per push interval. This job runs once a minute, so a shorter interval
+     * pulls once a minute. The 10 seconds of slack keep a 60 second interval from skipping a run when
+     * this job starts a little early.
+     */
+    public static function sentinelPullSpacingSeconds(Server $server): int
+    {
+        return max(60, (int) $server->settings->sentinel_push_interval_seconds) - 10;
+    }
+
+    /** Set while the next scheduled pull is not due yet. */
+    public static function sentinelPullDueCacheKey(Server $server): string
+    {
+        return "sentinel:pull-due:{$server->id}";
     }
 
     /**
@@ -256,6 +332,25 @@ class ServerManagerJob implements ShouldBeEncrypted, ShouldQueue
         $slot = $server->id % (20 * 60);
 
         return sprintf('%d %d * * 0', $slot % 60, 4 + intdiv($slot, 60));
+    }
+
+    /**
+     * Daily image rescan at a stable per-server time between 02:00 and 04:59 (spec 4.5).
+     */
+    public static function imageRescanCron(Server $server): string
+    {
+        return sprintf('%d %d * * *', $server->id % 60, 2 + intdiv($server->id % 180, 60));
+    }
+
+    /**
+     * Daily image vulnerability digest at a stable per-team time between 06:00 and 07:59, after the rescans of
+     * 02:00 to 04:59 (spec 8).
+     */
+    public static function imageScanDigestCron(int $teamId): string
+    {
+        $slot = $teamId % 120;
+
+        return sprintf('%d %d * * *', $slot % 60, 6 + intdiv($slot, 60));
     }
 
     /**

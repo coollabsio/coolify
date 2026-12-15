@@ -1,9 +1,10 @@
 <div class="application-settings-form">
     <form wire:submit="submit" class="flex flex-col gap-6">
+        <x-project-config.readonly-notice :resource="$database" />
         <x-unsaved-bar action="submit" />
 
         <x-application.settings-section id="database-details-section" title="Database details"
-            description="Manage the identity, container image, and credentials of this Redis database.">
+            description="Manage the identity, container image, and credentials of this Redis / Valkey database.">
             <x-slot:actions>
                 <x-modal-input title="Resource details" buttonTitle="Details">
                     <livewire:project.shared.resource-details :resource="$database" />
@@ -14,10 +15,10 @@
                 <x-forms.input label="Description" id="description" canGate="update" :canResource="$database" />
                 <div class="lg:col-span-2">
                     <x-forms.input label="Image" id="image" required canGate="update" :canResource="$database"
-                        helper="Use a published Redis image from Docker Hub." />
+                        helper="Use a published Redis or Valkey image from Docker Hub, for example valkey/valkey:9-alpine or redis:8." />
                 </div>
             </div>
-            <x-application.settings-subsection id="credentials-section" title="Credentials" helper="Keep these values aligned with the credentials configured inside Redis.">
+            <x-application.settings-subsection id="credentials-section" title="Credentials" helper="Keep these values aligned with the credentials configured inside Redis / Valkey.">
                 <x-callout type="warning" title="{{ $database->started_at ? 'Keep credentials synchronized' : 'Verify the initial credentials' }}">
                     @if ($database->started_at)
                         Changing values here does not update Redis. Update Redis first, then synchronize the values here so
@@ -27,7 +28,10 @@
                     @endif
                 </x-callout>
                 <div class="mt-4 grid gap-4 lg:grid-cols-2">
-                    @if (version_compare($redisVersion, '6.0', '>='))
+                    @if (version_compare($redisVersion, '6.0', '>=') && $isUsernameLocked)
+                        <x-forms.input label="Username" disabled value="Locked (shown once)"
+                            helper="REDIS_USERNAME is locked. Its value is never shown again." />
+                    @elseif (version_compare($redisVersion, '6.0', '>='))
                         <x-forms.input label="Username" id="redisUsername" :required="!$database->started_at"
                             helper="{{ $database->started_at ? 'You can only change this in the database.' : 'Shared REDIS_USERNAME values make this field read-only.' }}"
                             :disabled="!$database->started_at && $this->isSharedVariable('REDIS_USERNAME')"
@@ -99,15 +103,15 @@
                     id="customDockerRunOptions" label="Custom Docker options" canGate="update"
                     :canResource="$database" />
             @endif
-            <x-application.settings-subsection id="configuration-section" title="Configuration" helper="Override only the Redis directives you need. All other defaults remain active.">
+            <x-application.settings-subsection id="configuration-section" title="Configuration" helper="Override only the Redis / Valkey directives you need. All other defaults remain active.">
                 @if ($isPasswordHiddenForMember)
-                    <x-forms.input label="Custom Redis configuration" disabled value="Hidden (only admins can view)" />
+                    <x-forms.input label="Custom Redis / Valkey configuration" disabled value="Hidden (only admins can view)" />
                 @else
                     <x-forms.textarea placeholder="# maxmemory 256mb
     # maxmemory-policy allkeys-lru
     # timeout 300"
                         helper="Coolify automatically applies requirepass using the password above. If you override requirepass here, keep both values identical."
-                        label="Custom Redis configuration" rows="10" id="redisConf" canGate="update"
+                        label="Custom Redis / Valkey configuration" rows="10" id="redisConf" canGate="update"
                         :canResource="$database" />
                 @endif
             </x-application.settings-subsection>

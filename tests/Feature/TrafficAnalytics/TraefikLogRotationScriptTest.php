@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process as LaravelProcess;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
@@ -15,6 +16,8 @@ beforeEach(function () {
     // generateDefaultProxyConfiguration() persists the config over SSH; the rotation script itself
     // runs through Symfony Process below, which the Laravel fake does not intercept.
     LaravelProcess::fake();
+    // The private key factory writes the key file; keep it off the real storage/app/ssh directory.
+    Storage::fake('ssh-keys');
 
     $user = User::factory()->create();
     $team = $user->teams()->first();

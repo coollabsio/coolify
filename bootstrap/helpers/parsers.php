@@ -3,8 +3,10 @@
 use App\Enums\ProxyTypes;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Models\EnvironmentVariable;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\ManagedDnsRecordReference;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -29,7 +31,33 @@ function parseDockerComposeYaml(string $compose): mixed
     // Editors on Windows can save files with a UTF-8 BOM, which Symfony YAML keeps in the first key.
     $compose = preg_replace('/^\xEF\xBB\xBF/', '', $compose);
 
-    return Yaml::parse($compose, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
+    try {
+        return Yaml::parse($compose, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
+    } catch (ParseException $e) {
+        $joined = joinComposeAnchorsToTheirKeys($compose);
+        if ($joined === $compose) {
+            throw $e;
+        }
+        try {
+            return Yaml::parse($joined, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
+        } catch (ParseException) {
+            throw $e;
+        }
+    }
+}
+
+/**
+ * Moves an anchor that is on its own line below a key to the line of the key ("key:\n  &name" becomes "key: &name").
+ * Docker Compose accepts both forms (the Airflow Compose file uses the first), but Symfony YAML only reads the second.
+ * Only used after a failed parse, so a valid file (for example a block scalar with such lines) stays unchanged.
+ */
+function joinComposeAnchorsToTheirKeys(string $compose): string
+{
+    return preg_replace_callback(
+        '/^([ \t]*)((?:- )?[^\s#][^\n]*?:)[ \t]*(?:#[^\n]*)?\r?\n([ \t]+)(&[^\s#]+)[ \t]*(?:#[^\n]*)?\r?$/m',
+        fn (array $match) => strlen($match[3]) > strlen($match[1]) ? "{$match[1]}{$match[2]} {$match[4]}" : $match[0],
+        $compose
+    );
 }
 
 /**
@@ -63,39 +91,35 @@ function validateDockerComposeForInjection(string $composeYaml): void
                 $e
             );
         }
+        validateComposeServiceName((string) $serviceName);
 
-        // Validate volumes in this service (both string and array formats)
-        if (isset($serviceConfig['volumes']) && is_array($serviceConfig['volumes'])) {
-            foreach ($serviceConfig['volumes'] as $volume) {
-                if (is_string($volume)) {
-                    // String format: "source:target" or "source:target:mode"
-                    validateVolumeStringForInjection($volume);
-                } elseif (is_array($volume)) {
-                    // Array format: {type: bind, source: ..., target: ...}
-                    if (isset($volume['source'])) {
-                        $source = $volume['source'];
-                        if (is_string($source)) {
-                            validateComposeArrayVolumeSource($source);
-                        }
-                    }
-                    if (isset($volume['target'])) {
-                        $target = $volume['target'];
-                        if (is_string($target)) {
-                            try {
-                                validateShellSafePath($target, 'volume target');
-                            } catch (Exception $e) {
-                                throw new Exception(
-                                    'Invalid Docker volume definition (array syntax): '.$e->getMessage().
-                                    ' Please use safe path names without shell metacharacters.',
-                                    0,
-                                    $e
-                                );
+        // Validate volumes in this service (both string and array formats). The error names the service, so the user can find the volume.
+        try {
+            if (isset($serviceConfig['volumes']) && is_array($serviceConfig['volumes'])) {
+                foreach ($serviceConfig['volumes'] as $volume) {
+                    if (is_string($volume)) {
+                        // String format: "source:target" or "source:target:mode"
+                        validateVolumeStringForInjection($volume);
+                    } elseif (is_array($volume)) {
+                        // Array format: {type: bind, source: ..., target: ...}
+                        if (isset($volume['source'])) {
+                            $source = $volume['source'];
+                            if (is_string($source)) {
+                                validateComposeBindSource($source);
                             }
                         }
+                        if (isset($volume['target'])) {
+                            $target = $volume['target'];
+                            if (is_string($target)) {
+                                validateComposeVolumeTarget($target, 'Invalid Docker volume definition (array syntax)');
+                            }
+                        }
+                        validateComposeContentVolumeSource($volume);
                     }
-                    validateComposeContentVolumeSource($volume);
                 }
             }
+        } catch (Exception $e) {
+            throw new Exception("Service {$serviceName}: {$e->getMessage()}", 0, $e);
         }
 
         if (is_array($serviceConfig) && isset($serviceConfig['networks']) && is_array($serviceConfig['networks'])) {
@@ -144,6 +168,152 @@ function composeResourceDirectory(Application|Service $resource): string
 }
 
 /**
+ * The entries of a Compose `env_file` value: paths, or long-syntax maps with a `path` key.
+ *
+ * @return list<string|array<string, mixed>>
+ */
+function composeEnvFileEntries(mixed $envFile): array
+{
+    return array_values(is_null($envFile) ? [] : (is_array($envFile) ? $envFile : [$envFile]));
+}
+
+/**
+ * The path of a Compose `env_file` entry.
+ */
+function composeEnvFileEntryPath(mixed $entry): string
+{
+    return (string) (is_array($entry) ? ($entry['path'] ?? '') : $entry);
+}
+
+/**
+ * Whether a Compose `env_file` entry is a file that Coolify writes in the project directory: the .env file
+ * or the env file of a service (see composeServiceEnvironmentFile()).
+ */
+function isCoolifyComposeEnvFile(mixed $entry): bool
+{
+    $path = composeEnvFileEntryPath($entry);
+    if (in_array($path, ['.env', './.env'], true)) {
+        return true;
+    }
+
+    return preg_match('#^(\./)?\.coolify\.[A-Za-z0-9._-]+\.env$#', $path) === 1;
+}
+
+/**
+ * The `env_file` list of a Compose service with the env file of the service at the end. The env files of
+ * the user stay in front of it, so Coolify variables override the values in them. The .env file of
+ * Coolify holds the variables of all services, so it is not in the list.
+ *
+ * @return list<string|array<string, mixed>>
+ */
+function composeEnvFilesWithServiceEnvironmentFile(mixed $envFile, string $serviceName): array
+{
+    return collect(composeEnvFileEntries($envFile))
+        ->reject(fn (mixed $entry): bool => isCoolifyComposeEnvFile($entry))
+        ->push(composeServiceEnvironmentFile($serviceName))
+        ->unique()
+        ->values()
+        ->all();
+}
+
+/**
+ * The path of a Compose `env_file` from the project directory, which is the repository directory
+ * of the deployment. Docker Compose on a local machine reads a relative path from the directory of
+ * the Compose file, so $composeDirectory is that directory, relative to the project directory.
+ * Null when the path is absolute or leaves the project directory.
+ */
+function composeEnvFileProjectPath(string $path, string $composeDirectory): ?string
+{
+    if ($path === '' || str_starts_with($path, '/')) {
+        return null;
+    }
+    $segments = [];
+    foreach (explode('/', trim($composeDirectory, '/').'/'.$path) as $segment) {
+        if ($segment === '' || $segment === '.') {
+            continue;
+        }
+        if ($segment === '..') {
+            if ($segments === []) {
+                return null;
+            }
+            array_pop($segments);
+
+            continue;
+        }
+        $segments[] = $segment;
+    }
+
+    return $segments === [] ? null : implode('/', $segments);
+}
+
+/**
+ * The runtime env file that Coolify adds to env_file: of one Compose service. It holds only the variables
+ * that reach the service. .env keeps all variables, but Compose reads it only for ${VAR} interpolation.
+ */
+function composeServiceEnvironmentFile(string $serviceName): string
+{
+    return '.coolify.'.preg_replace('/[^A-Za-z0-9._-]/', '_', $serviceName).'.env';
+}
+
+/**
+ * The Compose service names that a variable of the resource can be limited to. Empty when the resource
+ * is not a Compose resource or its Compose file does not parse.
+ *
+ * @return list<string>
+ */
+function composeServiceNamesForEnvironmentScope(mixed $resource): array
+{
+    $isCompose = $resource instanceof Service || ($resource instanceof Application && $resource->build_pack === 'dockercompose');
+    if (! $isCompose || blank($resource->docker_compose_raw)) {
+        return [];
+    }
+
+    try {
+        $services = data_get(parseDockerComposeYaml($resource->docker_compose_raw), 'services');
+    } catch (Throwable) {
+        return [];
+    }
+
+    return is_array($services) ? array_map('strval', array_keys($services)) : [];
+}
+
+/**
+ * @param  iterable<EnvironmentVariable>  $environmentVariables
+ * @return array<string, list<string>> The keys that only some Compose services get, with those services.
+ */
+function composeEnvironmentVariableScopes(iterable $environmentVariables): array
+{
+    $scopes = [];
+    foreach ($environmentVariables as $environmentVariable) {
+        if ($environmentVariable->compose_services !== null) {
+            $scopes[$environmentVariable->key] = $environmentVariable->compose_services;
+        }
+    }
+
+    return $scopes;
+}
+
+/**
+ * @param  array<string, list<string>>  $scopes  From composeEnvironmentVariableScopes(). A key without a scope goes to all services.
+ */
+function composeVariableReachesService(string $key, array $scopes, string $serviceName): bool
+{
+    return ! array_key_exists($key, $scopes) || in_array($serviceName, $scopes[$key], true);
+}
+
+/**
+ * @param  Collection<int, string>  $lines  Env file lines in KEY=VALUE format.
+ * @param  array<string, list<string>>  $scopes
+ * @return Collection<int, string>
+ */
+function composeEnvironmentLinesForService(Collection $lines, array $scopes, string $serviceName): Collection
+{
+    return $lines
+        ->filter(fn (string $line): bool => composeVariableReachesService(explode('=', $line, 2)[0], $scopes, $serviceName))
+        ->values();
+}
+
+/**
  * Renders a long-syntax bind with its resolved source. It keeps the options that Docker Compose
  * accepts, such as read_only and bind, and removes other keys, which Compose rejects. Without
  * `bind.create_host_path`, a missing source is created, as with short syntax: Docker Compose
@@ -188,14 +358,47 @@ function composeBindKeepsMissingHostPath(mixed $volume): bool
  * path. Otherwise, the storage jobs still create that path. The files on the server stay. A storage
  * with a backup schedule stays, because it cannot be deleted before its schedule.
  */
-function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string $mountPath): void
+function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase $resource, string $fsPath, string $mountPath): void
 {
     $resource->fileStorages()
+        ->where('fs_path', $fsPath)
         ->where('mount_path', $mountPath)
         ->where('is_host_file', false)
         ->whereDoesntHave('scheduledBackups')
         ->get()
         ->each->delete();
+}
+
+/**
+ * Marks the file storages that the Compose parse mounted as active, and the active file storages that it did
+ * not mount as detached. Rows without a status (added by the user, or saved before Coolify had the status)
+ * stay as they are. A detached row stays until the user deletes it, and its files on the server stay.
+ *
+ * @param  Collection<int, int>  $mountedIds
+ */
+function syncComposeFileStorageStatuses(Application|ServiceApplication|ServiceDatabase $resource, Collection $mountedIds): void
+{
+    $resource->fileStorages()
+        ->whereIn('id', $mountedIds)
+        ->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_ACTIVE]);
+    $resource->fileStorages()
+        ->whereNotIn('id', $mountedIds)
+        ->where('compose_status', LocalFileVolume::COMPOSE_STATUS_ACTIVE)
+        ->update(['compose_status' => LocalFileVolume::COMPOSE_STATUS_DETACHED]);
+}
+
+/**
+ * Removes the bind storage that an earlier parse made from the host path that the variables give a short-syntax
+ * volume (saved with the source as written, or with the host path), when keepSavedComposeNamedVolume() keeps the
+ * named volume. Only that host path: another Compose service
+ * can still bind a different host path at the same mount path.
+ */
+function forgetComposeVariableBindStorage(Application|ServiceApplication|ServiceDatabase $resource, Stringable $source, string $hostPath, Stringable $mainDirectory, string $mountPath): void
+{
+    collect([$source, str($hostPath)])
+        ->flatMap(fn (Stringable $path) => [legacyReplaceLocalSource($path, $mainDirectory)->value(), replaceLocalSource($path, $mainDirectory)->value()])
+        ->unique()
+        ->each(fn (string $fsPath) => forgetComposeBindStorage($resource, $fsPath, $mountPath));
 }
 
 /**
@@ -208,6 +411,24 @@ function forgetComposeBindStorage(Application|ServiceApplication|ServiceDatabase
  *
  * @throws Exception If the source is missing or contains shell metacharacters
  */
+/**
+ * Coolify names each container "<service name>-<suffix>". Docker allows only container names
+ * that match [a-zA-Z0-9][a-zA-Z0-9_.-]+, and Docker Compose allows only service names that
+ * match [a-zA-Z0-9._-]+. Compose accepts a service name that starts with ".", "-", or "_",
+ * but Docker then refuses to create its container.
+ *
+ * @throws Exception If Docker cannot use the service name at the start of a container name
+ */
+function validateComposeServiceName(string $serviceName): void
+{
+    if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/', $serviceName) !== 1) {
+        throw new Exception(
+            "Service name \"{$serviceName}\" must start with a letter or a digit and contain only letters, digits, \".\", \"-\", and \"_\". ".
+            'Docker uses the same rule for container names, and Coolify uses the service name at the start of the container name.'
+        );
+    }
+}
+
 /**
  * Coolify sets container_name on every Compose service, and Docker Compose does not start more
  * than one container of a service that has a fixed container_name.
@@ -228,6 +449,23 @@ function validateComposeServiceScale(string $serviceName, mixed $service): void
     }
 }
 
+/**
+ * Docker Compose rejects a `container_name` on a service with replicas. A preview runs one container.
+ */
+function applyComposeServiceReplicas(Collection $service, bool $isPreview): void
+{
+    if (max((int) $service->get('scale'), (int) data_get($service, 'deploy.replicas')) <= 1) {
+        return;
+    }
+    if (! $isPreview) {
+        $service->forget('container_name');
+
+        return;
+    }
+    $service->forget('scale');
+    $service->put('deploy', [...(array) $service->get('deploy'), 'replicas' => 1]);
+}
+
 function validateComposeContentVolumeSource(array $volume): void
 {
     if (! array_key_exists('content', $volume) || ($volume['type'] ?? null) !== 'bind') {
@@ -239,89 +477,202 @@ function validateComposeContentVolumeSource(array $volume): void
         throw new Exception('Invalid Docker volume definition (array syntax): A bind volume with content needs a source path.');
     }
 
-    validateComposeArrayVolumeSource($source);
+    validateComposeBindSource($source);
 }
 
 /**
- * Replaces a `${VAR:-default}` volume source with its default, as the short volume syntax does.
- * An empty default becomes `${VAR}`. Other sources do not change.
+ * Resolves `${VAR}`, `${VAR:-default}`, and `${VAR-default}` in a volume path: the non-empty value of VAR, else the
+ * default, else `${VAR}` as written. A default can contain variables, for example `${DATA:-${HOME_DIR:-/data}}`.
+ *
+ * @param  array<string, string>  $values
+ * @param  bool  $keepEmptyDefault  An empty default, as in `${VAR:-}`, gives an empty string instead of `${VAR}`
  */
-function resolveComposeVolumeSourceDefault(string $source): string
+function resolveComposeVolumeVariables(string $path, array $values, bool $keepEmptyDefault = false): string
 {
-    if (! preg_match('/^\$\{([^}]+)\}$/', $source, $matches) || ! str_contains($matches[1], ':-')) {
+    return preg_replace_callback(
+        COMPOSE_VOLUME_VARIABLE_PATTERN,
+        function (array $match) use ($values, $keepEmptyDefault): string {
+            $value = $values[$match[1]] ?? '';
+            if ($value !== '') {
+                return $value;
+            }
+            $hasDefault = array_key_exists(2, $match);
+            $default = resolveComposeVolumeVariables($match[2] ?? '', $values, $keepEmptyDefault);
+            if ($default !== '' || ($hasDefault && $keepEmptyDefault)) {
+                return $default;
+            }
+
+            return '${'.$match[1].'}';
+        },
+        $path
+    );
+}
+
+/**
+ * Resolves the Compose variables in a volume source with the plain values of the resource, as Docker Compose does
+ * (resolveComposeVolumeVariables()). Coolify uses the result only to compare and show paths; Docker Compose mounts
+ * the source.
+ *
+ * @param  array<string, string>  $variables  The plain values that the resource sets (composeVolumeSourceVariables())
+ */
+function resolveComposeVolumeSourceVariables(string $source, array $variables = []): string
+{
+    return resolveComposeVolumeVariables($source, $variables);
+}
+
+/**
+ * Checks the variables of a bind host path before Docker Compose resolves it. Without a value, Docker Compose
+ * replaces `${VAR}` with an empty string and mounts a path under `/`. A plain value must be a shell-safe path.
+ * Values with a variable or vault reference stay for Docker Compose to resolve.
+ *
+ * @throws Exception If a variable without a default is not set, or a plain value is not a safe path
+ */
+function validateComposeBindVariables(Stringable $source, Application|Service $resource, bool $isPreview = false): void
+{
+    if (! $source->contains('${')) {
+        return;
+    }
+    $values = composeEnvironmentVariablesQuery($resource, $isPreview)->get()
+        ->mapWithKeys(fn ($variable) => [$variable->key => (string) $variable->real_value]);
+    preg_match_all('/\$\{([A-Za-z_][A-Za-z0-9_]*)(\}|:?[-?+])/', $source->value(), $matches, PREG_SET_ORDER);
+    foreach ($matches as [, $name, $operator]) {
+        $value = $values->get($name);
+        if ($operator === '}' && blank($value) && ! str_starts_with($name, 'COOLIFY_') && ! str_starts_with($name, 'SERVICE_')) {
+            throw new Exception(
+                "Invalid Docker volume definition: the host path {$source} uses the variable {$name}, which has no value. ".
+                "Set {$name} in the environment variables of the resource, or add a default, for example \${{$name}:-/data}."
+            );
+        }
+        if (blank($value) || str_contains($value, '$') || RemoteSecretReferences::containsReference($value)) {
+            continue;
+        }
+        try {
+            validateShellSafePath($value, 'volume source');
+        } catch (Exception $e) {
+            throw new Exception("Invalid Docker volume definition: the value of {$name} is not a safe path. ".$e->getMessage(), 0, $e);
+        }
+    }
+}
+
+/**
+ * A Compose source with a variable, such as `${DATA}/config`, can give another host path after a change of the
+ * variable or of the Compose file. A storage that has a host path already (saved by an older version, or pinned
+ * by a deployment, see LocalFileVolume::pinComposeHostPath()) keeps it, so its data does not move. The storage
+ * keeps the new source in `variable_fs_path`, and the user switches to it on the storage page.
+ *
+ * @return array{0: Stringable, 1: ?string} The host path, and the new source while the host path is kept
+ */
+function keepSavedComposeBindSource(Stringable $source, ?string $writtenSource, ?LocalFileVolume $savedStorage, Application|Service $resource): array
+{
+    $savedPath = $savedStorage?->fs_path;
+    if ($writtenSource === null || ! str_contains($writtenSource, '${') || ! is_string($savedPath)
+        || ! str_starts_with($savedPath, '/') || str_contains($savedPath, '$') || $savedPath === $source->value()) {
+        return [$source, null];
+    }
+    $newPath = str_contains($source->value(), '$')
+        ? composeShortVolumeVariableHostPath($source, composeVolumeSourceVariables($resource))
+        : $source->value();
+    if ($newPath === $savedPath) {
+        return [str($savedPath), null];
+    }
+    $resource->addComposeVolumeWarning($newPath === null
+        ? "The storage {$savedStorage->mount_path} keeps its host path {$savedPath}, so its data does not move. Its Compose source is now {$source}, which Docker Compose resolves. To use it, open the storage and click Use the new path."
+        : "The storage {$savedStorage->mount_path} keeps its host path {$savedPath}, so its data does not move. Its Compose source now gives {$newPath}. To use that path, move the data, then open the storage and click Use the new path.");
+
+    return [str($savedPath), $source->value()];
+}
+
+/**
+ * The name of the Docker volume that v4.7.6 and older gave a short-syntax source that starts with a variable,
+ * such as `${DATA}/config` or `${DATA:-name}`. Null for other sources.
+ */
+function composeShortVolumeSavedName(Stringable $source, string $uuid): ?string
+{
+    if (! $source->startsWith('$')) {
+        return null;
+    }
+
+    return "{$uuid}_".Str::slug(composeNamedVolumeSource($source), '-');
+}
+
+/**
+ * The host path that the plain values of the resource give a short-syntax source, or null when a variable stays.
+ *
+ * @param  array<string, string>  $variables  The plain values that the resource sets (composeVolumeSourceVariables())
+ */
+function composeShortVolumeVariableHostPath(Stringable $source, array $variables): ?string
+{
+    $path = resolveComposeVolumeSourceVariables($source->value(), $variables);
+
+    return ! str_contains($path, '${') && sourceIsLocal(str($path)) ? $path : null;
+}
+
+/**
+ * A short-syntax source such as `${DATA:-name}` is a named volume, but Docker Compose mounts a host path when the
+ * resource sets DATA to one. Then the source is that host path, unless the named volume of v4.7.6 and older still
+ * exists (keepSavedComposeNamedVolume()).
+ *
+ * @throws Exception If the value of the variable is not a safe path
+ */
+function composeShortVolumeVariableSource(Stringable $source, string $uuid, Application|ServiceApplication|ServiceDatabase $owner, Application|Service $resource, bool $isPreview = false): Stringable
+{
+    if (sourceIsLocal($source) || ! $source->startsWith('${')) {
         return $source;
     }
+    $hostPath = composeShortVolumeVariableHostPath($source, composeVolumeSourceVariables($resource, $isPreview));
+    if ($hostPath === null || $owner->persistentStorages()->where('name', composeShortVolumeSavedName($source, $uuid))->exists()) {
+        return $source;
+    }
+    validateComposeBindSource($hostPath);
+    validateShellSafePath($hostPath, 'volume source');
 
-    [$varName, $defaultValue] = explode(':-', $matches[1], 2);
-
-    return $defaultValue !== '' ? $defaultValue : '${'.$varName.'}';
+    return str($hostPath);
 }
 
 /**
- * Resolves a long-syntax bind source as Docker Compose does with the `.env` file that Coolify writes:
- * `${VAR:-default}` is the value of VAR when the resource sets it to a non-empty value, else the default.
- * A value with a variable or vault reference stays for Docker Compose to resolve.
- *
- * @throws Exception If the value of the variable is not a shell-safe path
+ * The named volume that v4.7.6 and older gave a short-syntax source with a variable, such as `${DATA}/config`, stays
+ * while its storage entry exists, also when the variable now gives a host path. So the data does not move. This
+ * removes the file storage that a later parse saved for the host path, and tells the user how to switch. To use
+ * the host path, the user deletes the storage entry (LocalPersistentVolume::replacedComposeHostPath()).
  */
-function resolveComposeLongBindSource(string $source, Application|Service $resource, bool $isPreview = false): string
+function keepSavedComposeNamedVolume(Stringable $source, string $mountPath, string $uuid, Application|ServiceApplication|ServiceDatabase $owner, Application|Service $resource, bool $isPreview = false): void
 {
-    if (! preg_match('/^\$\{([A-Za-z_][A-Za-z0-9_]*):-[^}]*\}$/', $source, $matches)) {
-        return resolveComposeVolumeSourceDefault($source);
+    $name = composeShortVolumeSavedName($source, $uuid);
+    $hostPath = $name === null ? null : composeShortVolumeVariableHostPath($source, composeVolumeSourceVariables($resource, $isPreview));
+    if ($hostPath === null) {
+        return;
     }
+    if (! $isPreview) {
+        $mainDirectory = $resource instanceof Service && (int) $resource->compose_parsing_version >= 4 ? 'services' : 'applications';
+        forgetComposeVariableBindStorage($owner, $source, $hostPath, str(base_configuration_dir()."/{$mainDirectory}/{$uuid}"), $mountPath);
+    }
+    $resource->addComposeVolumeWarning("The volume {$name} stays in use, so its data does not move. Its variable gives the host path {$hostPath}. To use that path, copy the data, delete the storage entry {$name} in Persistent Storage, and redeploy.");
+}
 
-    $variables = match (true) {
+/**
+ * The environment variables that Coolify writes to the `.env` file, where Docker Compose reads the variables of the Compose file.
+ */
+function composeEnvironmentVariablesQuery(Application|Service $resource, bool $isPreview = false): mixed
+{
+    return match (true) {
         $resource instanceof Service => $resource->environment_variables(),
         $isPreview => $resource->runtime_environment_variables_preview()->where('is_runtime', true),
         default => $resource->runtime_environment_variables()->where('is_runtime', true),
     };
-    $value = $variables->where('key', $matches[1])->first()?->real_value;
-    if (blank($value)) {
-        return resolveComposeVolumeSourceDefault($source);
-    }
-    // Docker Compose expands variable references in the `.env` file, and Coolify writes vault secrets to it.
-    if (str_contains($value, '$') || RemoteSecretReferences::containsReference($value)) {
-        return $source;
-    }
-
-    try {
-        validateShellSafePath($value, 'volume source');
-    } catch (Exception $e) {
-        throw new Exception("Invalid Docker volume definition (array syntax): the value of {$matches[1]} is not a safe path. ".$e->getMessage(), 0, $e);
-    }
-
-    return $value;
 }
 
 /**
- * Keep the existing array-source forms, but inspect the default that was previously skipped.
+ * The plain values for resolveComposeVolumeSourceVariables(). A value with a variable or vault reference is left out,
+ * because only Docker Compose can resolve it.
+ *
+ * @return array<string, string>
  */
-function validateComposeArrayVolumeSource(string $source): void
+function composeVolumeSourceVariables(Application|Service $resource, bool $isPreview = false): array
 {
-    try {
-        if (preg_match('/[\x00-\x1F\x7F]/', $source)) {
-            throw new Exception('Invalid volume source: contains a control character.');
-        }
-
-        if (preg_match('/^\$\{[A-Za-z_][A-Za-z0-9_]*\}[\/\w.\-]*$/', $source)) {
-            return;
-        }
-
-        if (preg_match('/^\$\{[A-Za-z_][A-Za-z0-9_]*:-([^}]*)\}$/', $source, $matches)) {
-            validateShellSafePath($matches[1], 'volume source');
-
-            return;
-        }
-
-        validateShellSafePath($source, 'volume source');
-    } catch (Exception $e) {
-        throw new Exception(
-            'Invalid Docker volume definition (array syntax): '.$e->getMessage().
-            ' Please use safe path names without shell metacharacters.',
-            0,
-            $e
-        );
-    }
+    return composeEnvironmentVariablesQuery($resource, $isPreview)->get()
+        ->mapWithKeys(fn ($variable) => [$variable->key => (string) $variable->real_value])
+        ->reject(fn (string $value) => $value === '' || str_contains($value, '$') || RemoteSecretReferences::containsReference($value))
+        ->all();
 }
 
 /**
@@ -360,6 +711,34 @@ function isSafeComposeNetworkVariableOperand(string $operator, string $operand):
 }
 
 /**
+ * Tells if Coolify sets this variable itself. A reference to it in the compose file must not create a
+ * resource variable, because a resource variable with the same key replaces the value of Coolify.
+ */
+function isCoolifyProvidedComposeVariable(string $key): bool
+{
+    return in_array($key, [
+        'COOLIFY_RESOURCE_UUID',
+        'COOLIFY_CONTAINER_NAME',
+        'COOLIFY_BRANCH',
+        'COOLIFY_URL',
+        'COOLIFY_FQDN',
+        'COOLIFY_APP_NAME',
+        'COOLIFY_PROJECT_NAME',
+        'COOLIFY_ENVIRONMENT_NAME',
+        'COOLIFY_SERVER_IP',
+    ], true);
+}
+
+/**
+ * Tells if a compose value starts with a reference to a variable that Coolify sets, for example `${COOLIFY_RESOURCE_UUID:-x}`.
+ */
+function composeValueReferencesCoolifyProvidedVariable(string $value): bool
+{
+    return preg_match('/\A\$\{?([A-Za-z_][A-Za-z0-9_]*)/', $value, $matches) === 1
+        && isCoolifyProvidedComposeVariable($matches[1]);
+}
+
+/**
  * Creates a resource environment variable for each top-level network `name:` that is one Compose
  * variable, like variables in `environment:`, so users can see and change it. The compose file keeps
  * the variable and Compose resolves it from the deployment `.env`. The default from the compose file
@@ -373,7 +752,7 @@ function ensureComposeNetworkNameVariables(Application|Service $resource, iterab
     foreach ($networks as $network) {
         $name = data_get($network, 'name');
         $variable = is_string($name) ? composeNetworkNameVariable($name) : null;
-        if ($variable === null) {
+        if ($variable === null || isCoolifyProvidedComposeVariable($variable['variable'])) {
             continue;
         }
         if ($variable['default'] !== null && ! ValidationPatterns::isValidDockerNetwork($variable['default'])) {
@@ -473,8 +852,8 @@ function isComposeExternalVolume(mixed $declaration): bool
 /**
  * Returns the top-level declaration of a volume source when the Compose file declares it as
  * external, and null for all other sources. The parsers use an external volume as written: no
- * "{uuid}_" prefix and no LocalPersistentVolume row, so that Coolify never removes a volume that it
- * does not own. A preview deployment never uses an external volume; it gets its own volume
+ * "{uuid}_" prefix, and its LocalPersistentVolume row is external, so that Coolify never removes a
+ * volume that it does not own (see saveComposeExternalVolumeStorage()). A preview deployment never uses an external volume; it gets its own volume
  * "{uuid}_{volume}-pr-{id}" like any other named volume.
  *
  * @param  iterable<array-key, mixed>  $topLevelVolumes
@@ -621,6 +1000,69 @@ function composeExternalVolumeDockerName(string $key, array $declaration): strin
 }
 
 /**
+ * Resolves the Compose variables in the name of an external volume (see isComposeVolumeNameWithVariables())
+ * like Docker Compose does with the deployment `.env`: `${NAME:-default}` uses the default when the variable is
+ * not set or empty, `${NAME-default}` only when it is not set. Returns null when the result is not a Docker
+ * volume name, for example because a variable has no value.
+ *
+ * @param  array<string, string|null>  $values  the values of the resource variables, by key
+ */
+function resolveComposeExternalVolumeName(string $name, array $values): ?string
+{
+    $resolved = preg_replace_callback(
+        '/\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?)-([A-Za-z0-9._-]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)/',
+        function (array $matches) use ($values): string {
+            $variable = ($matches[4] ?? '') !== '' ? $matches[4] : $matches[1];
+            $value = $values[$variable] ?? null;
+            // A variable name has no hyphen, so a hyphen in `${...}` starts the default.
+            $hasDefault = ($matches[4] ?? '') === '' && str_contains($matches[0], '-');
+            if ($hasDefault && ($value === null || ($matches[2] === ':' && $value === ''))) {
+                return $matches[3];
+            }
+
+            return (string) $value;
+        },
+        $name
+    );
+
+    return is_string($resolved) && preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $resolved) === 1 ? $resolved : null;
+}
+
+/**
+ * Saves the storage entry of an external volume that a resource mounts as written, so the volume can get a
+ * backup schedule. The entry is external: Coolify never removes the Docker volume, and the Compose file keeps
+ * the volume as written. A name with variables gets the value that Docker Compose resolves from the resource
+ * variables; when it does not resolve to a Docker volume name, the volume gets no entry.
+ *
+ * @param  array<string, mixed>  $declaration
+ */
+function saveComposeExternalVolumeStorage(Application|Service $resource, Application|ServiceApplication|ServiceDatabase $owner, string $key, array $declaration, string $mountPath): void
+{
+    $name = composeExternalVolumeDockerName($key, $declaration);
+    if (isComposeVolumeNameWithVariables($name)) {
+        $values = $resource->environment_variables()->get()
+            ->mapWithKeys(fn (EnvironmentVariable $variable): array => [$variable->key => $variable->real_value])
+            ->all();
+        $name = resolveComposeExternalVolumeName($name, $values);
+        if ($name === null) {
+            return;
+        }
+    }
+
+    LocalPersistentVolume::updateOrCreate(
+        [
+            'name' => $name,
+            'resource_id' => $owner->getKey(),
+            'resource_type' => get_class($owner),
+        ],
+        [
+            'mount_path' => $mountPath,
+            'is_external' => true,
+        ]
+    );
+}
+
+/**
  * The top-level declaration of a volume that a parser renamed (for example `data` to `{uuid}_data`).
  * It keeps the options of the original declaration, such as `driver`, `driver_opts` and `labels`, so a
  * local volume that binds a host folder still binds it. Variables in the options stay as written;
@@ -692,11 +1134,13 @@ function composeExternalVolumeDockerNames(?string $compose): array
 
 /**
  * The external volumes that the services of a Compose file mount, one entry for each volume and
- * service. Returns an empty list for a Compose file that is empty or not valid YAML.
+ * service. Returns an empty list for a Compose file that is empty or not valid YAML. A variable in a mount path
+ * gets its value from $values, else its default, as the parser stores it.
  *
+ * @param  array<string, string>  $values  The plain values that the resource sets (composeVolumeSourceVariables())
  * @return list<array{key: string, dockerName: string, service: string, mountPaths: list<string>}>
  */
-function composeExternalVolumeMounts(?string $compose): array
+function composeExternalVolumeMounts(?string $compose, array $values = []): array
 {
     if (blank($compose)) {
         return [];
@@ -731,7 +1175,7 @@ function composeExternalVolumeMounts(?string $compose): array
                 continue;
             }
             $source = (string) $source;
-            $target = (string) $target;
+            $target = resolveComposeVolumeVariables((string) $target, $values, keepEmptyDefault: true);
             $declaration = $topLevelVolumes[$source] ?? null;
             if (! isComposeExternalVolume($declaration)) {
                 continue;
@@ -758,8 +1202,8 @@ function composeExternalVolumeMounts(?string $compose): array
  * The key of an external volume must be a literal Docker volume name, because Docker Compose does not
  * resolve variables in keys. The name (`name:` or the old `external: {name: x}`) may also contain
  * variables (see isComposeVolumeNameWithVariables()): Docker Compose resolves them from the deployment
- * `.env` when it starts the resource. Coolify never removes an external volume, because it gets no
- * storage entry, so Coolify does not need the resolved name.
+ * `.env` when it starts the resource. Its storage entry gets the resolved name (see
+ * saveComposeExternalVolumeStorage()), and Coolify never removes the volume.
  *
  * @param  array<string, mixed>  $declaration
  *
@@ -814,231 +1258,196 @@ function validateVolumeStringForInjection(string $volumeString): void
     parseDockerVolumeString($volumeString);
 }
 
-function parseDockerVolumeString(string $volumeString): array
+function validateComposeBindSource(string $source): void
 {
-    $volumeString = trim($volumeString);
-    $source = null;
-    $target = null;
-    $mode = null;
-
-    // First, check if the source contains an environment variable with default value
-    // This needs to be done before counting colons because ${VAR:-value} contains a colon
-    $envVarPattern = '/^\$\{[^}]+:-[^}]*\}/';
-    $hasEnvVarWithDefault = false;
-    $envVarEndPos = 0;
-
-    if (preg_match($envVarPattern, $volumeString, $matches)) {
-        $hasEnvVarWithDefault = true;
-        $envVarEndPos = strlen($matches[0]);
+    if (str_contains($source, '`')) {
+        throw new Exception('Invalid Docker volume definition: volume source contains backtick.');
+    }
+    if (str_contains($source, '$(')) {
+        throw new Exception('Invalid Docker volume definition: volume source contains command substitution.');
+    }
+    if ($source === '') {
+        throw new Exception('Invalid Docker volume definition: volume source is empty.');
+    }
+    if (preg_match('/[\x00-\x1F\x7F]|[\x60;|&<>]/', $source, $matches)) {
+        $character = ctype_print($matches[0]) ? "'{$matches[0]}'" : sprintf('0x%02X', ord($matches[0]));
+        throw new Exception("Invalid Docker volume definition: volume source contains the forbidden character {$character}.");
     }
 
-    // Count colons, but exclude those inside environment variables
-    $effectiveVolumeString = $volumeString;
-    if ($hasEnvVarWithDefault) {
-        // Temporarily replace the env var to count colons correctly
-        $effectiveVolumeString = substr($volumeString, $envVarEndPos);
-        $colonCount = substr_count($effectiveVolumeString, ':');
-    } else {
-        $colonCount = substr_count($volumeString, ':');
-    }
-
-    if ($colonCount === 0) {
-        // Named volume without target (unusual but valid)
-        // Example: "myvolume"
-        $source = $volumeString;
-        $target = $volumeString;
-    } elseif ($colonCount === 1) {
-        // Simple volume mapping
-        // Examples: "gitea:/data" or "./data:/app/data" or "${VAR:-default}:/data"
-        if ($hasEnvVarWithDefault) {
-            $source = substr($volumeString, 0, $envVarEndPos);
-            $remaining = substr($volumeString, $envVarEndPos);
-            if (strlen($remaining) > 0 && $remaining[0] === ':') {
-                $target = substr($remaining, 1);
-            } else {
-                $target = $remaining;
-            }
-        } else {
-            $parts = explode(':', $volumeString);
-            $source = $parts[0];
-            $target = $parts[1];
+    $length = strlen($source);
+    for ($i = 0; $i < $length; $i++) {
+        /** Docker Compose keeps `{` and `}` outside of `${...}` as literal path characters. */
+        if ($source[$i] !== '$') {
+            continue;
         }
-    } elseif ($colonCount === 2) {
-        // Volume with mode OR Windows path OR env var with mode
-        // Handle env var with mode first
-        if ($hasEnvVarWithDefault) {
-            // ${VAR:-default}:/path:mode
-            $source = substr($volumeString, 0, $envVarEndPos);
-            $remaining = substr($volumeString, $envVarEndPos);
-
-            if (strlen($remaining) > 0 && $remaining[0] === ':') {
-                $remaining = substr($remaining, 1);
-                $lastColon = strrpos($remaining, ':');
-
-                if ($lastColon !== false) {
-                    $possibleMode = substr($remaining, $lastColon + 1);
-                    $validModes = ['ro', 'rw', 'z', 'Z', 'rslave', 'rprivate', 'rshared', 'slave', 'private', 'shared', 'cached', 'delegated', 'consistent'];
-
-                    if (in_array($possibleMode, $validModes)) {
-                        $mode = $possibleMode;
-                        $target = substr($remaining, 0, $lastColon);
-                    } else {
-                        $target = $remaining;
-                    }
-                } else {
-                    $target = $remaining;
-                }
-            }
-        } elseif (preg_match('/^[A-Za-z]:/', $volumeString)) {
-            // Windows path as source (C:/, D:/, etc.)
-            // Find the second colon which is the real separator
-            $secondColon = strpos($volumeString, ':', 2);
-            if ($secondColon !== false) {
-                $source = substr($volumeString, 0, $secondColon);
-                $target = substr($volumeString, $secondColon + 1);
-            } else {
-                // Malformed, treat as is
-                $source = $volumeString;
-                $target = $volumeString;
-            }
-        } else {
-            // Not a Windows path, check for mode
-            $lastColon = strrpos($volumeString, ':');
-            $possibleMode = substr($volumeString, $lastColon + 1);
-
-            // Check if the last part is a valid Docker volume mode
-            $validModes = ['ro', 'rw', 'z', 'Z', 'rslave', 'rprivate', 'rshared', 'slave', 'private', 'shared', 'cached', 'delegated', 'consistent'];
-
-            if (in_array($possibleMode, $validModes)) {
-                // It's a mode
-                // Examples: "gitea:/data:ro" or "./data:/app/data:rw"
-                $mode = $possibleMode;
-                $volumeWithoutMode = substr($volumeString, 0, $lastColon);
-                $colonPos = strpos($volumeWithoutMode, ':');
-
-                if ($colonPos !== false) {
-                    $source = substr($volumeWithoutMode, 0, $colonPos);
-                    $target = substr($volumeWithoutMode, $colonPos + 1);
-                } else {
-                    // Shouldn't happen for valid volume strings
-                    $source = $volumeWithoutMode;
-                    $target = $volumeWithoutMode;
-                }
-            } else {
-                // The last colon is part of the path
-                // For now, treat the first occurrence of : as the separator
-                $firstColon = strpos($volumeString, ':');
-                $source = substr($volumeString, 0, $firstColon);
-                $target = substr($volumeString, $firstColon + 1);
-            }
+        if ($i + 1 >= $length) {
+            throw new Exception('Invalid Docker volume source: malformed interpolation.');
         }
-    } else {
-        // More than 2 colons - likely Windows paths or complex cases
-        // Use a heuristic: find the most likely separator colon
-        // Look for patterns like "C:" at the beginning (Windows drive)
-        if (preg_match('/^[A-Za-z]:/', $volumeString)) {
-            // Windows path as source
-            // Find the next colon after the drive letter
-            $secondColon = strpos($volumeString, ':', 2);
-            if ($secondColon !== false) {
-                $source = substr($volumeString, 0, $secondColon);
-                $remaining = substr($volumeString, $secondColon + 1);
+        if ($source[$i + 1] === '$') {
+            $i++;
 
-                // Check if there's a mode at the end
-                $lastColon = strrpos($remaining, ':');
-                if ($lastColon !== false) {
-                    $possibleMode = substr($remaining, $lastColon + 1);
-                    $validModes = ['ro', 'rw', 'z', 'Z', 'rslave', 'rprivate', 'rshared', 'slave', 'private', 'shared', 'cached', 'delegated', 'consistent'];
-
-                    if (in_array($possibleMode, $validModes)) {
-                        $mode = $possibleMode;
-                        $target = substr($remaining, 0, $lastColon);
-                    } else {
-                        $target = $remaining;
-                    }
-                } else {
-                    $target = $remaining;
-                }
-            } else {
-                // Malformed, treat as is
-                $source = $volumeString;
-                $target = $volumeString;
-            }
-        } else {
-            // Try to parse normally, treating first : as separator
-            $firstColon = strpos($volumeString, ':');
-            $source = substr($volumeString, 0, $firstColon);
-            $remaining = substr($volumeString, $firstColon + 1);
-
-            // Check for mode at the end
-            $lastColon = strrpos($remaining, ':');
-            if ($lastColon !== false) {
-                $possibleMode = substr($remaining, $lastColon + 1);
-                $validModes = ['ro', 'rw', 'z', 'Z', 'rslave', 'rprivate', 'rshared', 'slave', 'private', 'shared', 'cached', 'delegated', 'consistent'];
-
-                if (in_array($possibleMode, $validModes)) {
-                    $mode = $possibleMode;
-                    $target = substr($remaining, 0, $lastColon);
-                } else {
-                    $target = $remaining;
-                }
-            } else {
-                $target = $remaining;
-            }
+            continue;
         }
-    }
+        if ($source[$i + 1] === '{') {
+            $start = $i + 2;
+            $depth = 1;
+            $j = $start;
+            while ($j < $length && $depth > 0) {
+                if ($source[$j] === '$' && ($source[$j + 1] ?? '') === '{') {
+                    $depth++;
+                    $j += 2;
 
-    if ($source) {
-        $source = resolveComposeVolumeSourceDefault((string) $source);
-    }
-
-    // Validate source path for command injection attempts
-    // We validate the final source value after environment variable processing
-    if ($source !== null) {
-        // Allow environment variables like ${VAR_NAME} or ${VAR}
-        // Also allow env vars followed by safe path concatenation (e.g., ${VAR}/path)
-        $sourceStr = is_string($source) ? $source : $source;
-
-        // Skip validation for simple environment variable references
-        // Pattern 1: ${WORD_CHARS} with no special characters inside
-        // Pattern 2: ${WORD_CHARS}/path/to/file (env var with path concatenation)
-        $isSimpleEnvVar = preg_match('/^\$\{[a-zA-Z_][a-zA-Z0-9_]*\}$/', $sourceStr);
-        $isEnvVarWithPath = preg_match('/^\$\{[a-zA-Z_][a-zA-Z0-9_]*\}[\/\w\.\-]*$/', $sourceStr);
-
-        if (! $isSimpleEnvVar && ! $isEnvVarWithPath) {
-            try {
-                validateShellSafePath($sourceStr, 'volume source');
-            } catch (Exception $e) {
-                // Re-throw with more context about the volume string
-                throw new Exception(
-                    'Invalid Docker volume definition: '.$e->getMessage().
-                    ' Please use safe path names without shell metacharacters.'
-                );
+                    continue;
+                }
+                if ($source[$j] === '}') {
+                    $depth--;
+                }
+                $j++;
             }
-        }
-    }
+            if ($depth !== 0) {
+                throw new Exception('Invalid Docker volume source: malformed interpolation.');
+            }
+            $expression = substr($source, $start, $j - $start - 1);
+            if (! preg_match('/^[A-Za-z_][A-Za-z0-9_]*(?:(:-|-|:\\+|\\+|:\\?|\\?)([\\s\\S]*))?$/', $expression, $parts)) {
+                throw new Exception('Invalid Docker volume source: malformed interpolation.');
+            }
+            if (isset($parts[2]) && $parts[2] !== '') {
+                validateComposeBindSource($parts[2]);
+            }
+            $i = $j - 1;
 
-    // Also validate target path
-    if ($target !== null) {
-        $targetStr = is_string($target) ? $target : $target;
-        // Target paths in containers are typically absolute paths, so we validate them too
-        // but they're less likely to be dangerous since they're not used in host commands
-        // Still, defense in depth is important
-        try {
-            validateShellSafePath($targetStr, 'volume target');
-        } catch (Exception $e) {
+            continue;
+        }
+        if (preg_match('/[A-Za-z_]/', $source[$i + 1])) {
+            while ($i + 1 < $length && preg_match('/[A-Za-z0-9_]/', $source[$i + 1])) {
+                $i++;
+            }
+
+            continue;
+        }
+        throw new Exception('Invalid Docker volume source: malformed interpolation.');
+    }
+}
+
+/**
+ * Validates the container path of a Compose volume before the values of the resource are known. A variable is
+ * allowed (resolveComposeVolumeTarget() resolves it when the file is parsed); the text around it and its default
+ * must be safe.
+ *
+ * @throws Exception If the path, with the defaults of its variables, contains a shell metacharacter
+ */
+function validateComposeVolumeTarget(string $target, string $prefix): void
+{
+    $withDefaults = preg_replace('/\$\{[A-Za-z_][A-Za-z0-9_]*\}/', '', resolveComposeVolumeVariables($target, []));
+    try {
+        validateShellSafePath($withDefaults, 'volume target');
+    } catch (Exception $e) {
+        throw new Exception("{$prefix}: {$e->getMessage()} Please use safe path names without shell metacharacters.", 0, $e);
+    }
+}
+
+/**
+ * Resolves the variables in the container path of a Compose volume, as Docker Compose does with the `.env` file that
+ * Coolify writes. Coolify stores the result as the mount path of the storage and writes it to the Compose file,
+ * so the path must not keep a variable.
+ *
+ * @param  array<string, string>  $values  The plain values that the resource sets (composeVolumeSourceVariables())
+ *
+ * @throws Exception If a variable has no value and no default, or the result is not a safe path
+ */
+function resolveComposeVolumeTarget(string $target, array $values, string $prefix): string
+{
+    if (! str_contains($target, '${')) {
+        return $target;
+    }
+    preg_match_all(COMPOSE_VOLUME_VARIABLE_PATTERN, $target, $variables, PREG_SET_ORDER);
+    foreach ($variables as [$variable, $name]) {
+        if (str_contains(resolveComposeVolumeVariables($variable, $values, keepEmptyDefault: true), '${')) {
             throw new Exception(
-                'Invalid Docker volume definition: '.$e->getMessage().
-                ' Please use safe path names without shell metacharacters.'
+                "{$prefix}: the container path {$target} uses the variable {$name}, which has no value. ".
+                "Set {$name} in the environment variables of the resource, or add a default, for example \${{$name}:-/data}."
             );
         }
     }
+    $resolved = resolveComposeVolumeVariables($target, $values, keepEmptyDefault: true);
+    validateComposeVolumeTarget($resolved, $prefix);
 
-    return [
-        'source' => $source !== null ? str($source) : null,
-        'target' => $target !== null ? str($target) : null,
-        'mode' => $mode !== null ? str($mode) : null,
-    ];
+    return $resolved;
+}
+
+/**
+ * The container path of a Compose volume as the parsers save it as the mount path of a storage
+ * (resolveComposeVolumeTarget()), for comparison with that mount path. A variable without a value stays as written.
+ */
+function composeVolumeMountPath(?string $target, mixed $resource): ?string
+{
+    if ($target === null || ! str_contains($target, '${') || ! ($resource instanceof Application || $resource instanceof Service)) {
+        return $target;
+    }
+
+    return resolveComposeVolumeVariables($target, composeVolumeSourceVariables($resource));
+}
+
+/**
+ * A short-syntax volume with its resolved container path, so the Compose file mounts the path that Coolify saves.
+ *
+ * @param  array{source: Stringable, target: Stringable, mode: ?Stringable}  $parsed  parseDockerVolumeString()
+ */
+function composeShortVolumeWithTarget(string $volume, array $parsed, Stringable $target): string
+{
+    if ($parsed['target']->value() === $target->value()) {
+        return $volume;
+    }
+    $volume = "{$parsed['source']}:{$target}";
+
+    return $parsed['mode'] ? $volume.':'.$parsed['mode']->value() : $volume;
+}
+
+/**
+ * Splits a short-syntax volume. The source keeps its Compose variables as written: Docker Compose resolves them
+ * (see ComposeBindPathResolver).
+ *
+ * @return array{source: Stringable, target: Stringable, mode: ?Stringable}
+ */
+function parseDockerVolumeString(string $volumeString): array
+{
+    $volumeString = trim($volumeString);
+    $parts = [];
+    $start = 0;
+    $depth = 0;
+    $length = strlen($volumeString);
+    for ($i = 0; $i < $length; $i++) {
+        if ($volumeString[$i] === '$' && ($volumeString[$i + 1] ?? '') === '{') {
+            $depth++;
+            $i++;
+
+            continue;
+        }
+        if ($volumeString[$i] === '}' && $depth > 0) {
+            $depth--;
+
+            continue;
+        }
+        if ($volumeString[$i] === ':' && $depth === 0 && ! ($i === 1 && preg_match('/^[A-Za-z]:/', $volumeString))) {
+            $parts[] = substr($volumeString, $start, $i - $start);
+            $start = $i + 1;
+        }
+    }
+    $parts[] = substr($volumeString, $start);
+    if (count($parts) > 3 || in_array('', $parts, true)) {
+        throw new Exception('Invalid Docker volume definition.');
+    }
+    $source = $parts[0];
+    $target = $parts[1] ?? $source;
+    $mode = $parts[2] ?? null;
+    validateComposeBindSource($source);
+    validateComposeVolumeTarget($target, 'Invalid Docker volume definition');
+    /** Compose accepts options such as `ro`, `z`, and `nocopy`, and ignores unknown ones. */
+    if ($mode !== null && preg_match('/^[A-Za-z]+(?:,[A-Za-z]+)*$/', $mode) !== 1) {
+        throw new Exception('Invalid Docker volume mode.');
+    }
+
+    return ['source' => str($source), 'target' => str($target), 'mode' => $mode === null ? null : str($mode)];
 }
 
 function addTraefikDockerNetworkLabel(Collection $labels, string $network): Collection
@@ -1150,36 +1559,36 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
 
     $pullRequestId = $pull_request_id;
     $isPullRequest = $pullRequestId == 0 ? false : true;
+    $renamesServices = $isPullRequest && $resource->renamesPreviewComposeServices();
     $pullRequestPreview = $isPullRequest
         ? ($resource->previews()->find($preview_id) ?? ApplicationPreview::where('application_id', $resource->id)->where('pull_request_id', $pullRequestId)->first())
         : null;
     // A public preview can run the compose file of a fork pull request. A preview from before v4.5.1 keeps the production values.
-    $isPublicPullRequest = $isPullRequest && (bool) data_get($resource, 'settings.is_pr_deployments_public_enabled') && ! $pullRequestPreview?->keeps_production_values;
+    $isPublicPullRequest = $isPullRequest && (bool) $resource->settings?->hasPublicPrDeployments() && ! $pullRequestPreview?->keeps_production_values;
+    // The Compose file of a pull request deploys only that preview: it reads the rows of the application, but does not add or change them.
+    $keepsApplicationRows = $isPullRequest && $resource->usesPullRequestComposeFile;
+    $mountedFileStorageIds = [];
     $server = data_get($resource, 'destination.server');
     try {
         $yaml = parseDockerComposeYaml($compose);
     } catch (Exception) {
         return collect([]);
     }
-    $services = data_get($yaml, 'services', collect([]));
+    $services = data_get($yaml, 'services', []);
+    if (! is_array($services)) {
+        return collect([]);
+    }
     $topLevel = collect([
         'volumes' => collect(data_get($yaml, 'volumes', [])),
         'networks' => collect(data_get($yaml, 'networks', [])),
         'configs' => collect(data_get($yaml, 'configs', [])),
         'secrets' => collect(data_get($yaml, 'secrets', [])),
     ]);
-    ensureComposeNetworkNameVariables($resource, $topLevel->get('networks'));
-    // If there are predefined volumes, make sure they are not null
-    if ($topLevel->get('volumes')->count() > 0) {
-        $temp = collect([]);
-        foreach ($topLevel['volumes'] as $volumeName => $volume) {
-            if (is_null($volume)) {
-                continue;
-            }
-            $temp->put($volumeName, $volume);
-        }
-        $topLevel['volumes'] = $temp;
+    if (! $keepsApplicationRows) {
+        ensureComposeNetworkNameVariables($resource, $topLevel->get('networks'));
     }
+    // A volume without options ("data:") stays declared: a service from `extends` can mount it as written.
+    $topLevel->put('volumes', $topLevel->get('volumes')->map(fn ($volume) => $volume ?? []));
     // Get the base docker network
     $baseNetwork = collect([$uuid]);
     if ($isPullRequest) {
@@ -1205,7 +1614,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 ' Service names must not contain shell metacharacters.'
             );
         }
-        validateComposeServiceScale((string) $serviceName, $service);
+        validateComposeServiceName((string) $serviceName);
 
         $magicEnvironments = collect([]);
         $image = data_get_str($service, 'image');
@@ -1260,7 +1669,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 if ($port) {
                     $fqdnWithPort = "$fqdn:$port";
                 }
-                if (is_null($resource->fqdn)) {
+                if (is_null($resource->fqdn) && ! $keepsApplicationRows) {
                     data_forget($resource, 'environment_variables');
                     data_forget($resource, 'environment_variables_preview');
                     $resource->fqdn = $fqdnWithPort;
@@ -1300,7 +1709,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 $originalServiceName = findComposeServiceName($normalizedServiceName, array_keys($services));
                 if ($originalServiceName !== null) {
                     $domains = json_decode(data_get($resource, 'docker_compose_domains') ?: '[]', true) ?: [];
-                    if (! hasComposeServiceDomainEntry($domains, $originalServiceName)) {
+                    if (! $keepsApplicationRows && ! hasComposeServiceDomainEntry($domains, $originalServiceName)) {
                         $serviceNameForDomain = str($parsed['service_name'])->replace('_', '-')->value();
                         $domainValue = generateUrl(server: $server, random: "$serviceNameForDomain-$uuid");
                         if ($value && get_class($value) === Stringable::class && $value->startsWith('/')) {
@@ -1446,13 +1855,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         'resourceable_type' => get_class($resource),
                         'resourceable_id' => $resource->id,
                     ], [
-                        'value' => generateEnvValue($command, $resource),
+                        'value' => generateEnvValue($command, $resource, forPreview: true),
                         'is_preview' => true,
                     ]);
                     // A public preview does not get the production secret; it gets its own value.
                     if ($isPublicPullRequest && ! $previewVariable->wasRecentlyCreated
                         && $previewVariable->value === $resource->environment_variables()->where('key', $key->value())->first()?->value) {
-                        $previewVariable->update(['value' => generateEnvValue($command, $resource)]);
+                        $previewVariable->update(['value' => generateEnvValue($command, $resource, forPreview: true)]);
                     }
                 } else {
                     $value = generateEnvValue($command, $resource);
@@ -1475,7 +1884,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     // generate SERVICE_NAME variables for docker compose services
     $serviceNameEnvironments = collect([]);
     if ($resource->build_pack === 'dockercompose') {
-        $serviceNameEnvironments = generateDockerComposeServiceName($services, $pullRequestId);
+        $serviceNameEnvironments = generateDockerComposeServiceName($services, $renamesServices ? $pullRequestId : 0);
     }
 
     // Parse the rest of the services
@@ -1531,13 +1940,21 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 $target = null;
                 $content = null;
                 $isDirectory = false;
+                $writtenSource = null;
                 if (is_string($volume)) {
                     $parsed = parseDockerVolumeString($volume);
                     $source = $parsed['source'];
+                    $writtenSource = $source->value();
                     $target = $parsed['target'];
+                    if (str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource, $isPullRequest);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition'));
+                    }
+                    $source = composeShortVolumeVariableSource($source, $uuid, $originalResource, $resource, $isPullRequest);
                     // Mode is available in $parsed['mode'] if needed
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
-                    if (sourceIsLocal($source)) {
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
+                    if (composeShortSyntaxIsBind($source, $originalResource, $uuid)) {
+                        validateComposeBindVariables($source, $resource, $isPullRequest);
                         $type = str('bind');
                         if ($foundConfig) {
                             $content = data_get($foundConfig, 'content');
@@ -1547,24 +1964,31 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                             $isDirectory = true;
                         }
                     } else {
+                        keepSavedComposeNamedVolume($source, $target->value(), $uuid, $originalResource, $resource, $isPullRequest);
                         $type = str('volume');
                     }
                 } elseif (is_array($volume)) {
                     $type = data_get_str($volume, 'type');
                     $source = data_get_str($volume, 'source');
+                    $writtenSource = $source->value();
                     $target = data_get_str($volume, 'target');
                     $content = data_get($volume, 'content');
-                    $isDirectory = (bool) data_get($volume, 'isDirectory', null) || (bool) data_get($volume, 'is_directory', null);
+                    $isDirectory = data_get($volume, 'is_directory') ?? data_get($volume, 'isDirectory');
 
                     // Validate source and target for command injection (array/long syntax)
                     if ($source !== null && ! empty($source->value())) {
-                        validateComposeArrayVolumeSource($source->value());
-                        // A named volume keeps its source as written, so its volume name does not change.
+                        validateComposeBindSource($source->value());
+                        // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            $source = str(resolveComposeLongBindSource($source->value(), $resource, $isPullRequest));
+                            validateComposeBindVariables($source, $resource, $isPullRequest);
                         }
                     }
                     validateComposeContentVolumeSource($volume);
+                    if ($target !== null && str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource, $isPullRequest);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition (array syntax)'));
+                        data_set($volume, 'target', $target->value());
+                    }
                     if ($target !== null && ! empty($target->value())) {
                         try {
                             validateShellSafePath($target->value(), 'volume target');
@@ -1576,15 +2000,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
 
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
                     } else {
-                        // if isDirectory is not set (or false) & content is also not set, we assume it is a directory
-                        if ((is_null($isDirectory) || ! $isDirectory) && is_null($content)) {
-                            $isDirectory = true;
-                        }
+                        // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
+                        $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
                 }
                 if ($type->value() === 'bind') {
@@ -1603,7 +2025,15 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         } else {
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
+                        // The host path of the mount changed in the Compose file: the storage moves to it with its content.
+                        $renamedStorage = $foundConfig || $keepsApplicationRows ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        if ($renamedStorage) {
+                            $foundConfig = $renamedStorage;
+                            $content = $renamedStorage->content;
+                            $isDirectory = $renamedStorage->is_directory;
+                        }
                         $source = resolveComposeBindSource($source, $mainDirectory, $foundConfig?->fs_path);
+                        [$source, $variableSource] = keepSavedComposeBindSource($source, $writtenSource, $foundConfig, $resource);
                         // The file storage keeps the path of the application; a preview deployment adds the suffix (LocalFileVolume::forPullRequest()).
                         $storedSource = $source;
                         $isPreviewSuffixEnabled = $foundConfig
@@ -1613,24 +2043,29 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                             $source = str(addPreviewDeploymentSuffix($source, $pull_request_id));
                         }
                         // With `bind.create_host_path: false`, the host path must exist already: Coolify does not create or manage it.
-                        if (! composeBindKeepsMissingHostPath($volume)) {
-                            LocalFileVolume::updateOrCreate(
+                        // A preview with the Compose file of its pull request writes the file storages of the application and does not change them.
+                        $keepsMissingHostPath = composeBindKeepsMissingHostPath($volume);
+                        if (! $keepsApplicationRows && ! $keepsMissingHostPath) {
+                            $renamedStorage?->update(['fs_path' => (string) $storedSource]);
+                            $mountedFileStorageIds[] = LocalFileVolume::updateOrCreate(
                                 [
+                                    'fs_path' => (string) $storedSource,
                                     'mount_path' => $target,
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ],
                                 [
-                                    'fs_path' => $storedSource,
+                                    'fs_path' => (string) $storedSource,
+                                    'variable_fs_path' => $variableSource,
                                     'mount_path' => $target,
                                     'content' => $content,
                                     'is_directory' => $isDirectory,
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ]
-                            );
-                        } else {
-                            forgetComposeBindStorage($originalResource, $target->value());
+                            )->id;
+                        } elseif (! $keepsApplicationRows) {
+                            forgetComposeBindStorage($originalResource, $storedSource->value(), $target->value());
                         }
                         // The file storage keeps the path that Coolify writes; the Docker daemon may need another one.
                         $source = $source->replace($mainDirectory, devHostDockerPath($server, $mainDirectory->value()));
@@ -1644,6 +2079,10 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         }
                     }
                 } elseif ($type->value() === 'volume') {
+                    if (is_string($volume)) {
+                        $source = composeNamedVolumeSource($source);
+                        $volume = composeShortVolumeWithTarget($volume, $parsed, $target);
+                    }
                     // A preview never mounts an external or network (NFS, CIFS) volume: two deployments
                     // that write into the same data directory (for example two databases) can corrupt it.
                     // The preview gets its own volume with the name that older Coolify versions gave
@@ -1653,7 +2092,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $isPreviewOwnVolume = $isPullRequest
                         && ($isNetworkVolume || composeExternalVolumeDeclaration($topLevel->get('volumes'), $source->value()) !== null);
                     if (! $isPullRequest && useComposeExternalVolumeAsWritten($resource, $originalResource, $topLevel->get('volumes'), $source->value(), "{$uuid}_".Str::slug($source, '-'))) {
-                        // The external volume gets no row, so Coolify never removes it.
+                        // The external volume gets an external row, so it can have a backup schedule and Coolify never removes it.
+                        saveComposeExternalVolumeStorage($resource, $originalResource, $source->value(), $declaration, (string) $target);
                         $volumesParsed->put($index, $volume);
 
                         continue;
@@ -1670,13 +2110,14 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $slugWithoutUuid = Str::slug($source, '-');
                     $name = "{$uuid}_{$slugWithoutUuid}";
 
-                    if ($isPullRequest) {
+                    // A volume with the PR suffix turned off is shared with the application. The preview
+                    // cleanup removes only volumes with the suffix, so it never removes a shared volume.
+                    $sharesApplicationVolume = $isPullRequest && ! $isPreviewOwnVolume
+                        && $originalResource->persistentStorages()->where('name', $name)->first()?->is_preview_suffix_enabled === false;
+                    if ($isPullRequest && ! $sharesApplicationVolume) {
                         $name = addPreviewDeploymentSuffix($name, $pull_request_id);
                     }
                     if (is_string($volume)) {
-                        $parsed = parseDockerVolumeString($volume);
-                        $source = $parsed['source'];
-                        $target = $parsed['target'];
                         $source = $name;
                         $volume = "$source:$target";
                         if (isset($parsed['mode']) && $parsed['mode']) {
@@ -1700,46 +2141,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     );
                     $topLevel->get('volumes')->put($name, $isPreviewOwnVolume
                         ? ['name' => $name]
-                        : composeRenamedVolumeDeclarationFor($declaration, $name, $persistentVolume, $isPullRequest));
+                        : composeRenamedVolumeDeclarationFor($declaration, $name, $persistentVolume, $isPullRequest && ! $sharesApplicationVolume));
                 }
                 $volumesParsed->put($index, $volume);
             }
         }
 
-        if ($depends_on?->count() > 0) {
-            if ($isPullRequest) {
-                $newDependsOn = collect([]);
-                $depends_on->each(function ($dependency, $condition) use ($pullRequestId, $newDependsOn) {
-                    if (is_numeric($condition)) {
-                        $dependency = addPreviewDeploymentSuffix($dependency, $pullRequestId);
-
-                        $newDependsOn->put($condition, $dependency);
-                    } else {
-                        $condition = addPreviewDeploymentSuffix($condition, $pullRequestId);
-                        $newDependsOn->put($condition, $dependency);
-                    }
-                });
-                $depends_on = $newDependsOn;
-            }
-        }
         if (! $use_network_mode) {
-            if ($topLevel->get('networks')?->count() > 0) {
-                foreach ($topLevel->get('networks') as $networkName => $network) {
-                    if ($networkName === 'default') {
-                        continue;
-                    }
-                    // ignore aliases
-                    if ($network['aliases'] ?? false) {
-                        continue;
-                    }
-                    $networkExists = $networks->contains(function ($value, $key) use ($networkName) {
-                        return $value == $networkName || $key == $networkName;
-                    });
-                    if (! $networkExists) {
-                        $networks->put($networkName, null);
-                    }
-                }
-            }
             $baseNetworkExists = $networks->contains(function ($value, $_) use ($baseNetwork) {
                 return $value == $baseNetwork;
             });
@@ -1777,15 +2185,19 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     // networks:
                     //  - appwrite
                     $networks_temp->put($network, null);
-                } elseif (gettype($network) === 'array') {
+                } elseif (is_array($network) || is_null($network)) {
                     // networks:
                     //   default:
                     //     ipv4_address: 192.168.203.254
+                    //   internal: null
                     $networks_temp->put($key, $network);
                 }
             }
+            // On the preview network, a preview service also answers to its other name: the Compose name
+            // when the preview renames its services, otherwise the "<name>-pr-<id>" name of older versions.
+            $previewAlias = $renamesServices ? (string) $serviceName : addPreviewDeploymentSuffix((string) $serviceName, $pullRequestId);
             foreach ($baseNetwork as $key => $network) {
-                $networks_temp->put($network, null);
+                $networks_temp->put($network, $isPullRequest ? ['aliases' => [$previewAlias]] : null);
             }
 
             if (data_get($resource, 'settings.connect_to_docker_network')) {
@@ -1798,6 +2210,19 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
             }
         }
 
+        /**
+         * Finds or adds a variable of the application. With the Compose file of a pull request it only finds one.
+         *
+         * @param  array{key: mixed, resourceable_type: string, resourceable_id: int}  $attributes
+         * @param  array<string, mixed>  $values
+         */
+        $applicationVariable = function (array $attributes, array $values) use ($resource, $keepsApplicationRows): ?EnvironmentVariable {
+            if ($keepsApplicationRows) {
+                return $resource->environment_variables()->where('key', (string) $attributes['key'])->first();
+            }
+
+            return $resource->environment_variables()->firstOrCreate($attributes, $values);
+        };
         $passthroughEnvironmentKeys = extractDockerComposePassthroughKeys(data_get($service, 'environment', []));
         $normalEnvironments = $environment->diffKeys($allMagicEnvironments);
         $normalEnvironments = $normalEnvironments->filter(function ($value, $key) {
@@ -1808,8 +2233,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
             $value = str($value);
             $originalValue = $value;
             $parsedValue = replaceVariables($value);
-            if ($value->isEmpty() && $passthroughEnvironmentKeys->contains($key->value())) {
-                $resource->environment_variables()->firstOrCreate([
+            if ($value->isEmpty() && $passthroughEnvironmentKeys->contains($key->value()) && ! isCoolifyProvidedComposeVariable($key->value())) {
+                $applicationVariable([
                     'key' => $key,
                     'resourceable_type' => get_class($resource),
                     'resourceable_id' => $resource->id,
@@ -1820,9 +2245,9 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 continue;
             }
             extractDockerComposeEnvironmentVariableReferences($value->value())
-                ->reject(fn (string $reference): bool => str_starts_with($reference, 'SERVICE_'))
-                ->each(function (string $reference) use ($resource): void {
-                    $environmentVariable = $resource->environment_variables()->firstOrCreate([
+                ->reject(fn (string $reference): bool => str_starts_with($reference, 'SERVICE_') || isCoolifyProvidedComposeVariable($reference))
+                ->each(function (string $reference) use ($resource, $applicationVariable, $keepsApplicationRows): void {
+                    $environmentVariable = $applicationVariable([
                         'key' => $reference,
                         'resourceable_type' => get_class($resource),
                         'resourceable_id' => $resource->id,
@@ -1833,12 +2258,12 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $resource->docker_compose_raw ?? $resource->docker_compose,
                         $reference
                     );
-                    if ((bool) $environmentVariable->is_required !== $isRequired) {
+                    if (! $keepsApplicationRows && (bool) $environmentVariable->is_required !== $isRequired) {
                         $environmentVariable->update(['is_required' => $isRequired]);
                     }
                 });
             if ($value->startsWith('$SERVICE_')) {
-                $resource->environment_variables()->firstOrCreate([
+                $applicationVariable([
                     'key' => $key,
                     'resourceable_type' => get_class($resource),
                     'resourceable_id' => $resource->id,
@@ -1849,13 +2274,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
 
                 continue;
             }
-            if (! $value->startsWith('$')) {
+            if (! $value->startsWith('$') || composeValueReferencesCoolifyProvidedVariable($value->value())) {
                 continue;
             }
             if ($key->value() === $parsedValue->value()) {
                 // Simple variable reference (e.g. DATABASE_URL: ${DATABASE_URL})
                 // Ensure the variable exists in DB for .env generation and UI display
-                $resource->environment_variables()->firstOrCreate([
+                $applicationVariable([
                     'key' => $key,
                     'resourceable_type' => get_class($resource),
                     'resourceable_id' => $resource->id,
@@ -1877,7 +2302,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         $split = splitOnOperatorOutsideNested($content);
 
                         if ($split !== null) {
-                            // Has default value syntax (:-,  -,  :?, or ?)
+                            // Has an operator (:-,  -,  :?,  ?,  :+, or +)
                             $varName = $split['variable'];
                             $operator = $split['operator'];
                             $defaultValue = $split['default'];
@@ -1885,12 +2310,12 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
 
                             // Create the primary variable with its default (only if it doesn't exist)
                             if (! $isPullRequestMagicVariable($varName)) {
-                                $envVar = $resource->environment_variables()->firstOrCreate([
+                                $envVar = $applicationVariable([
                                     'key' => $varName,
                                     'resourceable_type' => get_class($resource),
                                     'resourceable_id' => $resource->id,
                                 ], [
-                                    'value' => $isRequired ? null : $defaultValue,
+                                    'value' => str_contains($operator, '-') ? $defaultValue : null,
                                     'is_preview' => false,
                                     'is_required' => $isRequired,
                                 ]);
@@ -1912,16 +2337,16 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
 
                                     if (! $isMagicVariable && ! $isPullRequestMagicVariable($nestedVarName)) {
                                         if ($nestedSplit !== null) {
-                                            $nestedEnvVar = $resource->environment_variables()->firstOrCreate([
+                                            $nestedEnvVar = $applicationVariable([
                                                 'key' => $nestedSplit['variable'],
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
                                             ], [
-                                                'value' => $nestedSplit['default'],
+                                                'value' => str_contains($nestedSplit['operator'], '-') ? $nestedSplit['default'] : null,
                                                 'is_preview' => false,
                                             ]);
                                         } else {
-                                            $nestedEnvVar = $resource->environment_variables()->firstOrCreate([
+                                            $nestedEnvVar = $applicationVariable([
                                                 'key' => $nestedContent,
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
@@ -1942,7 +2367,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                             // Simple variable reference without default
                             $parsedKeyValue = replaceVariables($value);
                             if (! $isPullRequestMagicVariable($content)) {
-                                $envVar = $resource->environment_variables()->firstOrCreate([
+                                $envVar = $applicationVariable([
                                     'key' => $content,
                                     'resourceable_type' => get_class($resource),
                                     'resourceable_id' => $resource->id,
@@ -1976,7 +2401,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                         if ($originalValue->value() === $value->value()) {
                             // This means the variable does not have a default value
                             $parsedKeyValue = replaceVariables($value);
-                            $envVar = $resource->environment_variables()->firstOrCreate([
+                            $envVar = $applicationVariable([
                                 'key' => $parsedKeyValue,
                                 'resourceable_type' => get_class($resource),
                                 'resourceable_id' => $resource->id,
@@ -1984,12 +2409,15 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                                 'is_preview' => false,
                                 'is_required' => $isRequired,
                             ]);
-                            // Add the variable to the environment using the saved DB value
-                            $environment[$parsedKeyValue->value()] = $envVar->value;
+                            // Add the variable to the environment using the saved DB value. A public preview gets
+                            // its values only from its .env, which leaves out the production values.
+                            if (! $isPublicPullRequest) {
+                                $environment[$parsedKeyValue->value()] = $envVar?->value;
+                            }
 
                             continue;
                         }
-                        $resource->environment_variables()->firstOrCreate([
+                        $applicationVariable([
                             'key' => $key,
                             'resourceable_type' => get_class($resource),
                             'resourceable_id' => $resource->id,
@@ -2002,10 +2430,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 }
             }
         }
-        $branch = $originalResource->git_branch;
-        if ($pullRequestId !== 0) {
-            $branch = "pull/{$pullRequestId}/head";
-        }
+        $branch = $originalResource->coolifyBranch($pullRequestId);
         if ($originalResource->environment_variables->where('key', 'COOLIFY_BRANCH')->isEmpty()) {
             $coolifyEnvironments->put('COOLIFY_BRANCH', "\"{$branch}\"");
         }
@@ -2086,7 +2511,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
         }
         $defaultLabels = defaultLabels(
             uuid: $resource->uuid,
-            name: $containerName,
+            name: generateComposeContainerMetricsName($resource, $serviceName, $pullRequestId),
             projectName: $resource->project()->name,
             resourceName: $resource->name,
             pull_request_id: $pullRequestId,
@@ -2122,8 +2547,8 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                     $dbEnv = $isPullRequest
                         ? $resource->environment_variables_preview()->where('key', $key)->first()
                         : $resource->environment_variables()->where('key', $key)->first();
-                    // A public preview does not get preview variables that still have the production value.
-                    if ($dbEnv && $isPublicPullRequest && $resource->environment_variables()->where('key', $key)->first()?->value === $dbEnv->value) {
+                    // A public preview does not get preview variables that have the same value as in production.
+                    if ($dbEnv && $isPublicPullRequest && $dbEnv->hasSameValueAs($resource->environment_variables()->where('key', $key)->first())) {
                         $dbEnv = null;
                     }
                     // Only use database override if it exists AND has a non-empty value
@@ -2280,14 +2705,24 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
             'restart' => $restart->value(),
             'labels' => $serviceLabels,
         ]);
+        applyComposeServiceReplicas($payload, $isPullRequest);
+        // A security update of this service, while the compose file still names the image it replaced.
+        if (($imageOverride = $resource->composeImageOverride((string) $serviceName, $image->isEmpty() ? null : $image->value())) !== null) {
+            $payload['image'] = $imageOverride;
+        }
         if (! $use_network_mode) {
             $payload['networks'] = $networks_temp;
         }
+        // Yaml::dump writes an empty list as a mapping ({}), which docker compose rejects.
         if ($ports->count() > 0) {
             $payload['ports'] = $ports;
+        } else {
+            $payload->forget('ports');
         }
         if ($volumesParsed->count() > 0) {
             $payload['volumes'] = $volumesParsed;
+        } else {
+            $payload->forget('volumes');
         }
         if ($environment->count() > 0 || $coolifyEnvironments->count() > 0) {
             $environment = preserveLegacyDockerComposeNullAssignments($environment, $legacyNullEnvironmentVariables);
@@ -2296,18 +2731,19 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
         if ($logging) {
             $payload['logging'] = $logging;
         }
+        if ($renamesServices) {
+            $depends_on = $depends_on->mapWithKeys(fn ($dependency, $condition) => is_numeric($condition)
+                ? [$condition => addPreviewDeploymentSuffix($dependency, $pullRequestId)]
+                : [addPreviewDeploymentSuffix($condition, $pullRequestId) => $dependency]);
+        }
         if ($depends_on->count() > 0) {
             $payload['depends_on'] = $depends_on;
         }
-        // Auto-inject .env file so Coolify environment variables are available inside containers
-        // This makes Applications behave consistently with manual .env file usage
-        $existingEnvFiles = data_get($service, 'env_file');
-        $envFiles = collect(is_null($existingEnvFiles) ? [] : (is_array($existingEnvFiles) ? $existingEnvFiles : [$existingEnvFiles]))
-            ->push('.env')
-            ->unique()
-            ->values();
-
-        $payload['env_file'] = $envFiles;
+        // The env files of the user, then the env file of this service, which holds the Coolify variables that reach it.
+        $payload['env_file'] = composeEnvFilesWithServiceEnvironmentFile(
+            data_get($service, 'env_file'),
+            $renamesServices ? addPreviewDeploymentSuffix($serviceName, $pullRequestId) : $serviceName,
+        );
 
         // Inject commit-based image tag for services with build directive (for rollback support)
         // Only inject if service has build but no explicit image defined
@@ -2322,10 +2758,11 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
             $payload['image'] = "{$imageRepo}:{$imageTag}";
         }
 
-        if ($isPullRequest) {
+        // A preview keeps the Compose service names, which other Compose files and start commands use:
+        // its own project and network isolate it. See Application::renamesPreviewComposeServices().
+        if ($renamesServices) {
             $serviceName = addPreviewDeploymentSuffix($serviceName, $pullRequestId);
         }
-
         $parsedServices->put($serviceName, $payload);
     }
     // The preview mounts its own volumes instead of these external and network volumes (see above), so it does not declare them.
@@ -2351,7 +2788,10 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     });
 
     $cleanedCompose = Yaml::dump(convertToArray($topLevel), 10, 2);
-    $resource->docker_compose = $cleanedCompose;
+    // A preview parse keeps the Compose fields of the application: a preview can use the Compose file of its pull request.
+    if (! $isPullRequest) {
+        $resource->docker_compose = $cleanedCompose;
+    }
 
     // Update docker_compose_raw to remove content: from volumes only
     // This keeps the original user input clean while preventing content reapplication
@@ -2373,7 +2813,7 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 }
             }
         }
-        if ($originalYaml !== $originalYamlBeforeCleanup) {
+        if (! $isPullRequest && $originalYaml !== $originalYamlBeforeCleanup) {
             $resource->docker_compose_raw = removeComposeVolumeFieldsPreservingComments($originalCompose, $originalYaml, ['content', 'isDirectory', 'is_directory']);
         }
     } catch (Exception) {
@@ -2384,9 +2824,94 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     data_forget($resource, 'environment_variables_preview');
     $resource->save();
 
-    syncDockerComposeEnvironmentVariableRequiredState($resource);
+    if (! $keepsApplicationRows) {
+        syncDockerComposeEnvironmentVariableRequiredState($resource);
+        syncComposeFileStorageStatuses($resource, collect($mountedFileStorageIds));
+    }
 
     return $topLevel;
+}
+
+/**
+ * The service application or database that a Compose service uses, created when it does not exist.
+ *
+ * A part that the user converted wins. Then the part type that the image detection gives, and then the
+ * other part type. An image change does not replace an existing part, so its settings and backups stay.
+ */
+function resolveServicePart(Service $resource, string $serviceName, bool $isDatabaseImage): ServiceApplication|ServiceDatabase
+{
+    $application = fn () => $resource->applications()->where('name', $serviceName);
+    $database = fn () => $resource->databases()->where('name', $serviceName);
+
+    $migrated = $application()->where('is_migrated', true)->first() ?? $database()->where('is_migrated', true)->first();
+    if ($migrated) {
+        return $migrated;
+    }
+    if ($isDatabaseImage) {
+        return $database()->first() ?? $application()->first() ?? $resource->databases()->create(['name' => $serviceName]);
+    }
+
+    return $application()->first() ?? $database()->first() ?? $resource->applications()->create(['name' => $serviceName]);
+}
+
+/**
+ * Marks the applications and databases of a service that its compose file no longer uses: parts whose names are
+ * not in the file, and a duplicate part that another part with the same name replaces.
+ * They keep their settings, so a part that comes back under the same name is used again.
+ * The service status ignores marked parts, and the user can delete them.
+ *
+ * @param  Collection<int, ServiceApplication|ServiceDatabase>  $usedParts
+ */
+function markServicePartsRemovedFromCompose(Service $resource, Collection $usedParts): void
+{
+    if ($usedParts->isEmpty()) {
+        return;
+    }
+
+    foreach ([[$resource->applications(), ServiceApplication::class], [$resource->databases(), ServiceDatabase::class]] as [$parts, $class]) {
+        $usedIds = $usedParts->filter(fn ($part) => $part instanceof $class)->pluck('id')->all();
+        (clone $parts)->whereIn('id', $usedIds)->where('is_removed_from_compose', true)
+            ->update(['is_removed_from_compose' => false]);
+        (clone $parts)->whereNotIn('id', $usedIds)->where('is_removed_from_compose', false)
+            ->update(['is_removed_from_compose' => true]);
+    }
+}
+
+/**
+ * Moves the domains of a container that was renamed in the compose file to its new name. A container counts as
+ * renamed when, for its image without the tag, this parse added exactly one application and removed exactly one.
+ * The managed DNS records move with the domains, so deleting the removed part does not release them.
+ *
+ * @param  list<int>  $applicationIdsBefore
+ * @param  list<int>  $activeApplicationIdsBefore
+ */
+function moveDomainsOfRenamedServiceApplications(Service $resource, array $applicationIdsBefore, array $activeApplicationIdsBefore): void
+{
+    $applications = $resource->applications()->get();
+    $imageOf = fn (ServiceApplication $application): string => (string) preg_replace('/:[^\/:]+$/', '', (string) $application->image);
+    $added = $applications->filter(fn (ServiceApplication $application): bool => ! in_array($application->id, $applicationIdsBefore, true))->groupBy($imageOf);
+    $removed = $applications->filter(fn (ServiceApplication $application): bool => $application->is_removed_from_compose
+        && in_array($application->id, $activeApplicationIdsBefore, true))->groupBy($imageOf);
+
+    foreach ($added as $image => $newApplications) {
+        $oldApplications = $removed->get($image);
+        if ($newApplications->count() !== 1 || $oldApplications?->count() !== 1 || blank($oldApplications->first()->fqdn)) {
+            continue;
+        }
+
+        $old = $oldApplications->first();
+        $new = $newApplications->first();
+        $domainColumns = [
+            'fqdn', 'domain_port_overrides', 'domain_endpoints', 'noindex_domains', 'domain_dns_statuses', 'redirect',
+            'is_force_https_enabled', 'is_permanent_redirect_enabled', 'traefik_certificate_resolver',
+        ];
+        $new->forceFill(collect($domainColumns)->mapWithKeys(fn (string $column): array => [$column => $old->{$column}])->all())->save();
+        $old->forceFill(['fqdn' => null, 'domain_port_overrides' => null, 'domain_endpoints' => null, 'noindex_domains' => null, 'domain_dns_statuses' => null])->save();
+        ManagedDnsRecordReference::query()
+            ->where('resource_type', $old->getMorphClass())
+            ->where('resource_id', $old->id)
+            ->update(['resource_id' => $new->id]);
+    }
 }
 
 function serviceParser(Service $resource): Collection
@@ -2410,7 +2935,10 @@ function serviceParser(Service $resource): Collection
     } catch (Exception) {
         return collect([]);
     }
-    $services = data_get($yaml, 'services', collect([]));
+    $services = data_get($yaml, 'services', []);
+    if (! is_array($services)) {
+        return collect([]);
+    }
 
     // Clean up corrupted environment variables from previous parser bugs
     // (keys starting with $ or ending with } should not exist as env var names)
@@ -2453,6 +2981,10 @@ function serviceParser(Service $resource): Collection
     $serviceNameEnvironments = generateDockerComposeServiceName($services);
 
     $allMagicEnvironments = collect([]);
+    $usedServiceParts = collect([]);
+    $applicationIdsBefore = $resource->applications()->pluck('id')->all();
+    $activeApplicationIdsBefore = $resource->applications()->where('is_removed_from_compose', false)->pluck('id')->all();
+    $mountedFileStorages = collect([]);
     // Presave services
     foreach ($services as $serviceName => $service) {
         // Validate service name for command injection
@@ -2464,55 +2996,20 @@ function serviceParser(Service $resource): Collection
                 ' Service names must not contain shell metacharacters.'
             );
         }
+        validateComposeServiceName((string) $serviceName);
         validateComposeServiceScale((string) $serviceName, $service);
 
         $image = data_get_str($service, 'image');
-
-        // Check for manually migrated services first (respects user's conversion choice)
-        $migratedApp = ServiceApplication::where('name', $serviceName)
-            ->where('service_id', $resource->id)
-            ->where('is_migrated', true)
-            ->first();
-        $migratedDb = ServiceDatabase::where('name', $serviceName)
-            ->where('service_id', $resource->id)
-            ->where('is_migrated', true)
-            ->first();
-
-        if ($migratedApp || $migratedDb) {
-            // Use the migrated service type, ignoring image detection
-            $isDatabase = (bool) $migratedDb;
-            $savedService = $migratedApp ?: $migratedDb;
-        } else {
-            // Use image detection for non-migrated services
-            $isDatabase = isDatabaseImage($image, $service);
-            if ($isDatabase) {
-                $databaseFound = ServiceDatabase::where('name', $serviceName)->where('service_id', $resource->id)->first();
-                if ($databaseFound) {
-                    $savedService = $databaseFound;
-                } else {
-                    $savedService = ServiceDatabase::create([
-                        'name' => $serviceName,
-                        'service_id' => $resource->id,
-                    ]);
-                }
-            } else {
-                $applicationFound = ServiceApplication::where('name', $serviceName)->where('service_id', $resource->id)->first();
-                if ($applicationFound) {
-                    $savedService = $applicationFound;
-                } else {
-                    $savedService = ServiceApplication::create([
-                        'name' => $serviceName,
-                        'service_id' => $resource->id,
-                    ]);
-                }
-            }
-        }
+        $savedService = resolveServicePart($resource, (string) $serviceName, isDatabaseImage($image, $service));
         // Update image if it changed
         if ($savedService->image !== $image) {
             $savedService->image = $image;
             $savedService->save();
         }
+        $usedServiceParts->push($savedService);
     }
+    markServicePartsRemovedFromCompose($resource, $usedServiceParts);
+    moveDomainsOfRenamedServiceApplications($resource, $applicationIdsBefore, $activeApplicationIdsBefore);
     foreach ($services as $serviceName => $service) {
         $predefinedPort = null;
         $magicEnvironments = collect([]);
@@ -2521,49 +3018,14 @@ function serviceParser(Service $resource): Collection
         $buildArgs = collect(data_get($service, 'build.args', []));
         $environment = $environment->merge($buildArgs);
 
-        // Check for manually migrated services first (respects user's conversion choice)
-        $migratedApp = ServiceApplication::where('name', $serviceName)
-            ->where('service_id', $resource->id)
-            ->where('is_migrated', true)
-            ->first();
-        $migratedDb = ServiceDatabase::where('name', $serviceName)
-            ->where('service_id', $resource->id)
-            ->where('is_migrated', true)
-            ->first();
-
-        if ($migratedApp || $migratedDb) {
-            // Use the migrated service type, ignoring image detection
-            $isDatabase = (bool) $migratedDb;
-        } else {
-            // Use image detection for non-migrated services
-            $isDatabase = isDatabaseImage($image, $service);
-        }
+        $savedService = resolveServicePart($resource, (string) $serviceName, isDatabaseImage($image, $service));
+        // A part that the user converted keeps its type, ignoring image detection.
+        $isDatabase = $savedService->is_migrated ? $savedService instanceof ServiceDatabase : isDatabaseImage($image, $service);
 
         $containerName = "$serviceName-{$resource->uuid}";
 
         $predefinedPort = $resource->getRequiredPort();
 
-        if ($migratedApp || $migratedDb) {
-            // Use the already determined migrated service
-            $savedService = $migratedApp ?: $migratedDb;
-        } elseif ($isDatabase) {
-            $applicationFound = ServiceApplication::where('name', $serviceName)->where('service_id', $resource->id)->first();
-            if ($applicationFound) {
-                $savedService = $applicationFound;
-            } else {
-                $savedService = ServiceDatabase::firstOrCreate([
-                    'name' => $serviceName,
-                    'service_id' => $resource->id,
-                ]);
-            }
-        } else {
-            $savedService = ServiceApplication::firstOrCreate([
-                'name' => $serviceName,
-                'service_id' => $resource->id,
-            ], [
-                'is_gzip_enabled' => true,
-            ]);
-        }
         // Check if image changed
         if ($savedService->image !== $image) {
             $savedService->image = $image;
@@ -2581,6 +3043,11 @@ function serviceParser(Service $resource): Collection
 
         // convert environment variables to one format
         $environment = convertToKeyValueCollection($environment);
+
+        // Each magic URL name with its own endpoint takes its domain from it below.
+        if ($savedService instanceof ServiceApplication) {
+            $savedService->importServiceEndpoints();
+        }
 
         // Add Coolify defined environments
         $allEnvironments = $resource->environment_variables()->get(['key', 'value']);
@@ -2646,8 +3113,8 @@ function serviceParser(Service $resource): Collection
                     $fqdn = generateFqdn(server: $server, random: "$fqdnFor-$uuid", parserVersion: $resource->compose_parsing_version);
                     $url = generateUrl($server, "$fqdnFor-$uuid");
                 } elseif ($isServiceApplication) {
-                    // FQDN may be a comma-separated list; use the first entry (same as updateCompose).
-                    $firstFqdn = firstDomainFromList($savedService->fqdn);
+                    // FQDN may be a comma-separated list; use the endpoint of the name, else the first entry (same as updateCompose).
+                    $firstFqdn = $savedService->endpointUrl($serviceName) ?? firstDomainFromList($savedService->fqdn);
                     $fqdn = getFqdnWithoutPort($firstFqdn);
                     $url = $fqdn;
                 } else {
@@ -2855,9 +3322,10 @@ function serviceParser(Service $resource): Collection
         }
     }
 
-    $serviceAppsLogDrainEnabledMap = $resource->applications()->get()->keyBy('name')->map(function ($app) {
-        return $app->isLogDrainEnabled();
-    });
+    $serviceLogDrainEnabledMap = $resource->applications()->get()
+        ->concat($resource->databases()->get())
+        ->keyBy('name')
+        ->map(fn (ServiceApplication|ServiceDatabase $servicePart) => $servicePart->isLogDrainEnabled());
 
     // Parse the rest of the services
     foreach ($services as $serviceName => $service) {
@@ -2866,7 +3334,7 @@ function serviceParser(Service $resource): Collection
         $logging = data_get($service, 'logging');
 
         if ($server->isLogDrainEnabled()) {
-            if ($serviceAppsLogDrainEnabledMap->get($serviceName)) {
+            if ($serviceLogDrainEnabledMap->get($serviceName)) {
                 $logging = generate_log_drain_configuration($server);
             }
         }
@@ -2892,24 +3360,9 @@ function serviceParser(Service $resource): Collection
         $environment = convertToKeyValueCollection($environment);
         $coolifyEnvironments = collect([]);
 
-        // Check for manually migrated services first (respects user's conversion choice)
-        $migratedApp = ServiceApplication::where('name', $serviceName)
-            ->where('service_id', $resource->id)
-            ->where('is_migrated', true)
-            ->first();
-        $migratedDb = ServiceDatabase::where('name', $serviceName)
-            ->where('service_id', $resource->id)
-            ->where('is_migrated', true)
-            ->first();
-
-        if ($migratedApp || $migratedDb) {
-            // Use the migrated service type, ignoring image detection
-            $isDatabase = (bool) $migratedDb;
-            $savedService = $migratedApp ?: $migratedDb;
-        } else {
-            // Use image detection for non-migrated services
-            $isDatabase = isDatabaseImage($image, $service);
-        }
+        $savedService = resolveServicePart($resource, (string) $serviceName, isDatabaseImage($image, $service));
+        // A part that the user converted keeps its type, ignoring image detection.
+        $isDatabase = $savedService->is_migrated ? $savedService instanceof ServiceDatabase : isDatabaseImage($image, $service);
 
         $volumesParsed = collect([]);
 
@@ -2917,25 +3370,6 @@ function serviceParser(Service $resource): Collection
 
         $predefinedPort = $resource->getRequiredPort();
 
-        if ($migratedApp || $migratedDb) {
-            // Use the already determined migrated service
-            $savedService = $migratedApp ?: $migratedDb;
-        } elseif ($isDatabase) {
-            $applicationFound = ServiceApplication::where('name', $serviceName)->where('service_id', $resource->id)->first();
-            if ($applicationFound) {
-                $savedService = $applicationFound;
-            } else {
-                $savedService = ServiceDatabase::firstOrCreate([
-                    'name' => $serviceName,
-                    'service_id' => $resource->id,
-                ]);
-            }
-        } else {
-            $savedService = ServiceApplication::firstOrCreate([
-                'name' => $serviceName,
-                'service_id' => $resource->id,
-            ]);
-        }
         if ($savedService->image !== $image) {
             $savedService->image = $image;
             $savedService->save();
@@ -2950,13 +3384,21 @@ function serviceParser(Service $resource): Collection
                 $target = null;
                 $content = null;
                 $isDirectory = false;
+                $writtenSource = null;
                 if (is_string($volume)) {
                     $parsed = parseDockerVolumeString($volume);
                     $source = $parsed['source'];
+                    $writtenSource = $source->value();
                     $target = $parsed['target'];
+                    if (str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition'));
+                    }
+                    $source = composeShortVolumeVariableSource($source, $uuid, $originalResource, $resource, false);
                     // Mode is available in $parsed['mode'] if needed
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
-                    if (sourceIsLocal($source)) {
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, $volume);
+                    if (composeShortSyntaxIsBind($source, $originalResource, $uuid)) {
+                        validateComposeBindVariables($source, $resource, false);
                         $type = str('bind');
                         if ($foundConfig) {
                             $content = data_get($foundConfig, 'content');
@@ -2966,24 +3408,31 @@ function serviceParser(Service $resource): Collection
                             $isDirectory = true;
                         }
                     } else {
+                        keepSavedComposeNamedVolume($source, $target->value(), $uuid, $originalResource, $resource, false);
                         $type = str('volume');
                     }
                 } elseif (is_array($volume)) {
                     $type = data_get_str($volume, 'type');
                     $source = data_get_str($volume, 'source');
+                    $writtenSource = $source->value();
                     $target = data_get_str($volume, 'target');
                     $content = data_get($volume, 'content');
-                    $isDirectory = (bool) data_get($volume, 'isDirectory', null) || (bool) data_get($volume, 'is_directory', null);
+                    $isDirectory = data_get($volume, 'is_directory') ?? data_get($volume, 'isDirectory');
 
                     // Validate source and target for command injection (array/long syntax)
                     if ($source !== null && ! empty($source->value())) {
-                        validateComposeArrayVolumeSource($source->value());
-                        // A named volume keeps its source as written, so its volume name does not change.
+                        validateComposeBindSource($source->value());
+                        // The source stays as written, so Docker Compose resolves its variables at deployment.
                         if ($type->value() === 'bind') {
-                            $source = str(resolveComposeLongBindSource($source->value(), $resource));
+                            validateComposeBindVariables($source, $resource, false);
                         }
                     }
                     validateComposeContentVolumeSource($volume);
+                    if ($target !== null && str_contains($target->value(), '${')) {
+                        $volumeSourceVariables ??= composeVolumeSourceVariables($resource);
+                        $target = str(resolveComposeVolumeTarget($target->value(), $volumeSourceVariables, 'Invalid Docker volume definition (array syntax)'));
+                        data_set($volume, 'target', $target->value());
+                    }
                     if ($target !== null && ! empty($target->value())) {
                         try {
                             validateShellSafePath($target->value(), 'volume target');
@@ -2995,15 +3444,13 @@ function serviceParser(Service $resource): Collection
                         }
                     }
 
-                    $foundConfig = $originalResource->fileStorages()->whereMountPath($target)->first();
+                    $foundConfig = findLocalFileVolumeConfig($originalResource, $source, $target, isLongFormBind: $type?->value() === 'bind');
                     if ($foundConfig) {
                         $content = data_get($foundConfig, 'content');
                         $isDirectory = data_get($foundConfig, 'is_directory');
                     } else {
-                        // if isDirectory is not set (or false) & content is also not set, we assume it is a directory
-                        if ((is_null($isDirectory) || ! $isDirectory) && is_null($content)) {
-                            $isDirectory = true;
-                        }
+                        // Without is_directory, a bind without content is a directory. An explicit `is_directory: false` stays a file.
+                        $isDirectory = is_null($isDirectory) ? is_null($content) : (bool) $isDirectory;
                     }
                 }
                 if ($type->value() === 'bind') {
@@ -3022,26 +3469,37 @@ function serviceParser(Service $resource): Collection
                         } else {
                             $mainDirectory = str(base_configuration_dir().'/applications/'.$uuid);
                         }
+                        // The host path of the mount changed in the Compose file: the storage moves to it with its content.
+                        $renamedStorage = $foundConfig ? null : findRenamedComposeFileStorage($originalResource, $resource, $target);
+                        if ($renamedStorage) {
+                            $foundConfig = $renamedStorage;
+                            $content = $renamedStorage->content;
+                            $isDirectory = $renamedStorage->is_directory;
+                        }
                         $source = resolveComposeBindSource($source, $mainDirectory, $foundConfig?->fs_path);
+                        [$source, $variableSource] = keepSavedComposeBindSource($source, $writtenSource, $foundConfig, $resource);
                         // With `bind.create_host_path: false`, the host path must exist already: Coolify does not create or manage it.
                         if (! composeBindKeepsMissingHostPath($volume)) {
-                            LocalFileVolume::updateOrCreate(
+                            $renamedStorage?->update(['fs_path' => (string) $source]);
+                            $mountedFileStorages->push(LocalFileVolume::updateOrCreate(
                                 [
+                                    'fs_path' => (string) $source,
                                     'mount_path' => $target,
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ],
                                 [
-                                    'fs_path' => $source,
+                                    'fs_path' => (string) $source,
+                                    'variable_fs_path' => $variableSource,
                                     'mount_path' => $target,
                                     'content' => $content,
                                     'is_directory' => $isDirectory,
                                     'resource_id' => $originalResource->id,
                                     'resource_type' => get_class($originalResource),
                                 ]
-                            );
+                            ));
                         } else {
-                            forgetComposeBindStorage($originalResource, $target->value());
+                            forgetComposeBindStorage($originalResource, $source->value(), $target->value());
                         }
                         // The file storage keeps the path that Coolify writes; the Docker daemon may need another one.
                         $source = $source->replace($mainDirectory, devHostDockerPath($server, $mainDirectory->value()));
@@ -3055,8 +3513,13 @@ function serviceParser(Service $resource): Collection
                         }
                     }
                 } elseif ($type->value() === 'volume') {
+                    if (is_string($volume)) {
+                        $source = composeNamedVolumeSource($source);
+                        $volume = composeShortVolumeWithTarget($volume, $parsed, $target);
+                    }
                     if (useComposeExternalVolumeAsWritten($resource, $originalResource, $topLevel->get('volumes'), $source->value(), "{$uuid}_".Str::slug($source, '-'))) {
-                        // The external volume gets no row, so Coolify never removes it.
+                        // The external volume gets an external row, so it can have a backup schedule and Coolify never removes it.
+                        saveComposeExternalVolumeStorage($resource, $originalResource, $source->value(), $topLevel->get('volumes')->get($source->value()), (string) $target);
                         $volumesParsed->put($index, $volume);
 
                         continue;
@@ -3072,9 +3535,6 @@ function serviceParser(Service $resource): Collection
                     $name = "{$uuid}_{$slugWithoutUuid}";
 
                     if (is_string($volume)) {
-                        $parsed = parseDockerVolumeString($volume);
-                        $source = $parsed['source'];
-                        $target = $parsed['target'];
                         $source = $name;
                         $volume = "$source:$target";
                         if (isset($parsed['mode']) && $parsed['mode']) {
@@ -3103,23 +3563,6 @@ function serviceParser(Service $resource): Collection
         }
 
         if (! $use_network_mode) {
-            if ($topLevel->get('networks')?->count() > 0) {
-                foreach ($topLevel->get('networks') as $networkName => $network) {
-                    if ($networkName === 'default') {
-                        continue;
-                    }
-                    // ignore aliases
-                    if ($network['aliases'] ?? false) {
-                        continue;
-                    }
-                    $networkExists = $networks->contains(function ($value, $key) use ($networkName) {
-                        return $value == $networkName || $key == $networkName;
-                    });
-                    if (! $networkExists) {
-                        $networks->put($networkName, null);
-                    }
-                }
-            }
             $baseNetworkExists = $networks->contains(function ($value, $_) use ($baseNetwork) {
                 return $value == $baseNetwork;
             });
@@ -3159,10 +3602,11 @@ function serviceParser(Service $resource): Collection
                     // networks:
                     //  - appwrite
                     $networks_temp->put($network, null);
-                } elseif (gettype($network) === 'array') {
+                } elseif (is_array($network) || is_null($network)) {
                     // networks:
                     //   default:
                     //     ipv4_address: 192.168.203.254
+                    //   internal: null
                     $networks_temp->put($key, $network);
                 }
             }
@@ -3182,7 +3626,7 @@ function serviceParser(Service $resource): Collection
             $value = str($value);
             $originalValue = $value;
             $parsedValue = replaceVariables($value);
-            if ($value->isEmpty() && $passthroughEnvironmentKeys->contains($key->value())) {
+            if ($value->isEmpty() && $passthroughEnvironmentKeys->contains($key->value()) && ! isCoolifyProvidedComposeVariable($key->value())) {
                 $resource->environment_variables()->firstOrCreate([
                     'key' => $key,
                     'resourceable_type' => get_class($resource),
@@ -3198,7 +3642,7 @@ function serviceParser(Service $resource): Collection
             $primaryReference = $referenceContent === null ? null : splitOnOperatorOutsideNested($referenceContent['content']);
             extractDockerComposeEnvironmentVariableReferences($value->value())
                 ->reject(fn (string $reference): bool => $value->startsWith('$') && $reference === ($primaryReference['variable'] ?? null) && str_contains($primaryReference['operator'], '?'))
-                ->reject(fn (string $reference): bool => str_starts_with($reference, 'SERVICE_'))
+                ->reject(fn (string $reference): bool => str_starts_with($reference, 'SERVICE_') || isCoolifyProvidedComposeVariable($reference))
                 ->each(function (string $reference) use ($resource): void {
                     $environmentVariable = $resource->environment_variables()->firstOrCreate([
                         'key' => $reference,
@@ -3228,7 +3672,7 @@ function serviceParser(Service $resource): Collection
 
                 continue;
             }
-            if (! $value->startsWith('$')) {
+            if (! $value->startsWith('$') || composeValueReferencesCoolifyProvidedVariable($value->value())) {
                 continue;
             }
             if ($key->value() === $parsedValue->value()) {
@@ -3257,7 +3701,7 @@ function serviceParser(Service $resource): Collection
                         $split = splitOnOperatorOutsideNested($content);
 
                         if ($split !== null) {
-                            // Has default value syntax (:-,  -,  :?, or ?)
+                            // Has an operator (:-,  -,  :?,  ?,  :+, or +)
                             $varName = $split['variable'];
                             $operator = $split['operator'];
                             $defaultValue = $split['default'];
@@ -3299,7 +3743,7 @@ function serviceParser(Service $resource): Collection
                                                 'resourceable_type' => get_class($resource),
                                                 'resourceable_id' => $resource->id,
                                             ], [
-                                                'value' => $nestedSplit['default'],
+                                                'value' => str_contains($nestedSplit['operator'], '-') ? $nestedSplit['default'] : null,
                                                 'is_preview' => false,
                                             ]);
                                         } else {
@@ -3401,11 +3845,14 @@ function serviceParser(Service $resource): Collection
             $coolifyEnvironments->put('COOLIFY_CONTAINER_NAME', "{$containerName}");
         }
 
-        if ($savedService->serviceType()) {
-            $fqdns = generateServiceSpecificFqdns($savedService);
-        } else {
-            $fqdns = collect(data_get($savedService, 'fqdns'))->filter();
+        if ($savedService instanceof ServiceApplication) {
+            $savedService->importServiceEndpoints();
+            // The environment above holds the values from before the sync; references stay references.
+            $syncedEndpointValues = collect($savedService->syncServiceEndpointVariables())
+                ->filter(fn (string $value, string $key): bool => $environment->has($key) && ! str((string) $environment->get($key))->startsWith('$'));
+            $environment = $environment->merge($syncedEndpointValues);
         }
+        $fqdns = collect(data_get($savedService, 'fqdns'))->filter();
         // Flags live on the ServiceApplication; a ServiceDatabase has no domains.
         $noindexDomains = $savedService instanceof ServiceApplication
             ? $savedService->noindexDomains()
@@ -3587,14 +4034,25 @@ function serviceParser(Service $resource): Collection
             'restart' => $restart->value(),
             'labels' => $serviceLabels,
         ]);
+        // Compose recreates a running container with no timeout, so Docker uses the stop timeout of the
+        // container: its stop_grace_period, else 10 seconds. Give at least what a plain Restart gives.
+        // A service that extends another can inherit a value, so it keeps its own.
+        if (! $payload->has('stop_grace_period') && ! $payload->has('extends')) {
+            $payload['stop_grace_period'] = DEFAULT_STOP_GRACE_PERIOD_SECONDS.'s';
+        }
         if (! $use_network_mode) {
             $payload['networks'] = $networks_temp;
         }
+        // Yaml::dump writes an empty list as a mapping ({}), which docker compose rejects.
         if ($ports->count() > 0) {
             $payload['ports'] = $ports;
+        } else {
+            $payload->forget('ports');
         }
         if ($volumesParsed->count() > 0) {
             $payload['volumes'] = $volumesParsed;
+        } else {
+            $payload->forget('volumes');
         }
         if ($environment->count() > 0 || $coolifyEnvironments->count() > 0) {
             $environment = preserveLegacyDockerComposeNullAssignments($environment, $legacyNullEnvironmentVariables);
@@ -3606,15 +4064,8 @@ function serviceParser(Service $resource): Collection
         if ($depends_on->count() > 0) {
             $payload['depends_on'] = $depends_on;
         }
-        // Auto-inject .env file so Coolify environment variables are available inside containers
-        // This makes Services behave consistently with Applications
-        $existingEnvFiles = data_get($service, 'env_file');
-        $envFiles = collect(is_null($existingEnvFiles) ? [] : (is_array($existingEnvFiles) ? $existingEnvFiles : [$existingEnvFiles]))
-            ->push('.env')
-            ->unique()
-            ->values();
-
-        $payload['env_file'] = $envFiles;
+        // The env files of the user, then the env file of this service, which holds the Coolify variables that reach it.
+        $payload['env_file'] = composeEnvFilesWithServiceEnvironmentFile(data_get($service, 'env_file'), $serviceName);
 
         $parsedServices->put($serviceName, $payload);
     }
@@ -3674,6 +4125,16 @@ function serviceParser(Service $resource): Collection
 
     fillDockerComposeDefaultsForBareReferences($resource, $existingEnvironmentVariableKeys);
     syncDockerComposeEnvironmentVariableRequiredState($resource);
+    // Also sync the parts that the Compose file does not have anymore: their mounts become detached.
+    $serviceParts = $usedServiceParts->isEmpty()
+        ? collect()
+        : $resource->applications()->get()->concat($resource->databases()->get());
+    foreach ($serviceParts as $part) {
+        syncComposeFileStorageStatuses($part, $mountedFileStorages
+            ->where('resource_type', $part::class)
+            ->where('resource_id', $part->id)
+            ->pluck('id'));
+    }
 
     return $topLevel;
 }

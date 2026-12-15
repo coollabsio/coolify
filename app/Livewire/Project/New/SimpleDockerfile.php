@@ -5,6 +5,7 @@ namespace App\Livewire\Project\New;
 use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\Project;
+use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -72,6 +73,7 @@ CMD ["nginx", "-g", "daemon off;"]
             'name' => 'dockerfile-'.$application->uuid,
             'fqdn' => $fqdn,
         ]);
+        app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
         $application->parseHealthcheckFromDockerfile(dockerfile: $this->dockerfile, isInit: true);
 

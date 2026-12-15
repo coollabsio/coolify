@@ -111,19 +111,21 @@ test('members see the project canvases but cannot edit them', function () {
         ->assertJsonPath('can_move_groups', true);
 });
 
-test('the project canvas is out of reach from another team', function () {
+test('the project canvas API is out of reach from another session team, and a direct link switches to the project team', function () {
     $otherTeam = Team::factory()->create(['show_boarding' => false]);
     $outsider = User::factory()->create();
     $otherTeam->members()->attach($outsider->id, ['role' => 'owner']);
     $this->team->members()->attach($outsider->id, ['role' => 'member']);
 
-    // Session switched to the other team: this team's project is out of reach.
+    // Session switched to the other team: the canvas API does not read this team's project.
     projectCanvasSession($this, $outsider, $otherTeam)
         ->getJson("/canvas/api/projects/{$this->project->uuid}/canvas")
         ->assertNotFound();
+    // A direct link switches the session to the project team, because the user is a member of it (#12669).
     projectCanvasSession($this, $outsider, $otherTeam)
         ->get(route('project.canvas', ['project_uuid' => $this->project->uuid]))
-        ->assertNotFound();
+        ->assertOk();
+    expect(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
 });
 
 test('the project page reopens the canvas when the user left it on the canvas view', function () {
@@ -133,20 +135,19 @@ test('the project page reopens the canvas when the user left it on the canvas vi
         ->withoutVite()
         ->get(route('project.canvas', $parameters))
         ->assertOk()
-        ->assertSee('data-endpoint="/projects/'.$this->project->uuid.'/canvas"', false)
-        ->assertCookie("coolify_{$this->admin->id}_project_view", 'canvas');
+        ->assertPlainCookie("coolify_{$this->admin->id}_project_view", 'canvas');
 
     projectCanvasSession($this, $this->admin, $this->team)
-        ->withCookie("coolify_{$this->admin->id}_project_view", 'canvas')
+        ->withUnencryptedCookie("coolify_{$this->admin->id}_project_view", 'canvas')
         ->get(route('project.show', $parameters))
         ->assertRedirect(route('project.canvas', $parameters));
 
     // The table / grid links on the canvas pick the list view again.
     projectCanvasSession($this, $this->admin, $this->team)
-        ->withCookie("coolify_{$this->admin->id}_project_view", 'canvas')
+        ->withUnencryptedCookie("coolify_{$this->admin->id}_project_view", 'canvas')
         ->get(route('project.show', [...$parameters, 'view' => 'grid']))
         ->assertOk()
-        ->assertCookie("coolify_{$this->admin->id}_project_view", 'grid');
+        ->assertPlainCookie("coolify_{$this->admin->id}_project_view", 'grid');
 });
 
 test('the projects canvas shows every project of the team as a zone, grouped by environment', function () {
@@ -230,18 +231,18 @@ test('the projects page reopens the canvas when the user left it on the canvas v
     projectCanvasSession($this, $this->admin, $this->team)
         ->get(route('project.canvas.index'))
         ->assertOk()
-        ->assertCookie("coolify_{$this->admin->id}_projects_view", 'canvas');
+        ->assertPlainCookie("coolify_{$this->admin->id}_projects_view", 'canvas');
 
     projectCanvasSession($this, $this->admin, $this->team)
-        ->withCookie("coolify_{$this->admin->id}_projects_view", 'canvas')
+        ->withUnencryptedCookie("coolify_{$this->admin->id}_projects_view", 'canvas')
         ->get(route('project.index'))
         ->assertRedirect(route('project.canvas.index'));
 
     projectCanvasSession($this, $this->admin, $this->team)
-        ->withCookie("coolify_{$this->admin->id}_projects_view", 'canvas')
+        ->withUnencryptedCookie("coolify_{$this->admin->id}_projects_view", 'canvas')
         ->get(route('project.index', ['view' => 'table']))
         ->assertOk()
-        ->assertCookie("coolify_{$this->admin->id}_projects_view", 'table');
+        ->assertPlainCookie("coolify_{$this->admin->id}_projects_view", 'table');
 });
 
 test('an admin creates an environment from the project canvas', function () {

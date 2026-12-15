@@ -164,7 +164,7 @@ it('does not load deployment payload columns for the history list on any Livewir
     ($this->assertNoPayloadQueries)();
 });
 
-it('flips the deployment sort from the started column header', function () {
+it('flips the deployment sort between newest and oldest', function () {
     foreach (range(1, 3) as $number) {
         ($this->createDeployment)("header-d{$number}", "2026-10-0{$number} 10:00:00");
     }
@@ -174,10 +174,8 @@ it('flips the deployment sort from the started column header', function () {
         'environment_uuid' => $this->environment->uuid,
         'application_uuid' => $this->application->uuid,
     ])
-        ->assertSeeHtml('aria-label="Sort by started, sorted descending"')
         ->assertSeeInOrder(['header-d3', 'header-d2', 'header-d1'])
         ->call('setDeploymentSort', 'oldest')
-        ->assertSeeHtml('aria-label="Sort by started, sorted ascending"')
         ->assertSeeInOrder(['header-d1', 'header-d2', 'header-d3']);
 });
 
@@ -219,6 +217,19 @@ it('loads only the commit of the last successful deployment for the application 
         ->assertSet('lastDeploymentInfo', 'abcdef1... Heading commit');
 
     ($this->assertNoPayloadQueries)();
+});
+
+it('loads the restart plan from the last deployment only when the Restart dialog opens', function () {
+    $deployment = ($this->createDeployment)('restart-plan-deployment', '2026-10-01 10:00:00');
+    $this->application->markDeploymentConfigurationApplied($deployment);
+    $this->application->update(['git_branch' => 'other-branch']);
+
+    Livewire::test(Heading::class, ['application' => $this->application])
+        ->assertSet('restartPlan', null)
+        ->call('loadRestartPlan')
+        ->assertSet('restartPlan.builds', true)
+        ->assertSet('restartPlan.reasons', ['Branch'])
+        ->assertSee('This restart builds a new image, because a build setting changed: Branch.');
 });
 
 it('orders and pages deployments with equal timestamps by id in both directions', function () {

@@ -15,6 +15,7 @@ use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Dns\CloudflareDnsProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -156,4 +157,25 @@ test('an admin can still create a dns record for a domain of the application', f
         && $request->data()['name'] === 'app.example.com'
         && $request->data()['content'] === '203.0.113.10');
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBeTrue();
+});
+
+test('a member with an access grant cannot replace a dns record that coolify did not create', function () {
+    ['application' => $application, 'zone' => $zone] = prepareHostnameScopeDnsApplication();
+    $application->update(['fqdn' => 'https://app.example.com,https://www.company.example.com']);
+    $member = User::factory()->create();
+    $member->teams()->attach($application->team()->id, ['role' => 'member', 'access' => json_encode([
+        ['scope' => 'environment', 'uuid' => $application->environment->uuid, 'levels' => ['read', 'write']],
+    ])]);
+    test()->actingAs($member);
+    fakeCloudflareWithExistingWwwRecord();
+
+    Livewire::test(Domains::class, ['application' => $application->fresh()])
+        ->call('createManagedDnsRecord', 'www.company.example.com', $zone->id)
+        ->assertSet('dnsProviderConflicts', ['www.company.example.com|'.$zone->id => [
+            'record_id' => 'record-www', 'current' => '198.51.100.50', 'proposed' => '203.0.113.10',
+        ]])
+        ->call('replaceManagedDnsRecord', 'www.company.example.com', $zone->id)
+        ->assertDispatched('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+
+    Http::assertNotSent(fn ($request): bool => $request->method() === 'PATCH');
 });

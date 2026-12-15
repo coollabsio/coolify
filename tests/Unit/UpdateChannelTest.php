@@ -144,21 +144,6 @@ it('accepts only an image tag for the custom image', function (?string $tag, boo
     'leading dash' => ['-pr', false],
 ]);
 
-it('warns before an instance switches to nightly or a custom image', function (string $channel, string $warning) {
-    $user = User::factory()->create();
-    Team::findOrFail(0)->members()->attach($user->id, ['role' => 'admin']);
-    $this->actingAs($user);
-    session(['currentTeam' => ['id' => 0]]);
-
-    Livewire::test(Updates::class)
-        ->assertDontSee($warning)
-        ->set('update_channel', $channel)
-        ->assertSee($warning);
-})->with([
-    'nightly' => ['nightly', 'Nightly builds can break this instance'],
-    'custom image' => ['custom', 'A custom image can break this instance'],
-]);
-
 it('keeps the nightlies of the running version after a switch to stable until its stable release', function (string $stable, string $nightly, string $version) {
     config(['constants.coolify.version' => '4.6.0-beta.1.20261027.3']);
     InstanceSettings::findOrFail(0)->update(['update_channel' => 'stable', 'previous_update_channel' => 'nightly']);

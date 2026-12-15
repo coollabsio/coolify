@@ -6,10 +6,17 @@ use App\Auth\Oidc\OidcDiscoveryService;
 use App\Auth\Oidc\OidcTokenValidator;
 use App\Auth\Oidc\Socialite\OidcProvider;
 use App\Http\Middleware\EnsureTeamWideAccess;
+use App\Http\Middleware\RequireTeamTwoFactor;
 use App\Models\PersonalAccessToken;
 use App\Models\Server;
 use App\Rules\SafeExternalUrl;
 use App\Services\Access\AccessResolver;
+use App\Services\Access\AuthorizeLivewireRecords;
+use App\Services\ProjectConfig\AdapterRegistry;
+use App\Services\ProjectConfig\Adapters\ApplicationAdapter;
+use App\Services\ProjectConfig\Adapters\ServiceAdapter;
+use App\Services\ProjectConfig\Adapters\StandaloneDatabaseAdapter;
+use App\Services\ProjectConfig\ConfigPushRouter;
 use App\Support\AtomicFilesystem;
 use App\Support\RetryHttpConnectionFailures;
 use Illuminate\Database\Eloquent\Model;
@@ -27,13 +34,25 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\Sanctum;
 use Laravel\Socialite\Contracts\Factory as SocialiteFactory;
+use Livewire\Component;
 use Livewire\Livewire;
+use Livewire\Mechanisms\HandleComponents\ComponentContext;
 use Stripe\StripeClient;
+
+use function Livewire\before;
+use function Livewire\on;
+use function Livewire\store;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->scoped(ConfigPushRouter::class);
+        $this->app->singleton(AdapterRegistry::class, fn () => new AdapterRegistry([
+            new ApplicationAdapter,
+            new ServiceAdapter,
+            ...array_map(fn (string $type) => new StandaloneDatabaseAdapter($type), array_keys(StandaloneDatabaseAdapter::TYPES)),
+        ]));
         $this->app->scoped(AccessResolver::class);
         $this->app->bind(StripeClient::class, fn () => new StripeClient(config('subscription.stripe_api_key')));
 
@@ -60,10 +79,37 @@ class AppServiceProvider extends ServiceProvider
     /**
      * Livewire updates skip route middleware. Run the team-wide access check again on each update,
      * so a page that is already open stops working when an admin limits the member to some projects.
+     * Each component of an update also checks `view` again on its records (AuthorizeLivewireRecords),
+     * so a page stops working for a user who was removed from the team or lost the grant.
+     *
+     * The 2FA requirement of a team is checked again before each component of an update, because
+     * an earlier component of the same update can switch the session team. A component also keeps
+     * the team of the session it was created in (`team` in the snapshot memo) and is checked for
+     * that team too: a page that stayed open works on its team after the session moved to another one.
      */
     private function configureLivewire(): void
     {
         Livewire::addPersistentMiddleware([EnsureTeamWideAccess::class]);
+
+        // Before the component's own hydrate(): no hook, action, or render of an update runs for a lost record.
+        before('hydrate', fn (Component $component) => app(AuthorizeLivewireRecords::class)($component));
+
+        on('snapshot-verified', function (array $snapshot): void {
+            $user = auth()->user();
+            $teamIds = [data_get(session('currentTeam'), 'id'), data_get($snapshot, 'memo.team')];
+            if ($user && RequireTeamTwoFactor::blocks($user, $teamIds)) {
+                abort(403, RequireTeamTwoFactor::MESSAGE);
+            }
+        });
+        on('mount', function (Component $component): void {
+            store($component)->set('team', data_get(session('currentTeam'), 'id'));
+        });
+        on('hydrate', function (Component $component, array $memo): void {
+            store($component)->set('team', data_get($memo, 'team'));
+        });
+        on('dehydrate', function (Component $component, ComponentContext $context): void {
+            $context->addMemo('team', store($component)->get('team'));
+        });
     }
 
     /**
@@ -72,7 +118,7 @@ class AppServiceProvider extends ServiceProvider
      */
     private function configureServerTransferImport(): void
     {
-        $isImport = fn (Request $request): bool => $request->is('api/v1/servers/import');
+        $isImport = fn (Request $request): bool => $request->is('api/v1/servers/import', 'api/v1/environments/*/config/*', 'api/v1/config/*');
         TrimStrings::skipWhen($isImport);
         ConvertEmptyStringsToNull::skipWhen($isImport);
     }

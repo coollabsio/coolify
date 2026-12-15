@@ -3,6 +3,7 @@
 namespace App\Mcp\Concerns;
 
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Pipeline;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Facade;
@@ -37,7 +38,7 @@ trait CallsRestApi
     /**
      * Response keys that are never returned to MCP clients, whatever the token abilities are.
      */
-    private string $neverReturnKeyPattern = '/(private_key|secret|api_key|license_key|user_key|webhook_url|password|^(internal|external)_db_url$|(^|_)token$)/i';
+    private string $neverReturnKeyPattern = '/(private_key|secret|api_key|license_key|user_key|webhook_url|authorization_header|password|^(internal|external)_db_url$|(^|_)token$)/i';
 
     private const MAX_BODY_BYTES = 1_048_576;
 
@@ -108,9 +109,15 @@ trait CallsRestApi
             $route = $router->getRoutes()->match($subRequest);
             $subRequest->setRouteResolver(fn () => $route);
 
+            // The /mcp request already counted toward the API rate limit.
+            $middleware = array_values(array_filter(
+                $router->gatherRouteMiddleware($route),
+                fn (mixed $middleware): bool => ! is_string($middleware) || ! str_starts_with($middleware, ThrottleRequests::class),
+            ));
+
             $response = (new Pipeline(app()))
                 ->send($subRequest)
-                ->through($router->gatherRouteMiddleware($route))
+                ->through($middleware)
                 ->then(fn ($request) => $router->prepareResponse($request, $route->run()));
         } catch (HttpExceptionInterface $e) {
             return ['status' => $e->getStatusCode(), 'body' => ['message' => $e->getMessage() ?: 'Not found.']];
@@ -138,6 +145,7 @@ trait CallsRestApi
         return [
             'status' => $response->getStatusCode(),
             'body' => is_array($decoded) ? $decoded : ['message' => (string) $response->getContent()],
+            'total' => $response->headers->has('X-Total-Count') ? (int) $response->headers->get('X-Total-Count') : null,
         ];
     }
 

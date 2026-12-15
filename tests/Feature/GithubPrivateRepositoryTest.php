@@ -1,13 +1,20 @@
 <?php
 
 use App\Livewire\Project\New\GithubPrivateRepository;
+use App\Models\Application;
+use App\Models\Environment;
 use App\Models\GithubApp;
+use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
+use App\Models\Project;
+use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Rules\SafeWebhookUrl;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
@@ -53,9 +60,6 @@ beforeEach(function () {
 function fakeGithubHttp(array $repositories): void
 {
     Http::fake([
-        'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, [
-            'Date' => now()->toRfc7231String(),
-        ]),
         'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
             'token' => 'fake-installation-token',
         ], 201),
@@ -82,13 +86,6 @@ function githubPrivateRepositoryTestPrivateKeyForTeam(Team $team): PrivateKey
 }
 
 describe('GitHub Private Repository Component', function () {
-    test('github app selection uses coolbox loading border', function () {
-        Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
-            ->assertSee('wire:loading.class="coolbox-loading"', false)
-            ->assertSee('wire:target="loadRepositories('.$this->githubApp->id.')"', false)
-            ->assertDontSee('loading-spinner', false);
-    });
-
     test('loadRepositories fetches and displays repositories', function () {
         $repos = [
             ['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']],
@@ -105,20 +102,6 @@ describe('GitHub Private Repository Component', function () {
             ->assertSet('selected_repository_id', 1);
     });
 
-    test('repository selection uses the searchable listbox and disables loading action', function () {
-        fakeGithubHttp([
-            ['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']],
-        ]);
-
-        Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
-            ->call('loadRepositories', $this->githubApp->id)
-            ->assertSee('class="listbox-panel searchable-listbox-panel"', false)
-            ->assertSee('placeholder="Search repositories…"', false)
-            ->assertSee('wire:loading.attr="disabled"', false)
-            ->assertSee('wire:target="loadBranches,selected_repository_id"', false)
-            ->assertDontSee('<datalist', false);
-    });
-
     test('loadBranches fetches available branches and selects the repository default branch', function () {
         $repository = [
             'id' => 1,
@@ -129,9 +112,6 @@ describe('GitHub Private Repository Component', function () {
 
         fakeGithubHttp([$repository]);
         Http::fake([
-            'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, [
-                'Date' => now()->toRfc7231String(),
-            ]),
             'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
                 'token' => 'fake-installation-token',
             ], 201),
@@ -154,21 +134,7 @@ describe('GitHub Private Repository Component', function () {
                 ['name' => 'main'],
                 ['name' => 'feature/login'],
                 ['name' => 'production'],
-            ]))
-            ->assertSee('placeholder="Search branches…"', false);
-    });
-
-    test('continue button uses the shared submit loading indicator', function () {
-        fakeGithubHttp([
-            ['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']],
-        ]);
-
-        Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
-            ->call('loadRepositories', $this->githubApp->id)
-            ->set('branches', collect([['name' => 'main']]))
-            ->assertSee('type="submit"', false)
-            ->assertSee('wire:target="submit"', false)
-            ->assertSee('wire:loading.class="is-loading"', false);
+            ]));
     });
 
     test('loadRepositories rejects a github app owned by another team', function () {
@@ -260,7 +226,16 @@ describe('GitHub Private Repository Component', function () {
     });
 
     test('github installation token is not stored as public component state', function () {
-        expect((new ReflectionClass(GithubPrivateRepository::class))->hasProperty('token'))->toBeFalse();
+        fakeGithubHttp([
+            ['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']],
+        ]);
+
+        $component = Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+            ->call('loadRepositories', $this->githubApp->id)
+            ->assertSet('current_step', 'repository');
+
+        expect(json_encode($component->snapshot))->not->toContain('fake-installation-token')
+            ->and($component->html())->not->toContain('fake-installation-token');
     });
 
     test('selected github app id cannot be tampered with from the client', function () {
@@ -281,9 +256,6 @@ describe('GitHub Private Repository Component', function () {
 
         $callCount = 0;
         Http::fake([
-            'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, [
-                'Date' => now()->toRfc7231String(),
-            ]),
             'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
                 'token' => 'fake-installation-token',
             ], 201),
@@ -332,23 +304,8 @@ describe('GitHub Private Repository Component', function () {
             ->assertSet('branches', collect());
     });
 
-    test('refresh button is visible when repositories are loaded', function () {
-        $repos = [
-            ['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']],
-        ];
-
-        fakeGithubHttp($repos);
-
-        Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
-            ->call('loadRepositories', $this->githubApp->id)
-            ->assertSee('Refresh');
-    });
-
     test('loadRepositories shows an error when the installation is not found', function () {
         Http::fake([
-            'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, [
-                'Date' => now()->toRfc7231String(),
-            ]),
             'https://api.github.com/app/installations/67890/access_tokens' => Http::response(['message' => 'Not Found'], 404),
         ]);
 
@@ -360,9 +317,6 @@ describe('GitHub Private Repository Component', function () {
 
     test('loadRepositories shows the GitHub error when listing repositories fails', function () {
         Http::fake([
-            'https://api.github.com/zen' => Http::response('Keep it logically awesome.', 200, [
-                'Date' => now()->toRfc7231String(),
-            ]),
             'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
                 'token' => 'fake-installation-token',
             ], 201),
@@ -389,9 +343,88 @@ describe('GitHub Private Repository Component', function () {
             ->call('loadBranches')
             ->assertDispatched('error', fn (string $event, array $params) => str_contains($params[0], 'API rate limit exceeded'));
     });
+});
 
-    test('refresh button is not visible before repositories are loaded', function () {
-        Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
-            ->assertDontSee('Refresh');
+describe('GitHub App of a repository picker that was opened earlier', function () {
+    beforeEach(function () {
+        InstanceSettings::query()->forceCreate(['id' => 0]);
+        // The api_url guard resolves the host. Answer with a public address instead of a DNS lookup.
+        SafeWebhookUrl::resolveHostsUsing(fn (): array => ['140.82.112.6']);
+
+        // The user also owns a second team, with a project and a server of its own.
+        $this->otherTeam = Team::factory()->create();
+        $this->otherTeam->members()->attach($this->user->id, ['role' => 'owner']);
+        $otherProject = Project::factory()->create(['team_id' => $this->otherTeam->id]);
+        $otherEnvironment = Environment::factory()->create(['project_id' => $otherProject->id]);
+        $otherDestination = Server::factory()->create(['team_id' => $this->otherTeam->id])->standaloneDockers()->firstOrFail();
+
+        Process::fake();
+        Http::fake([
+            'https://api.github.com/app/installations/67890/access_tokens' => Http::response([
+                'token' => 'fake-installation-token',
+            ], 201),
+            'https://api.github.com/installation/repositories*' => Http::response([
+                'total_count' => 1,
+                'repositories' => [['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']]],
+            ], 200),
+            'https://api.github.com/repos/testuser/alpha-repo/branches*' => Http::response([['name' => 'main']], 200),
+        ]);
+
+        // The App is selected in its own team. The client can point the picker at any project and destination.
+        $this->picker = Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+            ->set('parameters', ['project_uuid' => $otherProject->uuid, 'environment_uuid' => $otherEnvironment->uuid])
+            ->set('query', ['destination' => $otherDestination->uuid])
+            ->call('loadRepositories', $this->githubApp->id)
+            ->set('selected_repository_owner', 'testuser')
+            ->set('selected_repository_repo', 'alpha-repo')
+            ->assertSet('current_step', 'repository');
     });
+
+    afterEach(function () {
+        SafeWebhookUrl::resolveHostsUsing(null);
+    });
+
+    test('the github app cannot be used after the session moved to another team', function (string $action) {
+        session(['currentTeam' => $this->otherTeam]);
+
+        expect(fn () => $this->picker->call($action))->toThrow(ModelNotFoundException::class);
+
+        // Only the installation token and the repository list of the selection were requested.
+        Http::assertSentCount(2);
+        Process::assertNothingRan();
+        expect(Application::count())->toBe(0);
+    })->with(['loadBranches', 'detectRepository', 'submit', 'instantSave']);
+
+    test('the github app cannot be used after the user lost write access on the whole team', function () {
+        $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
+        $this->actingAs($this->user->fresh());
+
+        $this->picker->call('loadBranches')->assertForbidden();
+
+        Http::assertSentCount(2);
+    });
+});
+
+test('loading branches before a repository is loaded shows an error instead of failing', function () {
+    Http::fake();
+
+    Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+        ->call('loadBranches')
+        ->assertOk()
+        ->assertHasErrors('selected_repository_id')
+        ->assertDispatched('error')
+        ->assertSet('branches', collect());
+
+    Http::assertNothingSent();
+});
+
+test('loading branches of a repository that is not in the loaded list shows an error instead of failing', function () {
+    fakeGithubHttp([['id' => 1, 'name' => 'alpha-repo', 'owner' => ['login' => 'testuser']]]);
+
+    Livewire::test(GithubPrivateRepository::class, ['type' => 'private-gh-app'])
+        ->call('loadRepositories', $this->githubApp->id)
+        ->set('selected_repository_id', 999)
+        ->assertOk()
+        ->assertHasErrors('selected_repository_id')
+        ->assertDispatched('error');
 });

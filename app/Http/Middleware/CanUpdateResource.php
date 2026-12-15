@@ -11,6 +11,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -38,6 +39,7 @@ class CanUpdateResource
             StandaloneKeydb::class,
             StandaloneDragonfly::class,
             StandaloneClickhouse::class,
+            StandaloneInfluxdb::class,
             StandaloneMongodb::class,
             StandaloneSqlite::class,
         ],
@@ -52,7 +54,8 @@ class CanUpdateResource
     {
         $resource = $this->resourceFromRoute($request);
 
-        if (! $resource) {
+        // A record that the user cannot see, for example one of another team, is not found.
+        if (! $resource || ! Gate::allows('view', $resource)) {
             abort(404, 'Resource not found.');
         }
 

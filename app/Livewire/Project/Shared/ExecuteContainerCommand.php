@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
@@ -17,6 +18,7 @@ class ExecuteContainerCommand extends Component
 
     public $selected_container = 'default';
 
+    #[Locked]
     public Collection $containers;
 
     public $parameters;
@@ -89,8 +91,21 @@ class ExecuteContainerCommand extends Component
         $this->servers = $this->servers->sortByDesc(fn ($server) => $server->isTerminalEnabled());
     }
 
+    /**
+     * Livewire restores the resource from the snapshot without the route middleware. Check again that the user
+     * can view it and is an admin of its team, not of the session team.
+     */
+    private function authorizeTerminalOfResource(): void
+    {
+        $this->authorize('view', $this->resource);
+        $teamId = $this->resource instanceof Server ? $this->resource->team_id : $this->resource->team()?->id;
+        abort_unless(! is_null($teamId) && auth()->user()->isAdminOfTeam((int) $teamId), 403, 'Access to terminal functionality is restricted to team administrators');
+    }
+
     public function loadContainers(): void
     {
+        $this->authorizeTerminalOfResource();
+
         if ($this->containersLoaded) {
             return;
         }

@@ -9,6 +9,7 @@ use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Service\StopServiceApplication;
 use App\Actions\Shared\ComplexStatusCheck;
 use App\Events\ServiceChecked;
+use App\Jobs\NotifyResourceStoppedJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\Server;
@@ -125,6 +126,11 @@ class GetContainersStatus implements ShouldBeUnique
         $databases = $this->server->databases();
         $services = $this->server->services()->get();
         $previews = $this->server->previews();
+        $upResourceIds = NotifyResourceStoppedJob::upResourceIds(collect($this->applications)
+            ->concat($previews)
+            ->concat($databases)
+            ->concat($services->flatMap(fn ($service) => $service->applications))
+            ->concat($services->flatMap(fn ($service) => $service->databases)));
         $foundApplications = [];
         $foundApplicationPreviews = [];
         $foundDatabases = [];
@@ -132,6 +138,7 @@ class GetContainersStatus implements ShouldBeUnique
 
         // Owners of preview containers outside this server's applications, in one query.
         $foreignApplicationIdsByUuid = containerApplicationIdsByUuid(
+            $this->server,
             $this->applications,
             $this->containers
                 ->map(fn ($container) => format_docker_labels_to_json(data_get($container, $this->server->isSwarm() ? 'Spec.Labels' : 'Config.Labels') ?? []))
@@ -158,7 +165,7 @@ class GetContainersStatus implements ShouldBeUnique
             if ($isApplicationContainer) {
                 $pullRequestId = data_get($labels, 'coolify.pullRequestId');
                 if ($pullRequestId) {
-                    $applicationId = resolveContainerApplicationId($this->applications, $flatLabels, $foreignApplicationIdsByUuid);
+                    $applicationId = resolveContainerApplicationId($this->server, $this->applications, $flatLabels, $foreignApplicationIdsByUuid);
                     $preview = $applicationId
                         ? ApplicationPreview::where('application_id', $applicationId)->where('pull_request_id', $pullRequestId)->first()
                         : null;
@@ -202,6 +209,7 @@ class GetContainersStatus implements ShouldBeUnique
                                 ?? data_get($labels, 'com.docker.stack.namespace');
                         }
                         if ($containerName) {
+                            $containerName = composeContainerStatusKey($containerName, data_get($labels, 'com.docker.compose.container-number'));
                             $this->applicationContainerStatuses->get($applicationId)->put($containerName, $containerStatus);
                         }
 
@@ -320,7 +328,7 @@ class GetContainersStatus implements ShouldBeUnique
                 }
             }
             if ($isServiceContainer) {
-                if (! $parentService) {
+                if (! $parentService || ! $serviceSubResource) {
                     continue;
                 }
                 $serviceLabelId = $parentService->id;
@@ -554,6 +562,8 @@ class GetContainersStatus implements ShouldBeUnique
 
         // Aggregate multi-container service statuses
         $this->aggregateServiceContainerStatuses($services);
+
+        NotifyResourceStoppedJob::dispatchForStopped($upResourceIds);
 
         ServiceChecked::dispatch($this->server->team->id);
     }

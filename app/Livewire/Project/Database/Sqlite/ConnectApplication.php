@@ -5,6 +5,7 @@ namespace App\Livewire\Project\Database\Sqlite;
 use App\Livewire\Concerns\AuditsStorageChanges;
 use App\Models\Application;
 use App\Models\LocalPersistentVolume;
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Models\StandaloneSqlite;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -74,11 +75,11 @@ class ConnectApplication extends Component
 
         $this->validate([
             'applicationUuid' => 'required|string',
-            'mountPath' => ['required', 'string', 'regex:'.ValidationPatterns::DIRECTORY_PATH_PATTERN],
+            'mountPath' => ['required', ...ValidationPatterns::volumeMountPathRules()],
             'volumeName' => ValidationPatterns::volumeNameRules(),
         ], [
             'applicationUuid.required' => 'Select an application first.',
-            'mountPath.regex' => 'Mount path must start with / and only contain safe path characters.',
+            ...ValidationPatterns::volumeMountPathMessages('mountPath'),
             ...ValidationPatterns::volumeNameMessages('volumeName'),
         ]);
 
@@ -133,7 +134,8 @@ class ConnectApplication extends Component
      *
      * @return Collection<int, LocalPersistentVolume>
      */
-    public function getConnectionsProperty(): Collection
+    #[Computed]
+    public function connections(): Collection
     {
         return $this->database->connectedVolumes()->with('resource')->orderBy('id')->get();
     }
@@ -156,7 +158,11 @@ class ConnectApplication extends Component
     {
         $this->authorize('view', $this->database);
 
-        $volume = $this->database->connectedVolumes()->with('resource')->findOrFail($volumeId);
+        // Access grants hide applications outside them. Check such an application as itself; the database
+        // stands in only for an application that no longer exists.
+        $volume = $this->database->connectedVolumes()
+            ->with(['resource' => fn ($query) => $query->withoutGlobalScope(VisibleThroughAccessGrants::class)])
+            ->findOrFail($volumeId);
         $this->authorize('update', $volume->resource ?? $this->database);
 
         $volume->delete();

@@ -2,6 +2,8 @@
 
 use App\Livewire\Project\Application\Heading;
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
+use App\Models\EnvironmentConfigLink;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
@@ -10,6 +12,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 
@@ -55,19 +58,14 @@ test('an admin opening the general page of a compose application without a compo
     $this->actingAs($this->admin);
 
     Livewire::test(Heading::class, ['application' => $this->application, 'activeRouteName' => 'project.application.configuration'])
-        ->assertSet('loadComposeOnOpen', true)
-        ->assertSee('Load compose')
-        ->assertSee('Load the Compose file before you deploy.')
-        ->assertDontSee('Load a Compose file to deploy.');
+        ->assertSet('loadComposeOnOpen', true);
 });
 
-test('other application pages show the load button but do not load the compose file', function () {
+test('other application pages do not load the compose file on open', function () {
     $this->actingAs($this->admin);
 
     Livewire::test(Heading::class, ['application' => $this->application, 'activeRouteName' => 'project.application.danger'])
-        ->assertSet('loadComposeOnOpen', false)
-        ->assertSee('Load compose')
-        ->assertSee('Load the Compose file before you deploy.');
+        ->assertSet('loadComposeOnOpen', false);
 });
 
 test('a compose application that already has a compose file does not load it on open', function () {
@@ -101,4 +99,18 @@ test('a member cannot load the compose file and does not load it on open', funct
         ->assertNotDispatched('composeFileLoaded');
 
     expect($this->application->refresh()->docker_compose_raw)->toBeNull();
+});
+
+test('an admin can deploy a compose application that coolify.json manages before its compose file is loaded', function () {
+    Queue::fake();
+    $this->application->forceFill(['config_key' => 'web'])->save();
+    EnvironmentConfigLink::factory()->create(['environment_id' => $this->application->environment_id]);
+    $this->actingAs($this->admin);
+
+    Livewire::test(Heading::class, ['application' => $this->application, 'activeRouteName' => 'project.application.configuration'])
+        ->assertSet('loadComposeOnOpen', false)
+        ->call('deploy')
+        ->assertNotDispatched('error');
+
+    expect(ApplicationDeploymentQueue::where('application_id', $this->application->id)->count())->toBe(1);
 });

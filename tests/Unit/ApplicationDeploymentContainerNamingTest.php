@@ -59,6 +59,7 @@ it('ignores the custom container name when consistent naming is disabled', funct
 it('recognises generated container names in both timestamp formats', function () {
     expect(isGeneratedContainerName('application-uuid-20260908T141530'))->toBeTrue()
         ->and(isGeneratedContainerName('my-api-20260908T141530'))->toBeTrue()
+        ->and(isGeneratedContainerName('application-uuid-my-api-20260908T141530-2'))->toBeTrue()
         ->and(isGeneratedContainerName('application-uuid-192238854305'))->toBeTrue()
         ->and(isGeneratedContainerName('application-uuid'))->toBeFalse()
         ->and(isGeneratedContainerName('application-uuid-pr-42'))->toBeFalse()
@@ -82,4 +83,36 @@ it('uses the container name prefix for generated container names only', function
         ->and(generateApplicationContainerName(applicationWithContainerNamePrefix('')))->toMatch('/^application-uuid-\d{8}T\d{6}$/')
         ->and(generateApplicationContainerName(applicationWithContainerNamePrefix(consistent: true)))->toBe('application-uuid')
         ->and(generateApplicationContainerName(applicationWithContainerNamePrefix(), 42))->toBe('application-uuid-pr-42');
+});
+
+it('removes all old generated containers but not the new one', function () {
+    $application = applicationWithContainerNaming();
+    $application->settings->is_consistent_container_name_enabled = false;
+    [$job, $reflection] = containerNamingJob($application);
+    $reflection->getProperty('container_name')->setValue($job, 'application-uuid-20260908T141530');
+
+    $containers = new Collection([
+        ['Names' => 'application-uuid-20260101T000000'],
+        ['Names' => 'application-uuid-20260908T141530'],
+    ]);
+
+    expect($reflection->getMethod('oldGeneratedContainerNames')->invoke($job, $containers)->all())
+        ->toBe(['application-uuid-20260101T000000']);
+});
+
+it('keeps a container that another deployment started during the rolling update', function () {
+    $application = applicationWithContainerNaming();
+    $application->settings->is_consistent_container_name_enabled = false;
+    [$job, $reflection] = containerNamingJob($application);
+    $reflection->getProperty('container_name')->setValue($job, 'application-uuid-20260908T141530');
+    $reflection->getProperty('containerNamesBeforeRollingUpdate')->setValue($job, ['application-uuid-20260101T000000']);
+
+    $containers = new Collection([
+        ['Names' => 'application-uuid-20260101T000000'],
+        ['Names' => 'application-uuid-20260908T141530'],
+        ['Names' => 'application-uuid-20260908T141548'],
+    ]);
+
+    expect($reflection->getMethod('oldGeneratedContainerNames')->invoke($job, $containers)->all())
+        ->toBe(['application-uuid-20260101T000000']);
 });

@@ -4,6 +4,8 @@ namespace App\Livewire\Project\Database\Sqlite;
 
 use App\Models\Server;
 use App\Models\StandaloneSqlite;
+use App\Rules\DockerImageFormat;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ValidationPatterns;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -46,7 +48,7 @@ class General extends Component
             return handleError($e, $this);
         }
 
-        $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
+        $this->isPasswordHiddenForMember = ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
     }
 
     protected function rules(): array
@@ -55,7 +57,7 @@ class General extends Component
             'name' => ValidationPatterns::nameRules(),
             'description' => ValidationPatterns::descriptionRules(),
             'sqliteDatabases' => ['required', 'string', 'max:255', 'regex:'.StandaloneSqlite::DATABASES_PATTERN],
-            'image' => 'required|string',
+            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
             'customDockerRunOptions' => 'nullable|string',
             'isLogDrainEnabled' => 'nullable|boolean',
         ];
@@ -87,7 +89,7 @@ class General extends Component
             $this->database->save();
             $this->dispatch('name-changed', uuid: $this->database->uuid, name: $this->database->name);
         } else {
-            $canSeeCredentials = auth()->user()?->can('update', $this->database) ?? false;
+            $canSeeCredentials = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
             $this->name = $this->database->name;
             $this->description = $this->database->description;
             $this->sqliteDatabases = $this->database->sqlite_databases;

@@ -359,6 +359,7 @@ it('backs up a service database without a database env variable from the backup 
     'mariadb, selected database' => ['mariadb:11', 'MARIADB_ROOT_PASSWORD=secret', ['databases_to_backup' => 'shop'], 'shop'],
     'mysql, all databases' => ['mysql:8', 'MYSQL_ROOT_PASSWORD=secret', ['dump_all' => true], 'all'],
     'mysql, selected database' => ['mysql:8', 'MYSQL_ROOT_PASSWORD=secret', ['databases_to_backup' => 'shop'], 'shop'],
+    'postgres with the maintenance database, all databases' => ['postgres:16-alpine', "POSTGRES_USER=odoo\nPOSTGRES_DB=postgres", ['dump_all' => true], 'all'],
 ]);
 
 it('backs up the databases from the backup settings instead of the container env database', function (string $image, string $env) {
@@ -411,6 +412,8 @@ it('records a failed execution and notifies when no service database to back up 
 // --- Worker timeout (M16) ---
 
 it('stops the backup command at the backup timeout, before the worker timeout', function () {
+    // The job gives the command the time that is left until the deadline. A slow run loses a second.
+    $this->freezeTime();
     $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
     $backup = backupRunSafetySchedule($database, $this->team, ['timeout' => 600]);
     $commands = backupRunSafetyFakeRemoteCommands();

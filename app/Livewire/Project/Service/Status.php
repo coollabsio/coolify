@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Service;
 
 use App\Models\Service;
+use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -22,10 +23,14 @@ class Status extends Component
 
     public function getListeners(): array
     {
-        return $this->teamChannelListeners([
-            'ServiceStatusChanged' => 'refreshStatus',
-            'ServiceChecked' => 'refreshStatus',
-        ]);
+        return [
+            'serviceResourceStatusesChanged' => 'refreshStatus',
+            'resourceStopStarted' => 'refreshStatus',
+            ...$this->teamChannelListeners([
+                'ServiceStatusChanged' => 'refreshStatus',
+                'ServiceChecked' => 'refreshStatus',
+            ]),
+        ];
     }
 
     public function refreshStatus(): void
@@ -40,6 +45,9 @@ class Status extends Component
                 ?? $this->service->databases->firstWhere('uuid', $this->selectedResourceUuid)
             : null;
 
-        return view('livewire.project.service.status', compact('selectedResource'));
+        return view('livewire.project.service.status', [
+            'selectedResource' => $selectedResource,
+            'stopProgress' => StopProgress::of($this->service),
+        ]);
     }
 }

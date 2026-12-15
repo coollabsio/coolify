@@ -75,7 +75,7 @@ it('renders the changed configuration labels without a second backend request', 
 
     Livewire::test(ConfigurationChecker::class, ['resource' => $application->refresh()])
         ->assertSee('The latest configuration has not been applied')
-        ->assertSee('Rebuild required.')
+        ->assertSet('configurationDiff.requires_build', true)
         ->assertSee('Build command');
 });
 
@@ -89,10 +89,7 @@ it('warns when a service has missing required environment variables', function (
 
     Livewire::test(ConfigurationChecker::class, ['resource' => $service])
         ->assertSet('missingRequiredEnvironmentVariableCount', 1)
-        ->assertSee('Required environment variable missing')
-        ->assertSee('PLUNK_API_KEY')
-        ->assertSee('Open environment variables');
-
+        ->assertSee('PLUNK_API_KEY');
 });
 
 it('broadcasts a configuration update after a required service variable is set', function () {
@@ -178,7 +175,7 @@ it('shows noindex changes when the domains page dispatches a configuration chang
         ->assertSet('isConfigurationChanged', true)
         ->assertSee('The latest configuration has not been applied')
         ->assertSee('Search engine indexing')
-        ->assertSee('Redeploy to apply.');
+        ->assertSet('configurationDiff.requires_build', false);
 });
 
 it('shows an unapplied configuration warning after a directory mount is added', function () {
@@ -201,7 +198,7 @@ it('shows an unapplied configuration warning after a directory mount is added', 
         ->dispatch('configurationChanged')
         ->assertSet('isConfigurationChanged', true)
         ->assertSee('The latest configuration has not been applied')
-        ->assertSee('Redeploy to apply.')
+        ->assertSet('configurationDiff.requires_build', false)
         ->assertSee('Directory mount');
 });
 

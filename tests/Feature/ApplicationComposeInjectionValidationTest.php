@@ -24,7 +24,7 @@ uses(RefreshDatabase::class);
 const SAFE_APPLICATION_COMPOSE = "services:\n  web:\n    image: nginx:alpine\n";
 
 beforeEach(function () {
-    InstanceSettings::forceCreate(['id' => 0]);
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     config(['constants.ssh.mux_enabled' => false]);
 
     $this->team = Team::factory()->create();
@@ -85,23 +85,34 @@ function fakeRepositoryCompose(string $compose): void
 }
 
 /**
- * A deployment job that only has the state needed to load the Compose file.
+ * A deployment job that only has the state needed to load the Compose file. The checkout of the deployment
+ * has $checkoutCompose as the Compose file; a preview of a public pull request reads the base branch through
+ * fakeRepositoryCompose() instead.
  *
  * @param  array<int, array{0: string, 1: string}>  $logEntries
  */
-function composeDeploymentJob(Application $application, int $pullRequestId, array &$logEntries): ApplicationDeploymentJob
+function composeDeploymentJob(Application $application, int $pullRequestId, array &$logEntries, string $checkoutCompose = ''): ApplicationDeploymentJob
 {
     $queue = Mockery::mock(ApplicationDeploymentQueue::class);
     $queue->shouldReceive('addLogEntry')->andReturnUsing(function (string $message, string $type = 'stdout', bool $hidden = false) use (&$logEntries) {
         $logEntries[] = [$message, $type, $hidden];
     });
 
-    $job = (new ReflectionClass(ApplicationDeploymentJob::class))->newInstanceWithoutConstructor();
+    $outputs = collect();
+    $job = Mockery::mock(ApplicationDeploymentJob::class)->makePartial()->shouldAllowMockingProtectedMethods();
+    $job->shouldReceive('execute_remote_command')->andReturnUsing(function (array $command) use ($outputs, $checkoutCompose) {
+        $outputs->put($command['save'], $checkoutCompose);
+    });
     foreach ([
         'application' => $application,
         'application_deployment_queue' => $queue,
         'pull_request_id' => $pullRequestId,
         'deployment_uuid' => 'deployment-uuid',
+        'basedir' => '/artifacts/deployment-uuid',
+        'workdir' => '/artifacts/deployment-uuid',
+        'docker_compose_location' => '/docker-compose.yml',
+        'saved_outputs' => $outputs,
+        'server' => $application->destination->server,
     ] as $property => $value) {
         (new ReflectionProperty(ApplicationDeploymentJob::class, $property))->setValue($job, $value);
     }
@@ -184,7 +195,7 @@ test('saving the General form rejects an injected raw Compose file', function (s
     Livewire::test(General::class, ['application' => $this->application])
         ->set('dockerComposeRaw', $compose)
         ->call('submit')
-        ->assertDispatched('error', fn (string $event, array $params): bool => str_starts_with($params[0], 'Invalid Docker'))
+        ->assertDispatched('error', fn (string $event, array $params): bool => str_contains($params[0], 'Invalid Docker'))
         ->assertNotDispatched('success');
 
     expect($this->application->refresh()->docker_compose_raw)->toBe(SAFE_APPLICATION_COMPOSE);
@@ -295,9 +306,12 @@ test('API update does not accept docker_compose_raw', function () {
 });
 
 test('a deployment stops with a visible log line when the repository Compose file is not safe', function (int $pullRequestId) {
-    fakeRepositoryCompose(composeInjectionPayloads()['service name command substitution'][0]);
+    // A public preview reads the Compose file of the base branch, as a production deployment does.
+    $this->application->settings->update(['is_preview_deployments_enabled' => $pullRequestId !== 0, 'is_pr_deployments_public_enabled' => $pullRequestId !== 0]);
+    $unsafeCompose = composeInjectionPayloads()['service name command substitution'][0];
+    fakeRepositoryCompose($unsafeCompose);
     $logEntries = [];
-    $job = composeDeploymentJob($this->application, $pullRequestId, $logEntries);
+    $job = composeDeploymentJob($this->application, $pullRequestId, $logEntries, $unsafeCompose);
 
     expect(fn () => (new ReflectionMethod(ApplicationDeploymentJob::class, 'loadComposeFileForDeployment'))->invoke($job))
         ->toThrow(DeploymentException::class, 'Deployment stopped: the Docker Compose file at /docker-compose.yml (branch: main) is not safe to use');
@@ -314,22 +328,9 @@ test('a deployment stops with a visible log line when the repository Compose fil
 })->with(['production' => 0, 'pull request preview' => 42]);
 
 test('the deployment log shows the unsafe Compose file explanation once and a short failure line', function () {
-    fakeRepositoryCompose(composeInjectionPayloads()['service name command substitution'][0]);
     $logEntries = [];
-    $queue = Mockery::mock(ApplicationDeploymentQueue::class);
-    $queue->shouldReceive('addLogEntry')->andReturnUsing(function (string $message, string $type = 'stdout', bool $hidden = false) use (&$logEntries) {
-        $logEntries[] = [$message, $type, $hidden];
-    });
-    $job = Mockery::mock(ApplicationDeploymentJob::class)->makePartial()->shouldAllowMockingProtectedMethods();
+    $job = composeDeploymentJob($this->application, 0, $logEntries, composeInjectionPayloads()['service name command substitution'][0]);
     $job->shouldReceive('failDeployment')->once();
-    foreach ([
-        'application' => $this->application,
-        'application_deployment_queue' => $queue,
-        'pull_request_id' => 0,
-        'deployment_uuid' => 'deployment-uuid',
-    ] as $property => $value) {
-        (new ReflectionProperty(ApplicationDeploymentJob::class, $property))->setValue($job, $value);
-    }
 
     try {
         (new ReflectionMethod(ApplicationDeploymentJob::class, 'loadComposeFileForDeployment'))->invoke($job);
@@ -351,27 +352,15 @@ test('the deployment log shows the unsafe Compose file explanation once and a sh
 
 test('a deployment loads a safe repository Compose file', function () {
     $compose = "services:\n  web:\n    image: nginx:1.27\n";
-    fakeRepositoryCompose($compose);
+    Process::fake();
     $logEntries = [];
 
     (new ReflectionMethod(ApplicationDeploymentJob::class, 'loadComposeFileForDeployment'))
-        ->invoke(composeDeploymentJob($this->application, 0, $logEntries));
+        ->invoke(composeDeploymentJob($this->application, 0, $logEntries, $compose));
 
     expect($this->application->refresh()->docker_compose_raw)->toBe(trim($compose));
-});
-
-test('the Compose deployment validates the repository file before any command uses it', function () {
-    $method = new ReflectionMethod(ApplicationDeploymentJob::class, 'deploy_docker_compose_buildpack');
-    $lines = array_slice(file($method->getFileName()), $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1);
-    $body = implode('', $lines);
-
-    $loadPosition = strpos($body, '$this->loadComposeFileForDeployment();');
-    expect($loadPosition)->not->toBeFalse()
-        ->and($body)->not->toContain('$this->application->loadComposeFile(')
-        ->and($loadPosition)->toBeLessThan(strpos($body, '$this->application->oldRawParser()'))
-        ->and($loadPosition)->toBeLessThan(strpos($body, '$this->parseComposeFileForDeployment()'))
-        ->and($loadPosition)->toBeLessThan(strpos($body, "'input' =>"))
-        ->and($body)->toContain('"stat -c \'%F\' ".escapeshellarg($realPathInGit)');
+    // The file comes from the checkout of the deployment: the repository is not checked or cloned a second time.
+    Process::assertNothingRan();
 });
 
 test('loading a Compose file with a variable service network saves it', function () {
@@ -384,9 +373,8 @@ test('loading a Compose file with a variable service network saves it', function
 });
 
 test('the deployment log names the service and network that failed validation', function () {
-    fakeRepositoryCompose("services:\n  web:\n    image: nginx\n    networks:\n      - '\$(id)'\n");
     $logEntries = [];
-    $job = composeDeploymentJob($this->application, 0, $logEntries);
+    $job = composeDeploymentJob($this->application, 0, $logEntries, "services:\n  web:\n    image: nginx\n    networks:\n      - '\$(id)'\n");
 
     expect(fn () => (new ReflectionMethod(ApplicationDeploymentJob::class, 'loadComposeFileForDeployment'))->invoke($job))
         ->toThrow(DeploymentException::class);

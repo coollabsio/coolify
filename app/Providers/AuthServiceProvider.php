@@ -18,6 +18,7 @@ use App\Models\GitlabApp;
 use App\Models\GotifyNotificationSettings;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
+use App\Models\NtfyNotificationSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\PushoverNotificationSettings;
@@ -32,6 +33,7 @@ use App\Models\SlackNotificationSettings;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -108,6 +110,7 @@ class AuthServiceProvider extends ServiceProvider
         StandaloneKeydb::class => DatabasePolicy::class,
         StandaloneDragonfly::class => DatabasePolicy::class,
         StandaloneClickhouse::class => DatabasePolicy::class,
+        StandaloneInfluxdb::class => DatabasePolicy::class,
         StandaloneSqlite::class => DatabasePolicy::class,
 
         // Notification policies - all use the shared NotificationPolicy
@@ -116,6 +119,7 @@ class AuthServiceProvider extends ServiceProvider
         TelegramNotificationSettings::class => NotificationPolicy::class,
         SlackNotificationSettings::class => NotificationPolicy::class,
         PushoverNotificationSettings::class => NotificationPolicy::class,
+        NtfyNotificationSettings::class => NotificationPolicy::class,
         GotifyNotificationSettings::class => NotificationPolicy::class,
         WebhookNotificationSettings::class => NotificationPolicy::class,
 
@@ -155,6 +159,7 @@ class AuthServiceProvider extends ServiceProvider
         // Register gates for resource creation policy
         Gate::define('createAnyResource', [ResourceCreatePolicy::class, 'createAny']);
         Gate::define('useTeamCredentials', [ResourceCreatePolicy::class, 'useTeamCredentials']);
+        Gate::define('useBuildServers', [ResourceCreatePolicy::class, 'useBuildServers']);
 
         // Register gate for terminal access
         Gate::define('canAccessTerminal', function ($user) {

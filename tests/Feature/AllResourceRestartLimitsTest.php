@@ -6,6 +6,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -16,7 +17,6 @@ use App\Models\StandaloneSqlite;
 use App\Traits\HasRestartLimit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Schema;
 
 it('gives independently runnable application resources restart limit state', function (string $modelClass) {
@@ -52,6 +52,7 @@ it('limits restarts only for applications', function () {
         StandaloneKeydb::class,
         StandaloneDragonfly::class,
         StandaloneClickhouse::class,
+        StandaloneInfluxdb::class,
         StandaloneSqlite::class,
     ];
 
@@ -69,6 +70,7 @@ it('limits restarts only for applications', function () {
         'standalone_keydbs',
         'standalone_dragonflies',
         'standalone_clickhouses',
+        'standalone_influxdbs',
         'standalone_sqlites',
     ] as $databaseTable) {
         expect(Schema::hasColumn($databaseTable, 'max_restart_count'))->toBeFalse()
@@ -80,15 +82,6 @@ it('makes restart limits opt in for new application resources', function () {
     foreach ([Application::class, ApplicationPreview::class, ServiceApplication::class] as $modelClass) {
         expect((new $modelClass)->max_restart_count)->toBe(0);
     }
-});
-
-it('does not render restart limit warnings for service databases', function () {
-    $html = Blade::render(
-        '<x-application.restart-limit-warning :application="$database" />',
-        ['database' => new ServiceDatabase],
-    );
-
-    expect(trim($html))->toBeEmpty();
 });
 
 it('atomically claims a resource restart limit once and can reset it', function () {

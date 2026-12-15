@@ -32,7 +32,9 @@ class SlackNotificationSettings extends Model
         'server_reachable_slack_notifications',
         'server_unreachable_slack_notifications',
         'server_patch_slack_notifications',
+        'server_auto_update_slack_notifications',
         'traefik_outdated_slack_notifications',
+        'image_vulnerabilities_slack_notifications',
     ];
 
     protected $hidden = [
@@ -40,6 +42,8 @@ class SlackNotificationSettings extends Model
     ];
 
     protected $casts = [
+        'docker_cleanup_failure_slack_notifications' => 'boolean',
+        'docker_cleanup_success_slack_notifications' => 'boolean',
         'slack_enabled' => 'boolean',
         'slack_webhook_url' => 'encrypted',
 
@@ -56,7 +60,9 @@ class SlackNotificationSettings extends Model
         'server_reachable_slack_notifications' => 'boolean',
         'server_unreachable_slack_notifications' => 'boolean',
         'server_patch_slack_notifications' => 'boolean',
+        'server_auto_update_slack_notifications' => 'boolean',
         'traefik_outdated_slack_notifications' => 'boolean',
+        'image_vulnerabilities_slack_notifications' => 'boolean',
     ];
 
     public function team()

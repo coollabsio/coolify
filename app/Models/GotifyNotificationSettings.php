@@ -33,7 +33,9 @@ class GotifyNotificationSettings extends Model
         'server_reachable_gotify_notifications',
         'server_unreachable_gotify_notifications',
         'server_patch_gotify_notifications',
+        'server_auto_update_gotify_notifications',
         'traefik_outdated_gotify_notifications',
+        'image_vulnerabilities_gotify_notifications',
     ];
 
     protected $hidden = [
@@ -60,7 +62,9 @@ class GotifyNotificationSettings extends Model
         'server_reachable_gotify_notifications' => 'boolean',
         'server_unreachable_gotify_notifications' => 'boolean',
         'server_patch_gotify_notifications' => 'boolean',
+        'server_auto_update_gotify_notifications' => 'boolean',
         'traefik_outdated_gotify_notifications' => 'boolean',
+        'image_vulnerabilities_gotify_notifications' => 'boolean',
     ];
 
     public function team()

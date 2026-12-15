@@ -12,8 +12,10 @@ use App\Models\ManagedDnsRecord;
 use App\Models\Server;
 use App\Models\ServiceApplication;
 use App\Support\DnsRecordHints;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +25,8 @@ use Throwable;
 
 class CloudflareDnsProvider
 {
+    public const TEAM_WIDE_ACCESS_MESSAGE = 'You need write access on the whole team to change a DNS record that Coolify did not create or that other resources use.';
+
     /** @var array<int, Collection<int, DnsProviderZone>> */
     private array $zoneCache = [];
 
@@ -95,10 +99,10 @@ class CloudflareDnsProvider
      *
      * @return array<int, array{id: string, type: string, name: string, content: string, proxied: bool|null, ttl: int|null, comment: string|null}>
      */
-    public function findRecords(DnsProviderZone $zone, string $hostname, ?string $type): array
+    public function findRecords(DnsProviderZone $zone, string $hostname, ?string $type, int $timeoutSeconds = 30): array
     {
         $hostname = strtolower(rtrim($hostname, '.'));
-        $response = $this->client($zone->integrationToken)->get(
+        $response = $this->client($zone->integrationToken)->timeout($timeoutSeconds)->get(
             "https://api.cloudflare.com/client/v4/zones/{$zone->provider_zone_id}/dns_records",
             array_filter(['type' => $type, 'name' => $hostname, 'per_page' => 100]),
         );
@@ -114,6 +118,54 @@ class CloudflareDnsProvider
             ->map(fn (array $remote): array => $this->normalizeRemoteRecord($remote, $hostname, $type ?? ''))
             ->values()
             ->all();
+    }
+
+    /**
+     * Whether Cloudflare sends a proxied hostname to another server than the given one. A Cloudflare IP in DNS hides
+     * the origin, so the zone's records are read: the hostname's own record, or else the closest wildcard record that
+     * covers it (a Cloudflare wildcard also covers deeper names, so `*.example.com` covers `app.apps.example.com`).
+     * False when Coolify cannot tell: no zone of the server's team manages the hostname, the records cannot be read,
+     * a CNAME sends the hostname on, or no record is found.
+     */
+    public function sendsHostnameToAnotherServer(Server $server, string $hostname, ?string $expectedIp = null, int $timeoutSeconds = 5): bool
+    {
+        $hostname = strtolower(rtrim($hostname, '.'));
+        $zone = $server->team_id === null ? null : $this->findZones($server->team_id, $hostname)->first();
+        if ($zone === null) {
+            return false;
+        }
+        $addresses = array_filter([$expectedIp, ...ServerDnsAddresses::forServer($server)->addresses()]);
+        if ($addresses === []) {
+            return false;
+        }
+
+        $names = [$hostname];
+        for ($parent = str($hostname)->after('.')->value(); str_ends_with($parent, '.'.$zone->name); $parent = str($parent)->after('.')->value()) {
+            $names[] = '*.'.$parent;
+        }
+        if (str_ends_with($hostname, '.'.$zone->name)) {
+            $names[] = '*.'.$zone->name;
+        }
+
+        try {
+            foreach ($names as $name) {
+                $records = collect($this->findRecords($zone, $name, null, $timeoutSeconds))
+                    ->filter(fn (array $record): bool => in_array($record['type'], ['A', 'AAAA', 'CNAME'], true));
+                if ($records->isEmpty()) {
+                    continue;
+                }
+                if ($records->contains('type', 'CNAME')) {
+                    return false;
+                }
+
+                return ! $records->contains(fn (array $record): bool => collect($addresses)
+                    ->contains(fn (string $address): bool => DnsRecordHints::sameAddress($record['content'], $address)));
+            }
+        } catch (RuntimeException|ConnectionException) {
+            return false;
+        }
+
+        return false;
     }
 
     /**
@@ -138,20 +190,34 @@ class CloudflareDnsProvider
      * Existing records that Coolify did not create are only referenced and never marked as owned.
      * Runs under the hostname lock and always checks the provider again, so a create that waited for a release
      * creates the record again when the release deleted it.
+     * With $onlyUnusedHostname, no resource other than the given ones may use the hostname (checked while the hostname
+     * is locked), for callers without write access on the whole team.
      *
      * @param  array<int, Model>  $additionalResources  Other resources that use the hostname and also reference the record.
      *
      * @throws LockTimeoutException when another change for the hostname does not finish in time
+     * @throws AuthorizationException when $onlyUnusedHostname is set and another resource uses the hostname
      */
-    public function createRecord(DnsProviderZone $zone, string $hostname, string $content, ?Model $resource = null, array $additionalResources = [], ?bool $proxied = null): ManagedDnsRecord
-    {
+    public function createRecord(
+        DnsProviderZone $zone,
+        string $hostname,
+        string $content,
+        ?Model $resource = null,
+        array $additionalResources = [],
+        ?bool $proxied = null,
+        bool $onlyUnusedHostname = false,
+    ): ManagedDnsRecord {
         $this->assertResourcesManagedHere([$resource, ...$additionalResources]);
         $hostname = strtolower(rtrim($hostname, '.'));
 
         return $this->hostnameLock->run(
             (int) $zone->integrationToken->team_id,
             $hostname,
-            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied): ManagedDnsRecord {
+            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied, $onlyUnusedHostname): ManagedDnsRecord {
+                $ownKeys = array_map(fn (Model $user): string => $user->getMorphClass().'|'.$user->getKey(), array_filter([$resource, ...$additionalResources]));
+                if ($onlyUnusedHostname && app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname($hostname, $ownKeys)->isNotEmpty()) {
+                    throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
+                }
                 $record = $this->createRecordLocked($zone, $hostname, $content, $resource, $proxied);
                 foreach ($additionalResources as $additionalResource) {
                     $record->addReference($additionalResource);
@@ -181,7 +247,7 @@ class CloudflareDnsProvider
             throw new RuntimeException("Several DNS records already exist for {$hostname}. Update them in Cloudflare.");
         }
         if (count($remoteRecords) === 1) {
-            throw new DnsRecordConflictException($remoteRecords[0]['id'], $remoteRecords[0]['content'], $content);
+            throw new DnsRecordConflictException($remoteRecords[0]['id'], $remoteRecords[0]['content'], $content, $remoteRecords[0]['comment']);
         }
 
         $uuid = new_public_id();
@@ -214,10 +280,13 @@ class CloudflareDnsProvider
      * Points an existing (conflicting) record at the new content after explicit user confirmation.
      * Only the content (and the type, when it differs) changes: TTL, comment and other settings stay as they are.
      * The proxy status changes only when $proxied is set.
+     * With $onlyUnusedCoolifyRecord, the record must be one that Coolify created and that no other resource uses
+     * (checked while the hostname is locked), for callers without write access on the whole team.
      *
      * @param  array<int, Model>  $additionalResources  Other resources that use the hostname and also reference the record.
      *
      * @throws LockTimeoutException when another change for the hostname does not finish in time
+     * @throws AuthorizationException when $onlyUnusedCoolifyRecord is set and the record is not an unused Coolify record
      */
     public function replaceRecord(
         DnsProviderZone $zone,
@@ -228,15 +297,17 @@ class CloudflareDnsProvider
         ?string $expectedCurrent = null,
         array $additionalResources = [],
         bool $proxied = false,
+        bool $onlyUnusedCoolifyRecord = false,
     ): ManagedDnsRecord {
         $this->assertResourcesManagedHere([$resource, ...$additionalResources]);
         $hostname = strtolower(rtrim($hostname, '.'));
+        $users = $onlyUnusedCoolifyRecord ? array_values(array_filter([$resource, ...$additionalResources])) : null;
 
         return $this->hostnameLock->run(
             (int) $zone->integrationToken->team_id,
             $hostname,
-            function () use ($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $additionalResources, $proxied): ManagedDnsRecord {
-                $record = $this->replaceRecordLocked($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $proxied);
+            function () use ($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $additionalResources, $proxied, $users): ManagedDnsRecord {
+                $record = $this->replaceRecordLocked($zone, $recordId, $hostname, $content, $resource, $expectedCurrent, $proxied, $users);
                 foreach ($additionalResources as $additionalResource) {
                     $record->addReference($additionalResource);
                 }
@@ -254,6 +325,7 @@ class CloudflareDnsProvider
         ?Model $resource,
         ?string $expectedCurrent,
         bool $proxied,
+        ?array $onlyUnusedCoolifyRecordOf,
     ): ManagedDnsRecord {
         $type = $this->recordType($content);
         $remoteRecords = $this->conflictingRecords($zone, $hostname, $type);
@@ -267,6 +339,10 @@ class CloudflareDnsProvider
             || ($expectedCurrent !== null && ! DnsRecordHints::sameAddress($remote['content'], $expectedCurrent))
             || $remote['name'] !== $hostname) {
             throw new RuntimeException('The DNS conflict is no longer available. Check the record again.');
+        }
+        if ($onlyUnusedCoolifyRecordOf !== null && ! app(ManagedDnsRecordCleanup::class)
+            ->isUnusedCoolifyRecord($zone, $remote['id'], $remote['comment'], $hostname, $onlyUnusedCoolifyRecordOf)) {
+            throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
         }
 
         $changes = ['content' => $content];

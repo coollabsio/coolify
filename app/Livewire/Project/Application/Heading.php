@@ -8,8 +8,13 @@ use App\Livewire\Project\Service\Storage;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Services\ImageScan\ImageScanPolicyResolver;
+use App\Services\ImageScan\SecurityCard;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -39,11 +44,16 @@ class Heading extends Component
     #[Locked]
     public bool $loadComposeOnOpen = false;
 
+    /** @var array{builds: bool, reasons: array<int, string>}|null */
+    #[Locked]
+    public ?array $restartPlan = null;
+
     public function getListeners()
     {
         return [
             'compose_loaded' => '$refresh',
             'configurationChanged' => '$refresh',
+            'envsUpdated' => '$refresh',
             'update_links' => '$refresh',
             ...$this->teamChannelListeners([
                 'ServiceStatusChanged' => 'checkStatus',
@@ -69,9 +79,14 @@ class Heading extends Component
             && auth()->user()?->can('update', $this->application);
     }
 
+    /**
+     * Nobody can load the Compose file of an application that coolify.json manages, so its deployment loads it.
+     */
     public function needsComposeFile(): bool
     {
-        return $this->application->build_pack === 'dockercompose' && is_null($this->application->docker_compose_raw);
+        return $this->application->build_pack === 'dockercompose'
+            && is_null($this->application->docker_compose_raw)
+            && ! ManagedResources::isManaged($this->application);
     }
 
     public function loadComposeFile(bool $isInit = false)
@@ -83,7 +98,7 @@ class Heading extends Component
                 return;
             }
 
-            $loaded = $this->application->loadComposeFile();
+            $loaded = $this->application->loadComposeFile(loadedOnPageOpen: $isInit);
             if (is_null(data_get($loaded, 'parsedServices'))) {
                 $this->dispatch('error', 'Failed to parse your docker-compose file. Please check the syntax and try again.');
 
@@ -157,6 +172,63 @@ class Heading extends Component
             ->value('deployment_url');
     }
 
+    /**
+     * Gate warning for the latest deployment of the application (not a preview) when the image scan
+     * gate blocked it or could not run. Re-evaluated on the heading's existing 10s poll.
+     *
+     * @return array{result: array<string, mixed>, action: ?string, vulnerabilities_url: string, deployment_url: string}|null
+     */
+    /**
+     * What the Restart button will do, from the same configuration diff that the deployment job uses to skip
+     * the build. A restart also builds when the image is no longer on the server, which only the job can see.
+     * The diff reads the configuration snapshot of the last deployment, so it loads only when the Restart
+     * dialog opens, not on each status poll.
+     */
+    public function loadRestartPlan(): void
+    {
+        if ($this->application->build_pack === 'dockerimage') {
+            $this->restartPlan = ['builds' => false, 'reasons' => []];
+
+            return;
+        }
+
+        $diff = $this->application->pendingDeploymentConfigurationDiff();
+
+        $this->restartPlan = ['builds' => $diff->requiresBuild(), 'reasons' => $diff->buildReasons()];
+    }
+
+    #[Computed]
+    public function imageScanGate(): ?array
+    {
+        // The gate never runs without both. Scanning off on the server still shows: the gate reports it.
+        if (! ImageScanPolicyResolver::isAllowedFor($this->application)) {
+            return null;
+        }
+
+        $deployment = ApplicationDeploymentQueue::query()
+            ->where('application_id', $this->application->id)
+            ->where('pull_request_id', 0)
+            ->orderByDesc('id')
+            ->first(['id', 'deployment_uuid', 'status', 'scan_gate_result']);
+
+        if (! $deployment || (! $deployment->isImageScanBlocked() && ! $deployment->isImageScanSkipped())) {
+            return null;
+        }
+
+        $parameters = [
+            'project_uuid' => $this->parameters['project_uuid'],
+            'environment_uuid' => $this->parameters['environment_uuid'],
+            'application_uuid' => $this->parameters['application_uuid'],
+        ];
+
+        return [
+            'result' => $deployment->scan_gate_result,
+            'action' => $deployment->isImageScanBlocked() ? SecurityCard::gateAction($this->application, $deployment)['sentence'] ?? null : null,
+            'vulnerabilities_url' => route('project.application.vulnerabilities', $parameters),
+            'deployment_url' => route('project.application.deployment.show', [...$parameters, 'deployment_uuid' => $deployment->deployment_uuid]),
+        ];
+    }
+
     public function force_deploy_without_cache()
     {
         try {
@@ -183,7 +255,7 @@ class Heading extends Component
 
                 return;
             }
-            if (data_get($this->application, 'settings.is_build_server_enabled') && str($this->application->docker_registry_image_name)->isEmpty()) {
+            if ($this->application->isBuildServerEnabled() && str($this->application->docker_registry_image_name)->isEmpty()) {
                 $this->dispatch('error', 'Failed to deploy.', 'To use a build server, you must first set a Docker image.<br>More information here: <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/build-server">documentation</a>');
 
                 return;
@@ -233,7 +305,9 @@ class Heading extends Component
             $this->authorize('deploy', $this->application);
 
             $this->dispatch('info', 'Gracefully stopping application.<br/>It could take a while depending on the application.');
+            StopProgress::start($this->application, $this->application->settings->stopGracePeriodSeconds());
             StopApplication::dispatch($this->application, false, $this->docker_cleanup);
+            $this->dispatch('resourceStopStarted');
             auditLog('ui.application.stopped', [
                 'team_id' => $this->application->team()?->id,
                 'application_uuid' => $this->application->uuid,

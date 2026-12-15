@@ -36,7 +36,7 @@ class SettingsOauth extends Component
             $carry["oauth_settings_map.$setting->provider.enabled"] = 'required|boolean';
             $carry["oauth_settings_map.$setting->provider.client_id"] = 'nullable|string';
             $carry["oauth_settings_map.$setting->provider.client_secret"] = 'nullable|string';
-            $carry["oauth_settings_map.$setting->provider.redirect_uri"] = 'nullable|string|max:2048|url:http,https';
+            $carry["oauth_settings_map.$setting->provider.redirect_uri"] = ['nullable', 'string', 'max:2048', 'url:http,https', $this->callbackPathRule($setting->provider)];
             $carry["oauth_settings_map.$setting->provider.tenant"] = 'nullable|string';
             $carry["oauth_settings_map.$setting->provider.base_url"] = 'nullable|string|max:2048|url:http,https';
             $carry["oauth_settings_map.$setting->provider.custom_label"] = 'nullable|string|max:255';
@@ -55,6 +55,23 @@ class SettingsOauth extends Component
         }
 
         return $rules;
+    }
+
+    /**
+     * The provider sends the browser back to the redirect URI. Only the callback route can
+     * finish the login; any other path falls through to the catch-all route, which sends
+     * the user to the login page without an error.
+     */
+    private function callbackPathRule(string $provider): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($provider): void {
+            $expectedPath = route('auth.callback', $provider, false);
+            $path = rtrim((string) parse_url((string) $value, PHP_URL_PATH), '/');
+
+            if ($path !== $expectedPath) {
+                $fail("The redirect URI must end with {$expectedPath}.");
+            }
+        };
     }
 
     public function mount(?string $provider = null): ?Redirector
@@ -227,8 +244,9 @@ class SettingsOauth extends Component
 
     public function instantSave(string $provider)
     {
+        $this->authorize('update', instanceSettings());
+
         try {
-            $this->authorize('update', instanceSettings());
             $this->updateOauthSettings($provider);
         } catch (\Exception $e) {
             return handleError($e, $this);
@@ -237,9 +255,9 @@ class SettingsOauth extends Component
 
     public function toggleProvider(string $provider)
     {
-        try {
-            $this->authorize('update', instanceSettings());
+        $this->authorize('update', instanceSettings());
 
+        try {
             if (! array_key_exists($provider, $this->oauth_settings_map)) {
                 abort(404);
             }
@@ -304,8 +322,9 @@ class SettingsOauth extends Component
 
     public function submit(): void
     {
+        $this->authorize('update', instanceSettings());
+
         try {
-            $this->authorize('update', instanceSettings());
             $this->updateOauthSettings($this->selectedProvider);
 
             if ($this->selectedProvider === null) {

@@ -7,6 +7,7 @@ use App\Mcp\Tools\CoolifyHelp;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\CloudProviderToken;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\GithubApp;
@@ -903,6 +904,35 @@ test('list_applications list_databases list_services server_uuid filters use des
         ->not->toContain($otherServerService->uuid);
 });
 
+test('cloud_provider list_tokens rejects a team member with a read token', function () {
+    CloudProviderToken::factory()->create([
+        'team_id' => $this->team->id,
+        'name' => 'Production Hetzner',
+        'provider' => 'hetzner',
+    ]);
+
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    session(['currentTeam' => $this->team]);
+    $memberToken = $member->createToken('member-read', ['read'])->plainTextToken;
+    auth()->forgetGuards();
+
+    $response = $this->withHeaders([
+        'Content-Type' => 'application/json',
+        'Accept' => 'application/json, text/event-stream',
+        'Authorization' => 'Bearer '.$memberToken,
+    ])->postJson('/mcp', [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'tools/call',
+        'params' => ['name' => 'cloud_provider', 'arguments' => (object) ['action' => 'list_tokens']],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('result.isError'))->toBeTrue()
+        ->and($response->getContent())->not->toContain('Production Hetzner');
+});
+
 test('list_tags and get_current_team and list_team_members are team scoped', function () {
     Tag::create(['name' => 'prod', 'team_id' => $this->team->id]);
     Tag::create(['name' => 'theirs', 'team_id' => Team::factory()->create()->id]);
@@ -1053,6 +1083,36 @@ test('list_github_branches rejects private apps missing installation credentials
         ->not->toContain('private_key');
     Http::assertNothingSent();
 });
+
+test('list_github_repositories and list_github_branches do not use the installation token for a read-only member', function (string $tool, array $arguments) {
+    $privateApp = GithubApp::create([
+        'name' => 'Private App',
+        'uuid' => 'github-private-member',
+        'team_id' => $this->team->id,
+        'api_url' => 'https://api.github.com',
+        'html_url' => 'https://github.com',
+        'custom_user' => 'git',
+        'custom_port' => 22,
+        'app_id' => 12345,
+        'installation_id' => 67890,
+        'private_key_id' => $this->server->private_key_id,
+        'is_public' => false,
+        'is_system_wide' => false,
+    ]);
+    $this->user = User::factory()->create();
+    $this->team->members()->attach($this->user->id, ['role' => 'member']);
+
+    Http::fake();
+
+    $response = mcpReadCall($tool, ['github_app_uuid' => $privateApp->uuid] + $arguments);
+    $response->assertOk();
+    expect($response->json('result.isError'))->toBeTrue();
+    expect($response->json('result.content.0.text'))->toContain('write access on the whole team to use team credentials');
+    Http::assertNothingSent();
+})->with([
+    'list_github_repositories' => ['list_github_repositories', []],
+    'list_github_branches' => ['list_github_branches', ['owner' => 'coollabsio', 'repo' => 'coolify']],
+]);
 
 test('list_github_branches rejects owner or repo path segment injection', function () {
     $publicApp = GithubApp::create([
@@ -1697,7 +1757,7 @@ test('team members cannot retrieve logs with sensitive read ability', function (
         ->toMatch('/more access than you have/');
 });
 
-test('get_logs returns structured next_tools when application is not running', function () {
+test('get_logs returns structured next_tools when the server of the application is not reachable', function () {
     $this->application->update(['status' => 'exited:unhealthy']);
 
     $response = mcpSensitiveReadCall('get_logs', [
@@ -1708,7 +1768,7 @@ test('get_logs returns structured next_tools when application is not running', f
     $body = mcpReadJson($response);
 
     expect($body['data']['ok'])->toBeFalse();
-    expect($body['data']['reason'])->toBe('not_running');
+    expect($body['data']['reason'])->toBe('server_unreachable');
     expect($body['data']['next_tools'])->not->toBeEmpty();
     expect(collect($body['data']['next_tools'])->pluck('tool'))->toContain('list_deployments', 'list_unhealthy_resources')
         ->not->toContain('control');
@@ -2644,4 +2704,87 @@ test('redactLogText redacts JSON secret fields in log lines', function () {
         ->and($mixed)->not->toContain('redactme02')
         ->and($mixed)->not->toContain('redactme03')
         ->and($mixed)->toContain(REDACTED);
+});
+
+test('get_service does not return the server of the service', function () {
+    $service = Service::factory()->create([
+        'environment_id' => $this->environment->id,
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+    ]);
+
+    $response = mcpReadCall('get_service', ['uuid' => $service->uuid]);
+    $response->assertOk();
+    $data = mcpReadJson($response)['data'];
+
+    expect($data['uuid'])->toBe($service->uuid)
+        ->and($data)->toHaveKey('server_status')
+        ->and($data)->not->toHaveKey('server')
+        ->and(json_encode($data))->not->toContain($this->server->ip);
+});
+
+function createComposeServiceForMcp(): Service
+{
+    return Service::factory()->create([
+        'environment_id' => test()->environment->id,
+        'server_id' => test()->server->id,
+        'destination_id' => test()->destination->id,
+        'destination_type' => test()->destination->getMorphClass(),
+        'docker_compose_raw' => "services:\n  app:\n    image: nginx\n    environment:\n      - OBSOLETE=1\n",
+        'docker_compose' => "services:\n  app:\n    image: nginx\n",
+    ]);
+}
+
+test('get_service returns the compose files to a read:sensitive or root token of an owner', function (array $abilities) {
+    $service = createComposeServiceForMcp();
+
+    $response = mcpReadCallWithAbilities($abilities, 'get_service', ['uuid' => $service->uuid]);
+    $response->assertOk();
+
+    expect(mcpReadJson($response)['data'])->toMatchArray([
+        'docker_compose_raw' => $service->docker_compose_raw,
+        'docker_compose' => $service->docker_compose,
+    ]);
+})->with([
+    'read:sensitive' => [['read', 'read:sensitive']],
+    'root' => [['root']],
+]);
+
+test('get_service hides locked shared variable values in the generated compose', function () {
+    SharedEnvironmentVariable::create([
+        'key' => 'LOCKED_TEAM_SECRET',
+        'value' => 'locked-team-secret-value',
+        'type' => 'team',
+        'team_id' => $this->team->id,
+        'is_shown_once' => true,
+    ]);
+    $service = Service::factory()->create([
+        'environment_id' => $this->environment->id,
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+        'docker_compose_raw' => "services:\n  app:\n    image: nginx\n    environment:\n      FOO: '{{team.LOCKED_TEAM_SECRET}}'\n",
+        'docker_compose' => "services:\n  app:\n    image: nginx\n    environment:\n      FOO: locked-team-secret-value\n",
+    ]);
+
+    $response = mcpReadCallWithAbilities(['read', 'read:sensitive'], 'get_service', ['uuid' => $service->uuid]);
+    $response->assertOk();
+    $data = mcpReadJson($response)['data'];
+
+    expect($data['docker_compose'])->toContain('FOO: <locked>')
+        ->and($data['docker_compose_raw'])->toContain('{{team.LOCKED_TEAM_SECRET}}')
+        ->and(json_encode($data))->not->toContain('locked-team-secret-value');
+});
+
+test('get_service hides the compose files from a token without read:sensitive', function () {
+    $service = createComposeServiceForMcp();
+
+    $response = mcpReadCall('get_service', ['uuid' => $service->uuid]);
+    $response->assertOk();
+
+    expect(mcpReadJson($response)['data'])
+        ->toHaveKey('uuid', $service->uuid)
+        ->not->toHaveKey('docker_compose_raw')
+        ->not->toHaveKey('docker_compose');
 });

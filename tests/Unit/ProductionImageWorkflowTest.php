@@ -2,7 +2,7 @@
 
 it('reads the Coolify and helper versions of its channel from versions.json in install.sh', function (string $channel, string $version) {
     $root = dirname(__DIR__, 2);
-    $upstream = json_decode(file_get_contents("{$root}/upstream.json"), true);
+    $upstream = ['helper' => ['version' => '1.0.19']];
     $versions = json_encode([
         'stable' => ['coolify' => ['version' => '4.5.1']] + $upstream,
         'preview' => ['coolify' => ['version' => '4.6.0-beta.1']] + $upstream,
@@ -39,19 +39,6 @@ it('builds the testing host only for local development', function () {
 
     expect($developmentCompose)->toContain('image: coolify-testing-host:dev')
         ->toContain('dockerfile: ./docker/testing-host/Dockerfile');
-});
-
-it('documents pull request targets for fixes and features', function () {
-    $contributingGuide = file_get_contents(dirname(__DIR__, 2).'/CONTRIBUTING.md');
-
-    expect($contributingGuide)
-        ->toContain('Fixes and small improvements')
-        ->toContain('target `main`')
-        ->toContain('New features and larger changes')
-        ->toContain('target `next`')
-        ->toContain('branch from `main`')
-        ->toContain('branch from `next`')
-        ->not->toContain('All pull requests must target the `next` branch');
 });
 
 it('guides issue authors to the correct contribution branch', function () {

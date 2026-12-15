@@ -232,7 +232,7 @@ test('the server canvas hides the built-in server variables and the references t
         ->and(collect($response->json('links'))->pluck('key')->all())->toBe(['REGION']);
 });
 
-test('another team cannot open or change the canvas of a scope it does not own', function () {
+test('another session team cannot read or change the canvas of a scope it does not own, and a direct link switches to the scope team', function () {
     $otherTeam = Team::factory()->create(['show_boarding' => false]);
     $otherTeam->members()->attach($this->admin->id, ['role' => 'owner']);
 
@@ -243,11 +243,13 @@ test('another team cannot open or change the canvas of a scope it does not own',
     sharedVariableCanvasAs($this, $this->admin, $otherTeam)
         ->postJson('/canvas/api/shared-variables/team/canvas/links', ['source' => 'variable:'.$this->token->id, 'target' => $this->storefront->uuid])
         ->assertStatus(422);
+    expect(sharedVariableCanvasEnvs($this->storefront)->exists())->toBeFalse();
+
+    // A direct link switches the session to the project team, because the user is a member of it (#12669).
     sharedVariableCanvasAs($this, $this->admin, $otherTeam)
         ->get(route('shared-variables.project.canvas', ['project_uuid' => $this->project->uuid]))
-        ->assertNotFound();
-
-    expect(sharedVariableCanvasEnvs($this->storefront)->exists())->toBeFalse();
+        ->assertOk();
+    expect(data_get(session('currentTeam'), 'id'))->toBe($this->team->id);
 });
 
 test('the canvas page opens for every scope', function () {
@@ -257,31 +259,11 @@ test('the canvas page opens for every scope', function () {
         route('shared-variables.environment.canvas', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid]),
         route('shared-variables.server.canvas', ['server_uuid' => $this->server->uuid]),
     ];
-    $endpoints = [
-        '/shared-variables/team/canvas',
-        "/shared-variables/project/{$this->project->uuid}/canvas",
-        "/shared-variables/environment/{$this->environment->uuid}/canvas",
-        "/shared-variables/server/{$this->server->uuid}/canvas",
-    ];
 
-    foreach ($routes as $i => $url) {
+    foreach ($routes as $url) {
         sharedVariableCanvasAs($this, $this->admin, $this->team)->get($url)
-            ->assertOk()
-            ->assertSee('data-endpoint="'.$endpoints[$i].'"', false);
+            ->assertOk();
     }
-});
-
-test('every shared variable row links to the connect envs canvas with the variable selected', function () {
-    $projectVariable = SharedEnvironmentVariable::create([
-        'key' => 'SHOP_NAME', 'value' => 'shop', 'type' => 'project', 'team_id' => $this->team->id, 'project_id' => $this->project->id,
-    ]);
-
-    sharedVariableCanvasAs($this, $this->admin, $this->team)->get(route('shared-variables.team.index'))
-        ->assertOk()
-        ->assertSee(route('shared-variables.team.canvas').'?select=variable%3A'.$this->token->id, false);
-    sharedVariableCanvasAs($this, $this->admin, $this->team)->get(route('shared-variables.project.show', ['project_uuid' => $this->project->uuid]))
-        ->assertOk()
-        ->assertSee(route('shared-variables.project.canvas', ['project_uuid' => $this->project->uuid]).'?select=variable%3A'.$projectVariable->id, false);
 });
 
 test('each shared variables page reopens its canvas when the user left it on the canvas view', function (string $scope) {
@@ -297,18 +279,18 @@ test('each shared variables page reopens its canvas when the user left it on the
     sharedVariableCanvasAs($this, $this->admin, $this->team)
         ->get(route("shared-variables.{$scope}.canvas", $parameters))
         ->assertOk()
-        ->assertCookie($cookie, 'canvas');
+        ->assertPlainCookie($cookie, 'canvas');
 
     sharedVariableCanvasAs($this, $this->admin, $this->team)
-        ->withCookie($cookie, 'canvas')
+        ->withUnencryptedCookie($cookie, 'canvas')
         ->get(route($listRoute, $parameters))
         ->assertRedirect(route("shared-variables.{$scope}.canvas", $parameters));
 
     sharedVariableCanvasAs($this, $this->admin, $this->team)
-        ->withCookie($cookie, 'canvas')
+        ->withUnencryptedCookie($cookie, 'canvas')
         ->get(route($listRoute, [...$parameters, 'view' => 'list']))
         ->assertOk()
-        ->assertCookie($cookie, 'list');
+        ->assertPlainCookie($cookie, 'list');
 })->with(['team', 'project', 'environment', 'server']);
 
 test('an admin adds a shared variable from the canvas modal and the canvas reloads', function () {

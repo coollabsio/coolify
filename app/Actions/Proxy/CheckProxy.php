@@ -14,6 +14,18 @@ class CheckProxy
 {
     use AsAction;
 
+    /** Each port check is its own SSH process on the Coolify host, and a proxy configuration can list any number of ports. */
+    private const MAX_PARALLEL_PORT_CHECKS = 10;
+
+    /** Upper bound in seconds of one port check. The SSH command carries it too, so it also ends when its queue worker is killed. */
+    private const PORT_CHECK_TIMEOUT = 10;
+
+    /**
+     * Local wait for one parallel port check. It is longer than PORT_CHECK_TIMEOUT, so a server that does not answer
+     * gives a failed check (no conflict) instead of a timeout exception that starts the sequential fallback.
+     */
+    private const PORT_CHECK_PROCESS_TIMEOUT = self::PORT_CHECK_TIMEOUT + 5;
+
     // It should return if the proxy should be started (true) or not (false)
     public function handle(Server $server, $fromUI = false): bool
     {
@@ -70,7 +82,8 @@ class CheckProxy
             try {
                 if ($server->proxyType() !== ProxyTypes::NONE->value) {
                     $proxyCompose = GetProxyConfiguration::run($server);
-                    $portsToCheck = ProxyPortParser::fromConfiguration($proxyCompose);
+                    $hostAddressesByPort = ProxyPortParser::hostAddressesByPort($proxyCompose);
+                    $portsToCheck = array_keys($hostAddressesByPort);
                     $publishesOnlyUncheckedPorts = $portsToCheck === [] && ProxyPortParser::publishesOnlyUncheckedPorts($proxyCompose);
                 }
             } catch (\Throwable $e) {
@@ -82,9 +95,8 @@ class CheckProxy
                 // Variable ports such as `${HTTP_PORT}:80` are only resolved by Compose on start.
                 return $publishesOnlyUncheckedPorts;
             }
-            $portsToCheck = array_values(array_unique($portsToCheck));
             // Check port conflicts in parallel
-            $conflicts = $this->checkPortConflictsInParallel($server, $portsToCheck, $proxyContainerName);
+            $conflicts = $this->checkPortConflictsInParallel($server, $hostAddressesByPort, $proxyContainerName);
             foreach ($conflicts as $port => $conflict) {
                 if ($conflict) {
                     if ($fromUI) {
@@ -100,35 +112,40 @@ class CheckProxy
     }
 
     /**
-     * Check multiple ports for conflicts in parallel
+     * Check multiple ports for conflicts in parallel, at most MAX_PARALLEL_PORT_CHECKS at a time
      * Returns an array with port => conflict_status mapping
+     *
+     * @param  array<int, list<string>|null>  $hostAddressesByPort  see ProxyPortParser::hostAddressesByPort()
      */
-    private function checkPortConflictsInParallel(Server $server, array $ports, string $proxyContainerName): array
+    private function checkPortConflictsInParallel(Server $server, array $hostAddressesByPort, string $proxyContainerName): array
     {
-        if (empty($ports)) {
+        if (empty($hostAddressesByPort)) {
             return [];
         }
+        $ports = array_keys($hostAddressesByPort);
 
         try {
-            // Build concurrent port check commands
-            $results = Process::concurrently(function ($pool) use ($server, $ports, $proxyContainerName) {
-                foreach ($ports as $port) {
-                    $commands = $this->buildPortCheckCommands($server, $port, $proxyContainerName);
-                    $pool->command($commands['ssh_command'])->input($commands['input'])->timeout(10);
-                }
-            });
-
-            // Process results
             $conflicts = [];
 
-            foreach ($ports as $index => $port) {
-                $result = $results[$index] ?? null;
+            foreach (array_chunk($ports, self::MAX_PARALLEL_PORT_CHECKS) as $portsInBatch) {
+                // Build concurrent port check commands
+                $results = Process::concurrently(function ($pool) use ($server, $portsInBatch, $hostAddressesByPort, $proxyContainerName) {
+                    foreach ($portsInBatch as $port) {
+                        $commands = $this->buildPortCheckCommands($server, $port, $proxyContainerName, $hostAddressesByPort[$port]);
+                        $pool->command($commands['ssh_command'])->input($commands['input'])->timeout(self::PORT_CHECK_PROCESS_TIMEOUT);
+                    }
+                });
 
-                if ($result) {
-                    $conflicts[$port] = $this->parsePortCheckResult($result, $port, $proxyContainerName);
-                } else {
-                    // If process failed, assume no conflict to avoid false positives
-                    $conflicts[$port] = false;
+                // Process results
+                foreach ($portsInBatch as $index => $port) {
+                    $result = $results[$index] ?? null;
+
+                    if ($result) {
+                        $conflicts[$port] = $this->parsePortCheckResult($result);
+                    } else {
+                        // If process failed, assume no conflict to avoid false positives
+                        $conflicts[$port] = false;
+                    }
                 }
             }
 
@@ -139,7 +156,7 @@ class CheckProxy
             // Fallback to sequential checking if parallel fails
             $conflicts = [];
             foreach ($ports as $port) {
-                $conflicts[$port] = $this->isPortConflict($server, $port, $proxyContainerName);
+                $conflicts[$port] = $this->isPortConflict($server, $port, $proxyContainerName, $hostAddressesByPort[$port]);
             }
 
             return $conflicts;
@@ -149,24 +166,52 @@ class CheckProxy
     /**
      * Build the SSH command for checking a specific port
      */
-    private function buildPortCheckCommands(Server $server, int $port, string $proxyContainerName): array
+    private function buildPortCheckCommands(Server $server, int $port, string $proxyContainerName, ?array $hostAddresses): array
     {
-        $portCheckScript = $this->buildPortCheckScript($port, $proxyContainerName);
+        $portCheckScript = $this->buildPortCheckScript($port, $proxyContainerName, $hostAddresses);
 
         return [
-            'ssh_command' => SshMultiplexingHelper::generateSshBatchCommand($server),
+            'ssh_command' => SshMultiplexingHelper::generateSshBatchCommand($server, commandTimeout: self::PORT_CHECK_TIMEOUT),
             'input' => SshMultiplexingHelper::sshBatchInput($portCheckScript),
             'script' => $portCheckScript,
         ];
     }
 
-    private function buildPortCheckScript(int $port, string $proxyContainerName): string
+    /**
+     * Docker can bind a port on its host addresses when other listeners use other specific addresses.
+     * Returns an extended regular expression (for grep -E and preg_match) that matches only the listeners
+     * that block the bind, or null when the proxy binds all addresses: then every listener blocks it.
+     *
+     * @param  list<string>|null  $hostAddresses  normalized IPs from ProxyPortParser::hostAddressesByPort()
+     */
+    private function blockingListenerPattern(int $port, ?array $hostAddresses): ?string
     {
+        if ($hostAddresses === null) {
+            return null;
+        }
+
+        $addresses = ['0\\.0\\.0\\.0', '\\*', '\\[::\\]', '::'];
+        foreach ($hostAddresses as $hostAddress) {
+            $address = str_replace('.', '\\.', $hostAddress);
+            array_push($addresses, $address, '\\['.$address.'\\]');
+        }
+
+        // ss: 100.64.0.1:443, [::]:443, *:443; netstat: :::443; lsof: TCP *:443 (LISTEN). %eth0 is an interface.
+        return '(^|[[:space:]])('.implode('|', $addresses).')(%[^[:space:]]+)?:'.$port.'([[:space:]]|$)';
+    }
+
+    /**
+     * @param  list<string>|null  $hostAddresses
+     */
+    private function buildPortCheckScript(int $port, string $proxyContainerName, ?array $hostAddresses = null): string
+    {
+        $blockingListenerPattern = $this->blockingListenerPattern($port, $hostAddresses);
+        $blockingListenerFilter = $blockingListenerPattern === null ? '' : ' | grep -E '.escapeshellarg($blockingListenerPattern);
 
         $dockerPortPattern = escapeshellarg('"'.$port.'/tcp"');
         $socketPort = escapeshellarg(':'.$port);
         $portSuffixPattern = escapeshellarg(':'.$port.' ');
-        $portArgument = escapeshellarg((string) $port);
+        $listenerInProcNet = $this->listenerInProcNetCommand($port);
 
         // First check if our own proxy is using this port (which is fine)
         $getProxyContainerId = "docker ps -a --filter name=$proxyContainerName --format '{{.ID}}'";
@@ -186,7 +231,7 @@ class CheckProxy
             
             # Try ss command first
             if command -v ss >/dev/null 2>&1; then
-                ss_output=\$(ss -Htuln state listening sport = $socketPort 2>/dev/null);
+                ss_output=\$(ss -Htuln state listening sport = $socketPort 2>/dev/null$blockingListenerFilter);
                 if [ -z \"\$ss_output\" ]; then
                     echo 'port_free';
                     exit 0;
@@ -196,18 +241,13 @@ class CheckProxy
                     echo 'port_free';
                     exit 0;
                 fi;
-                # Check for dual-stack or docker processes
-                if [ \$count -le 2 ] && (echo \"\$ss_output\" | grep -q 'docker\\|coolify'); then
-                    echo 'port_free';
-                    exit 0;
-                fi;
                 echo \"port_conflict|\$ss_output\";
                 exit 0;
             fi;
             
             # Try netstat as fallback
             if command -v netstat >/dev/null 2>&1; then
-                netstat_output=\$(netstat -tuln 2>/dev/null | grep $portSuffixPattern);
+                netstat_output=\$(netstat -tuln 2>/dev/null | grep $portSuffixPattern$blockingListenerFilter);
                 if [ -z \"\$netstat_output\" ]; then
                     echo 'port_free';
                     exit 0;
@@ -217,17 +257,13 @@ class CheckProxy
                     echo 'port_free';
                     exit 0;
                 fi;
-                if [ \$count -le 2 ] && (echo \"\$netstat_output\" | grep -q 'docker\\|coolify'); then
-                    echo 'port_free';
-                    exit 0;
-                fi;
                 echo \"port_conflict|\$netstat_output\";
                 exit 0;
             fi;
             
-            # Final fallback using nc
-            if nc -z -w1 127.0.0.1 $portArgument >/dev/null 2>&1; then
-                echo 'port_conflict|nc_detected';
+            # Final fallback without tools: the kernel socket table
+            if $listenerInProcNet; then
+                echo 'port_conflict|proc_net_tcp';
             else
                 echo 'port_free';
             fi;
@@ -239,49 +275,20 @@ class CheckProxy
     /**
      * Parse the result from port check command
      */
-    private function parsePortCheckResult($processResult, int $port, string $proxyContainerName): bool
+    private function parsePortCheckResult($processResult): bool
     {
-        $exitCode = $processResult->exitCode();
-        $output = trim($processResult->output());
-        $errorOutput = trim($processResult->errorOutput());
-
-        if ($exitCode !== 0) {
-            return false;
-        }
-
-        if ($output === 'proxy_using_port' || $output === 'port_free') {
-            return false; // No conflict
-        }
-
-        if (str_starts_with($output, 'port_conflict|')) {
-            $details = substr($output, strlen('port_conflict|'));
-
-            // Additional logic to detect dual-stack scenarios
-            if ($details !== 'nc_detected') {
-                // Check for dual-stack scenario - typically 1-2 listeners (IPv4+IPv6)
-                $lines = explode("\n", $details);
-                if (count($lines) <= 2) {
-                    // Look for IPv4 and IPv6 in the listing
-                    if ((strpos($details, '0.0.0.0:'.$port) !== false && strpos($details, ':::'.$port) !== false) ||
-                        (strpos($details, '*:'.$port) !== false && preg_match('/\*:'.$port.'.*IPv[46]/', $details))) {
-
-                        return false; // This is just a normal dual-stack setup
-                    }
-                }
-            }
-
-            return true; // Real port conflict
-        }
-
-        return false;
+        return $processResult->exitCode() === 0
+            && str_starts_with(trim($processResult->output()), 'port_conflict|');
     }
 
     /**
-     * Smart port checker that handles dual-stack configurations
-     * Returns true only if there's a real port conflict (not just dual-stack)
+     * Sequential fallback of the parallel port check.
+     * Returns true when something other than our proxy container listens on the port.
      */
-    private function isPortConflict(Server $server, int $port, string $proxyContainerName): bool
+    private function isPortConflict(Server $server, int $port, string $proxyContainerName, ?array $hostAddresses = null): bool
     {
+        $blockingListenerPattern = $this->blockingListenerPattern($port, $hostAddresses);
+
         $dockerPortPattern = escapeshellarg('"'.$port.'/tcp"');
         $socketPort = escapeshellarg(':'.$port);
         $portSuffixPattern = escapeshellarg(':'.$port.' ');
@@ -289,12 +296,12 @@ class CheckProxy
         // First check if our own proxy is using this port (which is fine)
         try {
             $getProxyContainerId = "docker ps -a --filter name=$proxyContainerName --format '{{.ID}}'";
-            $containerId = trim(instant_remote_process([$getProxyContainerId], $server));
+            $containerId = trim(instant_remote_process([$getProxyContainerId], $server, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1));
 
             if (! empty($containerId)) {
                 $checkProxyPort = "docker inspect $containerId --format '{{json .NetworkSettings.Ports}}' | grep $dockerPortPattern";
                 try {
-                    instant_remote_process([$checkProxyPort], $server);
+                    instant_remote_process([$checkProxyPort], $server, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
 
                     // Our proxy is using the port, which is fine
                     return false;
@@ -328,74 +335,32 @@ class CheckProxy
                     "echo \"\$netstat_output\" | grep $portSuffixPattern | grep -c 'LISTEN'",
                 ],
             ],
-            // Set 3: Use lsof as last resort
-            [
-                'available' => 'command -v lsof >/dev/null 2>&1',
-                'check' => [
-                    // Get process using the port
-                    "lsof -i $socketPort -P -n | grep 'LISTEN'",
-                    // Count listeners
-                    "lsof -i $socketPort -P -n | grep 'LISTEN' | wc -l",
-                ],
-            ],
         ];
 
         // Try each command set until we find one available
         foreach ($commandSets as $set) {
             try {
                 // Check if the command is available
-                instant_remote_process([$set['available']], $server);
+                instant_remote_process([$set['available']], $server, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
 
                 // Run the actual check commands
-                $output = instant_remote_process($set['check'], $server, true);
+                $output = instant_remote_process($set['check'], $server, true, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
                 // Parse the output lines
                 $lines = explode("\n", trim($output));
                 // Get the detailed output and listener count
                 $details = trim(implode("\n", array_slice($lines, 0, -1)));
                 $count = intval(trim($lines[count($lines) - 1] ?? '0'));
+                if ($blockingListenerPattern !== null) {
+                    $blockingLines = preg_grep('~'.$blockingListenerPattern.'~', explode("\n", $details));
+                    $details = implode("\n", $blockingLines);
+                    $count = count($blockingLines);
+                }
                 // If no listeners or empty result, port is free
                 if ($count == 0 || empty($details)) {
                     return false;
                 }
 
-                // Try to detect if this is our coolify-proxy
-                if (strpos($details, 'docker') !== false || strpos($details, $proxyContainerName) !== false) {
-                    // It's likely our docker or proxy, which is fine
-                    return false;
-                }
-
-                // Check for dual-stack scenario - typically 1-2 listeners (IPv4+IPv6)
-                // If exactly 2 listeners and both have same port, likely dual-stack
-                if ($count <= 2) {
-                    // Check if it looks like a standard dual-stack setup
-                    $isDualStack = false;
-
-                    // Look for IPv4 and IPv6 in the listing (ss output format)
-                    if (preg_match('/LISTEN.*:'.$port.'\s/', $details) &&
-                        (preg_match('/\*:'.$port.'\s/', $details) ||
-                         preg_match('/:::'.$port.'\s/', $details))) {
-                        $isDualStack = true;
-                    }
-
-                    // For netstat format
-                    if (strpos($details, '0.0.0.0:'.$port) !== false &&
-                        strpos($details, ':::'.$port) !== false) {
-                        $isDualStack = true;
-                    }
-
-                    // For lsof format (IPv4 and IPv6)
-                    if (strpos($details, '*:'.$port) !== false &&
-                        preg_match('/\*:'.$port.'.*IPv4/', $details) &&
-                        preg_match('/\*:'.$port.'.*IPv6/', $details)) {
-                        $isDualStack = true;
-                    }
-
-                    if ($isDualStack) {
-                        return false; // This is just a normal dual-stack setup
-                    }
-                }
-
-                // If we get here, it's likely a real port conflict
+                // Any other listener blocks the proxy. Our own proxy container was already checked above.
                 return true;
 
             } catch (\Throwable $e) {
@@ -404,16 +369,25 @@ class CheckProxy
             }
         }
 
-        // Fallback to simpler check if all above methods fail
         try {
-            // Just try to bind to the port directly to see if it's available
-            $checkCommand = "nc -z -w1 127.0.0.1 $port >/dev/null 2>&1 && echo 'in-use' || echo 'free'";
-            $result = instant_remote_process([$checkCommand], $server, true);
+            $checkCommand = $this->listenerInProcNetCommand($port)." && echo 'in-use' || echo 'free'";
+            $result = instant_remote_process([$checkCommand], $server, true, timeout: self::PORT_CHECK_TIMEOUT, maxAttempts: 1);
 
             return trim($result) === 'in-use';
         } catch (\Throwable $e) {
             // If everything fails, assume the port is free to avoid false positives
             return false;
         }
+    }
+
+    /**
+     * Shell condition that is true when a TCP socket listens on the port on any address.
+     * It reads the kernel socket table, which lists the sockets of all users and needs no tool or root.
+     */
+    private function listenerInProcNetCommand(int $port): string
+    {
+        $listenPattern = escapeshellarg(sprintf('^ *[0-9]+: [0-9A-F]+:%04X [0-9A-F]+:[0-9A-F]+ 0A ', $port));
+
+        return "cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | grep -qE $listenPattern";
     }
 }

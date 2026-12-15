@@ -45,7 +45,7 @@
                                     id="description"></x-forms.input>
                             </div>
                             <div class="grid gap-4 sm:grid-cols-2">
-                                @if (!$serviceApplication->serviceType()?->contains(str($serviceApplication->image)->before(':')))
+                                @unless ($serviceApplication->hasLegacyServiceSpecificRouting())
                                     <div data-domain-summary
                                         class="rounded-lg border border-neutral-200 p-4 dark:border-white/[0.08]">
                                         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -66,7 +66,7 @@
                                             </a>
                                         </div>
                                     </div>
-                                @endif
+                                @endunless
                                 <x-forms.input canGate="update" :canResource="$serviceApplication"
                                     helper="You can change the image you would like to deploy.<br><br><span class='dark:text-warning'>WARNING. You could corrupt your data. Only do it if you know what you are doing.</span>"
                                     label="Image" id="image"></x-forms.input>
@@ -89,7 +89,7 @@
                             </div>
                             <div class="ml-auto flex items-center gap-2">
                                 @can('update', $serviceApplication)
-                                    <x-modal-confirmation wire:click="convertToDatabase" title="Convert to Database"
+                                    <x-modal-confirmation title="Convert to Database"
                                         buttonTitle="Convert to Database" submitAction="convertToDatabase"
                                         :actions="['The selected resource will be converted to a service database.']"
                                         confirmationText="{{ Str::headline($serviceApplication->name) }}"
@@ -123,7 +123,7 @@
                                 <div x-show="modalOpen"
                                     class="fixed inset-0 z-99 flex min-h-full items-center justify-center overflow-y-auto p-4" x-cloak>
                                     <div x-show="modalOpen" class="absolute inset-0 bg-black/50 backdrop-blur-[2px]"></div>
-                                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" x-transition:enter="ease-out duration-100"
+                                    <div x-show="modalOpen" x-trap.inert.noscroll="modalOpen" role="dialog" aria-modal="true" aria-labelledby="{{ $this->getId() }}-use-a-different-port-title" x-transition:enter="ease-out duration-100"
                                         x-transition:enter-start="opacity-0 -translate-y-2 sm:scale-95"
                                         x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
                                         x-transition:leave="ease-in duration-100"
@@ -132,7 +132,7 @@
                                         class="application-settings-form application-settings-section relative w-full lg:min-w-[36rem] lg:max-w-2xl"
                                         style="box-shadow: 0 0 0 1px var(--coollabs-hairline), var(--shadow-modal)">
                                         <header>
-                                            <h3>Use a different port?</h3>
+                                            <h3 id="{{ $this->getId() }}-use-a-different-port-title">Use a different port?</h3>
                                             <button @click="modalOpen = false; $wire.call('cancelRemovePort')"
                                                 class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
                                                 <x-reicon name="x" class="size-4" />
@@ -141,7 +141,7 @@
                                         <div class="application-settings-section-body">
                                             <x-callout type="warning" title="Port requirement" class="mb-4">
                                                 This service requires port <strong>{{ $requiredPort }}</strong> to function correctly.
-                                                One or more of your domains use a different port, or none.
+                                                One or more of your domains use port <strong>{{ $requestedPort }}</strong>.
                                             </x-callout>
 
                                             <x-callout type="danger" title="What will happen if you continue?" class="mb-4">
@@ -154,13 +154,13 @@
                                             </x-callout>
 
                                             <div class="mt-4 flex flex-wrap justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
-                                                <x-forms.button @click="modalOpen = false; $wire.call('cancelRemovePort')"
-                                                    class="w-auto">
-                                                    Keep required port
-                                                </x-forms.button>
                                                 <x-forms.button wire:click="confirmRemovePort" @click="modalOpen = false" class="w-auto"
                                                     isError>
-                                                    Use this port anyway
+                                                    Use port {{ $requestedPort }} anyway
+                                                </x-forms.button>
+                                                <x-forms.button @click="modalOpen = false; $wire.call('cancelRemovePort')"
+                                                    class="w-auto">
+                                                    Keep port {{ $requiredPort }}
                                                 </x-forms.button>
                                             </div>
                                         </div>
@@ -176,102 +176,98 @@
                         {{ data_get_str($serviceDatabase, 'name')->limit(10) }} | Coolify
                     </x-slot>
                 @endunless
-                @if ($currentRoute === 'project.service.database.import')
-                    <livewire:project.database.import :resource="$serviceDatabase" :key="'import-' . $serviceDatabase->uuid" />
-                @else
-                    <form wire:submit="submitDatabase" class="space-y-6">
-                        <div class="space-y-5">
-                            <div class="grid gap-4 sm:grid-cols-2">
-                                <x-forms.input canGate="update" :canResource="$serviceDatabase" label="Name" id="humanName"
-                                    placeholder="Name"></x-forms.input>
-                                <x-forms.input canGate="update" :canResource="$serviceDatabase" label="Description"
-                                    id="description"></x-forms.input>
-                                <x-forms.input class="sm:col-span-2" canGate="update" :canResource="$serviceDatabase" required
-                                    helper="You can change the image you would like to deploy.<br><br><span class='dark:text-warning'>WARNING. You could corrupt your data. Only do it if you know what you are doing.</span>"
-                                    label="Image" id="image"></x-forms.input>
-                            </div>
-                            <div class="border-t border-neutral-200 pt-5 dark:border-white/[0.06]">
-                                <div class="mb-4 flex items-center justify-between gap-2">
-                                    <h3 class="text-sm font-semibold text-black dark:text-fg">Public access</h3>
-                                    <div class="flex items-center gap-2">
-                                        <x-loading wire:loading wire:target="instantSave" />
-                                        @if ($serviceDatabase->is_public)
-                                            <x-process-dialog closeWithX size="xl">
-                                                <x-slot:title>Proxy Logs</x-slot:title>
-                                                <x-slot:content>
-                                                    <livewire:project.shared.get-logs :server="$server" :resource="$service"
-                                                        :servicesubtype="$serviceDatabase" container="{{ $serviceDatabase->uuid }}-proxy" :collapsible="false" lazy />
-                                                </x-slot:content>
-                                                <x-forms.button @click="processDialogOpen = true">Logs</x-forms.button>
-                                            </x-process-dialog>
-                                        @endif
-                                    </div>
-                                </div>
-                                <div class="space-y-4">
-                                    <div class="flex flex-col gap-2 sm:flex-row sm:items-end"
-                                        x-data="{ port: @js(filled($publicPort) ? (string) $publicPort : '') }"
-                                        @input="if ($event.target.matches('input[type=number], input:not([type])')) port = $event.target.value">
-                                        <div class="w-full sm:max-w-xs">
-                                            <x-forms.input type="number" canGate="update" :canResource="$serviceDatabase"
-                                                placeholder="5432" disabled="{{ $isPublic }}" id="publicPort"
-                                                label="Public Port" />
-                                        </div>
-                                        <div class="flex shrink-0 flex-wrap items-center gap-2">
-                                            @if ($isPublic)
-                                                <x-status-badge status="Public" type="success" />
-                                                <x-forms.button canGate="update" :canResource="$serviceDatabase"
-                                                    wire:click="disablePublicAccess">
-                                                    Make private
-                                                </x-forms.button>
-                                            @else
-                                                {{-- Do not nest @if/@endif inside an <x-*> opening tag: Blade component
-                                                     compilation breaks and yields "unexpected token endif". --}}
-                                                <x-forms.button canGate="update" :canResource="$serviceDatabase"
-                                                    wire:click="enablePublicAccess"
-                                                    x-bind:disabled="!String(port ?? '').trim()">
-                                                    Make publicly available
-                                                </x-forms.button>
-                                            @endif
-                                        </div>
-                                    </div>
-                                    @if ($db_url_public)
-                                        <x-forms.input label="Database IP:PORT (public)"
-                                            helper="Your credentials are available in your environment variables." type="password"
-                                            readonly wire:model="db_url_public" />
+                <form wire:submit="submitDatabase" class="space-y-6">
+                    <div class="space-y-5">
+                        <div class="grid gap-4 sm:grid-cols-2">
+                            <x-forms.input canGate="update" :canResource="$serviceDatabase" label="Name" id="humanName"
+                                placeholder="Name"></x-forms.input>
+                            <x-forms.input canGate="update" :canResource="$serviceDatabase" label="Description"
+                                id="description"></x-forms.input>
+                            <x-forms.input class="sm:col-span-2" canGate="update" :canResource="$serviceDatabase" :required="filled($serviceDatabase->image)"
+                                helper="You can change the image you would like to deploy.<br><br><span class='dark:text-warning'>WARNING. You could corrupt your data. Only do it if you know what you are doing.</span>"
+                                label="Image" id="image"></x-forms.input>
+                        </div>
+                        <div class="border-t border-neutral-200 pt-5 dark:border-white/[0.06]">
+                            <div class="mb-4 flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-semibold text-black dark:text-fg">Public access</h3>
+                                <div class="flex items-center gap-2">
+                                    <x-loading wire:loading wire:target="instantSave" />
+                                    @if ($serviceDatabase->is_public)
+                                        <x-process-dialog closeWithX size="xl">
+                                            <x-slot:title>Proxy Logs</x-slot:title>
+                                            <x-slot:content>
+                                                <livewire:project.shared.get-logs :server="$server" :resource="$service"
+                                                    :servicesubtype="$serviceDatabase" container="{{ $serviceDatabase->uuid }}-proxy" :collapsible="false" lazy />
+                                            </x-slot:content>
+                                            <x-forms.button @click="processDialogOpen = true">Logs</x-forms.button>
+                                        </x-process-dialog>
                                     @endif
                                 </div>
                             </div>
-                        </div>
-
-                        @include('livewire.project.service.advanced-settings')
-
-                        <div data-service-resource-actions
-                            class="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-white/[0.08]">
-                            <div>
-                                @can('delete', $serviceDatabase)
-                                    <x-modal-confirmation title="Confirm Service Database Deletion?" buttonTitle="Delete"
-                                        isErrorButton submitAction="deleteDatabase" :actions="[
-                                            'The selected service database container will be stopped and permanently deleted.',
-                                        ]"
-                                        confirmationText="{{ Str::headline($serviceDatabase->name) }}"
-                                        confirmationLabel="Please confirm the execution of the actions by entering the Service Database Name below"
-                                        shortConfirmationLabel="Service Database Name" />
-                                @endcan
+                            <div class="space-y-4">
+                                <div class="flex flex-col gap-2 sm:flex-row sm:items-end"
+                                    x-data="{ port: @js(filled($publicPort) ? (string) $publicPort : '') }"
+                                    @input="if ($event.target.matches('input[type=number], input:not([type])')) port = $event.target.value">
+                                    <div class="w-full sm:max-w-xs">
+                                        <x-forms.input type="number" canGate="update" :canResource="$serviceDatabase"
+                                            placeholder="5432" disabled="{{ $isPublic }}" id="publicPort"
+                                            label="Public Port" />
+                                    </div>
+                                    <div class="flex shrink-0 flex-wrap items-center gap-2">
+                                        @if ($isPublic)
+                                            <x-status-badge status="Public" type="success" />
+                                            <x-forms.button canGate="update" :canResource="$serviceDatabase"
+                                                wire:click="disablePublicAccess">
+                                                Make private
+                                            </x-forms.button>
+                                        @else
+                                            {{-- Do not nest @if/@endif inside an <x-*> opening tag: Blade component
+                                                 compilation breaks and yields "unexpected token endif". --}}
+                                            <x-forms.button canGate="update" :canResource="$serviceDatabase"
+                                                wire:click="enablePublicAccess"
+                                                x-bind:disabled="!String(port ?? '').trim()">
+                                                Make publicly available
+                                            </x-forms.button>
+                                        @endif
+                                    </div>
+                                </div>
+                                @if ($db_url_public)
+                                    <x-forms.input label="Database IP:PORT (public)"
+                                        helper="Your credentials are available in your environment variables." type="password"
+                                        readonly wire:model="db_url_public" />
+                                @endif
                             </div>
-                            <div class="ml-auto flex items-center gap-2">
-                                @can('update', $serviceDatabase)
-                                    <x-modal-confirmation wire:click="convertToApplication" title="Convert to Application"
-                                        buttonTitle="Convert to Application" submitAction="convertToApplication"
-                                        :actions="['The selected resource will be converted to an application.']"
-                                        confirmationText="{{ Str::headline($serviceDatabase->name) }}"
-                                        confirmationLabel="Please confirm the execution of the actions by entering the Service Database Name below"
-                                        shortConfirmationLabel="Service Database Name" />
-                                    <x-forms.button type="submit" isHighlighted>Save changes</x-forms.button>
-                                @endcan
-                            </div>
                         </div>
-                    </form>
-                @endif
+                    </div>
+
+                    @include('livewire.project.service.advanced-settings')
+
+                    <div data-service-resource-actions
+                        class="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-white/[0.08]">
+                        <div>
+                            @can('delete', $serviceDatabase)
+                                <x-modal-confirmation title="Confirm Service Database Deletion?" buttonTitle="Delete"
+                                    isErrorButton submitAction="deleteDatabase" :actions="[
+                                        'The selected service database container will be stopped and permanently deleted.',
+                                    ]"
+                                    confirmationText="{{ Str::headline($serviceDatabase->name) }}"
+                                    confirmationLabel="Please confirm the execution of the actions by entering the Service Database Name below"
+                                    shortConfirmationLabel="Service Database Name" />
+                            @endcan
+                        </div>
+                        <div class="ml-auto flex items-center gap-2">
+                            @can('update', $serviceDatabase)
+                                <x-modal-confirmation title="Convert to Application"
+                                    buttonTitle="Convert to Application" submitAction="convertToApplication"
+                                    :actions="['The selected resource will be converted to an application.']"
+                                    confirmationText="{{ Str::headline($serviceDatabase->name) }}"
+                                    confirmationLabel="Please confirm the execution of the actions by entering the Service Database Name below"
+                                    shortConfirmationLabel="Service Database Name" />
+                                <x-forms.button type="submit" isHighlighted>Save changes</x-forms.button>
+                            @endcan
+                        </div>
+                    </div>
+                </form>
             @endif
         </div>
         </div>

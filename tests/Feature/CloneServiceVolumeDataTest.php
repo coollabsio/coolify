@@ -194,3 +194,127 @@ test('cloning a cloned service replaces the clone suffix instead of adding anoth
 
     expect($source->name)->toBe("Gitea Runner-clone-{$source->uuid}");
 });
+
+test('cloning a service to another server keeps its generated database credentials and copies its volumes there', function () {
+    $this->service->update(['docker_compose_raw' => <<<'YAML'
+services:
+  freshrss:
+    image: freshrss/freshrss:latest
+    environment:
+      - SERVICE_URL_FRESHRSS_80
+      - MARIADB_USER=${SERVICE_USER_MARIADB}
+      - MARIADB_PASSWORD=${SERVICE_PASSWORD_MARIADB}
+    volumes:
+      - freshrss-data:/var/www/FreshRSS/data
+  freshrss-db:
+    image: mariadb:11
+    environment:
+      - MYSQL_ROOT_PASSWORD=$SERVICE_PASSWORD_ROOT
+      - MYSQL_USER=${SERVICE_USER_MARIADB}
+      - MYSQL_PASSWORD=${SERVICE_PASSWORD_MARIADB}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+YAML]);
+    $this->service->parse();
+    $sourceCredentials = $this->service->environment_variables()
+        ->whereIn('key', ['SERVICE_USER_MARIADB', 'SERVICE_PASSWORD_MARIADB', 'SERVICE_PASSWORD_ROOT'])
+        ->pluck('value', 'key')
+        ->all();
+    expect($sourceCredentials)->toHaveCount(3);
+
+    $nodeB = Server::factory()->create(['team_id' => $this->team->id, 'private_key_id' => $this->service->server->private_key_id]);
+    $nodeB->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    $nodeBDestination = StandaloneDocker::where('server_id', $nodeB->id)->firstOrFail();
+
+    Livewire::test(ResourceOperations::class, ['resource' => $this->service])
+        ->set('cloneVolumeData', true)
+        ->call('cloneTo', $nodeBDestination->uuid)
+        ->assertHasNoErrors();
+
+    $clone = Service::query()->whereKeyNot($this->service->id)->sole();
+    $cloneCredentials = $clone->environment_variables()
+        ->whereIn('key', array_keys($sourceCredentials))
+        ->pluck('value', 'key')
+        ->all();
+
+    expect($clone->server_id)->toBe($nodeB->id)
+        ->and($cloneCredentials)->toEqual($sourceCredentials)
+        ->and($clone->environment_variables()->where('key', 'SERVICE_PASSWORD_MARIADB')->count())->toBe(1)
+        ->and(chainedServiceVolumeClones())->toEqualCanonicalizing([
+            ["{$this->service->uuid}_freshrss-data", "{$clone->uuid}_freshrss-data"],
+            ["{$this->service->uuid}_mariadb-data", "{$clone->uuid}_mariadb-data"],
+        ]);
+});
+
+test('cloning a service keeps its bind-mounted configuration files as files with their content', function () {
+    $this->service->update(['docker_compose_raw' => <<<'YAML'
+services:
+  searxng:
+    image: searxng/searxng:latest
+    volumes:
+      - type: bind
+        source: ./settings.yml
+        target: /etc/searxng/settings.yml
+        content: |
+          use_default_settings: true
+      - type: bind
+        source: ./limiter.toml
+        target: /etc/searxng/limiter.toml
+        is_directory: false
+      - type: bind
+        source: ./data
+        target: /var/data
+YAML]);
+    $this->service->parse();
+    $sourceSettings = $this->service->applications()->where('name', 'searxng')->sole()->fileStorages()->where('mount_path', '/etc/searxng/settings.yml')->sole();
+    $sourceSettings->content = "use_default_settings: true\nserver:\n  limiter: true\n";
+    $sourceSettings->chown = '977:977';
+    $sourceSettings->chmod = '644';
+    $sourceSettings->save();
+
+    Livewire::test(ResourceOperations::class, ['resource' => $this->service])
+        ->call('cloneTo', $this->destination->uuid)
+        ->assertHasNoErrors();
+
+    $clone = Service::query()->whereKeyNot($this->service->id)->sole();
+    $storages = $clone->applications()->where('name', 'searxng')->sole()->fileStorages()->get()->keyBy('mount_path');
+
+    expect($storages->get('/etc/searxng/settings.yml'))
+        ->is_directory->toBeFalse()
+        ->content->toBe("use_default_settings: true\nserver:\n  limiter: true\n")
+        ->chown->toBe('977:977')
+        ->chmod->toBe('644')
+        ->fs_path->toContain($clone->uuid)
+        ->and($storages->get('/etc/searxng/limiter.toml')->is_directory)->toBeFalse()
+        ->and($storages->get('/var/data')->is_directory)->toBeTrue();
+});
+
+test('cloning a service reads a configuration file without saved content from the source server', function () {
+    $this->service->update(['docker_compose_raw' => file_get_contents(base_path('templates/compose/seaweedfs.yaml'))]);
+    $this->service->parse();
+    $sourceFile = $this->service->applications()->where('name', 'seaweedfs-master')->sole()->fileStorages()->sole();
+    $serverContent = rtrim($sourceFile->content);
+    $sourceFile->content = null;
+    $sourceFile->save();
+    Process::fake(function ($process) use ($sourceFile, $serverContent) {
+        $command = remoteProcessScript($process);
+
+        return match (true) {
+            str_contains($command, 'readlink -f') => Process::result(output: 'OK'),
+            str_contains($command, 'test -f '.escapeshellarg($sourceFile->fs_path)) => Process::result(output: 'OK'),
+            str_contains($command, 'stat -c%s') => Process::result(output: (string) strlen($serverContent)),
+            str_contains($command, 'head -c') && str_contains($command, $this->service->uuid) => Process::result(output: $serverContent),
+            default => Process::result(output: ''),
+        };
+    });
+
+    Livewire::test(ResourceOperations::class, ['resource' => $this->service])
+        ->call('cloneTo', $this->destination->uuid)
+        ->assertHasNoErrors();
+
+    $clone = Service::query()->whereKeyNot($this->service->id)->sole();
+    expect($clone->applications()->where('name', 'seaweedfs-master')->sole()->fileStorages()->sole())
+        ->is_directory->toBeFalse()
+        ->content->toBe($serverContent)
+        ->and($sourceFile->fresh()->content)->toBe($serverContent);
+});

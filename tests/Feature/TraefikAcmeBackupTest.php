@@ -104,7 +104,7 @@ function filePermissions(string $path): string
 }
 
 it('backs up acme.json before a certificate is deleted', function () {
-    DeleteTraefikCertificate::run($this->server, GetTraefikCertificates::run($this->server)[0]['id']);
+    DeleteTraefikCertificate::run($this->server, [GetTraefikCertificates::run($this->server)[0]['id']]);
 
     $backups = acmeBackupFiles($this->proxyDirectory);
     expect($backups)->toHaveCount(1)
@@ -305,13 +305,11 @@ it('does not list, restore, or delete acme.json backups of another team', functi
     actingAsAcmeBackupUser(Team::factory()->create(), 'owner');
     createAcmeBackup($this->proxyDirectory, 'acme.json.backup-20260101T000000Z-00000001', '{}');
 
-    Livewire::test(Certificates::class, ['server' => $this->server])
-        ->call('loadTraefikCertificates')
-        ->assertSet('traefikAcmeBackups', [])
-        ->call('restoreTraefikAcmeBackup', 'acme.json.backup-20260101T000000Z-00000001')
-        ->assertDispatched('error')
-        ->call('deleteTraefikAcmeBackup', 'acme.json.backup-20260101T000000Z-00000001')
-        ->assertNotDispatched('success');
+    foreach (['loadTraefikCertificates' => [], 'restoreTraefikAcmeBackup' => ['acme.json.backup-20260101T000000Z-00000001'], 'deleteTraefikAcmeBackup' => ['acme.json.backup-20260101T000000Z-00000001']] as $action => $arguments) {
+        Livewire::test(Certificates::class, ['server' => $this->server])
+            ->call($action, ...$arguments)
+            ->assertForbidden();
+    }
 
     expect($this->remoteLines)->toBeEmpty()
         ->and(file_get_contents($this->acmePath))->toBe($this->acmeContents)

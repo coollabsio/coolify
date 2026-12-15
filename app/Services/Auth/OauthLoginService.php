@@ -2,6 +2,7 @@
 
 namespace App\Services\Auth;
 
+use App\Actions\User\HandOverAccountToEmailOwner;
 use App\Auth\Oidc\OidcUser;
 use App\Exceptions\OauthLoginException;
 use App\Models\OauthIdentity;
@@ -132,19 +133,24 @@ class OauthLoginService
 
                 $user = User::whereEmail($email)->first();
 
-                // Linking to an existing account needs a verified email. A new account
-                // follows the registration settings, like password registration, which
-                // does not verify the email either. Password-less users from before OAuth
-                // identities existed (OAuth matched by email only) link their first
-                // identity without a verification claim. This check runs before the
-                // linked-account check, so an unverified email cannot reveal one.
+                // Linking to an existing account always needs a verified email.
+                // Password-less users from before OAuth identities existed (OAuth
+                // matched by email only) link their first identity without a
+                // verification claim. A new account needs a verified email unless
+                // the provider setting allows unverified emails. This check runs
+                // before the linked-account check, so an unverified email cannot
+                // reveal one.
                 $isPreUpgradeOauthUser = $user?->created_before_oauth_identities === true && ! $user->hasPassword();
-                if ($user && ! $isPreUpgradeOauthUser && ! $this->hasVerifiedEmail($provider, $rawClaims, $email)) {
+                $needsVerifiedEmail = $user ? ! $isPreUpgradeOauthUser : $oauthSetting->require_email_verified !== false;
+                if ($needsVerifiedEmail && ! $this->hasVerifiedEmail($provider, $rawClaims, $email)) {
                     throw new OauthLoginException('OAuth provider did not verify the email address', 'auth.failed.oauth_email_unverified');
                 }
 
                 if ($user?->oauthIdentities()->exists()) {
                     throw new OauthLoginException('OAuth identity cannot be linked to this account', 'auth.failed.oauth_already_linked');
+                }
+                if ($user) {
+                    $this->claimUnprovenAccount($user);
                 }
 
                 $linksExistingUser = $user !== null;
@@ -269,6 +275,9 @@ class OauthLoginService
                 if ($user?->oauthIdentities()->exists()) {
                     throw new OauthLoginException('OAuth identity cannot be linked to this account', 'auth.failed.oauth_already_linked');
                 }
+                if ($user) {
+                    $this->claimUnprovenAccount($user);
+                }
 
                 $linksExistingUser = $user !== null;
                 if (! $user) {
@@ -310,6 +319,32 @@ class OauthLoginService
         ]);
 
         return $user;
+    }
+
+    /**
+     * Nobody proved that whoever set up an invitation account or an unverified password account
+     * owns its email address. The provider proved it now, so the first identity takes the account
+     * over and removes what the earlier holder set up. An invitation account links only while
+     * nobody has used it; a used one links after a password reset through email or
+     * `user:allow-sso-link`.
+     */
+    private function claimUnprovenAccount(User $user): void
+    {
+        if ($user->created_by_invitation) {
+            if (! $user->needsInitialInvitationLogin()) {
+                throw new OauthLoginException('OAuth identity cannot be linked to a used invitation account', 'auth.failed.oauth_invitation_account');
+            }
+        } elseif ($user->id === 0 || ! $user->hasPassword() || $user->hasVerifiedEmail()) {
+            return;
+        }
+
+        $user->forceFill([
+            'password' => null,
+            'force_password_reset' => false,
+            'email_verified_at' => now(),
+            'created_by_invitation' => false,
+        ])->save();
+        HandOverAccountToEmailOwner::run($user, 'sso_identity_linked');
     }
 
     private function auditIdentityLinked(User $user, string $provider, string $issuer): void

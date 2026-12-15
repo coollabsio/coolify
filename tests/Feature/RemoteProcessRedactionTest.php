@@ -40,6 +40,7 @@ beforeEach(function () {
         'private_key_id' => $privateKey->id,
         'user' => 'root',
     ]);
+    $this->server->settings()->update(['is_ssh_host_key_check_disabled' => true]);
 });
 
 function remoteProcessRedactionService(Team $team, bool $redactAll): Service

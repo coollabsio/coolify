@@ -6,8 +6,10 @@ use App\Models\ScheduledDatabaseBackup;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
 use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Carbon;
 
@@ -19,6 +21,11 @@ class BackupMissing extends CustomEmailNotification
     {
         $this->onQueue('high');
         $this->databaseName = $backup->database?->name ?? $backup->description ?? $backup->uuid;
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->backup->database;
     }
 
     public function via(object $notifiable): array
@@ -51,6 +58,11 @@ class BackupMissing extends CustomEmailNotification
     public function toPushover(): PushoverMessage
     {
         return new PushoverMessage(title: 'Scheduled database backup missing', level: 'error', message: $this->description());
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(title: 'Scheduled database backup missing', level: 'error', message: $this->description());
     }
 
     public function toGotify(): GotifyMessage

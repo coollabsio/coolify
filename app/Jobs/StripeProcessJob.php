@@ -7,11 +7,13 @@ use App\Actions\Stripe\FindOpenStripeSubscriptions;
 use App\Actions\Stripe\UpdateSubscriptionQuantity;
 use App\Models\Subscription;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
 use Stripe\StripeClient;
+use Stripe\Subscription as StripeSubscription;
 
 class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
 {
@@ -47,9 +49,15 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $pi = data_get($data, 'payment_intent');
                     $piData = $stripe->paymentIntents->retrieve($pi, []);
                     $customerId = data_get($piData, 'customer');
-                    // Cancel every subscription of the email, also those of its other Stripe customers.
+                    // Cancel every subscription of the email, also those of its other Stripe customers, but not those of a team
+                    // that shares no owner with the charged team: a customer keeps the email of the user who created it.
                     $email = $customerId ? $stripe->customers->retrieve($customerId)->email : null;
-                    $subscriptionIds = app(FindOpenStripeSubscriptions::class)->handle([$email], [$customerId])->keys()
+                    [$keptSubscriptions, $openSubscriptions] = app(FindOpenStripeSubscriptions::class)->handle([$email], [$customerId])
+                        ->partition(fn (StripeSubscription $subscription): bool => $this->belongsToUnrelatedTeam($subscription, $customerId));
+                    if ($keptSubscriptions->isNotEmpty()) {
+                        send_internal_notification("Early fraud warning: subscriptions of the same email not canceled, their teams have other owners: {$keptSubscriptions->keys()->implode(', ')}. Email: {$email}, Charge: {$charge}, id: {$id}, pi: {$pi}");
+                    }
+                    $subscriptionIds = $openSubscriptions->keys()
                         ->merge(Subscription::where('stripe_customer_id', $customerId)->whereNotNull('stripe_subscription_id')->pluck('stripe_subscription_id'))
                         ->unique();
                     if ($subscriptionIds->isNotEmpty()) {
@@ -70,9 +78,14 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         // send_internal_notification('Checkout session completed without client reference id.');
                         break;
                     }
+                    $subscriptionId = data_get($data, 'subscription');
+                    // Only the subscription checkout of CreateCheckoutSession ("user:team" reference) links a subscription.
+                    // Other products of the Stripe account, such as Payment Links, let the payer choose the reference.
+                    if (data_get($data, 'mode') !== 'subscription' || blank($subscriptionId) || ! is_string($clientReferenceId) || preg_match('/\A\d+:\d+\z/', $clientReferenceId) !== 1) {
+                        break;
+                    }
                     $userId = Str::before($clientReferenceId, ':');
                     $teamId = Str::after($clientReferenceId, ':');
-                    $subscriptionId = data_get($data, 'subscription');
                     $customerId = data_get($data, 'customer');
                     $team = Team::find($teamId);
                     $found = $team->members->where('id', $userId)->first();
@@ -287,7 +300,8 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         // send_internal_notification('Subscription excluded.');
                         break;
                     }
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->first();
+                    $subscription = Subscription::where('stripe_customer_id', $customerId)->where('stripe_subscription_id', $subscriptionId)->first()
+                        ?? Subscription::where('stripe_customer_id', $customerId)->first();
                     if (! $subscription) {
                         if ($status === 'incomplete_expired') {
                             throw new \RuntimeException('Subscription incomplete expired');
@@ -303,6 +317,10 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                                 'stripe_invoice_paid' => false,
                             ]
                         );
+                    }
+                    // A paying row follows only the subscription it has recorded, not another subscription of the same customer or team.
+                    if ($subscription->isPaying() && $subscription->stripe_subscription_id && $subscription->stripe_subscription_id !== $subscriptionId) {
+                        break;
                     }
                     $cancelAtPeriodEnd = data_get($data, 'cancel_at_period_end');
                     $feedback = data_get($data, 'cancellation_details.feedback');
@@ -327,6 +345,9 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         'stripe_plan_id' => $planId,
                         'stripe_cancel_at_period_end' => $cancelAtPeriodEnd,
                     ]);
+                    if (! $subscription->stripe_subscription_id && $subscription->stripe_invoice_paid) {
+                        VerifyStripeSubscriptionStatusJob::dispatch($subscription);
+                    }
                     if ($status === 'paused' || $status === 'incomplete_expired') {
                         if ($subscription->stripe_subscription_id === $subscriptionId) {
                             $subscription->update([
@@ -377,24 +398,66 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $customerId = data_get($data, 'customer');
                     $subscriptionId = data_get($data, 'id');
                     $subscription = Subscription::where('stripe_customer_id', $customerId)->where('stripe_subscription_id', $subscriptionId)->first();
-                    if ($subscription) {
-                        $team = data_get($subscription, 'team');
-                        if ($team) {
-                            $team->subscriptionEnded($subscription);
-                        } else {
-                            // send_internal_notification('Subscription deleted but no team found in Coolify for customer: '.$customerId);
-                            throw new \RuntimeException("No team found in Coolify for customer: {$customerId}");
-                        }
-                    } else {
-                        // send_internal_notification('Subscription deleted but no subscription found in Coolify for customer: '.$customerId);
+                    if (! $subscription) {
+                        $this->verifyUnlinkedPaidSubscription($customerId);
                         break;
                     }
+                    $team = data_get($subscription, 'team');
+                    if (! $team) {
+                        throw new \RuntimeException("No team found in Coolify for customer: {$customerId}");
+                    }
+                    $team->subscriptionEnded($subscription);
                     break;
                 default:
                     throw new \RuntimeException("Unhandled event type: {$type}");
             }
         } catch (\Exception $e) {
             send_internal_notification('StripeProcessJob error: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Whether the subscription is on another Stripe customer and belongs to a team that shares no owner
+     * with the teams of the charged customer.
+     */
+    private function belongsToUnrelatedTeam(StripeSubscription $stripeSubscription, ?string $customerId): bool
+    {
+        if (data_get($stripeSubscription, 'customer') === $customerId) {
+            return false;
+        }
+
+        $teamId = FindOpenStripeSubscriptions::teamId($stripeSubscription);
+        $team = $teamId === null ? null : Team::find($teamId);
+        if (! $team) {
+            return false;
+        }
+
+        $chargedTeamIds = Subscription::where('stripe_customer_id', $customerId)->pluck('team_id');
+        if ($chargedTeamIds->contains($team->id)) {
+            return false;
+        }
+
+        $chargedOwnerIds = User::whereHas('teams', fn ($query) => $query->whereIn('teams.id', $chargedTeamIds)->where('team_user.role', 'owner'))->pluck('id');
+
+        return $team->members()->wherePivot('role', 'owner')->whereIn('users.id', $chargedOwnerIds)->doesntExist();
+    }
+
+    /**
+     * A paid row without a Stripe subscription ID matches no webhook by ID. Verify it against Stripe.
+     */
+    private function verifyUnlinkedPaidSubscription(?string $customerId): void
+    {
+        if (! $customerId) {
+            return;
+        }
+
+        $subscription = Subscription::where('stripe_customer_id', $customerId)
+            ->whereNull('stripe_subscription_id')
+            ->where('stripe_invoice_paid', true)
+            ->first();
+
+        if ($subscription) {
+            VerifyStripeSubscriptionStatusJob::dispatch($subscription);
         }
     }
 }

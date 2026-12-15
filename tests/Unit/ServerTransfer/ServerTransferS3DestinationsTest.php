@@ -75,11 +75,11 @@ beforeEach(function () {
 
     $this->firstS3 = S3Storage::create([
         'name' => 'first', 'region' => 'us-east-1', 'key' => 'k1', 'secret' => 's1',
-        'bucket' => 'first-bucket', 'endpoint' => 'https://first.example.com', 'team_id' => $this->team->id,
+        'bucket' => 'first-bucket', 'endpoint' => 'https://93.184.216.34', 'team_id' => $this->team->id,
     ]);
     $this->secondS3 = S3Storage::create([
         'name' => 'second', 'region' => 'us-east-1', 'key' => 'k2', 'secret' => 's2',
-        'bucket' => 'second-bucket', 'endpoint' => 'https://second.example.com', 'team_id' => $this->team->id,
+        'bucket' => 'second-bucket', 'endpoint' => 'https://93.184.216.35', 'team_id' => $this->team->id,
     ]);
 
     $this->databaseBackup = ScheduledDatabaseBackup::create([
@@ -150,4 +150,14 @@ test('transfer imports bundles that only have the primary S3 destination', funct
 
     expect(transferredBackupBuckets(ScheduledDatabaseBackup::where('team_id', $targetTeam->id)->sole()))->toBe(['second-bucket'])
         ->and(transferredBackupBuckets(ScheduledVolumeBackup::where('team_id', $targetTeam->id)->sole()))->toBe(['second-bucket']);
+});
+
+test('transfer keeps the TLS verification setting of S3 storages', function () {
+    $this->secondS3->update(['skip_tls_verification' => true]);
+    $bundle = app(ServerTransferExporter::class)->export($this->server);
+
+    $targetTeam = importTransferBundleIntoNewTeam($bundle, $this);
+
+    expect(S3Storage::where('team_id', $targetTeam->id)->pluck('skip_tls_verification', 'bucket')->all())
+        ->toBe(['first-bucket' => false, 'second-bucket' => true]);
 });

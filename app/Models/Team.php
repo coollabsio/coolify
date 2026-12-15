@@ -8,10 +8,14 @@ use App\Events\ServerReachabilityChanged;
 use App\Notifications\Channels\SendsDiscord;
 use App\Notifications\Channels\SendsEmail;
 use App\Notifications\Channels\SendsGotify;
+use App\Notifications\Channels\SendsNtfy;
 use App\Notifications\Channels\SendsPushover;
 use App\Notifications\Channels\SendsSlack;
+use App\Notifications\CustomEmailNotification;
 use App\Notifications\Server\Unreachable;
+use App\Services\Access\AccessResolver;
 use App\Services\TeamAvatarStorageService;
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\HasNotificationSettings;
 use App\Traits\HasSafeStringAttribute;
@@ -20,7 +24,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 
@@ -37,6 +43,7 @@ use OpenApi\Attributes as OA;
         'show_boarding' => ['type' => 'boolean', 'description' => 'Whether to show the boarding screen or not.'],
         'custom_server_limit' => ['type' => 'string', 'description' => 'The custom server limit.'],
         'is_build_server_fallback_enabled' => ['type' => 'boolean', 'description' => 'Whether deployments can fall back to the deployment server when no usable dedicated build server is available.'],
+        'scan_images_on_new_servers' => ['type' => 'boolean', 'description' => 'Whether image scanning is turned on for servers added to the team from now on.'],
         'members' => new OA\Property(
             property: 'members',
             type: 'array',
@@ -46,7 +53,7 @@ use OpenApi\Attributes as OA;
     ]
 )]
 
-class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, SendsPushover, SendsSlack
+class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, SendsNtfy, SendsPushover, SendsSlack
 {
     use Auditable, HasFactory, HasNotificationSettings, HasSafeStringAttribute;
     use Notifiable {
@@ -62,19 +69,26 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         'is_mcp_server_enabled',
         'is_build_server_fallback_enabled',
         'is_two_factor_required',
+        'scan_images_on_new_servers',
+        'is_terminal_api_enabled',
     ];
 
     protected $attributes = [
         'is_mcp_server_enabled' => true,
         'is_build_server_fallback_enabled' => true,
         'is_two_factor_required' => false,
+        'scan_images_on_new_servers' => false,
+        'is_terminal_api_enabled' => false,
     ];
 
     protected $casts = [
+        'show_boarding' => 'boolean',
         'personal_team' => 'boolean',
         'is_mcp_server_enabled' => 'boolean',
         'is_build_server_fallback_enabled' => 'boolean',
         'is_two_factor_required' => 'boolean',
+        'scan_images_on_new_servers' => 'boolean',
+        'is_terminal_api_enabled' => 'boolean',
     ];
 
     protected static function booted()
@@ -99,6 +113,18 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
     }
 
     /**
+     * The name of a user's personal team, "<user name> Team". Characters that team names do not
+     * allow are removed from the user name, so the team settings can be saved without a rename.
+     */
+    public static function personalTeamName(?string $userName): string
+    {
+        $name = preg_replace(ValidationPatterns::INVALID_NAME_CHARACTERS_PATTERN, '', strip_tags((string) $userName)) ?? '';
+        $name = trim(mb_substr($name, 0, 250));
+
+        return $name === '' ? 'Personal Team' : "{$name} Team";
+    }
+
+    /**
      * Creates the notification settings rows every team needs, with their default values.
      */
     public function createDefaultNotificationSettings(): void
@@ -110,8 +136,9 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         $this->slackNotificationSettings()->create();
         $this->telegramNotificationSettings()->create();
         $this->pushoverNotificationSettings()->create();
-        $this->gotifyNotificationSettings()->create();
         $this->webhookNotificationSettings()->create();
+        $this->ntfyNotificationSettings()->create();
+        $this->gotifyNotificationSettings()->create();
     }
 
     /**
@@ -120,7 +147,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
      */
     public function deleteOwnedRecords(): void
     {
-        RevokeUserTeamTokens::forTeam($this->id);
+        RevokeUserTeamTokens::forTeam($this->id, 'team_deleted');
 
         foreach ($this->privateKeys()->get() as $key) {
             $key->delete();
@@ -154,6 +181,9 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         foreach (S3Storage::query()->where('team_id', $this->id)->get() as $s3) {
             $s3->delete();
         }
+
+        ImageScanPolicy::query()->where('scope_type', $this->getMorphClass())->where('scope_id', $this->id)->delete();
+        ImageScanIgnore::query()->where('team_id', $this->id)->delete();
     }
 
     public static function serverLimitReached(?Team $team = null)
@@ -268,9 +298,46 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         ];
     }
 
-    public function getRecipients(): array
+    public function routeNotificationForNtfy()
     {
-        $recipients = $this->members()->pluck('email')->toArray();
+        return [
+            'url' => data_get($this, 'ntfy_url', null),
+            'topic' => data_get($this, 'ntfy_topic', null),
+            'token' => data_get($this, 'ntfy_token', null),
+        ];
+    }
+
+    /**
+     * The members who get the email of a notification: every member, or for a notification about a record
+     * (CustomEmailNotification::mailResource()) only the members who may see that record. A preview and the
+     * parts of a service use their application or service, and a server uses its team, because the server
+     * pages need access to the whole team, and also the mailAbility() on the server when it is not `view`. $ability
+     * replaces the mailAbility() of the notification.
+     *
+     * @return list<string>
+     */
+    public function getRecipients(?Notification $notification = null, ?string $ability = null): array
+    {
+        $resource = $notification instanceof CustomEmailNotification ? $notification->mailResource($this) : null;
+        $ability ??= $notification instanceof CustomEmailNotification ? $notification->mailAbility() : 'view';
+        $server = $resource instanceof Server ? $resource : null;
+        $resource = match (true) {
+            $resource instanceof ApplicationPreview => $resource->application,
+            $resource instanceof ServiceApplication, $resource instanceof ServiceDatabase => $resource->service,
+            $resource instanceof Server => $resource->team,
+            default => $resource,
+        };
+
+        $members = $this->members()->get();
+        if ($notification instanceof CustomEmailNotification && $resource !== null) {
+            $resolver = app(AccessResolver::class);
+            $members = $members->filter(fn (User $member): bool => $resource instanceof Team
+                ? $resource->is($this) && $resolver->coversWholeTeam($member, $this->id)
+                    && ($server === null || $ability === 'view' || Gate::forUser($member)->allows($ability, $server))
+                : Gate::forUser($member)->allows($ability, $resource));
+        }
+
+        $recipients = $members->pluck('email')->toArray();
         $validatedEmails = array_filter($recipients, function ($email) {
             return filter_var($email, FILTER_VALIDATE_EMAIL);
         });
@@ -292,8 +359,9 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
             $this->getNotificationSettings('slack')?->isEnabled() ||
             $this->getNotificationSettings('telegram')?->isEnabled() ||
             $this->getNotificationSettings('pushover')?->isEnabled() ||
-            $this->getNotificationSettings('gotify')?->isEnabled() ||
-            $this->getNotificationSettings('webhook')?->isEnabled();
+            $this->getNotificationSettings('webhook')?->isEnabled() ||
+            $this->getNotificationSettings('ntfy')?->isEnabled() ||
+            $this->getNotificationSettings('gotify')?->isEnabled();
     }
 
     /**
@@ -326,9 +394,14 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
     /**
      * Send a notification, unless it is throttled and was already sent within its interval.
      * A throttle claim is released when sending throws, so a failed send is retried on the next check.
+     * A notification without enabled channels is not sent and does not claim the throttle.
      */
     public function notify($instance): void
     {
+        if ($instance->via($this) === []) {
+            return;
+        }
+
         $subject = $instance instanceof ThrottledNotification ? $instance->throttleSubject() : null;
         if ($subject === null) {
             $this->sendNotification($instance);
@@ -498,13 +571,18 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         return $this->hasOne(PushoverNotificationSettings::class);
     }
 
+    public function webhookNotificationSettings()
+    {
+        return $this->hasOne(WebhookNotificationSettings::class);
+    }
+
     public function gotifyNotificationSettings()
     {
         return $this->hasOne(GotifyNotificationSettings::class);
     }
 
-    public function webhookNotificationSettings()
+    public function ntfyNotificationSettings()
     {
-        return $this->hasOne(WebhookNotificationSettings::class);
+        return $this->hasOne(NtfyNotificationSettings::class);
     }
 }

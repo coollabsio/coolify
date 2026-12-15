@@ -47,7 +47,7 @@ class PrepareFileDownloadJob implements ShouldQueue
     public function handle(FileDownloadStorageService $downloads): void
     {
         try {
-            $storage = S3Storage::query()->whereTeamId(0)->where('is_usable', true)->find($this->s3StorageId);
+            $storage = S3Storage::query()->s3Only()->whereTeamId(0)->where('is_usable', true)->find($this->s3StorageId);
             if (! $storage) {
                 throw new \RuntimeException('The file download storage is not available.');
             }
@@ -69,7 +69,17 @@ class PrepareFileDownloadJob implements ShouldQueue
             // The message can contain the S3 endpoint or a presigned URL; keep it in the log only.
             Log::warning('S3 download failed', ['download_id' => $this->downloadId, 'error' => $e->getMessage()]);
             $this->store(['status' => 'failed', 'message' => 'Download failed. The file could not be uploaded to the download storage. Try again, or ask your administrator to check the storage settings.']);
+        } finally {
+            FileDownloadStorageService::releaseDownload($this->userId, $this->downloadId);
         }
+    }
+
+    /**
+     * A job that timed out or lost its worker did not reach the end of handle().
+     */
+    public function failed(?\Throwable $exception): void
+    {
+        FileDownloadStorageService::releaseDownload($this->userId, $this->downloadId);
     }
 
     /**

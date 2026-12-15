@@ -10,6 +10,7 @@ use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\ProcessResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\Exception\ProcessTimedOutException as SymfonyTimeoutException;
@@ -53,6 +54,8 @@ function makeMuxServer(): Server
         'team_id' => $team->id,
         'private_key_id' => $privateKey->id,
     ]);
+    // These tests count ssh processes; the host key check would add a key scan.
+    $server->settings->forceFill(['is_ssh_host_key_check_disabled' => true])->save();
 
     Storage::disk('ssh-keys')->put("ssh_key@{$server->privateKey->uuid}", $server->privateKey->private_key);
 
@@ -133,7 +136,7 @@ it('reuses a healthy master regardless of its absolute age', function () {
 
     expect(SshMultiplexingHelper::ensureMultiplexedConnection($server))->toBeTrue();
 
-    Process::assertNotRan(fn ($process) => str_contains($process->command, 'ssh -O stop'));
+    Process::assertNotRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop'));
     Process::assertNotRan(fn ($process) => isMuxEstablishCommand($process->command));
 });
 
@@ -161,7 +164,7 @@ it('replaces a wedged master whose control check times out', function () {
         'constants.ssh.mux_health_check_timeout' => 5,
     ]);
     $server = makeMuxServer();
-    $muxSocket = "/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}";
+    $muxSocket = "/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}";
 
     File::partialMock()->shouldReceive('delete')->once()->with($muxSocket)->andReturnTrue();
     $timeouts = [];
@@ -200,8 +203,8 @@ it('bounds the control commands used to stop a mux master', function () {
 
     SshMultiplexingHelper::removeMuxFile($server);
 
-    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -O check') && $process->timeout === 5);
-    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -O stop') && $process->timeout === 5);
+    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O check') && $process->timeout === 5);
+    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop') && $process->timeout === 5);
 });
 
 it('replaces a master whose health check times out', function () {
@@ -220,8 +223,38 @@ it('replaces a master whose health check times out', function () {
 
     expect(SshMultiplexingHelper::ensureMultiplexedConnection($server))->toBeTrue();
 
-    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -O stop'));
+    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop'));
     Process::assertRan(fn ($process) => isMuxEstablishCommand($process->command));
+});
+
+it('replaces a master that refuses new sessions', function () {
+    config([
+        'constants.ssh.mux_enabled' => true,
+        'constants.ssh.mux_health_check_enabled' => true,
+    ]);
+    $server = makeMuxServer();
+
+    // ssh falls back to a direct connection, so the health check output is there and the exit code is 0.
+    Process::fake([
+        '*-O check*' => Process::result(output: 'Master running (pid=222)', exitCode: 0),
+        '*health_check_ok*' => Process::result(
+            output: 'health_check_ok',
+            errorOutput: "mux_client_request_session: session request failed: Session open refused by peer\r\n",
+            exitCode: 0,
+        ),
+        '*-O stop*' => Process::result(exitCode: 0),
+        '* true' => Process::result(exitCode: 0),
+    ]);
+
+    Log::spy();
+
+    expect(SshMultiplexingHelper::ensureMultiplexedConnection($server))->toBeTrue();
+
+    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop'));
+    Process::assertRan(fn ($process) => isMuxEstablishCommand($process->command));
+    Log::shouldHaveReceived('info')->with('SSH mux master refused a new session, replacing it', Mockery::on(
+        fn (array $context) => $context['server_uuid'] === $server->uuid && str_contains($context['error'], 'Session open refused by peer'),
+    ));
 });
 
 it('gives the mux health check at least the server connection timeout', function () {
@@ -242,6 +275,32 @@ it('gives the mux health check at least the server connection timeout', function
 
     Process::assertRan(fn ($process) => str_contains($process->command, 'health_check_ok') && $process->timeout === 30);
     Process::assertNotRan(fn ($process) => str_contains($process->command, '-O check') && $process->timeout !== 5);
+});
+
+it('runs the mux health check with the server port and key, and never as a new master', function () {
+    config([
+        'constants.ssh.mux_enabled' => true,
+        'constants.ssh.mux_health_check_enabled' => true,
+    ]);
+    $server = makeMuxServer();
+    $server->update(['port' => 2222]);
+    $server->settings->update(['connection_timeout' => 17]);
+    $server = $server->fresh();
+
+    Process::fake([
+        '*-O check*' => Process::result(exitCode: 0),
+        '*health_check_ok*' => Process::result(output: 'health_check_ok', exitCode: 0),
+    ]);
+
+    expect(SshMultiplexingHelper::ensureMultiplexedConnection($server))->toBeTrue();
+
+    Process::assertRan(fn ($process) => str_contains($process->command, 'health_check_ok')
+        && str_contains($process->command, '-o ControlMaster=no ')
+        && ! str_contains($process->command, 'ControlMaster=auto')
+        && str_contains($process->command, "-p '2222' ")
+        && str_contains($process->command, '-i '.escapeshellarg($server->privateKey->getKeyLocation()).' ')
+        && str_contains($process->command, '-o ConnectTimeout=17 ')
+        && str_contains($process->command, '-o StrictHostKeyChecking=no '));
 });
 
 it('does not spawn a master when the per-server lock is already held', function () {
@@ -290,7 +349,7 @@ it('adds mux options to ssh commands only after the explicit master is ready', f
 
     expect($command)
         ->toContain('-o ControlMaster=auto')
-        ->toContain("-o ControlPath='/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}'")
+        ->toContain("-o ControlPath='/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}'")
         ->toContain('-o ControlPersist=3600')
         ->toContain("'sh -c \"if command -v bash >/dev/null 2>&1; then exec bash -se; else exec sh -se; fi\"' << \\")
         ->not->toContain('<< $delimiter');
@@ -312,7 +371,7 @@ it('quotes the mux socket and key paths in every local ssh command', function ()
         '* true' => Process::result(exitCode: 0),
     ]);
 
-    $socket = escapeshellarg('/var/www/html/storage/app/ssh/mux/mux_x;touch /tmp/pwn;#');
+    $socket = escapeshellarg("/var/www/html/storage/app/ssh/mux/mux_x;touch /tmp/pwn;#_{$server->id}");
     $key = escapeshellarg($server->privateKey->getKeyLocation());
 
     $sshCommand = SshMultiplexingHelper::generateSshCommand($server, 'echo ok');
@@ -324,8 +383,8 @@ it('quotes the mux socket and key paths in every local ssh command', function ()
     Process::assertRan(fn ($process) => isMuxEstablishCommand($process->command)
         && str_contains($process->command, "-o ControlPath={$socket} ")
         && str_contains($process->command, "-i {$key} "));
-    Process::assertRan(fn ($process) => str_contains($process->command, "ssh -O check -o ControlPath={$socket} "));
-    Process::assertDidntRun(fn ($process) => str_contains($process->command, 'mux_x;touch /tmp/pwn;# ')
+    Process::assertRan(fn ($process) => str_contains($process->command, "ssh -F /dev/null -O check -o ControlPath={$socket} "));
+    Process::assertDidntRun(fn ($process) => str_contains($process->command, "mux_x;touch /tmp/pwn;#_{$server->id} ")
         || str_contains($process->command, '-i /') || str_contains($process->command, 'ControlPath=/'));
 });
 
@@ -370,7 +429,7 @@ it('adds mux options to scp commands only after the explicit master is ready', f
 
     expect($command)
         ->toContain('-o ControlMaster=auto')
-        ->toContain("-o ControlPath='/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}'")
+        ->toContain("-o ControlPath='/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}'")
         ->toContain('-o ControlPersist=3600');
 
     Process::assertRan(fn ($process) => isMuxEstablishCommand($process->command));
@@ -393,7 +452,7 @@ it('kills only old orphaned ssh masters whose control socket no longer exists', 
 ".
             "333 1 30 ssh -fN -o ControlMaster=auto -o ControlPath={$youngSocket} root@1.2.3.4
 "),
-        '*ssh -O check*' => Process::result(errorOutput: 'Master running (pid=111)'),
+        '*ssh -F /dev/null -O check*' => Process::result(errorOutput: 'Master running (pid=111)'),
         'kill*' => Process::result(exitCode: 0),
     ]);
 
@@ -423,7 +482,7 @@ it('kills a ControlPersist master whose control socket was removed', function ()
         'ps*' => Process::result(output: "111 1 5000 ssh: {$liveSocket} [mux]\n".
             "222 1 5000 ssh: {$removedSocket} [mux]\n".
             "333 1 5000 ssh: /tmp/other/mux_removed [mux]\n"),
-        '*ssh -O check*' => Process::result(errorOutput: 'Master running (pid=111)'),
+        '*ssh -F /dev/null -O check*' => Process::result(errorOutput: 'Master running (pid=111)'),
         'kill*' => Process::result(exitCode: 0),
     ]);
 
@@ -451,7 +510,7 @@ it('kills ssh -fN processes that share a live ControlPath but do not own it', fu
         'ps*' => Process::result(output: "111 1 5000 ssh -fN -o ControlMaster=auto -o ControlPath={$socket} root@1.2.3.4\n".
             "222 1 7000 ssh -fN -o ControlMaster=auto -o ControlPath={$socket} root@1.2.3.4\n".
             "333 1 9000 ssh -fN -o ControlMaster=auto -o ControlPath={$socket} root@1.2.3.4\n"),
-        '*ssh -O check*' => Process::result(errorOutput: 'Master running (pid=111)'),
+        '*ssh -F /dev/null -O check*' => Process::result(errorOutput: 'Master running (pid=111)'),
         'kill*' => Process::result(exitCode: 0),
     ]);
 
@@ -463,7 +522,7 @@ it('kills ssh -fN processes that share a live ControlPath but do not own it', fu
     Process::assertRan(fn ($process) => $process->command === 'kill -9 '.escapeshellarg('222'));
     Process::assertRan(fn ($process) => $process->command === 'kill -9 '.escapeshellarg('333'));
     Process::assertNotRan(fn ($process) => str_contains($process->command, 'kill') && str_contains($process->command, '111'));
-    Process::assertRanTimes(fn ($process) => str_contains($process->command, 'ssh -O check'), 1);
+    Process::assertRanTimes(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O check'), 1);
 
     File::delete($socket);
 });
@@ -478,7 +537,7 @@ it('does not kill ssh -fN processes when the socket owner is unknown', function 
 
     Process::fake([
         'ps*' => Process::result(output: "111 1 5000 ssh -fN -o ControlMaster=auto -o ControlPath={$socket} root@1.2.3.4\n"),
-        '*ssh -O check*' => Process::result(exitCode: 255, errorOutput: 'Control socket connect: Connection refused'),
+        '*ssh -F /dev/null -O check*' => Process::result(exitCode: 255, errorOutput: 'Control socket connect: Connection refused'),
         'kill*' => Process::result(exitCode: 0),
     ]);
 
@@ -554,7 +613,7 @@ it('marks a successfully stopped mux process as retiring', function () {
 
     SshMultiplexingHelper::removeMuxFile($server);
 
-    expect(SshMultiplexingHelper::isMuxProcessRetiring('222', "/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}"))->toBeTrue();
+    expect(SshMultiplexingHelper::isMuxProcessRetiring('222', "/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}"))->toBeTrue();
 });
 
 it('marks a mux process as retiring before stopping it', function () {
@@ -562,7 +621,7 @@ it('marks a mux process as retiring before stopping it', function () {
     Process::fake([
         '*-O check*' => Process::result(output: 'Master running (pid=555)', exitCode: 0),
         '*-O stop*' => function () use ($server) {
-            expect(SshMultiplexingHelper::isMuxProcessRetiring('555', "/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}"))->toBeTrue();
+            expect(SshMultiplexingHelper::isMuxProcessRetiring('555', "/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}"))->toBeTrue();
 
             return Process::result(exitCode: 0);
         },
@@ -576,7 +635,7 @@ it('does not mark a mux process as retiring when stop fails', function () {
     Process::fake([
         '*-O check*' => Process::result(output: 'Master running (pid=444)', exitCode: 0),
         '*-O stop*' => function () use ($server) {
-            expect(SshMultiplexingHelper::isMuxProcessRetiring('444', "/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}"))->toBeTrue();
+            expect(SshMultiplexingHelper::isMuxProcessRetiring('444', "/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}"))->toBeTrue();
 
             return Process::result(exitCode: 1);
         },
@@ -584,12 +643,12 @@ it('does not mark a mux process as retiring when stop fails', function () {
 
     SshMultiplexingHelper::removeMuxFile($server);
 
-    expect(SshMultiplexingHelper::isMuxProcessRetiring('444', "/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}"))->toBeFalse();
+    expect(SshMultiplexingHelper::isMuxProcessRetiring('444', "/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}"))->toBeFalse();
 });
 
 it('removes the control socket when the mux master does not stop', function (bool $stopTimesOut) {
     $server = makeMuxServer();
-    File::partialMock()->shouldReceive('delete')->once()->with("/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}");
+    File::partialMock()->shouldReceive('delete')->once()->with("/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}");
     Process::fake([
         '*-O check*' => Process::result(output: 'Master running (pid=888)', exitCode: 0),
         '*-O stop*' => $stopTimesOut ? muxProcessTimeout() : Process::result(exitCode: 255),
@@ -597,7 +656,7 @@ it('removes the control socket when the mux master does not stop', function (boo
 
     SshMultiplexingHelper::removeMuxFile($server);
 
-    expect(SshMultiplexingHelper::isMuxProcessRetiring('888', "/var/www/html/storage/app/ssh/mux/mux_{$server->uuid}"))->toBeFalse();
+    expect(SshMultiplexingHelper::isMuxProcessRetiring('888', "/var/www/html/storage/app/ssh/mux/{$server->muxFilename()}"))->toBeFalse();
 })->with([
     'stop fails' => false,
     'stop times out' => true,
@@ -694,8 +753,8 @@ it('removes mux files for non-existent servers when reaping is enabled', functio
 
     expect(Storage::disk('ssh-mux')->exists($file))->toBeFalse();
     expect(SshMultiplexingHelper::isMuxProcessRetiring('333', "/var/www/html/storage/app/ssh/mux/{$file}"))->toBeTrue();
-    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -O stop'));
-    Process::assertNotRan(fn ($process) => str_contains($process->command, 'ssh -O exit'));
+    Process::assertRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop'));
+    Process::assertNotRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O exit'));
 });
 
 it('marks a stale mux process as retiring before stopping it', function () {
@@ -748,7 +807,7 @@ it('removes a mux connection whose control check times out during cleanup', func
     ]);
     Storage::fake('ssh-mux');
     $server = makeMuxServer();
-    $file = "mux_{$server->uuid}";
+    $file = "{$server->muxFilename()}";
     Storage::disk('ssh-mux')->put($file, 'x');
 
     $timeouts = [];
@@ -779,7 +838,7 @@ it('does not reap ssh processes when the socket owner check times out', function
     $timeouts = [];
     Process::fake([
         'ps*' => Process::result(output: "111 1 5000 ssh -fN -o ControlMaster=auto -o ControlPath={$socket} root@1.2.3.4\n"),
-        '*ssh -O check*' => muxProcessTimeout($timeouts),
+        '*ssh -F /dev/null -O check*' => muxProcessTimeout($timeouts),
         'kill*' => Process::result(exitCode: 0),
     ]);
 
@@ -797,7 +856,7 @@ it('does not remove a healthy mux connection based on its absolute age', functio
     config(['constants.ssh.mux_orphan_reap_enabled' => true]);
     Storage::fake('ssh-mux');
     $server = makeMuxServer();
-    $file = "mux_{$server->uuid}";
+    $file = "{$server->muxFilename()}";
     Storage::disk('ssh-mux')->put($file, str_repeat('x', 37).now()->subHours(2)->toIso8601String());
 
     Process::fake([
@@ -810,7 +869,7 @@ it('does not remove a healthy mux connection based on its absolute age', functio
     $method->invoke($job);
 
     expect(Storage::disk('ssh-mux')->exists($file))->toBeTrue();
-    Process::assertNotRan(fn ($process) => str_contains($process->command, 'ssh -O stop'));
+    Process::assertNotRan(fn ($process) => str_contains($process->command, 'ssh -F /dev/null -O stop'));
 });
 
 it('keeps mux files for non-existent servers in dry-run mode', function () {
@@ -827,4 +886,25 @@ it('keeps mux files for non-existent servers in dry-run mode', function () {
 
     expect(Storage::disk('ssh-mux')->exists($file))->toBeTrue();
     Process::assertNothingRan();
+});
+
+it('does not send commands of a new server through the control socket of a deleted server with the same uuid', function () {
+    config(['constants.ssh.mux_enabled' => true]);
+    Process::fake([
+        '*-O check*' => Process::result(exitCode: 1),
+        '* true' => Process::result(exitCode: 0),
+    ]);
+    $deleted = makeMuxServer();
+    $deletedCommand = SshMultiplexingHelper::generateSshCommand($deleted, 'echo ok');
+    preg_match("/-o ControlPath=('[^']+')/", $deletedCommand, $deletedSocket);
+    $deleted->forceDelete();
+
+    // A server import keeps the uuid of the bundle when no server has it.
+    $server = makeMuxServer();
+    $server->forceFill(['uuid' => $deleted->uuid])->saveQuietly();
+    $server = Server::find($server->id);
+
+    expect($deletedSocket[1] ?? null)->not->toBeNull()
+        ->and(SshMultiplexingHelper::generateSshCommand($server, 'echo ok'))->not->toContain("ControlPath={$deletedSocket[1]}")
+        ->and(SshMultiplexingHelper::generateScpCommand($server, '/tmp/source', '/tmp/dest'))->not->toContain("ControlPath={$deletedSocket[1]}");
 });
