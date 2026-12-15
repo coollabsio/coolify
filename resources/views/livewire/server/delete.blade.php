@@ -53,6 +53,12 @@
                                 rel="noopener noreferrer">Manage the VPS and billing in hPanel.</a>
                             </p>
                         @endif
+                        @if (! $server->isTransferredAway() && ! $server->settings->is_reachable)
+                            <p>
+                            The server is not reachable, so Coolify cannot remove the SSH key from
+                            ~/.ssh/authorized_keys on it. If the server comes back, remove the key by hand.
+                            </p>
+                        @endif
                         <p>Type the server name in the confirmation dialog to continue.</p>
                         <x-slot:action>
                         @php

@@ -128,6 +128,11 @@ class Delete extends Component
 
             return false;
         }
+        if (! $this->server->settings->is_reachable) {
+            $this->dispatch('error', 'The server is not reachable, so the SSH key cannot be removed from it. Clear the option to delete the server without removing the key.');
+
+            return false;
+        }
 
         $context = [
             'team_id' => $this->server->team_id,
@@ -170,7 +175,7 @@ class Delete extends Component
 
         $canDeleteFromProvider = ! $this->server->isTransferredAway();
 
-        if ($canDeleteFromProvider && $this->server->definedResources()->isEmpty() && AuthorizedKeys::canRunOn($this->server)) {
+        if ($canDeleteFromProvider && $this->server->definedResources()->isEmpty() && AuthorizedKeys::canRunOn($this->server) && $this->server->settings->is_reachable) {
             $checkboxes[] = [
                 'id' => 'remove_ssh_key',
                 'label' => 'Remove the public key of this server\'s SSH key from ~/.ssh/authorized_keys on the server',
