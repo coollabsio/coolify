@@ -11,7 +11,9 @@ use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\S3Storage;
 use App\Models\ScheduledVolumeBackup;
+use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Service;
+use App\Services\Security\SensitiveDataRedactor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +68,35 @@ use RuntimeException;
         new OA\Property(property: 'retention_max_storage_s3', type: 'number', format: 'float'),
         new OA\Property(property: 'timeout', type: 'integer'),
         new OA\Property(property: 'missing_backup_notification_days', type: 'integer'),
+    ],
+    type: 'object',
+)]
+#[OA\Schema(
+    schema: 'VolumeBackupExecutionList',
+    required: ['uuid', 'storage_uuid', 'message_included', 'executions', 'page', 'per_page', 'total'],
+    properties: [
+        new OA\Property(property: 'uuid', type: 'string', description: 'Backup schedule UUID.'),
+        new OA\Property(property: 'storage_uuid', type: 'string'),
+        new OA\Property(property: 'message_included', type: 'boolean'),
+        new OA\Property(property: 'executions', type: 'array', items: new OA\Items(
+            required: ['uuid', 'status', 'size', 'filename', 's3_uploaded', 'local_storage_deleted', 's3_storage_deleted', 'created_at', 'finished_at'],
+            properties: [
+                new OA\Property(property: 'uuid', type: 'string'),
+                new OA\Property(property: 'status', type: 'string', enum: ['running', 'success', 'failed']),
+                new OA\Property(property: 'size', type: 'integer', nullable: true),
+                new OA\Property(property: 'filename', type: 'string', nullable: true),
+                new OA\Property(property: 's3_uploaded', type: 'boolean', nullable: true),
+                new OA\Property(property: 'local_storage_deleted', type: 'boolean'),
+                new OA\Property(property: 's3_storage_deleted', type: 'boolean'),
+                new OA\Property(property: 'created_at', type: 'string', format: 'date-time'),
+                new OA\Property(property: 'finished_at', type: 'string', format: 'date-time', nullable: true),
+                new OA\Property(property: 'message', type: 'string', nullable: true, description: 'Only with read:sensitive or root.'),
+            ],
+            type: 'object',
+        )),
+        new OA\Property(property: 'page', type: 'integer'),
+        new OA\Property(property: 'per_page', type: 'integer'),
+        new OA\Property(property: 'total', type: 'integer'),
     ],
     type: 'object',
 )]
@@ -488,6 +519,142 @@ class VolumeBackupsController extends Controller
         ];
     }
 
+    #[OA\Get(
+        summary: 'List application storage backup executions',
+        description: 'List the runs of the backup schedule of a application storage, newest first. message is returned only for tokens with the read:sensitive or root permission.',
+        path: '/applications/{uuid}/storages/{storage_uuid}/backups/executions',
+        operationId: 'list-application-storage-backup-executions',
+        security: [['bearerAuth' => []]],
+        tags: ['Applications'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', default: 1, minimum: 1)),
+            new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', default: 50, maximum: 100, minimum: 1)),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Storage backup executions.', content: new OA\JsonContent(ref: '#/components/schemas/VolumeBackupExecutionList')),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'Forbidden.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, description: 'Invalid page or per_page.'),
+        ],
+    )]
+    #[OA\Get(
+        summary: 'List database storage backup executions',
+        description: 'List the runs of the backup schedule of a database storage, newest first. message is returned only for tokens with the read:sensitive or root permission.',
+        path: '/databases/{uuid}/storages/{storage_uuid}/backups/executions',
+        operationId: 'list-database-storage-backup-executions',
+        security: [['bearerAuth' => []]],
+        tags: ['Databases'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', default: 1, minimum: 1)),
+            new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', default: 50, maximum: 100, minimum: 1)),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Storage backup executions.', content: new OA\JsonContent(ref: '#/components/schemas/VolumeBackupExecutionList')),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'Forbidden.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, description: 'Invalid page or per_page.'),
+        ],
+    )]
+    #[OA\Get(
+        summary: 'List service storage backup executions',
+        description: 'List the runs of the backup schedule of a service storage, newest first. message is returned only for tokens with the read:sensitive or root permission.',
+        path: '/services/{uuid}/storages/{storage_uuid}/backups/executions',
+        operationId: 'list-service-storage-backup-executions',
+        security: [['bearerAuth' => []]],
+        tags: ['Services'],
+        parameters: [
+            new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', default: 1, minimum: 1)),
+            new OA\Parameter(name: 'per_page', in: 'query', required: false, schema: new OA\Schema(type: 'integer', default: 50, maximum: 100, minimum: 1)),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Storage backup executions.', content: new OA\JsonContent(ref: '#/components/schemas/VolumeBackupExecutionList')),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'Forbidden.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+            new OA\Response(response: 422, description: 'Invalid page or per_page.'),
+        ],
+    )]
+    public function executions(Request $request): JsonResponse
+    {
+        $teamId = getTeamIdFromToken();
+        if (is_null($teamId)) {
+            return invalidTokenResponse();
+        }
+
+        $validator = customApiValidator($request->query(), [
+            'page' => 'integer|min:1',
+            'per_page' => 'integer|min:1|max:100',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Validation failed.', 'errors' => $validator->errors()], 422);
+        }
+
+        $resourceType = $request->route('resource_type');
+        $resource = $this->findResource($resourceType, $request->route('uuid'), $teamId);
+        if (! $resource) {
+            return response()->json(['message' => 'Resource not found.'], 404);
+        }
+
+        $this->authorize('view', $resource);
+
+        $storage = $this->findStorage($resource, $request->route('storage_uuid'));
+        if (! $storage) {
+            return response()->json(['message' => 'Storage not found.'], 404);
+        }
+
+        $backup = $storage->scheduledBackups()->first();
+        if (! $backup) {
+            return response()->json(['message' => 'Storage backup schedule not found.'], 404);
+        }
+
+        $includeMessage = $request->attributes->get('can_read_sensitive', false) === true;
+        $page = (int) $request->query('page', 1);
+        $perPage = (int) $request->query('per_page', 50);
+        $query = $backup->executions()->orderByDesc('created_at')->orderByDesc('id');
+        $total = (clone $query)->count();
+
+        $executions = $query->skip(($page - 1) * $perPage)->take($perPage)->get()
+            ->map(function (ScheduledVolumeBackupExecution $execution) use ($includeMessage): array {
+                $row = [
+                    'uuid' => $execution->uuid,
+                    'status' => $execution->status,
+                    'size' => $execution->size,
+                    'filename' => $execution->filename,
+                    's3_uploaded' => $execution->s3_uploaded,
+                    'local_storage_deleted' => $execution->local_storage_deleted,
+                    's3_storage_deleted' => $execution->s3_storage_deleted,
+                    'created_at' => $execution->created_at?->toIso8601String(),
+                    'finished_at' => $execution->finished_at?->toIso8601String(),
+                ];
+                if ($includeMessage) {
+                    $row['message'] = is_string($execution->message)
+                        ? app(SensitiveDataRedactor::class)->redactText($execution->message)
+                        : $execution->message;
+                }
+
+                return $row;
+            })
+            ->values();
+
+        return response()->json([
+            'uuid' => $backup->uuid,
+            'storage_uuid' => $storage->uuid,
+            'message_included' => $includeMessage,
+            'executions' => $executions,
+            'page' => $page,
+            'per_page' => $perPage,
+            'total' => $total,
+        ]);
+    }
+
     #[OA\Post(
         summary: 'Run application storage backup',
         description: 'Queue an immediate volume backup for an application storage that has a schedule. Needs a token with the write and deploy permissions.',
@@ -500,7 +667,7 @@ class VolumeBackupsController extends Controller
             new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Storage backup queued.'),
+            new OA\Response(response: 200, description: 'Storage backup queued. execution_uuid is the UUID of the execution that the run records when it starts. A run is skipped, and no execution gets this UUID, while another run of the same schedule is in progress.', content: new OA\JsonContent(properties: [new OA\Property(property: 'message', type: 'string'), new OA\Property(property: 'uuid', type: 'string', description: 'Backup schedule UUID.'), new OA\Property(property: 'execution_uuid', type: 'string')], type: 'object')),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'The token needs the write and deploy permissions.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -518,7 +685,7 @@ class VolumeBackupsController extends Controller
             new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Storage backup queued.'),
+            new OA\Response(response: 200, description: 'Storage backup queued. execution_uuid is the UUID of the execution that the run records when it starts. A run is skipped, and no execution gets this UUID, while another run of the same schedule is in progress.', content: new OA\JsonContent(properties: [new OA\Property(property: 'message', type: 'string'), new OA\Property(property: 'uuid', type: 'string', description: 'Backup schedule UUID.'), new OA\Property(property: 'execution_uuid', type: 'string')], type: 'object')),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'The token needs the write and deploy permissions.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -536,7 +703,7 @@ class VolumeBackupsController extends Controller
             new OA\Parameter(name: 'storage_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
         ],
         responses: [
-            new OA\Response(response: 200, description: 'Storage backup queued.'),
+            new OA\Response(response: 200, description: 'Storage backup queued. execution_uuid is the UUID of the execution that the run records when it starts. A run is skipped, and no execution gets this UUID, while another run of the same schedule is in progress.', content: new OA\JsonContent(properties: [new OA\Property(property: 'message', type: 'string'), new OA\Property(property: 'uuid', type: 'string', description: 'Backup schedule UUID.'), new OA\Property(property: 'execution_uuid', type: 'string')], type: 'object')),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'The token needs the write and deploy permissions.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -574,7 +741,8 @@ class VolumeBackupsController extends Controller
             return response()->json(['message' => 'Storage backup schedule not found.'], 404);
         }
 
-        VolumeBackupJob::dispatch($backup);
+        $executionUuid = new_public_id();
+        VolumeBackupJob::dispatch($backup, executionUuid: $executionUuid);
 
         auditLog('api.volume_backup.run', [
             'team_id' => $teamId,
@@ -582,11 +750,13 @@ class VolumeBackupsController extends Controller
             'resource_uuid' => $resource->uuid,
             'storage_uuid' => $storage->uuid,
             'backup_uuid' => $backup->uuid,
+            'execution_uuid' => $executionUuid,
         ]);
 
         return response()->json([
             'message' => 'Storage backup queued.',
             'uuid' => $backup->uuid,
+            'execution_uuid' => $executionUuid,
         ]);
     }
 }

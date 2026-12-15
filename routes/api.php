@@ -301,6 +301,9 @@ Route::group([
     Route::put('/applications/{uuid}/storages/{storage_uuid}/backups', [VolumeBackupsController::class, 'upsert'])
         ->defaults('resource_type', 'application')
         ->middleware(['api.ability:write']);
+    Route::get('/applications/{uuid}/storages/{storage_uuid}/backups/executions', [VolumeBackupsController::class, 'executions'])
+        ->defaults('resource_type', 'application')
+        ->middleware(['api.ability:read']);
     Route::post('/applications/{uuid}/storages/{storage_uuid}/backups/run', [VolumeBackupsController::class, 'run'])
         ->defaults('resource_type', 'application')
         ->middleware(['api.ability:write', 'api.ability:deploy']);
@@ -380,6 +383,9 @@ Route::group([
     Route::put('/databases/{uuid}/storages/{storage_uuid}/backups', [VolumeBackupsController::class, 'upsert'])
         ->defaults('resource_type', 'database')
         ->middleware(['api.ability:write']);
+    Route::get('/databases/{uuid}/storages/{storage_uuid}/backups/executions', [VolumeBackupsController::class, 'executions'])
+        ->defaults('resource_type', 'database')
+        ->middleware(['api.ability:read']);
     Route::post('/databases/{uuid}/storages/{storage_uuid}/backups/run', [VolumeBackupsController::class, 'run'])
         ->defaults('resource_type', 'database')
         ->middleware(['api.ability:write', 'api.ability:deploy']);
@@ -422,6 +428,9 @@ Route::group([
     Route::put('/services/{uuid}/storages/{storage_uuid}/backups', [VolumeBackupsController::class, 'upsert'])
         ->defaults('resource_type', 'service')
         ->middleware(['api.ability:write']);
+    Route::get('/services/{uuid}/storages/{storage_uuid}/backups/executions', [VolumeBackupsController::class, 'executions'])
+        ->defaults('resource_type', 'service')
+        ->middleware(['api.ability:read']);
     Route::post('/services/{uuid}/storages/{storage_uuid}/backups/run', [VolumeBackupsController::class, 'run'])
         ->defaults('resource_type', 'service')
         ->middleware(['api.ability:write', 'api.ability:deploy']);
