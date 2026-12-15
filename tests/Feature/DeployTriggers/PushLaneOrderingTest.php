@@ -5,6 +5,8 @@ use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\EvaluatePush;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\Environment;
+use App\Models\StandaloneDocker;
 use App\Services\DeployTriggers\EvaluationSlots;
 use App\Services\DeployTriggers\PushContext;
 use App\Services\DeployTriggers\PushTriggerRouter;
@@ -32,6 +34,9 @@ beforeEach(function () {
     $this->api = laneApplication($this->fixture, '/apps/api');
 });
 
+/**
+ * @param  array{destination: StandaloneDocker, environment: Environment}  $fixture
+ */
 function laneApplication(array $fixture, string $baseDirectory): Application
 {
     $application = deployTriggerApplication($fixture, ['base_directory' => $baseDirectory, 'git_repository' => 'https://github.com/acme/mono']);
