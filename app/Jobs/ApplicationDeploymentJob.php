@@ -5028,6 +5028,27 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         return $base;
     }
 
+    /**
+     * Railpack uses `deploy.aptPackages` of the config file instead of RAILPACK_DEPLOY_APT_PACKAGES,
+     * so the healthcheck tools must also go into that list.
+     */
+    private function with_railpack_healthcheck_apt_packages(array $config): array
+    {
+        $packages = data_get($config, 'deploy.aptPackages');
+        if (! is_array($packages) || $this->is_assoc_array($packages)) {
+            return $config;
+        }
+
+        foreach (['curl', 'wget'] as $package) {
+            if (! in_array($package, $packages, true)) {
+                $packages[] = $package;
+            }
+        }
+        $config['deploy']['aptPackages'] = $packages;
+
+        return $config;
+    }
+
     private function railpack_config_overrides(): array
     {
         return [];
@@ -5070,6 +5091,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 'repository railpack.json'
             );
         }
+
+        $repositoryConfig = $this->with_railpack_healthcheck_apt_packages($repositoryConfig);
 
         $overrides = $this->railpack_config_overrides();
         if ($repositoryConfig === [] && $overrides === []) {

@@ -41,6 +41,17 @@ variants:
       - { match: 'realpath /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: exists }
       - { match: 'cat /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: '{"deploy": {"startCommand": "node server.js"}}' }
       - { match: 'echo inside', stdout: inside }
+  # The railpack.json of the repository sets deploy.aptPackages, which replaces RAILPACK_DEPLOY_APT_PACKAGES.
+  # Coolify adds curl and wget to that list, because the healthcheck needs them.
+  repository-config-apt-packages:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'realpath /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: exists }
+      - { match: 'cat /artifacts/goldendeploy000000000001/nodejs/railpack.json', stdout: '{"deploy": {"aptPackages": ["chromium", "curl"]}}' }
+      - { match: 'echo inside', stdout: inside }
   # The railpack.json of the repository is a symbolic link to a file outside of the repository.
   repository-config-outside-repository:
     server_replies:
