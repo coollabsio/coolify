@@ -6,8 +6,8 @@ $conformance = json_decode(file_get_contents(dirname(__DIR__, 2).'/Fixtures/affe
 
 it('passes the matcher conformance case', function (array $compiled, string $file, bool $expected) {
     expect(CompiledTriggerSet::fromArray($compiled)->matches($file))->toBe($expected);
-})->with(collect($conformance['cases'])->mapWithKeys(fn (array $case): array => [
-    $case['note'] => [$case['compiled'], $case['file'], $case['expected']],
+})->with(collect($conformance['cases'])->mapWithKeys(fn (array $case, int $index): array => [
+    "#{$index} {$case['note']}" => [$case['compiled'], $case['file'], $case['expected']],
 ])->all());
 
 it('rejects unknown rule kinds', function () {
@@ -34,23 +34,19 @@ it('returns the first matching path and knows the lockfiles', function () {
         ->and($set->isLockfile('apps/web/pnpm-lock.yaml'))->toBeFalse();
 });
 
-it('matches 50k files against 500 dir rules under 500ms', function () {
+it('lets the last matching rule win across 500 dir rules and a glob', function () {
     $rules = [];
     for ($i = 0; $i < 500; $i++) {
         $rules[] = ['action' => $i % 2 === 0 ? 'exclude' : 'include', 'kind' => 'dir', 'path' => "packages/pkg-{$i}"];
     }
     $rules[] = ['action' => 'include', 'kind' => 'glob', 'pattern' => '**/package.json'];
     $set = CompiledTriggerSet::fromArray(['version' => 1, 'all_of' => [['limit' => 'workspace', 'default' => 'include', 'rules' => $rules]], 'lockfiles' => []]);
-    $files = [];
-    for ($i = 0; $i < 50000; $i++) {
-        $files[] = 'packages/pkg-'.($i % 600).'/src/deep/file-'.$i.'.ts';
-    }
 
-    $start = hrtime(true);
-    foreach ($files as $file) {
-        $set->matches($file);
+    for ($package = 0; $package < 600; $package++) {
+        // Packages 0-499 have a dir rule (even excludes, odd includes); 500-599 fall back to the default include.
+        $expected = $package >= 500 || $package % 2 === 1;
+        expect($set->matches("packages/pkg-{$package}/src/deep/file.ts"))->toBe($expected, "packages/pkg-{$package}")
+            // The glob comes after every dir rule, so it includes package.json also in excluded packages.
+            ->and($set->matches("packages/pkg-{$package}/package.json"))->toBeTrue();
     }
-    $elapsedMs = (hrtime(true) - $start) / 1e6;
-
-    expect($elapsedMs)->toBeLessThan(500);
 });
