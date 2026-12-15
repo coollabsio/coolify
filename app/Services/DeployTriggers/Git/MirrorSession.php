@@ -102,7 +102,7 @@ final class MirrorSession
      * One search covers every application.
      *
      * @param  array<string, array{directories: list<string>, packages: array<string, string>, needles: array<string, list<string>>}>  $applications
-     * @return array<string, array<string, string>>|null null when there are too many files to search
+     * @return array<string, array<string, string>>|null null when there are too many files to search or too many matches
      */
     public function references(string $after, array $applications, int $maxFiles): ?array
     {
@@ -117,7 +117,8 @@ final class MirrorSession
         }
 
         $needles = array_values(array_unique($needles));
-        $output = $this->run($this->script->grep($after, array_values(array_unique($directories)), $needles, $maxFiles), GitEvaluator::READ_TIMEOUT_SECONDS);
+        $maxBytes = $this->request->limits['max_reference_bytes'] ?? EvaluateRequest::DEFAULT_MAX_REFERENCE_BYTES;
+        $output = $this->run($this->script->grep($after, array_values(array_unique($directories)), $needles, $maxFiles, $maxBytes), GitEvaluator::READ_TIMEOUT_SECONDS);
         if (($output->first('GREP')[0] ?? null) === '-') {
             return null;
         }

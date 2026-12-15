@@ -9,7 +9,7 @@ final readonly class EvaluateRequest
     /**
      * @param  list<string>  $fetchRefs
      * @param  list<EvaluateApplicationInput>  $applications
-     * @param  array<string, int>|null  $limits
+     * @param  array{max_changed_files: int, max_mirror_bytes: int, max_reference_bytes?: int}|null  $limits
      */
     public function __construct(
         public string $repositoryUrl,
@@ -27,14 +27,18 @@ final readonly class EvaluateRequest
 
     public const DEFAULT_MAX_MIRROR_BYTES = 2147483648;
 
+    /** The reference search prints one line per occurrence; more output than this leaves the references unchecked. */
+    public const DEFAULT_MAX_REFERENCE_BYTES = 16777216;
+
     /**
-     * @return array<string, int>
+     * @return array{max_changed_files: int, max_mirror_bytes: int, max_reference_bytes: int}
      */
     public static function defaultLimits(int $maxMirrorBytes = self::DEFAULT_MAX_MIRROR_BYTES): array
     {
         return [
             'max_changed_files' => 50000,
             'max_mirror_bytes' => $maxMirrorBytes,
+            'max_reference_bytes' => self::DEFAULT_MAX_REFERENCE_BYTES,
         ];
     }
 

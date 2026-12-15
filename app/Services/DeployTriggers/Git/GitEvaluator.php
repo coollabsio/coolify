@@ -108,7 +108,7 @@ final class GitEvaluator implements AffectedRunner
             if (isset($pending[$id])) {
                 ['files' => $files, 'base' => $base] = $pending[$id];
                 $decisions[$id] = $checked === null
-                    ? new ApplicationDecision($id, 'deploy', 'references_unchecked', 'The push changes another package, and the application has too many files to check for references to it, so it deploys.', $base, triggerSet: $set)
+                    ? new ApplicationDecision($id, 'deploy', 'references_unchecked', 'The push changes another package, and the application has too many files or references to check, so it deploys.', $base, triggerSet: $set)
                     : TriggerSetDecider::decide($id, $checked, $files, $base)['decision'];
 
                 continue;
@@ -126,7 +126,7 @@ final class GitEvaluator implements AffectedRunner
      * Moves the referenced packages into each set, then searches the packages that came in, until no new reference turns up.
      *
      * @param  array<string, array<string, mixed>>  $sets
-     * @return array<string, array<string, mixed>>|null null when there are too many files to search
+     * @return array<string, array<string, mixed>>|null null when there are too many files to search or too many matches
      */
     private function searchReferences(array $sets, MirrorSession $session, string $after): ?array
     {

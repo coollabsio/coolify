@@ -90,12 +90,12 @@ final class MirrorScript
 
     /**
      * Prints `<commit>:<path>\0<needle>` lines for each needle that occurs in a text file under the directories,
-     * or `@@GREP -` when there are too many files.
+     * or `@@GREP -` when there are too many files or the matches are larger than $maxBytes.
      *
      * @param  list<string>  $directories
      * @param  list<string>  $needles
      */
-    public function grep(string $after, array $directories, array $needles, int $maxFiles): string
+    public function grep(string $after, array $directories, array $needles, int $maxFiles, int $maxBytes): string
     {
         $pathspecs = implode(' ', array_map(self::arg(...), $directories));
 
@@ -106,7 +106,8 @@ final class MirrorScript
             'if [ "$(wc -l < "$R/oids")" -gt '.$maxFiles.' ]; then echo "@@GREP -"; else',
             '  prefetch "$R/oids"',
             '  gitc grep -I -z -o -F -f "$R/needles" "$AFTER" -- '.$pathspecs.' > "$R/grep"; [ $? -le 1 ] || fail "git grep failed"',
-            '  printf "@@GREP "; payload "$R/grep"',
+            // git grep -o prints every occurrence; a large result must not reach the memory of Coolify.
+            '  if [ "$(wc -c < "$R/grep")" -gt '.$maxBytes.' ]; then echo "@@GREP -"; else printf "@@GREP "; payload "$R/grep"; fi',
             'fi',
         ]);
     }

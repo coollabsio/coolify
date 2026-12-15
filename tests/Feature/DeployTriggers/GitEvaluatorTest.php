@@ -4,6 +4,7 @@ use App\Models\Server;
 use App\Services\DeployTriggers\AffectedRunnerException;
 use App\Services\DeployTriggers\Contract\EvaluateApplicationInput;
 use App\Services\DeployTriggers\Contract\EvaluateRequest;
+use App\Services\DeployTriggers\Contract\EvaluateResponse;
 use App\Services\DeployTriggers\Git\GitEvaluator;
 use App\Services\DeployTriggers\Git\MirrorOutput;
 use App\Services\DeployTriggers\Git\MirrorScript;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Tests\Support\DockerMirrorGit;
 use Tests\Support\LocalMirrorGit;
+use Tests\TestCase;
 
 beforeEach(function () {
     $this->root = sys_get_temp_dir().'/git-evaluator-'.bin2hex(random_bytes(6));
@@ -44,7 +46,7 @@ afterEach(function () {
     File::deleteDirectory($this->root);
 });
 
-function evalGit($test, string $arguments): string
+function evalGit(TestCase $test, string $arguments): string
 {
     $process = Process::path($test->source)->env(['GIT_AUTHOR_NAME' => 't', 'GIT_AUTHOR_EMAIL' => 't@t', 'GIT_COMMITTER_NAME' => 't', 'GIT_COMMITTER_EMAIL' => 't@t'])
         ->run('git '.$arguments)->throw();
@@ -52,7 +54,7 @@ function evalGit($test, string $arguments): string
     return $process->output();
 }
 
-function evalCommit($test, array $files): string
+function evalCommit(TestCase $test, array $files): string
 {
     foreach ($files as $path => $content) {
         File::ensureDirectoryExists(dirname($test->source.'/'.$path));
@@ -72,14 +74,14 @@ function gitEvaluatorInput(string $id, string $dockerfile, ?string $base, array 
         ['install' => null, 'build' => null, 'start' => null, 'compose_build' => null, 'compose_start' => null], $values['managedConfigPaths'], $values['storedTriggerSet']);
 }
 
-function gitEvaluatorRequest($test, ?string $after, array $inputs, array $refs = ['refs/heads/main'], ?GitAccess $access = null): EvaluateRequest
+function gitEvaluatorRequest(TestCase $test, ?string $after, array $inputs, array $refs = ['refs/heads/main'], ?GitAccess $access = null): EvaluateRequest
 {
     $access ??= new GitAccess('file://'.$test->source);
 
     return new EvaluateRequest($access->repositoryUrl, 'mirror-key', $after, $refs, $inputs);
 }
 
-function evaluateWith($test, EvaluateRequest $request, ?GitAccess $access = null)
+function evaluateWith(TestCase $test, EvaluateRequest $request, ?GitAccess $access = null): EvaluateResponse
 {
     return $test->evaluator->evaluate(new Server, $request, $access ?? new GitAccess($request->repositoryUrl));
 }
@@ -162,6 +164,29 @@ it('deploys when the application references a changed package it does not declar
     expect($decision->decision)->toBe('deploy')
         ->and($decision->matches[0]['file'])->toBe('apps/api/src/main.ts')
         ->and($decision->triggerSet['excluded'])->not->toHaveKey('@acme/api');
+});
+
+it('finds a reference in a file whose name contains a newline', function () {
+    evalCommit($this, ["apps/web/src/a\nmodule.ts" => "import { main } from '@acme/api/src/main'"]);
+    $base = trim(evalGit($this, 'rev-parse HEAD'));
+    $after = evalCommit($this, ['apps/api/src/main.ts' => 'changed']);
+
+    $decision = evaluateWith($this, gitEvaluatorRequest($this, $after, [gitEvaluatorInput('web', '/apps/web/Dockerfile', $base)]))->applications['web'];
+
+    expect($decision->decision)->toBe('deploy')
+        ->and($decision->matches[0]['file'])->toBe('apps/api/src/main.ts');
+});
+
+it('deploys without reading the references when the search finds more matches than the limit', function () {
+    evalCommit($this, ['apps/web/src/page.tsx' => str_repeat("import '@acme/api'\n", 200)]);
+    $base = trim(evalGit($this, 'rev-parse HEAD'));
+    $after = evalCommit($this, ['apps/api/src/main.ts' => 'changed']);
+    $limits = [...EvaluateRequest::defaultLimits(), 'max_reference_bytes' => 4096];
+
+    $decision = evaluateWith($this, new EvaluateRequest('file://'.$this->source, 'mirror-key', $after, ['refs/heads/main'], [gitEvaluatorInput('web', '/apps/web/Dockerfile', $base)], $limits))->applications['web'];
+
+    expect($decision->decision)->toBe('deploy')
+        ->and($decision->reasonCode)->toBe('references_unchecked');
 });
 
 it('checks references again when a deployment changes the application', function () {
