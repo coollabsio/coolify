@@ -2458,7 +2458,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if ($this->pull_request_id === 0) {
             // Generate SERVICE_ variables first for dockercompose
             if ($this->build_pack === 'dockercompose') {
-                foreach ($this->composeServiceUrlVariables($this->application->docker_compose_domains) as $key => $value) {
+                foreach ($this->composeServiceUrlVariables($this->application) as $key => $value) {
                     $envs->push($key.'='.$value);
                 }
 
@@ -2521,7 +2521,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         } else {
             // Generate SERVICE_ variables first for dockercompose preview
             if ($this->build_pack === 'dockercompose') {
-                foreach ($this->composeServiceUrlVariables(data_get($this->preview, 'docker_compose_domains')) as $key => $value) {
+                foreach ($this->composeServiceUrlVariables($this->preview) as $key => $value) {
                     $envs->push($key.'='.$value);
                 }
 
@@ -2614,31 +2614,22 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     /**
      * SERVICE_URL_* and SERVICE_FQDN_* values from the compose domains. Port-suffixed variables
-     * that the parser stored (SERVICE_URL_APP_3000) get the same value with the port appended.
+     * that the parser stored (SERVICE_URL_APP_3000) get the domain of their port with the port appended.
      *
      * @return array<string, string>
      */
-    private function composeServiceUrlVariables(?string $domainsJson): array
+    private function composeServiceUrlVariables(Application|ApplicationPreview|null $domainOwner): array
     {
         $storedKeys = $this->application->environment_variables()->pluck('key');
+        $portOverrides = $domainOwner?->domain_port_overrides;
         $variables = [];
-        foreach (json_decode($domainsJson ?: '[]', true) ?: [] as $forServiceName => $domain) {
+        foreach (json_decode($domainOwner?->docker_compose_domains ?: '[]', true) ?: [] as $forServiceName => $domain) {
             $parsedDomain = composeDomainEntryString($domain);
             if (blank($parsedDomain)) {
                 continue;
             }
-            $url = Url::fromString(str($parsedDomain)->explode(',')->first())->withPort(null);
-            $values = ['URL' => $url->__toString(), 'FQDN' => $url->getHost()];
             $serviceEnvKey = str(normalizeComposeServiceName((string) $forServiceName))->upper()->value();
-            foreach ($values as $type => $value) {
-                $variables["SERVICE_{$type}_{$serviceEnvKey}"] = $value;
-            }
-            $pattern = '/^SERVICE_(URL|FQDN)_'.preg_quote($serviceEnvKey, '/').'_(\d+)$/';
-            foreach ($storedKeys as $key) {
-                if (preg_match($pattern, $key, $matches)) {
-                    $variables[$key] = "{$values[$matches[1]]}:{$matches[2]}";
-                }
-            }
+            $variables = array_merge($variables, composeServiceUrlValues($serviceEnvKey, $parsedDomain, $storedKeys, $portOverrides));
         }
 
         return $variables;
@@ -2874,7 +2865,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 }
 
                 // Generate SERVICE_FQDN & SERVICE_URL for non-PR deployments
-                foreach ($this->composeServiceUrlVariables($this->application->docker_compose_domains) as $key => $value) {
+                foreach ($this->composeServiceUrlVariables($this->application) as $key => $value) {
                     $envs_dict[$key] = escapeBashEnvValue($value);
                 }
             } else {
@@ -2883,7 +2874,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 }
 
                 // Generate SERVICE_FQDN & SERVICE_URL for preview deployments with PR-specific domains
-                foreach ($this->composeServiceUrlVariables(data_get($this->preview, 'docker_compose_domains')) as $key => $value) {
+                foreach ($this->composeServiceUrlVariables($this->preview) as $key => $value) {
                     $envs_dict[$key] = escapeBashEnvValue($value);
                 }
             }

@@ -2322,20 +2322,13 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
                 $serviceEnvKey = str(normalizeComposeServiceName((string) $forServiceName))->upper()->value();
 
                 if (filled($parsedDomain)) {
-                    $parsedDomain = str($parsedDomain)->explode(',')->first();
-                    $coolifyUrl = Url::fromString($parsedDomain);
-                    $coolifyScheme = $coolifyUrl->getScheme();
-                    $coolifyFqdn = $coolifyUrl->getHost();
-                    $coolifyUrl = $coolifyUrl->withScheme($coolifyScheme)->withHost($coolifyFqdn)->withPort(null);
+                    $coolifyUrl = Url::fromString(domainForPort($parsedDomain))->withPort(null);
                     $coolifyEnvironments->put('SERVICE_URL_'.$serviceEnvKey, $coolifyUrl->__toString());
-                    $coolifyEnvironments->put('SERVICE_FQDN_'.$serviceEnvKey, $coolifyFqdn);
-                    // A preview uses its own domains; the stored variables belong to the main application.
-                    if ($isPullRequest) {
-                        continue;
-                    }
-                    syncComposeServiceUrlVariables($resource, $serviceEnvKey, $coolifyUrl->__toString(), $coolifyFqdn);
-                } elseif (! $isPullRequest) {
-                    syncComposeServiceUrlVariables($resource, $serviceEnvKey, null, null);
+                    $coolifyEnvironments->put('SERVICE_FQDN_'.$serviceEnvKey, $coolifyUrl->getHost());
+                }
+                // A preview uses its own domains; the stored variables belong to the main application.
+                if (! $isPullRequest) {
+                    syncComposeServiceUrlVariables($resource, $serviceEnvKey, $parsedDomain);
                 }
             }
         }
@@ -2915,6 +2908,7 @@ function serviceParser(Service $resource): Collection
 
                 // Only ServiceApplication has fqdn column, ServiceDatabase does not
                 $isServiceApplication = $savedService instanceof ServiceApplication;
+                $portFqdn = null;
 
                 if ($isServiceApplication && blank($savedService->fqdn)) {
                     $fqdn = generateFqdn(server: $server, random: "$fqdnFor-$uuid", parserVersion: $resource->compose_parsing_version);
@@ -2924,6 +2918,10 @@ function serviceParser(Service $resource): Collection
                     $firstFqdn = firstDomainFromList($savedService->fqdn);
                     $fqdn = getFqdnWithoutPort($firstFqdn);
                     $url = $fqdn;
+                    // A port variable uses the domain of its port (same as updateCompose).
+                    if ($port) {
+                        $portFqdn = getFqdnWithoutPort(domainForPort($savedService->fqdn, (string) $port, $savedService->domain_port_overrides));
+                    }
                 } else {
                     // For ServiceDatabase, generate fqdn/url without saving to the model
                     $fqdn = generateFqdn(server: $server, random: "$fqdnFor-$uuid", parserVersion: $resource->compose_parsing_version);
@@ -2953,11 +2951,19 @@ function serviceParser(Service $resource): Collection
 
                 $urlWithPort = $url;
                 $fqdnValueForEnvWithPort = $fqdnValueForEnv;
+                if ($portFqdn !== null && $portFqdn !== getFqdnWithoutPort(firstDomainFromList($savedService->fqdn))) {
+                    $urlWithPort = $portFqdn;
+                    $portPath = $value instanceof Stringable && $value->startsWith('/') ? $value->value() : '/';
+                    if ($portPath !== '/' && ! str($urlWithPort)->endsWith($portPath)) {
+                        $urlWithPort = "$urlWithPort$portPath";
+                    }
+                    $fqdnValueForEnvWithPort = str($urlWithPort)->after('://')->value();
+                }
                 if ($fqdn && $port) {
-                    $fqdnValueForEnvWithPort = "$fqdnValueForEnv:$port";
+                    $fqdnValueForEnvWithPort = "$fqdnValueForEnvWithPort:$port";
                 }
                 if ($url && $port) {
-                    $urlWithPort = "$url:$port";
+                    $urlWithPort = "$urlWithPort:$port";
                 }
 
                 // Only save fqdn to ServiceApplication, not ServiceDatabase

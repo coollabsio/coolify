@@ -900,3 +900,46 @@ YAML,
         ->and($variables['SERVICE_URL_API2'])->toBe('https://api2.example.com')
         ->and($variables['SERVICE_URL_API2_9000'])->toBe('https://api2.example.com:9000');
 });
+
+test('applicationParser gives each port-suffixed SERVICE_URL and SERVICE_FQDN variable the domain of its port', function (string $domains, ?array $portOverrides) {
+    $application = Application::factory()->create([
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => StandaloneDocker::class,
+        'build_pack' => 'dockercompose',
+        'docker_compose_raw' => <<<'YAML'
+services:
+  storage:
+    image: alpine:3.21
+    expose: ["3900", "3902"]
+    environment:
+      SERVICE_URL_STORAGE_3900: /
+      SERVICE_URL_STORAGE_3902: /
+  consumer:
+    image: alpine:3.21
+    environment:
+      S3_URL: ${SERVICE_URL_STORAGE_3900}
+      BOOKS_URL: ${SERVICE_URL_STORAGE_3902}
+YAML,
+    ]);
+
+    applicationParser($application);
+    $application->refresh();
+
+    $application->docker_compose_domains = json_encode(['storage' => ['domain' => $domains]]);
+    $application->domain_port_overrides = $portOverrides;
+    $application->save();
+
+    applicationParser($application);
+
+    $variables = $application->environment_variables()->pluck('value', 'key');
+
+    expect($variables['SERVICE_URL_STORAGE'])->toBe('https://s3.example.com')
+        ->and($variables['SERVICE_URL_STORAGE_3900'])->toBe('https://s3.example.com:3900')
+        ->and($variables['SERVICE_FQDN_STORAGE_3900'])->toBe('s3.example.com:3900')
+        ->and($variables['SERVICE_URL_STORAGE_3902'])->toBe('https://books.example.com:3902')
+        ->and($variables['SERVICE_FQDN_STORAGE_3902'])->toBe('books.example.com:3902');
+})->with([
+    'ports saved on the Domains page' => ['https://s3.example.com,https://books.example.com', ['https://s3.example.com' => 3900, 'https://books.example.com' => 3902]],
+    'ports in the domain URLs' => ['https://s3.example.com:3900,https://books.example.com:3902', null],
+]);

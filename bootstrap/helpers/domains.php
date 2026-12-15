@@ -6,9 +6,11 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Services\Access\AccessResolver;
+use App\Support\DomainPortOverrides;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Spatie\Url\Url;
 
 /**
  * Count domains in a comma-separated FQDN string (e.g. "https://a.com,https://b.com").
@@ -713,38 +715,77 @@ function putComposeServiceDomain(
 }
 
 /**
- * Set the stored SERVICE_URL_ and SERVICE_FQDN_ variables of a compose service from its domain.
- * Port variables (SERVICE_URL_API_8000) get the same URL or host with their port appended.
- * A null URL and host clear the variables.
+ * The domain in a comma-separated domain list that routes to $port: by the port in the URL, or by
+ * the port in $portOverrides (portless domain => internal port, as saved on the Domains page).
+ * Without $port, or when no domain has that port, it is the first domain.
+ *
+ * @param  array<string, int|string>|null  $portOverrides
  */
-function syncComposeServiceUrlVariables(Application $application, string $serviceEnvKey, ?string $url, ?string $host): void
+function domainForPort(string $domains, ?string $port = null, ?array $portOverrides = null): string
 {
-    if ($url !== null) {
-        foreach (['URL' => $url, 'FQDN' => $host] as $type => $value) {
-            $application->environment_variables()->updateOrCreate([
-                'resourceable_type' => Application::class,
-                'resourceable_id' => $application->id,
-                'key' => "SERVICE_{$type}_{$serviceEnvKey}",
-            ], [
-                'value' => $value,
-                'is_preview' => false,
-            ]);
+    $list = str($domains)->explode(',')->map(fn (string $domain) => trim($domain))->filter()->values();
+    $match = $port === null ? null : $list->first(function (string $domain) use ($port, $portOverrides) {
+        $domainPort = Url::fromString($domain)->getPort() ?? ($portOverrides[DomainPortOverrides::withoutPort($domain)] ?? null);
+
+        return (string) $domainPort === $port;
+    });
+
+    return $match ?? $list->first() ?? '';
+}
+
+/**
+ * SERVICE_URL_ and SERVICE_FQDN_ values of a compose service from its comma-separated domains.
+ * The base variables use the first domain. A port variable (SERVICE_URL_API_8000) uses the domain
+ * of that port, or the first domain when no domain has that port, with the port appended.
+ *
+ * @param  iterable<string>  $keys  Stored variable keys; the port variables among them get a value.
+ * @param  array<string, int|string>|null  $portOverrides
+ * @return array<string, string>
+ */
+function composeServiceUrlValues(string $serviceEnvKey, string $domains, iterable $keys, ?array $portOverrides = null): array
+{
+    $values = [];
+    $pattern = '/^SERVICE_(URL|FQDN)_'.preg_quote($serviceEnvKey, '/').'(?:_(\d+))?$/';
+    foreach (["SERVICE_URL_{$serviceEnvKey}", "SERVICE_FQDN_{$serviceEnvKey}", ...$keys] as $key) {
+        if (! preg_match($pattern, $key, $matches)) {
+            continue;
         }
+        $port = $matches[2] ?? null;
+        $url = Url::fromString(domainForPort($domains, $port, $portOverrides))->withPort(null);
+        $value = $matches[1] === 'URL' ? $url->__toString() : $url->getHost();
+        $values[$key] = $port === null ? $value : "{$value}:{$port}";
     }
 
-    $pattern = '/^SERVICE_(URL|FQDN)_'.preg_quote($serviceEnvKey, '/').'(?:_(\d+))?$/';
-    $application->environment_variables()
+    return $values;
+}
+
+/**
+ * Set the stored SERVICE_URL_ and SERVICE_FQDN_ variables of a compose service from its domains.
+ * Blank domains clear the variables.
+ */
+function syncComposeServiceUrlVariables(Application $application, string $serviceEnvKey, ?string $domains): void
+{
+    $variables = $application->environment_variables()
         ->where(fn ($query) => $query->where('key', 'LIKE', "SERVICE_URL_{$serviceEnvKey}%")
             ->orWhere('key', 'LIKE', "SERVICE_FQDN_{$serviceEnvKey}%"))
-        ->get()
-        ->each(function (EnvironmentVariable $variable) use ($pattern, $url, $host) {
-            if (! preg_match($pattern, $variable->key, $matches)) {
-                return;
-            }
-            $value = $matches[1] === 'URL' ? $url : $host;
-            if ($value !== null && isset($matches[2])) {
-                $value = "{$value}:{$matches[2]}";
-            }
-            $variable->update(['value' => $value]);
-        });
+        ->get();
+
+    if (blank($domains)) {
+        $pattern = '/^SERVICE_(URL|FQDN)_'.preg_quote($serviceEnvKey, '/').'(?:_\d+)?$/';
+        $variables->filter(fn (EnvironmentVariable $variable) => preg_match($pattern, $variable->key))
+            ->each(fn (EnvironmentVariable $variable) => $variable->update(['value' => null]));
+
+        return;
+    }
+
+    foreach (composeServiceUrlValues($serviceEnvKey, $domains, $variables->pluck('key'), $application->domain_port_overrides) as $key => $value) {
+        $application->environment_variables()->updateOrCreate([
+            'resourceable_type' => Application::class,
+            'resourceable_id' => $application->id,
+            'key' => $key,
+        ], [
+            'value' => $value,
+            'is_preview' => false,
+        ]);
+    }
 }
