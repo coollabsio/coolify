@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use App\Services\DeployTriggers\GithubFastPath;
@@ -9,6 +10,7 @@ use App\Services\DeployTriggers\TriggerFingerprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -22,7 +24,7 @@ beforeEach(function () {
     $this->githubApp = GithubApp::create([
         'name' => 'fast-path-app', 'api_url' => 'https://api.github.com', 'html_url' => 'https://github.com',
         'app_id' => 1234, 'installation_id' => 67890, 'webhook_secret' => 'secret', 'is_public' => false,
-        'private_key_id' => PrivateKey::create(['name' => 'k', 'private_key' => $pem, 'team_id' => $this->fixture['team']->id])->id,
+        'private_key_id' => PrivateKey::factory()->create(['private_key' => $pem, 'team_id' => $this->fixture['team']->id])->id,
         'team_id' => $this->fixture['team']->id,
     ]);
     $this->application = deployTriggerApplication($this->fixture, [
@@ -52,7 +54,7 @@ function fastPathContext(array $overrides = []): PushContext
     ], $overrides));
 }
 
-function fastCandidate($application, array $overrides = []): TriggerCandidate
+function fastCandidate(Application $application, array $overrides = []): TriggerCandidate
 {
     return new TriggerCandidate(...array_merge([
         'id' => $application->uuid, 'application' => $application, 'preview' => null, 'mode' => 'smart',
@@ -68,7 +70,7 @@ function fakeCompare(string $status, array $files, int $times = 1): void
     ]);
 }
 
-function fastDecide($test, array $candidates, ?PushContext $context = null): array
+function fastDecide(TestCase $test, array $candidates, ?PushContext $context = null): array
 {
     return app(GithubFastPath::class)->decide(collect($candidates)->keyBy('id')->all(), $context ?? fastPathContext(['githubAppId' => $test->githubApp->id]));
 }
