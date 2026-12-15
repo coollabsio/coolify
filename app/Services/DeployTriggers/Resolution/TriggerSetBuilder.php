@@ -15,8 +15,8 @@ final class TriggerSetBuilder
     /** Root files no build reads. A README, a CHANGELOG, or .editorconfig can be (docs sites, linters), so they stay. */
     private const ROOT_META_FILES = ['LICENSE*', 'CONTRIBUTING*', 'CODE_OF_CONDUCT*', 'SECURITY*', '.gitlab-ci.yml', 'CODEOWNERS'];
 
-    /** Compose flags that read files other than the Compose file Coolify knows. */
-    private const COMPOSE_FILE_FLAGS = '/(?:^|\s)(?:-f|--file|--env-file|--project-directory)(?:=|\s)/';
+    /** Compose flags that read files other than the Compose file Coolify knows. `-f` also takes its value attached (`-f./x.yml`). */
+    private const COMPOSE_FILE_FLAGS = '/(?:^|\s)(?:-f(?!$)|(?:--file|--env-file|--project-directory)(?:=|\s))/';
 
     private const ROOT_META_DIRECTORIES = ['.github', '.gitlab', '.vscode', '.idea', '.husky', '.changeset'];
 

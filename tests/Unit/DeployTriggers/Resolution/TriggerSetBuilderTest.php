@@ -291,21 +291,23 @@ it('keeps a filtered recursive command narrow', function () {
         ->and(affects($built, 'apps/api/src/main.ts'))->toBeFalse();
 });
 
-it('drops the Compose limit when the Compose commands name other Compose or env files', function () {
+it('drops the Compose limit when the Compose commands name other Compose or env files', function (string $command) {
     $snapshot = RepositorySnapshot::fromFiles([
         'docker-compose.yaml' => "services:\n  app:\n    image: nginx\n",
         'docker-compose.prod.yaml' => "services:\n  app:\n    build: ./app\n",
         'app/index.html' => 'x',
     ]);
-    $command = 'docker compose -f docker-compose.yaml -f docker-compose.prod.yaml';
-
     $built = (new TriggerSetBuilder)->build(builderApp(['buildPack' => 'dockercompose', 'dockerComposeLocation' => '/docker-compose.yaml',
         'commands' => ['compose_build' => "{$command} build", 'compose_start' => "{$command} up -d"]]), $snapshot)->toArray();
 
     expect(affects($built, 'app/index.html'))->toBeTrue()
         ->and(affects($built, 'docker-compose.prod.yaml'))->toBeTrue()
         ->and($built['limits'])->not->toContain('compose');
-});
+})->with([
+    'spaced -f' => 'docker compose -f docker-compose.yaml -f docker-compose.prod.yaml',
+    'attached -f' => 'docker compose -fdocker-compose.yaml -f./docker-compose.prod.yaml',
+    '--file=' => 'docker compose --file=docker-compose.yaml --file=docker-compose.prod.yaml',
+]);
 
 it('widens the workspace when a Compose service builds from a directory that holds several packages', function () {
     $built = (new TriggerSetBuilder)->build(builderApp(['buildPack' => 'dockercompose', 'dockerComposeLocation' => '/docker-compose.yaml']), monorepo([
