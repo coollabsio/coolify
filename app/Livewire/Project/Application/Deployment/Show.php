@@ -137,7 +137,13 @@ class Show extends Component
                 pull_request_id: $pullRequestId,
                 commit: $row->commit,
                 git_type: $gitType,
+                replaces_skipped: $row,
             );
+            if ($result['status'] === 'stale') {
+                $this->dispatch('error', 'A newer deployment exists.', $result['message']);
+
+                return;
+            }
             if ($result['status'] === 'queue_full') {
                 $this->dispatch('error', 'Deployment queue full', $result['message']);
 

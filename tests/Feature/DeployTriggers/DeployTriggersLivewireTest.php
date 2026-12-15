@@ -339,6 +339,22 @@ it('does not deploy anyway a skipped push that a newer deployment follows', func
     expect(ApplicationDeploymentQueue::query()->count())->toBe(2);
 });
 
+it('rejects deploy anyway when a push changes the skipped row after it was read', function (string $change) {
+    $row = skippedRow($this->application);
+    $read = ApplicationDeploymentQueue::query()->findOrFail($row->id);
+    if ($change === 'folded') {
+        $row->update(['commit' => str_repeat('c', 40), 'skipped_count' => 4]);
+    } else {
+        ApplicationDeploymentQueue::create(['application_id' => $this->application->id, 'deployment_uuid' => 'newer', 'pull_request_id' => 0,
+            'status' => ApplicationDeploymentStatus::QUEUED->value, 'commit' => str_repeat('c', 40)]);
+    }
+
+    $result = queue_application_deployment(application: $this->application, deployment_uuid: 'anyway', commit: $read->commit, replaces_skipped: $read);
+
+    expect($result['status'])->toBe('stale')
+        ->and(ApplicationDeploymentQueue::query()->where('deployment_uuid', 'anyway')->exists())->toBeFalse();
+})->with(['folded', 'newer row']);
+
 it('stops polling a skipped push', function () {
     showTriggerDeployment($this, skippedRow($this->application))->assertSet('isKeepAliveOn', false);
 });

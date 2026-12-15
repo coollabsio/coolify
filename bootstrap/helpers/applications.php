@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Spatie\Url\Url;
 
-function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null, bool $reject_if_server_busy = false)
+function queue_application_deployment(Application $application, string $deployment_uuid, ?int $pull_request_id = 0, ?string $commit = null, bool $force_rebuild = false, bool $is_webhook = false, bool $is_api = false, bool $restart_only = false, ?string $git_type = null, bool $no_questions_asked = false, ?Server $server = null, ?StandaloneDocker $destination = null, bool $only_this_server = false, bool $rollback = false, ?string $docker_registry_image_tag = null, ?string $parent_deployment_uuid = null, ?int $scan_gate_bypassed_by = null, ?string $scan_gate_pinned_image = null, bool $is_mcp = false, ?CancelPreviousDeployments $cancel_previous = null, bool $reject_if_server_busy = false, ?ApplicationDeploymentQueue $replaces_skipped = null, ?Closure $admit_if = null)
 {
     if ($is_webhook && (int) $pull_request_id === 0 && ! $rollback && app(ConfigPushRouter::class)->hold($application)) {
         return ['status' => 'skipped', 'message' => 'The deployment waits until coolify.json of this push is applied.', 'deployment_uuid' => null];
@@ -56,9 +56,16 @@ function queue_application_deployment(Application $application, string $deployme
     $is_mcp = $is_mcp || request()->attributes->get('mcp_rest_bridge') === true;
     $is_api = $is_api && ! $is_mcp;
 
-    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $reject_if_server_busy, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name) {
+    $admission = DB::transaction(function () use ($admit_if, $application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $reject_if_server_busy, $replaces_skipped, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name) {
         // Lock stable rows because an empty deployment queue has no row to lock.
         Application::query()->whereKey($application_id)->lockForUpdate()->firstOrFail();
+        // Checked under the application row lock, so no other deployment of the application is admitted meanwhile.
+        if ($admit_if !== null && ! $admit_if()) {
+            return [
+                'status' => 'superseded',
+                'message' => 'A newer deployment replaces this one.',
+            ];
+        }
         $serverForQueueCheck = Server::query()->whereKey($server_id)->lockForUpdate()->firstOrFail();
         $queue_limit = $serverForQueueCheck->settings->deployment_queue_limit ?? 25;
         $queued_count = ApplicationDeploymentQueue::where('server_id', $server_id)
@@ -70,6 +77,23 @@ function queue_application_deployment(Application $application, string $deployme
                 'status' => 'queue_full',
                 'message' => 'Deployment queue is full. Please wait for existing deployments to complete.',
             ];
+        }
+
+        // "Deploy anyway" of a skipped push: a push recorded after the page loaded folds a newer commit into the row
+        // or adds a newer row. Checked under the row locks that skip recording and admission also take.
+        if ($replaces_skipped !== null) {
+            $skipped = ApplicationDeploymentQueue::query()->whereKey($replaces_skipped->getKey())->lockForUpdate()->first();
+            $newerExists = ApplicationDeploymentQueue::query()
+                ->where('application_id', $application_id)
+                ->where('pull_request_id', $pull_request_id)
+                ->where('id', '>', $replaces_skipped->getKey())
+                ->exists();
+            if ($skipped?->status !== ApplicationDeploymentStatus::SKIPPED->value || $skipped->commit !== $commit || $newerExists) {
+                return [
+                    'status' => 'stale',
+                    'message' => 'A newer push arrived. Reload the page.',
+                ];
+            }
         }
 
         // Checked under the row locks, so two requests cannot both see an idle server.
