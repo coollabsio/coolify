@@ -184,12 +184,22 @@ it('resolves compose paths from the base directory, as docker compose --project-
         ->and(affects($built, 'apps/other/main.go'))->toBeFalse();
 });
 
-it('deploys every package when a build command selects several or all of them', function (string $command) {
+it('deploys every selected package and its dependencies when a build command names several packages', function () {
+    $built = (new TriggerSetBuilder)->build(builderApp(['buildPack' => 'railpack', 'dockerfileLocation' => null, 'commands' => ['build' => 'turbo run build --filter=@acme/web --filter=@acme/other']]), monorepo())->toArray();
+
+    expect(affects($built, 'apps/web/src/page.tsx'))->toBeTrue()
+        ->and(affects($built, 'packages/ui/src/Button.tsx'))->toBeTrue()
+        ->and(affects($built, 'packages/other/index.ts'))->toBeTrue()
+        ->and(affects($built, 'apps/api/src/main.ts'))->toBeFalse();
+});
+
+it('deploys every package when a build command selects all of them', function (string $command) {
     $built = (new TriggerSetBuilder)->build(builderApp(['buildPack' => 'railpack', 'dockerfileLocation' => null, 'commands' => ['build' => $command]]), monorepo())->toArray();
 
-    expect(affects($built, 'packages/other/index.ts'))->toBeTrue();
+    expect(affects($built, 'packages/other/index.ts'))->toBeTrue()
+        ->and(affects($built, 'apps/api/src/main.ts'))->toBeTrue()
+        ->and($built['limits'])->not->toContain('workspace');
 })->with([
-    'two filters' => 'turbo run build --filter=@acme/web --filter=@acme/other',
     'dependents' => 'pnpm --filter ...@acme/ui build',
     'recursive' => 'pnpm -r build',
     'unfiltered turbo' => 'turbo run build',
