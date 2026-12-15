@@ -9,17 +9,35 @@ final readonly class GitAccess
 {
     public const MOUNT = '/run/coolify';
 
+    /** The repository URL without credentials: the mirror saves it in its config. */
+    public string $repositoryUrl;
+
+    /** @var list<string> `git -c` values; may hold a token */
+    public array $config;
+
     /**
+     * Credentials in an HTTP(S) repository URL move to a `git -c` value, which git does not save.
+     *
      * @param  array<string, string>  $env
      * @param  list<string>  $config  `git -c` values; may hold a token
      * @param  array<string, string>  $files  file name => content
      */
     public function __construct(
-        public string $repositoryUrl,
+        string $repositoryUrl,
         public array $env = [],
-        public array $config = [],
+        array $config = [],
         public array $files = [],
-    ) {}
+    ) {
+        if (preg_match('~\A(https?)://([^/?#]*)@([^/?#@]+)(.*)\z~is', $repositoryUrl, $match) === 1) {
+            [, $scheme, $userInfo, $host, $rest] = $match;
+            $userInfo = implode(':', array_map(fn (string $part): string => rawurlencode(rawurldecode($part)), explode(':', $userInfo, 2)));
+            $repositoryUrl = "{$scheme}://{$host}{$rest}";
+            array_unshift($config, "url.{$scheme}://{$userInfo}@{$host}/.insteadOf={$scheme}://{$host}/");
+        }
+
+        $this->repositoryUrl = $repositoryUrl;
+        $this->config = $config;
+    }
 
     /**
      * @param  list<string>  $knownHostsLines

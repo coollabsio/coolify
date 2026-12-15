@@ -63,3 +63,13 @@ it('needs no credentials for a public repository', function () {
         ->and($access->config)->toBe([])
         ->and($access->files)->toBe([]);
 });
+
+it('keeps the credentials of a repository url out of the mirror url', function () {
+    $application = gitAccessApplication(['git_repository' => 'https://deploy:p%40ss=word@git.example.com:8443/acme/mono.git']);
+
+    $access = $application->gitAccessForAffected();
+
+    expect($access->repositoryUrl)->toBe('https://git.example.com:8443/acme/mono.git')
+        ->and($access->config)->toBe(['url.https://deploy:p%40ss%3Dword@git.example.com:8443/.insteadOf=https://git.example.com:8443/'])
+        ->and(json_encode($access->redacted()))->not->toContain('word');
+});
