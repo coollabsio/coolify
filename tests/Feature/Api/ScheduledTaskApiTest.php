@@ -12,6 +12,7 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\Yaml\Yaml;
 
 uses(RefreshDatabase::class);
 
@@ -425,4 +426,45 @@ describe('scheduled task timeout limit', function () {
         expect(ScheduledTask::query()->count())->toBe(1)
             ->and($task->fresh()->timeout)->toBe(300);
     });
+});
+
+describe('scheduled task response fields', function () {
+    /**
+     * The fields of the ScheduledTask schema in openapi.yaml.
+     *
+     * @return list<string>
+     */
+    function scheduledTaskSchemaFields(): array
+    {
+        $spec = Yaml::parseFile(base_path('openapi.yaml'));
+
+        return array_keys($spec['components']['schemas']['ScheduledTask']['properties']);
+    }
+
+    test('returns only the fields of the schema, not the parent resource', function (string $resourceType) {
+        $attributes = [
+            'environment_id' => $this->environment->id,
+            'destination_id' => $this->destination->id,
+            'destination_type' => $this->destination->getMorphClass(),
+        ];
+        $resource = $resourceType === 'applications'
+            ? Application::factory()->create($attributes)
+            : Service::factory()->create($attributes + ['server_id' => $this->server->id]);
+        $task = ScheduledTask::factory()->create([
+            $resourceType === 'applications' ? 'application_id' : 'service_id' => $resource->id,
+            'team_id' => $this->team->id,
+        ]);
+        $base = "/api/v1/{$resourceType}/{$resource->uuid}/scheduled-tasks";
+        $headers = scheduledTaskAuthHeaders($this->bearerToken);
+
+        $responses = [
+            'list' => $this->withHeaders($headers)->getJson($base)->assertOk()->json(0),
+            'create' => $this->withHeaders($headers)->postJson($base, ['name' => 'new', 'command' => 'echo hi', 'frequency' => 'daily'])->assertCreated()->json(),
+            'update' => $this->withHeaders($headers)->patchJson("{$base}/{$task->uuid}", ['name' => 'renamed'])->assertOk()->json(),
+        ];
+
+        foreach ($responses as $operation => $body) {
+            expect(array_values(array_diff(array_keys($body), scheduledTaskSchemaFields())))->toBe([], "{$operation} returned fields outside the schema");
+        }
+    })->with(['applications', 'services']);
 });
