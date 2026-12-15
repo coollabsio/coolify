@@ -860,3 +860,63 @@ operations:
       grant_env_root: allow
       grant_env_deploy: allow
       grant_env_delete: 403
+  # Deploy triggers of an application. The actions get the record from the application page. They check
+  # the policy on that record, so a user of another team is refused also when the record is given.
+  - operation: ui application.deploy-triggers.set-mode
+    effect: every push deploys the application
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 403
+  - operation: ui application.deploy-triggers.save-watch-paths
+    effect: the watch paths of the application are saved
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 403
+  - operation: ui application.deploy-triggers.evaluate-now
+    effect: the trigger paths of the deployed commit are evaluated
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 403
+      member_other_session: 403
+      other_team: 403
+  # The deployment page finds the application in the projects of the session team that the user can see.
+  # A user without access to the environment gets 404; a user of another team goes to the dashboard.
+  - operation: ui application.deployment.deploy-skipped-push
+    effect: the skipped push of the application deploys
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: allow
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 403
