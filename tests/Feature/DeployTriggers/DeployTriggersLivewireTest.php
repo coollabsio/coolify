@@ -6,6 +6,7 @@ use App\Livewire\Project\Application\Deployment\Index;
 use App\Livewire\Project\Application\Deployment\Show;
 use App\Livewire\Project\Application\DeployTriggers;
 use App\Livewire\Settings\Advanced;
+use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
 use App\Models\InstanceSettings;
@@ -16,7 +17,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Tests\TestCase;
 
 uses(RefreshDatabase::class);
 
@@ -216,7 +219,7 @@ it('explains the trigger state', function (string $case, string $copy) {
     ['last error', "couldn't be evaluated (server unreachable), so it deployed"],
 ]);
 
-function skippedRow($application): ApplicationDeploymentQueue
+function skippedRow(Application $application): ApplicationDeploymentQueue
 {
     return ApplicationDeploymentQueue::create([
         'application_id' => $application->id, 'deployment_uuid' => 'skipped-'.$application->id, 'pull_request_id' => 0,
@@ -226,7 +229,7 @@ function skippedRow($application): ApplicationDeploymentQueue
     ]);
 }
 
-function showTriggerDeployment($test, ApplicationDeploymentQueue $row)
+function showTriggerDeployment(TestCase $test, ApplicationDeploymentQueue $row): Testable
 {
     return Livewire::test(Show::class, [
         'project_uuid' => $test->fixture['environment']->project->uuid,
