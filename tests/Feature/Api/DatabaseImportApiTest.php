@@ -27,6 +27,7 @@ uses(RefreshDatabase::class);
 afterEach(fn () => UploadStorage::measureDiskUsing(null));
 
 beforeEach(function () {
+    UploadStorage::measureDiskUsing(fn (): array => ['free' => 1024 ** 4, 'total' => 1024 ** 4]);
     InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -243,12 +244,12 @@ test('refuses a chunked import upload whose declared total size exceeds the limi
         ->assertJsonPath('errors.file.0', 'The backup exceeds the 10 GiB limit.');
 });
 
-function postImportChunk(object $test, string $databaseUuid, string $uploadId, int $declaredBytes, int $totalChunks = 2, array $headers = []): TestResponse
+function postImportChunk(object $test, string $databaseUuid, string $uploadId, int $declaredBytes, int $totalChunks = 2, array $headers = [], int $chunkIndex = 0): TestResponse
 {
     return $test->withHeaders($headers ?: $test->headers)->post("/api/v1/databases/{$databaseUuid}/imports/uploads", [
         'upload_id' => $uploadId,
         'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
-        'dzchunkindex' => 0,
+        'dzchunkindex' => $chunkIndex,
         'dztotalchunkcount' => $totalChunks,
         'dztotalfilesize' => $declaredBytes,
     ], ['Accept' => 'application/json']);
@@ -256,7 +257,6 @@ function postImportChunk(object $test, string $databaseUuid, string $uploadId, i
 
 test('refuses a new upload when the uploads of the team would use more than the team limit', function () {
     Storage::fake('local');
-    UploadStorage::measureDiskUsing(fn (): array => ['free' => 1024 ** 4, 'total' => 1024 ** 4]);
     $database = stagingTestDatabase($this);
 
     postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
@@ -283,7 +283,6 @@ test('refuses a new upload when the uploads of the team would use more than the 
 
 test('a finished upload gives its reservation back to the team', function () {
     Storage::fake('local');
-    UploadStorage::measureDiskUsing(fn (): array => ['free' => 1024 ** 4, 'total' => 1024 ** 4]);
     $database = stagingTestDatabase($this);
 
     postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
@@ -319,6 +318,28 @@ test('refuses the chunks of an upload after its declared size', function () {
     expect(Storage::allFiles('chunks'))->toHaveCount(1);
 });
 
+test('counts a retried chunk of an upload only once', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $uploadId = (string) Str::uuid();
+
+    postImportChunk($this, $database->uuid, $uploadId, 2048)->assertOk();
+    postImportChunk($this, $database->uuid, $uploadId, 2048)->assertOk();
+    postImportChunk($this, $database->uuid, $uploadId, 2048, chunkIndex: 1)->assertCreated()->assertJson(['size' => 2048]);
+});
+
+test('refuses the first chunk of an upload in more than one chunk without a declared total size', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 0)
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.dztotalfilesize.0', 'The total file size is required for an upload in more than one chunk.');
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 0, totalChunks: 1)->assertCreated();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty();
+});
+
 function stagingTestDatabase(object $test): StandalonePostgresql
 {
     return StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $test->environment->id, 'destination_id' => $test->destination->id, 'destination_type' => $test->destination->getMorphClass()]);
@@ -334,6 +355,7 @@ test('does not join the chunks of two uploads that send the same dzuuid', functi
         'dzuuid' => $sharedChunkId,
         'dzchunkindex' => $index,
         'dztotalchunkcount' => 2,
+        'dztotalfilesize' => 20,
     ];
 
     $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", $chunk((string) Str::uuid(), 0), ['Accept' => 'application/json'])->assertOk();
@@ -361,7 +383,7 @@ test('treats a chunk of another upload protocol as one complete file', function 
         ->and(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue();
 });
 
-test('keeps only the 3 newest staged uploads of the team', function () {
+test('keeps only the 3 newest staged uploads of the database', function () {
     Storage::fake('local');
     $database = stagingTestDatabase($this);
     $old = [];
@@ -382,6 +404,27 @@ test('keeps only the 3 newest staged uploads of the team', function () {
         ->and(Storage::exists($old[1]))->toBeTrue()
         ->and(Storage::exists($old[2]))->toBeTrue()
         ->and(Storage::exists($old[3]))->toBeFalse();
+});
+
+test('does not delete the staged uploads of another database', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $other = [];
+    foreach ([1, 2, 3] as $minutesAgo) {
+        $directory = "upload/imports/{$this->team->id}/".Str::uuid().'/'.Str::uuid();
+        Storage::put("{$directory}/restore", 'other database');
+        touch(Storage::path($directory), now()->subMinutes($minutesAgo)->getTimestamp());
+        $other[] = $directory;
+    }
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => (string) Str::uuid(),
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    foreach ($other as $directory) {
+        expect(Storage::exists("{$directory}/restore"))->toBeTrue();
+    }
 });
 
 test('never deletes the upload that it just staged', function () {
