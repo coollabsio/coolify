@@ -148,6 +148,27 @@ test('the API does not leave a database public without a public port', function 
     'port cleared while public' => [['is_public' => true, 'public_port' => 25432], ['public_port' => null]],
 ]);
 
+test('the API updates other fields of a database stored as public without a port', function () {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['is_public' => true, 'public_port' => null]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/databases/{$database->uuid}", ['name' => 'renamed'])
+        ->assertOk();
+
+    expect($database->fresh()->name)->toBe('renamed');
+});
+
+test('the API updates other fields of a service database stored as public without a port', function () {
+    $serviceDatabase = publicPortTestServiceDatabase($this, ['is_public' => true, 'public_port' => null]);
+
+    $this->withHeaders(publicPortTestApiHeaders($this->user, $this->team))
+        ->patchJson("/api/v1/services/{$serviceDatabase->service->uuid}/databases/{$serviceDatabase->uuid}", ['image' => 'postgres:18-alpine'])
+        ->assertOk();
+
+    expect($serviceDatabase->fresh()->image)->toBe('postgres:18-alpine');
+});
+
 test('the API still clears the public port when the database is made private', function () {
     $database = create_standalone_postgresql($this->environment->id, $this->destination);
     $database->update(['is_public' => true, 'public_port' => 25432]);

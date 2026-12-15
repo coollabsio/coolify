@@ -337,13 +337,15 @@ class ServiceDatabasesController extends Controller
         $isPublic = $payload['is_public'] ?? $serviceDatabase->is_public;
         // An explicit null clears the stored port, so it must not fall back to it here.
         $publicPort = array_key_exists('public_port', $payload) ? $payload['public_port'] : $serviceDatabase->public_port;
-        if ($isPublic && ! $publicPort) {
+        // Older versions stored public databases without a port; only a change of public access is checked.
+        $changesPublicAccess = array_key_exists('is_public', $payload) || array_key_exists('public_port', $payload);
+        if ($changesPublicAccess && $isPublic && ! $publicPort) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => ['public_port' => ['A public port is required when the database is public.']],
             ], 422);
         }
-        if ($isPublic && isPublicPortAlreadyUsed($server, $publicPort, $serviceDatabase->id)) {
+        if ($isPublic && $publicPort && isPublicPortAlreadyUsed($server, (int) $publicPort, $serviceDatabase->id)) {
             return response()->json(['message' => 'Public port already used by another database.'], 400);
         }
 
