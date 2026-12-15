@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ApplicationDeploymentStatus;
+use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
 use App\Services\DeployTriggers\Contract\ApplicationDecision;
@@ -21,7 +22,7 @@ function sha(string $char): string
     return str_repeat($char, 40);
 }
 
-function recorderDeployment($application, array $attributes): ApplicationDeploymentQueue
+function recorderDeployment(Application $application, array $attributes): ApplicationDeploymentQueue
 {
     return ApplicationDeploymentQueue::create(array_merge([
         'application_id' => $application->id,
