@@ -663,7 +663,8 @@ class EnvironmentVariable extends BaseModel
             if ($variable->isLockedForLogs($sharedVariables)) {
                 $secrets['locked'] = array_merge($secrets['locked'], $variable->logRedactionValues($sharedVariables));
             } elseif ($redactAllValues) {
-                $secrets['known'] = array_merge($secrets['known'], $variable->logRedactionValues($sharedVariables));
+                $values = array_filter($variable->logRedactionValues($sharedVariables), fn (string $value): bool => ! self::isPlainLogValue($variable->key, $value));
+                $secrets['known'] = array_merge($secrets['known'], $values);
             }
         }
 
@@ -677,6 +678,24 @@ class EnvironmentVariable extends BaseModel
         }
 
         return $secrets;
+    }
+
+    /**
+     * An unlocked value that cannot be a secret, so redacting it in logs only hides useful text:
+     * numbers and IP addresses (chat IDs, ports, hosts), environment names, and the domains that
+     * Coolify generates. A key that looks sensitive keeps its value redacted whatever its shape.
+     */
+    private static function isPlainLogValue(string $key, string $value): bool
+    {
+        if (preg_match('/PASS|SECRET|TOKEN|KEY|AUTH|CRED|PRIVATE|SALT|SIGN|CERT|DSN|PIN|OTP|SESSION|COOKIE/i', $key) === 1) {
+            return false;
+        }
+        if (str_starts_with($key, 'SERVICE_URL_') || str_starts_with($key, 'SERVICE_FQDN_')) {
+            return true;
+        }
+
+        return preg_match('/^[0-9][0-9.:]*$/', $value) === 1
+            || in_array(strtolower($value), ['production', 'development', 'localhost'], true);
     }
 
     /**
