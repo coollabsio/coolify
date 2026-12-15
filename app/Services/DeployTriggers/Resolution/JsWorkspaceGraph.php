@@ -107,7 +107,7 @@ final readonly class JsWorkspaceGraph
             if ($script === null) {
                 continue;
             }
-            foreach ($this->statementPackages($statement) ?: array_keys($this->scripts) as $owner) {
+            foreach ($this->scriptOwners($statement) as $owner) {
                 foreach (["pre{$script}", $script, "post{$script}"] as $name) {
                     $body = $this->scripts[$owner][$name] ?? null;
                     if (! is_string($body) || isset($seen["{$owner}\0{$name}"])) {
@@ -120,6 +120,31 @@ final readonly class JsWorkspaceGraph
         }
 
         return $command;
+    }
+
+    /**
+     * The manifests whose script a statement runs. `--include-workspace-root` of npm adds the root
+     * to the selected packages; a value that cannot be read counts every manifest.
+     *
+     * @return list<string>
+     */
+    private function scriptOwners(string $statement): array
+    {
+        $selected = $this->statementPackages($statement);
+        if (! $selected) {
+            return array_keys($this->scripts);
+        }
+        // npm accepts unambiguous abbreviations, such as `--include-w`.
+        if (preg_match('/\s--include-w[\w-]*(?:=(\S*))?/', $statement, $match) === 1) {
+            $value = trim($match[1] ?? 'true', "'");
+            if ($value === 'true') {
+                $selected[] = '';
+            } elseif ($value !== 'false') {
+                return array_keys($this->scripts);
+            }
+        }
+
+        return $selected;
     }
 
     /**
