@@ -4973,6 +4973,10 @@ paths:
           description: 'Upload completed'
         '422':
           $ref: '#/components/responses/422'
+        '429':
+          description: 'Too many uploads at the same time.'
+        '507':
+          description: 'The backup uploads of the team or of all teams use their storage limit, or the Coolify host has not enough free disk space.'
       security:
         -
           bearerAuth: []
@@ -14075,6 +14079,10 @@ paths:
           description: 'Upload completed'
         '422':
           $ref: '#/components/responses/422'
+        '429':
+          description: 'Too many uploads at the same time.'
+        '507':
+          description: 'The backup uploads of the team or of all teams use their storage limit, or the Coolify host has not enough free disk space.'
       security:
         -
           bearerAuth: []
@@ -17305,7 +17313,7 @@ components:
           type: string
           format: binary
         dzuuid:
-          description: 'Chunk upload ID. Defaults to upload_id.'
+          description: 'Ignored. The API uses upload_id as the chunk upload ID.'
           type: string
           format: uuid
         dzchunkindex:
@@ -17321,7 +17329,7 @@ components:
           description: 'Byte offset of the chunk in the file.'
           type: integer
         dztotalfilesize:
-          description: 'Total file size in bytes. Uploads above 10 GiB are refused.'
+          description: 'Total file size in bytes. Required when dztotalchunkcount is more than 1. Uploads above 10 GiB are refused.'
           type: integer
       type: object
     Database:

@@ -19,6 +19,7 @@ use App\Support\ResourceStartActivity;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Filesystem\FilesystemManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -257,3 +258,80 @@ test('the import activity is created with its operation, before the CoolifyTask 
     expect($operationsAtCreation)->toBe([ResourceStartActivity::DATABASE_IMPORT_OPERATION]);
     Queue::assertPushed(CoolifyTask::class);
 });
+
+/**
+ * Starts an import of a 2 GiB server backup on a server where /tmp has $tmpFreeGib and the Docker
+ * data directory has $dockerFreeGib free. df answers only for the paths that it gets. Returns the
+ * import command, or the exception, and the disk commands that were sent, in order.
+ *
+ * @return array{0: string|DatabaseImportException, 1: list<string>}
+ */
+function importWithFreeSpace(object $test, int $tmpFreeGib, int $dockerFreeGib, string $user = 'root'): array
+{
+    $test->server->update(['user' => $user]);
+    $diskCommands = [];
+    $record = function (PendingProcess $process, string $pattern) use (&$diskCommands): string {
+        $script = remoteProcessScript($process);
+        preg_match_all($pattern, $script, $matches);
+        array_push($diskCommands, ...$matches[0]);
+
+        return $script;
+    };
+    fakeRemoteProcesses([
+        '*stat -c %s*' => Process::result((string) (2 * 1024 ** 3)),
+        '*od -An -tx1*' => Process::result(' 2d 2d 20 50 6f 73'),
+        '*docker info --format*' => function (PendingProcess $process) use ($record) {
+            $record($process, '/^.*docker info --format.*$/m');
+
+            return Process::result("/srv/docker\n");
+        },
+        '*df -Pk*' => function (PendingProcess $process) use ($record, $tmpFreeGib, $dockerFreeGib) {
+            preg_match('/df -Pk -- (.*)$/m', $record($process, '/^.*df -Pk.*$/m'), $arguments);
+            $rows = [
+                "'/tmp'" => '/dev/sda1 104857600 1 '.($tmpFreeGib * 1024 ** 2)." 1% /\n",
+                "'/srv/docker'" => '/dev/sdb1 104857600 1 '.($dockerFreeGib * 1024 ** 2)." 1% /srv\n",
+            ];
+
+            return Process::result("Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+                .implode('', array_map(fn (string $path): string => $rows[$path] ?? '', explode(' ', $arguments[1] ?? ''))));
+        },
+        '*' => Process::result(''),
+    ]);
+
+    try {
+        $activity = app(StartDatabaseImport::class)->handle($test->database, new DatabaseImportSource('server', path: '/srv/backups/app.sql'), $test->team->id);
+        $result = (string) RemoteProcessCommand::read($activity);
+    } catch (DatabaseImportException $exception) {
+        $result = $exception;
+    }
+
+    return [$result, $diskCommands];
+}
+
+dataset('ssh users', [
+    'root' => ['root', ["docker info --format '{{.DockerRootDir}}'", "df -Pk -- '/tmp' '/srv/docker'"]],
+    'non-root' => ['ubuntu', ["sudo docker info --format '{{.DockerRootDir}}'", "sudo df -Pk -- '/tmp' '/srv/docker'"]],
+]);
+
+test('an import starts when the database server has room for two copies of the backup', function (string $user, array $expectedDiskCommands) {
+    [$command, $diskCommands] = importWithFreeSpace($this, tmpFreeGib: 50, dockerFreeGib: 6, user: $user);
+
+    expect($command)->toContain("docker cp '/srv/backups/app.sql'")
+        ->and($diskCommands)->toBe($expectedDiskCommands);
+})->with('ssh users');
+
+test('an import is refused when the docker data directory of the database server is too full', function (string $user, array $expectedDiskCommands) {
+    [$error, $diskCommands] = importWithFreeSpace($this, tmpFreeGib: 50, dockerFreeGib: 4, user: $user);
+
+    expect($error)->toBeInstanceOf(DatabaseImportException::class)
+        ->and($error->getMessage())->toContain('The database server has 4.0 GiB free disk space, but the import needs about 5.0 GiB')
+        ->and($diskCommands)->toBe($expectedDiskCommands);
+})->with('ssh users');
+
+test('an import is refused when /tmp of the database server is too full', function (string $user, array $expectedDiskCommands) {
+    [$error, $diskCommands] = importWithFreeSpace($this, tmpFreeGib: 4, dockerFreeGib: 50, user: $user);
+
+    expect($error)->toBeInstanceOf(DatabaseImportException::class)
+        ->and($error->getMessage())->toContain('The database server has 4.0 GiB free disk space')
+        ->and($diskCommands)->toBe($expectedDiskCommands);
+})->with('ssh users');
