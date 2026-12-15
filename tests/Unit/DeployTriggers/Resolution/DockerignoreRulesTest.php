@@ -36,3 +36,15 @@ it('excludes only the descendants for a pattern that ends in a double star', fun
     'a deeper file' => ['apps/web/foo/a/b.txt', true],
     'a sibling' => ['apps/web/foobar', false],
 ]);
+
+it('splits patterns only on line feeds, as Docker does', function (string $content, bool $excluded) {
+    $matched = collect(DockerignoreRules::parse($content, ''))->contains(fn (array $rule): bool => $rule['kind'] === 'dir'
+        ? ($rule['path'] === 'src' || str_starts_with('src/index.js', $rule['path'].'/'))
+        : Glob::matches($rule['pattern'], 'src/index.js'));
+
+    expect($matched)->toBe($excluded);
+})->with([
+    'a vertical tab inside one pattern' => ["docs\vsrc", false],
+    'two patterns on LF lines' => ["docs\nsrc", true],
+    'two patterns on CRLF lines' => ["docs\r\nsrc\r\n", true],
+]);

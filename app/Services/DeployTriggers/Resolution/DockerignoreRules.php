@@ -14,7 +14,8 @@ final class DockerignoreRules
     public static function parse(string $content, string $contextDirectory): array
     {
         $rules = [];
-        foreach (preg_split('/\R/', $content) ?: [] as $line) {
+        // Docker splits lines on LF only; trim() drops a trailing CR and keeps a vertical tab inside a pattern.
+        foreach (explode("\n", $content) as $line) {
             $line = trim($line);
             if ($line === '' || str_starts_with($line, '#')) {
                 continue;
