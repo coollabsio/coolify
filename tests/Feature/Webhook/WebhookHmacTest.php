@@ -1276,13 +1276,23 @@ describe('Manual Webhook Push Payloads Without Commits', function () {
             'html_url' => 'https://github.com', 'is_public' => true,
         ]);
         $application->forceFill(['source_id' => $publicSource->id, 'source_type' => GithubApp::class])->save();
-        $payload = manualWebhookPushPayloadWithoutCommits($provider) + ['commits' => [['id' => 'abc1234', 'message' => 'change', 'added' => [], 'removed' => [], 'modified' => [$changedFile]]]];
+        $sha = str_repeat('a', 40);
+        $payload = manualWebhookPushPayloadWithoutCommits($provider, after: $sha) + ['commits' => [['id' => $sha, 'message' => 'change', 'added' => [], 'removed' => [], 'modified' => [$changedFile]]]];
 
         $response = sendSignedManualWebhook($this, $provider, $application->refresh(), $payload);
 
         $response->assertOk();
-        runPushedEvaluations();
-        expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->where('status', '!=', 'skipped')->exists())->toBe($deploys);
+        expect(runPushedEvaluations())->toBe(1);
+        $deployments = ApplicationDeploymentQueue::query()->where('application_id', $application->id)->get();
+        if ($deploys) {
+            expect($deployments->where('status', '!=', 'skipped'))->toHaveCount(1)
+                ->and($deployments->first()->commit)->toBe($sha);
+        } else {
+            expect($deployments)->toHaveCount(1)
+                ->and($deployments->first()->status)->toBe('skipped')
+                ->and($deployments->first()->commit)->toBe($sha)
+                ->and($deployments->first()->trigger_reason['reason_code'] ?? null)->toBe('watch_paths_no_match');
+        }
     })->with(['github', 'gitlab', 'gitea'])
         ->with(['matching file' => ['src/app.ts', true], 'other file' => ['docs/readme.md', false]]);
 
