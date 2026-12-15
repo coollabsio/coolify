@@ -48,24 +48,32 @@ final class UploadStorage
 
     /**
      * Counts a received chunk or file against the reservation of its upload. The first chunk
-     * reserves the declared total size.
+     * reserves the declared total size. A complete file without a declared size reserves its own size.
      *
      * @throws HttpException 422 when the upload sends more than its declared size, 507 when the
      *                       limits have no room for it, 429 when other uploads hold the lock too long
      */
-    public static function accept(int $teamId, string $uploadKey, int $declaredBytes, UploadedFile $chunk): void
+    public static function accept(int $teamId, string $uploadKey, int $declaredBytes, int $chunkIndex, UploadedFile $chunk): void
     {
         $bytes = max(0, (int) $chunk->getSize());
 
         try {
-            Cache::lock(self::RESERVATIONS_KEY.':lock', 30)->block(10, function () use ($teamId, $uploadKey, $declaredBytes, $bytes): void {
+            Cache::lock(self::RESERVATIONS_KEY.':lock', 30)->block(10, function () use ($teamId, $uploadKey, $declaredBytes, $chunkIndex, $bytes): void {
                 $reservations = self::activeReservations();
                 $reservation = $reservations[$uploadKey] ?? null;
 
                 if ($reservation === null) {
-                    $reservation = ['team' => $teamId, 'reserved' => max($declaredBytes, $bytes), 'received' => 0];
+                    if ($declaredBytes > 0 && $bytes > $declaredBytes) {
+                        throw new HttpException(422, 'The upload is larger than its declared size.');
+                    }
+                    $reservation = ['team' => $teamId, 'reserved' => max($declaredBytes, $bytes), 'received' => 0, 'chunks' => []];
                     self::ensureRoomFor($reservation, $reservations);
-                } elseif ($reservation['reserved'] < $reservation['received'] + $bytes) {
+                    // A client can send the key of a released upload again; the new upload must count.
+                    Cache::forget(self::releasedKey($uploadKey));
+                }
+                // A retried chunk replaces the earlier chunk with its index on disk, so it counts once.
+                $received = $reservation['received'] - ($reservation['chunks'][$chunkIndex] ?? 0) + $bytes;
+                if ($received > $reservation['reserved']) {
                     throw new HttpException(422, 'The upload is larger than its declared size.');
                 }
 
@@ -73,7 +81,8 @@ final class UploadStorage
                     throw new HttpException(507, 'Not enough free disk space for uploads.');
                 }
 
-                $reservation['received'] += $bytes;
+                $reservation['received'] = $received;
+                $reservation['chunks'][$chunkIndex] = $bytes;
                 $reservation['expires_at'] = now()->getTimestamp() + self::RESERVATION_SECONDS;
                 $reservations[$uploadKey] = $reservation;
                 Cache::put(self::RESERVATIONS_KEY, $reservations, self::RESERVATION_SECONDS);
@@ -85,23 +94,21 @@ final class UploadStorage
 
     /**
      * Ends the reservation of a finished upload. Its staged file counts with its size on disk now.
-     * When the lock is busy, the reservation stays until it expires.
+     * The marker needs no lock, so a busy lock cannot keep the reservation until it expires.
      */
     public static function release(string $uploadKey): void
     {
-        try {
-            Cache::lock(self::RESERVATIONS_KEY.':lock', 30)->block(10, function () use ($uploadKey): void {
-                $reservations = self::activeReservations();
-                unset($reservations[$uploadKey]);
-                Cache::put(self::RESERVATIONS_KEY, $reservations, self::RESERVATION_SECONDS);
-            });
-        } catch (LockTimeoutException) {
-        }
+        Cache::put(self::releasedKey($uploadKey), true, self::RESERVATION_SECONDS);
+    }
+
+    private static function releasedKey(string $uploadKey): string
+    {
+        return self::RESERVATIONS_KEY.':released:'.$uploadKey;
     }
 
     /**
-     * @param  array{team: int, reserved: int, received: int}  $reservation
-     * @param  array<string, array{team: int, reserved: int, received: int, expires_at: int}>  $reservations
+     * @param  array{team: int, reserved: int, received: int, chunks: array<int, int>}  $reservation
+     * @param  array<string, array{team: int, reserved: int, received: int, chunks: array<int, int>, expires_at: int}>  $reservations
      */
     private static function ensureRoomFor(array $reservation, array $reservations): void
     {
@@ -124,7 +131,7 @@ final class UploadStorage
     }
 
     /**
-     * @return array<string, array{team: int, reserved: int, received: int, expires_at: int}>
+     * @return array<string, array{team: int, reserved: int, received: int, chunks: array<int, int>, expires_at: int}>
      */
     private static function activeReservations(): array
     {
@@ -132,7 +139,8 @@ final class UploadStorage
 
         return array_filter(
             (array) Cache::get(self::RESERVATIONS_KEY, []),
-            fn (array $reservation): bool => $reservation['expires_at'] > $now,
+            fn (array $reservation, string $uploadKey): bool => $reservation['expires_at'] > $now && ! Cache::has(self::releasedKey($uploadKey)),
+            ARRAY_FILTER_USE_BOTH,
         );
     }
 

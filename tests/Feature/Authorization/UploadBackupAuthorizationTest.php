@@ -250,7 +250,7 @@ test('unauthenticated request is redirected to login', function () {
 
 // --- Uploads reserve their declared size on the disk ---
 
-function postBackupChunk(mixed $test, string $databaseUuid, string $uploadId, int $declaredBytes = 1, int $chunkIndex = 0): TestResponse
+function postBackupChunk(mixed $test, string $databaseUuid, string $uploadId, int $declaredBytes = 1024, int $chunkIndex = 0): TestResponse
 {
     return $test->withHeader('Accept', 'application/json')->post(route('upload.backup', ['databaseUuid' => $databaseUuid]), [
         'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
@@ -271,6 +271,27 @@ test('backup upload chunks are refused after the declared size', function () {
     postBackupChunk($this, $this->database->uuid, $uploadId, chunkIndex: 1)->assertUnprocessable();
 
     expect(Storage::allFiles('chunks'))->toHaveCount(1);
+});
+
+test('a retried backup upload chunk counts only once', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $uploadId = (string) Str::uuid();
+
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048)->assertOk();
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048)->assertOk();
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048, chunkIndex: 1)->assertOk();
+});
+
+test('a first backup upload chunk larger than the declared size is refused', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), declaredBytes: 1)->assertUnprocessable();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty();
 });
 
 test('backup uploads are refused when the uploads of the team would pass the team limit', function () {

@@ -17329,7 +17329,7 @@ components:
           description: 'Byte offset of the chunk in the file.'
           type: integer
         dztotalfilesize:
-          description: 'Total file size in bytes. Uploads above 10 GiB are refused.'
+          description: 'Total file size in bytes. Required when dztotalchunkcount is more than 1. Uploads above 10 GiB are refused.'
           type: integer
       type: object
     Database:

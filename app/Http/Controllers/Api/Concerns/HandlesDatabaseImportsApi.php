@@ -9,6 +9,7 @@ use App\Support\DatabaseImport\ChunkUploadHandler;
 use App\Support\DatabaseImport\DatabaseImportException;
 use App\Support\DatabaseImport\DatabaseImportSource;
 use App\Support\DatabaseImport\UploadStorage;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,8 +26,8 @@ trait HandlesDatabaseImportsApi
 {
     use RequiresDeployAbility;
 
-    /** Finished API uploads that a team keeps staged. Staging one more deletes the oldest. */
-    private const MAX_STAGED_UPLOADS_PER_TEAM = 3;
+    /** Finished API uploads that a database keeps staged. Staging one more deletes the oldest. */
+    private const MAX_STAGED_UPLOADS_PER_DATABASE = 3;
 
     protected function uploadDatabaseImport(Request $request, Model $resource, int $teamId): JsonResponse
     {
@@ -42,14 +43,17 @@ trait HandlesDatabaseImportsApi
         if ((int) $request->input('dztotalfilesize', 0) > StartDatabaseImport::MAX_BYTES) {
             return response()->json(['message' => 'Validation failed.', 'errors' => ['file' => ['The backup exceeds the 10 GiB limit.']]], 422);
         }
+        if (! ChunkUploadHandler::declaresTotalSize($request)) {
+            return response()->json(['message' => 'Validation failed.', 'errors' => ['dztotalfilesize' => ['The total file size is required for an upload in more than one chunk.']]], 422);
+        }
+        $request->merge(['dzuuid' => $request->string('upload_id')->value()]);
         $uploadKey = "{$teamId}:api:{$request->string('upload_id')->value()}";
         try {
-            UploadStorage::accept($teamId, $uploadKey, (int) $request->input('dztotalfilesize', 0), $request->file('file'));
+            UploadStorage::accept($teamId, $uploadKey, (int) $request->input('dztotalfilesize', 0), ChunkUploadHandler::chunkIndex($request), $request->file('file'));
         } catch (HttpException $exception) {
             return response()->json(['message' => $exception->getMessage()], $exception->getStatusCode());
         }
 
-        $request->merge(['dzuuid' => $request->string('upload_id')->value()]);
         $receiver = new FileReceiver('file', $request, ChunkUploadHandler::for($request));
         $save = $receiver->receive();
         if (! $save->isFinished()) {
@@ -73,36 +77,44 @@ trait HandlesDatabaseImportsApi
         $mimeType = $file->getMimeType();
         $size = $file->getSize();
         $directory = "upload/imports/{$teamId}/{$resource->uuid}/{$uploadId}";
-        Storage::makeDirectory($directory);
-        $file->move(Storage::path($directory), 'restore');
-        $this->deleteOldStagedDatabaseImports($teamId, $directory);
+        try {
+            Cache::lock("database-import-staging:{$resource->uuid}", 60)->block(10, function () use ($file, $directory, $resource): void {
+                Storage::makeDirectory($directory);
+                $file->move(Storage::path($directory), 'restore');
+                $this->deleteOldStagedDatabaseImports($resource, $directory);
+            });
+        } catch (LockTimeoutException) {
+            @unlink($file->getPathname());
+
+            return response()->json(['message' => 'Too many uploads at the same time. Try again later.'], 429);
+        }
 
         return response()->json(['upload_id' => $uploadId, 'filename' => $originalName, 'mime_type' => $mimeType, 'size' => $size], 201);
     }
 
     /**
-     * Keeps the new upload and the newest other staged uploads of the team. The new upload is never
-     * deleted, because filemtime() has a resolution of one second. An upload is deleted only while
-     * this holds the import lock of its database, as in CleanupDatabaseImportUploads.
+     * Keeps the new upload and the newest other staged uploads of the same database. The caller may
+     * upload to this database only, so uploads of other databases stay; the team disk limit of
+     * UploadStorage bounds them. The new upload is never deleted, because filemtime() has a resolution
+     * of one second. The caller holds the staging lock of the database, so another request cannot move
+     * its new upload in while this selects. An upload is deleted only while this holds the import lock
+     * of the database.
      */
-    private function deleteOldStagedDatabaseImports(int $teamId, string $newUpload): void
+    private function deleteOldStagedDatabaseImports(Model $resource, string $newUpload): void
     {
-        collect(Storage::directories("upload/imports/{$teamId}"))
-            ->flatMap(fn (string $databaseDirectory): array => Storage::directories($databaseDirectory))
-            ->reject(fn (string $upload): bool => $upload === $newUpload)
-            ->sortByDesc(fn (string $upload): int => (int) filemtime(Storage::path($upload)))
-            ->skip(self::MAX_STAGED_UPLOADS_PER_TEAM - 1)
-            ->each(function (string $upload): void {
-                $lock = Cache::lock(StartDatabaseImport::lockKey(basename(dirname($upload))), 60);
-                if (! $lock->get()) {
-                    return;
-                }
-                try {
-                    Storage::deleteDirectory($upload);
-                } finally {
-                    $lock->release();
-                }
-            });
+        $lock = Cache::lock(StartDatabaseImport::lockKey($resource->uuid), 60);
+        if (! $lock->get()) {
+            return;
+        }
+        try {
+            collect(Storage::directories(dirname($newUpload)))
+                ->reject(fn (string $upload): bool => $upload === $newUpload)
+                ->sortByDesc(fn (string $upload): int => (int) filemtime(Storage::path($upload)))
+                ->skip(self::MAX_STAGED_UPLOADS_PER_DATABASE - 1)
+                ->each(fn (string $upload): bool => Storage::deleteDirectory($upload));
+        } finally {
+            $lock->release();
+        }
     }
 
     protected function startDatabaseImport(Request $request, Model $resource, int $teamId, string $statusRoute, array $routeParameters): JsonResponse

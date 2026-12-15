@@ -48,6 +48,10 @@ class UploadController extends BaseController
             ], 422);
         }
 
+        if (! ChunkUploadHandler::declaresTotalSize($request)) {
+            return response()->json(['error' => 'The total file size is required for an upload in more than one chunk.'], 422);
+        }
+
         $receiver = new FileReceiver('file', $request, ChunkUploadHandler::for($request));
 
         if ($receiver->isUploaded() === false) {
@@ -57,7 +61,7 @@ class UploadController extends BaseController
         $teamId = (int) $resource->team()->id;
         $uploadKey = $teamId.':ui:'.auth()->id().':'.($request->string('dzuuid')->value() ?: Str::uuid()->toString());
         try {
-            UploadStorage::accept($teamId, $uploadKey, $declaredTotalSize, $chunk);
+            UploadStorage::accept($teamId, $uploadKey, $declaredTotalSize, ChunkUploadHandler::chunkIndex($request), $chunk);
         } catch (HttpException $exception) {
             return response()->json(['error' => $exception->getMessage()], $exception->getStatusCode());
         }

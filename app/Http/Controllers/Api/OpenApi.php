@@ -48,7 +48,7 @@ use OpenApi\Attributes as OA;
                 new OA\Property(property: 'dztotalchunkcount', description: 'Number of chunks.', type: 'integer'),
                 new OA\Property(property: 'dzchunksize', description: 'Chunk size in bytes.', type: 'integer'),
                 new OA\Property(property: 'dzchunkbyteoffset', description: 'Byte offset of the chunk in the file.', type: 'integer'),
-                new OA\Property(property: 'dztotalfilesize', description: 'Total file size in bytes. Uploads above 10 GiB are refused.', type: 'integer'),
+                new OA\Property(property: 'dztotalfilesize', description: 'Total file size in bytes. Required when dztotalchunkcount is more than 1. Uploads above 10 GiB are refused.', type: 'integer'),
             ],
         ),
         new OA\Schema(
