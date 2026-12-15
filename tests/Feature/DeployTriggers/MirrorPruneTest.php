@@ -21,15 +21,14 @@ beforeEach(function () {
     $fixture['server']->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $fixture['team']->id])->id]);
     Server::flushIdentityMap();
     $this->server = $fixture['server']->fresh();
-    $this->scripts = collect();
+    $this->processes = collect();
 });
 
-function fakeCleanupProcesses($scripts, ?Closure $prune = null): void
+function fakeCleanupProcesses($processes, ?Closure $prune = null): void
 {
-    Process::fake(function (PendingProcess $process) use ($scripts, $prune) {
-        $script = remoteProcessScript($process);
-        $scripts->push($script);
-        if ($prune && str_contains($script, 'coolify-git-mirrors:/mirrors')) {
+    Process::fake(function (PendingProcess $process) use ($processes, $prune) {
+        $processes->push($process);
+        if ($prune && str_contains(remoteProcessScript($process), 'coolify-git-mirrors:/mirrors')) {
             return $prune();
         }
 
@@ -37,16 +36,29 @@ function fakeCleanupProcesses($scripts, ?Closure $prune = null): void
     });
 }
 
+/**
+ * The prune of the git mirrors, the first call that the docker cleanup sends to the server.
+ *
+ * @return array{timeout: int, remote: string, stdin: string}
+ */
+function expectedMirrorPruneCall(string $sudo): array
+{
+    $image = coolifyHelperImage().':'.getHelperVersion();
+    $find = 'find /mirrors -mindepth 1 -maxdepth 1 -name "*.git" -type d -mtime +14 -exec flock -n {}.lock rm -rf {} \\;';
+
+    return [
+        'timeout' => 300,
+        'remote' => escapeshellarg('sh -c "if command -v bash >/dev/null 2>&1; then exec bash -se; else exec sh -se; fi"'),
+        'stdin' => "{$sudo}docker volume inspect coolify-git-mirrors >/dev/null 2>&1 && {$sudo}docker run --rm -v coolify-git-mirrors:/mirrors --entrypoint sh {$image} -c '{$find}' >/dev/null 2>&1 || {$sudo}true\n",
+    ];
+}
+
 it('prunes git mirrors during docker cleanup', function () {
-    fakeCleanupProcesses($this->scripts);
+    fakeCleanupProcesses($this->processes);
 
     (new DockerCleanupJob($this->server))->handle();
 
-    $prune = $this->scripts->first(fn (string $script) => str_contains($script, '-v coolify-git-mirrors:/mirrors'));
-    expect($prune)->not->toBeNull()
-        ->and($prune)->toContain('-mtime +14')
-        ->and($prune)->toContain('docker volume inspect coolify-git-mirrors')
-        ->and($prune)->toContain('-v coolify-git-mirrors:/mirrors');
+    expect(sshServerCalls($this->processes)[0])->toBe(expectedMirrorPruneCall(''));
 });
 
 it('removes only mirrors that are unused for 14 days and not locked by an evaluation', function () {
@@ -77,17 +89,15 @@ it('prunes mirrors on a server with a non-root user without changing the script'
     $this->server->update(['user' => 'deploy']);
     Server::flushIdentityMap();
     $this->server = $this->server->fresh();
-    fakeCleanupProcesses($this->scripts);
+    fakeCleanupProcesses($this->processes);
 
     (new DockerCleanupJob($this->server))->handle();
 
-    $prune = $this->scripts->first(fn (string $script) => str_contains($script, '-v coolify-git-mirrors:/mirrors'));
-    expect($prune)->toContain('sudo docker volume inspect coolify-git-mirrors')
-        ->and($prune)->toContain("-c '".SshMirrorGit::pruneScript('/mirrors')."'");
+    expect(sshServerCalls($this->processes)[0])->toBe(expectedMirrorPruneCall('sudo '));
 });
 
 it('keeps the cleanup successful when pruning fails', function () {
-    fakeCleanupProcesses($this->scripts, fn () => Process::result(errorOutput: 'not found', exitCode: 127));
+    fakeCleanupProcesses($this->processes, fn () => Process::result(errorOutput: 'not found', exitCode: 127));
 
     (new DockerCleanupJob($this->server))->handle();
 
