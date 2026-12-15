@@ -15,7 +15,7 @@
     $canEvaluate = $triggerMode === 'smart' && in_array($summary['state'], ['none', 'stale', 'evaluated'], true);
     $title = match ($state) {
         'evaluating' => 'Evaluating the deployed commit',
-        'evaluated' => $pathCount.' '.Str::plural('path', $pathCount).' '.($pathCount === 1 ? 'triggers' : 'trigger').' a deploy',
+        'evaluated' => $summary['open'] ? 'Most pushes deploy' : $pathCount.' '.Str::plural('path', $pathCount).' '.($pathCount === 1 ? 'triggers' : 'trigger').' a deploy',
         'none' => 'Not evaluated yet',
         'stale' => 'Evaluation needed',
         'watch_paths' => 'Watch paths decide which pushes deploy',
@@ -28,7 +28,9 @@
         'Evaluated at '.$mono(substr($summary['evaluatedCommit'], 0, 7)),
         $summary['resolvers'] !== [] ? 'with '.e(implode(' + ', $summary['resolvers'])) : null,
         $summary['anchor'] ? 'for '.$mono($summary['anchor']) : null,
-    ])->filter()->implode(' ').'. Other pushes are skipped.';
+    ])->filter()->implode(' ').'. '.($summary['open']
+        ? 'The build can read every file outside the ignored paths, so only a push that changes nothing else is skipped.'
+        : 'Other pushes are skipped.');
     $icon = match ($state) {
         'evaluated', 'evaluating', 'watch_paths' => 'filter',
         'none', 'stale', 'watch_paths_pending' => 'time-back',

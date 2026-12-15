@@ -199,7 +199,7 @@ class DeployTriggers extends Component
     }
 
     /**
-     * @return array{state: 'none'|'stale'|'not_narrowable'|'watch_paths'|'disabled_instance'|'disabled'|'evaluated', display: list<array{path: string, source: ?string, excluded: bool}>, groups: list<array{label: string, paths: list<string>}>, resolvers: list<string>, anchor: ?string, notes: list<string>, lastError: ?string, lastErrorFromEvaluateNow: bool, evaluatedCommit: ?string}
+     * @return array{state: 'none'|'stale'|'not_narrowable'|'watch_paths'|'disabled_instance'|'disabled'|'evaluated', display: list<array{path: string, source: ?string, excluded: bool}>, groups: list<array{label: string, paths: list<string>}>, resolvers: list<string>, anchor: ?string, notes: list<string>, lastError: ?string, lastErrorFromEvaluateNow: bool, evaluatedCommit: ?string, open: bool}
      */
     #[Computed]
     public function triggerSummary(): array
@@ -213,7 +213,15 @@ class DeployTriggers extends Component
             'lastError' => is_string($set['last_error'] ?? null) ? $set['last_error'] : null,
             'lastErrorFromEvaluateNow' => (bool) ($set['last_error_dry_run'] ?? false),
             'evaluatedCommit' => is_string($set['evaluated_commit'] ?? null) ? $set['evaluated_commit'] : null,
+            // No limit skips files it does not name: every push deploys except one that changes only the excluded packages.
+            'open' => collect($set['compiled']['all_of'] ?? [])->every(fn (mixed $ruleset): bool => ($ruleset['default'] ?? null) === 'include'),
         ];
+
+        if ($summary['open']) {
+            foreach (array_filter($set['excluded'] ?? [], 'is_string') as $directory) {
+                $summary['display'][] = ['path' => "{$directory}/**", 'source' => 'Workspace package', 'excluded' => true];
+            }
+        }
 
         $summary['groups'] = self::pathGroups($summary['display']);
 
