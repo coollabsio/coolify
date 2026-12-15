@@ -8,7 +8,6 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
 use App\Services\DeployTriggers\AffectedRunner;
-use App\Services\DeployTriggers\ClosedPullRequests;
 use App\Services\DeployTriggers\Contract\ApplicationDecision;
 use App\Services\DeployTriggers\EvaluationRequestBuilder;
 use App\Services\DeployTriggers\EvaluationSlots;
@@ -202,7 +201,7 @@ class EvaluatePush implements ShouldBeEncrypted, ShouldBeUnique, ShouldQueue
             }
 
             // The pull request closed while the push was evaluated.
-            if ($this->context->pullRequest !== null && ClosedPullRequests::isClosed($candidate->application->id, $this->context->pullRequest->number)) {
+            if ($this->context->isPullRequestClosedFor($candidate->application->id)) {
                 continue;
             }
 
@@ -334,9 +333,8 @@ class EvaluatePush implements ShouldBeEncrypted, ShouldBeUnique, ShouldQueue
             ->get()
             ->filter(fn (Application $application): bool => $application->git_branch === $branch
                 && ($this->dryRun || ($this->context->pullRequest !== null ? $application->isPRDeployable() : $application->isDeployable())))
-            // The pull request closed while this push waited: its preview is gone and must not come back.
-            ->reject(fn (Application $application): bool => ! $this->dryRun && $this->context->pullRequest !== null
-                && ClosedPullRequests::isClosed($application->id, $this->context->pullRequest->number))
+            // The pull request closed while this push waited: its preview is gone and must not come back, also after a reopen.
+            ->reject(fn (Application $application): bool => ! $this->dryRun && $this->context->isPullRequestClosedFor($application->id))
             // A newer push of the branch arrived while this one waited; its evaluation compares with the deployed state.
             ->reject(fn (Application $application): bool => ! $this->dryRun && $this->context->isSupersededFor($application))
             // A redelivered webhook changes nothing when the newest deployment of the application already is this push.

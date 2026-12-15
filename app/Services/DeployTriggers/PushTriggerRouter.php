@@ -67,7 +67,7 @@ final class PushTriggerRouter
         $deferred = $this->deferred;
         $this->deferred = [];
         foreach ($deferred as $teamId => $applicationIds) {
-            $context = $this->context->withTeam($teamId)->recordArrival($applicationIds);
+            $context = $this->context->withTeam($teamId)->recordArrival($applicationIds)->withPullRequestClosures($applicationIds);
             EvaluatePush::dispatch($context, $applicationIds);
         }
     }

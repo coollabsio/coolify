@@ -125,3 +125,19 @@ it('deploys a reopened pull request again', function (string $provider) {
     expect(ClosedPullRequests::isClosed($application->id, 8))->toBeFalse()
         ->and(ApplicationPreview::query()->where('application_id', $application->id)->where('pull_request_id', 8)->exists())->toBeTrue();
 })->with('pull request providers');
+
+it('drops an evaluation from before a close when a skipped reopen follows', function () {
+    $application = closureApplication($this->fixture, 'github');
+
+    sendPullRequestEvent($application, 'github', 'open');
+    sendPullRequestEvent($application, 'github', 'close');
+    (new ProcessGithubPullRequestWebhook(
+        applicationId: $application->id, githubAppId: null, action: 'reopened', pullRequestId: 8,
+        pullRequestHtmlUrl: 'https://github.com/acme/mono/pull/8', pullRequestTitle: 'Change [skip ci]',
+        beforeSha: null, afterSha: CLOSURE_HEAD, commitSha: CLOSURE_HEAD, fullName: 'acme/mono',
+    ))->handle();
+
+    expect(runPushedEvaluations())->toBe(1)
+        ->and(ApplicationPreview::query()->where('application_id', $application->id)->exists())->toBeFalse()
+        ->and(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->where('status', '!=', 'skipped')->exists())->toBeFalse();
+});

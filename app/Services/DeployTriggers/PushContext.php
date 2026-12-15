@@ -25,6 +25,7 @@ final readonly class PushContext
      * @param  ?string  $after  null only for dry runs; the tool resolves the tip of $ref
      * @param  list<string>|null  $payloadChangedFiles  the webhook's own list, for the legacy fallback only
      * @param  ?int  $arrivalWatermark  the newest deployment id when the push arrived
+     * @param  array<int, int>  $pullRequestClosures  application id => closes of the pull request when the push arrived
      */
     public function __construct(
         public string $provider,
@@ -40,6 +41,7 @@ final readonly class PushContext
         public ?array $payloadChangedFiles = null,
         public ?PullRequestContext $pullRequest = null,
         public ?int $arrivalWatermark = null,
+        public array $pullRequestClosures = [],
     ) {}
 
     public function withTeam(int $teamId): self
@@ -86,6 +88,37 @@ final readonly class PushContext
         }
 
         return new self(...[...get_object_vars($this), 'arrivalWatermark' => $watermark]);
+    }
+
+    /**
+     * Remembers how often the pull request closed so far, so a later close and reopen can reject this push.
+     *
+     * @param  list<int>  $applicationIds
+     */
+    public function withPullRequestClosures(array $applicationIds): self
+    {
+        if ($this->pullRequest === null) {
+            return $this;
+        }
+        $closures = [];
+        foreach ($applicationIds as $applicationId) {
+            $closures[$applicationId] = ClosedPullRequests::closures($applicationId, $this->pullRequest->number);
+        }
+
+        return new self(...[...get_object_vars($this), 'pullRequestClosures' => $closures]);
+    }
+
+    /**
+     * Whether the pull request is closed, or closed after this push arrived (also when it reopened since).
+     */
+    public function isPullRequestClosedFor(int $applicationId): bool
+    {
+        if ($this->pullRequest === null) {
+            return false;
+        }
+
+        return ClosedPullRequests::isClosed($applicationId, $this->pullRequest->number)
+            || ClosedPullRequests::closures($applicationId, $this->pullRequest->number) > ($this->pullRequestClosures[$applicationId] ?? 0);
     }
 
     /**

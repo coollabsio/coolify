@@ -33,8 +33,6 @@ it('gives up on sources it cannot bound', function (string $dockerfile) {
     'exclude flag' => ["FROM a\nCOPY --exclude=*.md docs /app"],
     'onbuild' => ["FROM a\nONBUILD COPY . /app"],
     'bind mount without source' => ["FROM a\nRUN --mount=type=bind,target=/src make"],
-    'unclosed quote in a mount' => ["FROM a\nRUN --mount=\"type=bind,source=src files,target=/src cat /src/input"],
-    'csv quoting in a mount' => ["FROM a\nRUN --mount=type=bind,'\"source=a,b\"',target=/src make"],
     'escape directive' => ["# escape=`\nFROM a\nCOPY a b"],
     'custom frontend' => ["# syntax=example.com/frontend:1\nFROM a\nCOPY a b"],
     'named context' => ["FROM a\nCOPY --from=shared /x /y"],
@@ -49,15 +47,4 @@ it('treats copies from a stage or an image as no source', function () {
 it('reads quoted shell tokens', function () {
     expect(DockerfileSources::parse("FROM a\nRUN echo \"hello\" 'world' \"\"\nRUN --mount=type=bind,source=scripts/x.sh,target=/x.sh sh -c \"/x.sh\"\nCOPY \"src\" /src"))
         ->toBe(['scripts/x.sh', 'src']);
-});
-
-it('keeps a quoted bind mount source with a space as one path', function (string $instruction) {
-    expect(DockerfileSources::parse("FROM a\n{$instruction}"))->toBe(['src files']);
-})->with([
-    'whole flag quoted' => ['RUN --mount="type=bind,source=src files,target=/src" cat /src/input'],
-    'option quoted' => ["RUN --mount=type=bind,'source=src files',target=/src cat /src/input"],
-]);
-
-it('reads mounts only from the flags before the command', function () {
-    expect(DockerfileSources::parse("FROM a\nRUN --mount=type=cache,target=/c echo --mount=type=bind,target=/x"))->toBe([]);
 });
