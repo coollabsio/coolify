@@ -727,10 +727,12 @@ class DatabasesController extends Controller
             }
         }
 
-        // Check the state that the update leaves behind, so a public database always keeps its port.
+        // Check the state that the update leaves behind, so a public database always keeps its port. Only a change of
+        // these fields is checked: older versions stored public databases without a port, and those must stay editable.
         $isPublic = $request->has('is_public') ? (bool) $request->is_public : (bool) $database->is_public;
         $publicPort = $request->has('public_port') ? $request->public_port : $database->public_port;
-        if ($isPublic && ! $publicPort) {
+        $changesPublicAccess = $request->hasAny(['is_public', 'public_port']);
+        if ($changesPublicAccess && $isPublic && ! $publicPort) {
             return response()->json([
                 'message' => 'Validation failed.',
                 'errors' => ['public_port' => ['A public port is required when the database is public.']],
