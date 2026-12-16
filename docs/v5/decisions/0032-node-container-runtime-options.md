@@ -335,6 +335,15 @@ where it was wrong.
   deploy, and the old container kept running. A failed post-deployment
   command gave a warning. Another team got `404`.
 
+## Amendment (2026-12-16): converted v4 servers
+
+On a Node that was a v4 server (decision
+[0055](0055-upgrade-v4-server-to-node-in-place.md)), a member with write access
+on a v4 resource of that server has root on the Node. The rule "On Nodes, write
+access does not give root on the Node" does not hold for that Node until the
+last v4 resource moves. The admin confirms the list of these members before the
+upgrade.
+
 ## Not decided here
 
 - `--privileged`, `--device`, and the other `--security-opt` values.

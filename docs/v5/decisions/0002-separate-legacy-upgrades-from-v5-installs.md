@@ -95,3 +95,10 @@ v5.0 narrows the fresh-install modes:
   Caddy on one host both need ports 80 and 443, and that needs its own design.
 
 A join without SSH (for example with a token) is also postponed.
+
+## Amendment (2026-12-16): in-place upgrade of servers
+
+Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) upgrades a v4
+server to a Node in place, without a new engine on the host (decision 0054)
+and without a change of ports 80 and 443 (decision 0053). The localhost server
+is excluded.

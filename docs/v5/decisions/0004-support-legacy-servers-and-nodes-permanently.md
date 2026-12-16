@@ -55,6 +55,13 @@ workloads. To use a cluster, the operator adds a new server as a Node and
 moves each resource with **Move to cluster** (decision
 [0041](0041-move-v4-resources-to-clusters.md)).
 
+## Amendment (2026-12-16): in-place upgrade
+
+Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) replaces the two
+amendments above. A team admin can upgrade a v4 server to a Docker Node in
+place. During the upgrade, one host is a `Server` and a `Node`, linked by
+`nodes.legacy_server_id`. The models stay separate.
+
 ## Consequences
 
 - Legacy Docker support does not have a planned removal date.

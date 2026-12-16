@@ -142,3 +142,10 @@ cluster resource per service.
 - **Lost settings.** The settings of the services and their databases that a
   stack does not have (for example, service database backups and image
   overrides of a Compose application) show in the move dialog.
+
+## Amendment (2026-12-16): in-place upgrade
+
+Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) replaces "A second
+server is necessary" and the refusal of the in-place upgrade in the context.
+**Move to cluster** stays, and gets a fast path when the target Node is the
+same host: the data moves with `mv` instead of a copy through the Coolify host.

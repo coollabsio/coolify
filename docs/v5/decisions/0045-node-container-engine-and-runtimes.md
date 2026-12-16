@@ -49,3 +49,11 @@ modes.
 - A gVisor default for a cluster or team.
 - gVisor for builds.
 - Rootless Podman on Nodes.
+
+## Amendment (2026-12-16): Docker on Nodes
+
+Decision [0054](0054-docker-as-node-engine.md) replaces the **Engine** item. A
+Node runs Podman or Docker. Sentinel decides in `coolify_cluster` and Docker
+lets the marked packets through, so the firewall has one owner of the
+decisions. The default runtime and gVisor stay as decided here, for Podman
+Nodes.
