@@ -3,6 +3,7 @@
 namespace App\Livewire\Concerns;
 
 use App\Jobs\DatabaseBackupJob;
+use App\Models\Application;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ServiceDatabase;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +58,10 @@ trait ManagesDatabaseBackup
         ]);
         $this->dispatch('success', 'Backup queued. It will be available in a few minutes.');
 
+        if ($database instanceof ServiceDatabase && $database->isOfApplication()) {
+            return redirect()->route('project.application.backup.index', $this->applicationBackupsRouteParameters($database->application));
+        }
+
         if ($database instanceof ServiceDatabase) {
             return redirect()->route('project.service.database.backup.executions', [
                 'project_uuid' => $database->service->project()->uuid,
@@ -69,5 +74,20 @@ trait ManagesDatabaseBackup
 
         // Standalone and instance databases show their executions on the same page.
         return null;
+    }
+
+    /**
+     * The route parameters of the backups page of a Compose application, which lists the backups of its databases.
+     *
+     * @return array<string, string>
+     */
+    protected function applicationBackupsRouteParameters(Application $application, ?string $backupUuid = null): array
+    {
+        return array_filter([
+            'project_uuid' => $application->project()->uuid,
+            'environment_uuid' => $application->environment->uuid,
+            'application_uuid' => $application->uuid,
+            'backup_uuid' => $backupUuid,
+        ]);
     }
 }

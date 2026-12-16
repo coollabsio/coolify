@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Traits\HasImageScans;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 class ServiceDatabase extends BaseModel
 {
@@ -12,6 +13,7 @@ class ServiceDatabase extends BaseModel
 
     protected $fillable = [
         'service_id',
+        'application_id',
         'name',
         'human_name',
         'description',
@@ -62,7 +64,18 @@ class ServiceDatabase extends BaseModel
 
     public static function ownedByCurrentTeamAPI(int $teamId)
     {
-        return ServiceDatabase::whereRelation('service.environment.project.team', 'id', $teamId)->orderBy('name');
+        return ServiceDatabase::ownedByTeam($teamId);
+    }
+
+    /**
+     * Databases of the service stacks and Compose applications of a team.
+     */
+    public static function ownedByTeam(int $teamId)
+    {
+        return ServiceDatabase::where(fn ($query) => $query
+            ->whereRelation('service.environment.project.team', 'id', $teamId)
+            ->orWhereRelation('application.environment.project.team', 'id', $teamId))
+            ->orderBy('name');
     }
 
     /**
@@ -71,7 +84,7 @@ class ServiceDatabase extends BaseModel
      */
     public static function ownedByCurrentTeam()
     {
-        return ServiceDatabase::whereRelation('service.environment.project.team', 'id', currentTeam()->id)->orderBy('name');
+        return ServiceDatabase::ownedByTeam(currentTeam()->id);
     }
 
     /**
@@ -130,7 +143,16 @@ class ServiceDatabase extends BaseModel
         if (filled($this->custom_type)) {
             return 'standalone-'.$this->custom_type;
         }
-        $image = str($this->image)->before(':');
+
+        return self::databaseTypeOfImage($this->image);
+    }
+
+    /**
+     * The database type that a container of the image runs, as `standalone-<type>`.
+     */
+    public static function databaseTypeOfImage(?string $image): string
+    {
+        $image = str($image)->before(':');
         if ($image->contains('supabase/postgres')) {
             $finalImage = 'supabase/postgres';
         } elseif ($image->contains('timescale')) {
@@ -146,6 +168,38 @@ class ServiceDatabase extends BaseModel
         return "standalone-$finalImage";
     }
 
+    /**
+     * Whether DatabaseBackupJob can back up a container of the image.
+     */
+    public static function isBackupSupportedForType(string $databaseType): bool
+    {
+        return str($databaseType)->contains(['mysql', 'postgres', 'postgis', 'mariadb', 'mongo']);
+    }
+
+    /**
+     * Set the status of the database containers of Compose applications from the status of the
+     * application container of the same Compose service. A database without a container is exited.
+     *
+     * @param  Collection<int, int|string>  $applicationIds  applications whose containers were all checked
+     * @param  Collection<int|string, Collection<string, string>>  $containerStatusesByApplicationId  Compose service name => container status, per application id
+     */
+    public static function syncApplicationDatabaseStatuses(Collection $applicationIds, Collection $containerStatusesByApplicationId): void
+    {
+        if ($applicationIds->isEmpty()) {
+            return;
+        }
+
+        ServiceDatabase::query()
+            ->whereIn('application_id', $applicationIds)
+            ->get(['id', 'application_id', 'name', 'status'])
+            ->each(function (ServiceDatabase $database) use ($containerStatusesByApplicationId): void {
+                $status = $containerStatusesByApplicationId->get($database->application_id)?->get($database->name) ?? 'exited';
+                if ($database->status !== $status) {
+                    $database->update(['status' => $status]);
+                }
+            });
+    }
+
     public function getServiceDatabaseUrl()
     {
         $port = $this->public_port;
@@ -159,7 +213,25 @@ class ServiceDatabase extends BaseModel
 
     public function team()
     {
-        return data_get($this, 'service.environment.project.team');
+        return data_get($this->owner(), 'environment.project.team');
+    }
+
+    /**
+     * The service stack or the Compose application whose Compose file has this database.
+     */
+    public function owner(): Service|Application|null
+    {
+        return $this->application_id ? $this->application : $this->service;
+    }
+
+    public function isOfApplication(): bool
+    {
+        return $this->application_id !== null;
+    }
+
+    public function server(): ?Server
+    {
+        return data_get($this->owner(), 'destination.server');
     }
 
     public function workdir()
@@ -172,9 +244,14 @@ class ServiceDatabase extends BaseModel
         return $this->belongsTo(Service::class);
     }
 
+    public function application()
+    {
+        return $this->belongsTo(Application::class);
+    }
+
     public function link(): ?string
     {
-        return $this->service?->link();
+        return $this->owner()?->link();
     }
 
     public function persistentStorages()
@@ -199,11 +276,6 @@ class ServiceDatabase extends BaseModel
 
     public function isBackupSolutionAvailable()
     {
-        return str($this->databaseType())->contains('mysql') ||
-            str($this->databaseType())->contains('postgres') ||
-            str($this->databaseType())->contains('postgis') ||
-            str($this->databaseType())->contains('mariadb') ||
-            str($this->databaseType())->contains('mongo') ||
-            filled($this->custom_type);
+        return self::isBackupSupportedForType($this->databaseType()) || filled($this->custom_type);
     }
 }

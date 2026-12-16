@@ -2821,8 +2821,47 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
         syncDockerComposeEnvironmentVariableRequiredState($resource);
         syncComposeFileStorageStatuses($resource, collect($mountedFileStorageIds));
     }
+    if (! $isPullRequest) {
+        syncComposeApplicationDatabases($resource, $services);
+    }
 
     return $topLevel;
+}
+
+/**
+ * Keeps one database record for each database container in the Compose file of an application, so the container
+ * can have backup schedules. A database that the file no longer has, or whose image is now another database
+ * type, is marked and its backup schedules are disabled: a backup of it would fail or dump the wrong database.
+ * The records and their backups stay, so a database that comes back keeps its settings.
+ *
+ * @param  array<string, mixed>  $services
+ */
+function syncComposeApplicationDatabases(Application $resource, array $services): void
+{
+    $usedIds = [];
+    foreach ($services as $serviceName => $service) {
+        $image = data_get($service, 'image');
+        if (! is_string($image) || ! isDatabaseImage($image, is_array($service) ? $service : null)) {
+            continue;
+        }
+        $type = ServiceDatabase::databaseTypeOfImage($image);
+        if (! ServiceDatabase::isBackupSupportedForType($type)) {
+            continue;
+        }
+        $database = $resource->databases()->firstOrNew(['name' => (string) $serviceName]);
+        $typeChanged = $database->exists && $database->databaseType() !== $type;
+        $database->forceFill(['image' => $image, 'is_removed_from_compose' => false])->save();
+        if ($typeChanged) {
+            $database->scheduledBackups()->update(['enabled' => false]);
+        }
+        $usedIds[] = $database->id;
+    }
+
+    $removed = $resource->databases()->whereNotIn('id', $usedIds)->where('is_removed_from_compose', false)->get();
+    foreach ($removed as $database) {
+        $database->forceFill(['is_removed_from_compose' => true])->save();
+        $database->scheduledBackups()->update(['enabled' => false]);
+    }
 }
 
 /**

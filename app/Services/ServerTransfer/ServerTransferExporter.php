@@ -29,6 +29,7 @@ use App\Models\ScheduledVolumeBackup;
 use App\Models\SecretManagerLink;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceDatabase;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
@@ -313,8 +314,13 @@ class ServerTransferExporter
         }
 
         foreach ($applications as $application) {
-            $application->loadMissing(['persistentStorages.scheduledBackups', 'fileStorages.scheduledBackups', 'previews.persistentStorages.scheduledBackups']);
+            $application->loadMissing(['persistentStorages.scheduledBackups', 'fileStorages.scheduledBackups', 'previews.persistentStorages.scheduledBackups', 'databases.scheduledBackups']);
             $collectVolumeS3($application);
+            foreach ($application->databases as $applicationDb) {
+                foreach ($applicationDb->scheduledBackups as $backup) {
+                    $collectBackupS3($backup);
+                }
+            }
             foreach ($application->previews as $preview) {
                 $collectVolumeS3($preview);
             }
@@ -936,6 +942,7 @@ class ServerTransferExporter
             'previews.persistentStorages',
             'source',
             'private_key',
+            'databases.scheduledBackups.s3',
         ]);
 
         $columns = Schema::getColumnListing($application->getTable());
@@ -1005,6 +1012,7 @@ class ServerTransferExporter
             'scheduled_tasks' => $this->exportScheduledTasks($application->scheduled_tasks()->get()),
             'tags' => $this->exportTags($application->tags),
             'previews' => $this->exportPreviews($application->previews),
+            'databases' => $application->databases->map(fn (ServiceDatabase $db) => $this->exportServiceDatabase($db))->values()->all(),
             'secret_manager_links' => $this->exportSecretManagerLinks($application),
             'source' => $source,
             'private_key_uuid' => $application->private_key?->uuid,
@@ -1200,7 +1208,7 @@ class ServerTransferExporter
         $columns = Schema::getColumnListing($db->getTable());
         $attrs = [];
         foreach ($db->getFillable() as $field) {
-            if (in_array($field, ['id', 'created_at', 'updated_at', 'deleted_at', 'service_id'], true)) {
+            if (in_array($field, ['id', 'created_at', 'updated_at', 'deleted_at', 'service_id', 'application_id'], true)) {
                 continue;
             }
             if (! in_array($field, $columns, true)) {

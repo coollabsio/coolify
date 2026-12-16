@@ -13,7 +13,7 @@ class ServiceDatabasePolicy
      */
     public function view(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('view', $serviceDatabase->service);
+        return Gate::allows('view', $serviceDatabase->owner());
     }
 
     /**
@@ -29,7 +29,7 @@ class ServiceDatabasePolicy
      */
     public function update(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('update', $serviceDatabase->service);
+        return Gate::allows('update', $serviceDatabase->owner());
     }
 
     /**
@@ -37,7 +37,7 @@ class ServiceDatabasePolicy
      */
     public function deploy(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('deploy', $serviceDatabase->service);
+        return Gate::allows('deploy', $serviceDatabase->owner());
     }
 
     /**
@@ -45,7 +45,7 @@ class ServiceDatabasePolicy
      */
     public function delete(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('delete', $serviceDatabase->service);
+        return Gate::allows('delete', $serviceDatabase->owner());
     }
 
     /**
@@ -69,7 +69,7 @@ class ServiceDatabasePolicy
      */
     public function manageBackups(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return Gate::allows('manageBackups', $serviceDatabase->service);
+        return Gate::allows('manageBackups', $serviceDatabase->owner());
     }
 
     /**
@@ -77,6 +77,6 @@ class ServiceDatabasePolicy
      */
     public function uploadBackup(User $user, ServiceDatabase $serviceDatabase): bool
     {
-        return $user->can('uploadBackup', $serviceDatabase->service);
+        return $user->can('uploadBackup', $serviceDatabase->owner());
     }
 }

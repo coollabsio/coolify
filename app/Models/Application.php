@@ -1520,6 +1520,14 @@ class Application extends BaseModel
     }
 
     /**
+     * The database containers in the Compose file of a Docker Compose application. They can have backup schedules.
+     */
+    public function databases(): HasMany
+    {
+        return $this->hasMany(ServiceDatabase::class);
+    }
+
+    /**
      * A deployments-only server cannot build this application, so a build server must build it.
      * Docker image applications build nothing, and Compose applications do not use build servers.
      */

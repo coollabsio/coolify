@@ -1403,6 +1403,47 @@ test('transfer keeps the link between an application volume and its sqlite datab
         ->and($importedSqlite->persistentStorages()->sole()->isSharedWithAnotherResource())->toBeTrue();
 });
 
+test('the databases of a Docker Compose application move with the application and keep their backup schedules', function () {
+    $database = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'application_id' => $this->application->id]);
+    ScheduledDatabaseBackup::create([
+        'uuid' => 'app-db-backup-1',
+        'team_id' => $this->team->id,
+        'enabled' => true,
+        'save_s3' => false,
+        'frequency' => '0 5 * * *',
+        'databases_to_backup' => 'app',
+        'database_type' => $database->getMorphClass(),
+        'database_id' => $database->id,
+    ]);
+    $bundle = $this->exporter->export($this->server);
+    $originalAppName = $this->application->name;
+
+    ServiceDatabase::withoutEvents(fn () => ServiceDatabase::withTrashed()->get()->each->forceDelete());
+    $this->service->forceDelete();
+    $this->application->forceDelete();
+    $this->database->forceDelete();
+    $this->server->forceDelete();
+    Tag::query()->delete();
+    ScheduledDatabaseBackup::query()->delete();
+    ScheduledTask::query()->delete();
+    $this->privateKey->delete();
+
+    $this->importer->import($bundle, teamId: $this->team->id, dryRun: false, preserveUuids: false, adoptMode: false);
+
+    $importedApplication = Application::where('name', $originalAppName)->sole();
+    $importedDatabase = ServiceDatabase::where('name', 'db')->sole();
+    $importedBackup = $importedDatabase->scheduledBackups()->sole();
+
+    expect($importedDatabase->application_id)->toBe($importedApplication->id)
+        ->and($importedDatabase->service_id)->toBeNull()
+        ->and($importedDatabase->image)->toBe('postgres:16')
+        ->and($importedApplication->databases()->pluck('name')->all())->toBe(['db'])
+        ->and($importedBackup->frequency)->toBe('0 5 * * *')
+        ->and($importedBackup->databases_to_backup)->toBe('app')
+        ->and($importedBackup->enabled)->toBeTrue()
+        ->and($importedBackup->team_id)->toBe($this->team->id);
+});
+
 test('all named secret manager links of applications and databases move with their integration token', function () {
     $token = IntegrationToken::factory()->create([
         'team_id' => $this->team->id,

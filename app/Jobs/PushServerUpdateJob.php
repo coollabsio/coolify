@@ -411,6 +411,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
         $this->updateNotFoundApplicationPreviewStatus();
         $this->updateNotFoundDatabaseStatus();
         $this->updateNotFoundServiceStatus();
+        ServiceDatabase::syncApplicationDatabaseStatuses($this->allApplicationIds, $this->applicationContainerStatuses);
 
         $this->updateAdditionalServersStatus();
 

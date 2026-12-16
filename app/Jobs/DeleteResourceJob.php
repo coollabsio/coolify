@@ -166,6 +166,11 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
             }
             $this->resource->fileStorages()->delete();
 
+            if ($this->resource instanceof Application) {
+                // The model hook of each database deletes its backup schedules.
+                $this->resource->databases()->withTrashed()->get()->each->forceDelete();
+            }
+
             if ($this->isDatabase()) {
                 $this->resource->sslCertificates()->delete();
                 $this->resource->scheduledBackups()->delete();
@@ -232,7 +237,7 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
     private function databaseBackupSchedules(): Collection
     {
         $databases = match (true) {
-            $this->resource instanceof Service => $this->resource->databases()->get(),
+            $this->resource instanceof Service, $this->resource instanceof Application => $this->resource->databases()->get(),
             $this->isDatabase() => collect([$this->resource]),
             default => collect(),
         };

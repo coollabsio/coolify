@@ -213,7 +213,7 @@ class BackupEdit extends Component
         try {
             $server = null;
             if ($database instanceof ServiceDatabase) {
-                $server = $database->service->destination->server;
+                $server = $database->server();
             } elseif ($database->destination && $database->destination->server) {
                 $server = $database->destination->server;
             }
@@ -233,7 +233,9 @@ class BackupEdit extends Component
                 'backup_uuid' => $backupUuid,
             ]);
 
-            if ($database instanceof ServiceDatabase) {
+            if ($database instanceof ServiceDatabase && $database->isOfApplication()) {
+                return redirectRoute($this, 'project.application.backup.index', $this->applicationBackupsRouteParameters($database->application));
+            } elseif ($database instanceof ServiceDatabase) {
                 return redirectRoute($this, 'project.service.database.backups', [
                     'project_uuid' => $database->service->project()->uuid,
                     'environment_uuid' => $database->service->environment->uuid,

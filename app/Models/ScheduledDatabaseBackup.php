@@ -145,7 +145,7 @@ class ScheduledDatabaseBackup extends BaseModel
     {
         if ($this->database) {
             if ($this->database instanceof ServiceDatabase) {
-                $destination = data_get($this->database->service, 'destination');
+                $destination = data_get($this->database->owner(), 'destination');
                 $server = data_get($destination, 'server');
             } else {
                 $destination = data_get($this->database, 'destination');

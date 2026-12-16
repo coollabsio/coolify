@@ -572,7 +572,7 @@ function deleteOldBackupsLocally($backup): Collection
     }
 
     if ($backup->database_type === ServiceDatabase::class) {
-        $server = $backup->database->service->server;
+        $server = $backup->database->isOfApplication() ? $backup->database->server() : $backup->database->service->server;
     } else {
         $server = $backup->database->destination->server;
     }
