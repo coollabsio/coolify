@@ -267,7 +267,7 @@ describe('UI application domain edit', function () {
             ->call('startEdit', 0)
             ->set('editingDomainParts.host', 'new.example.com')
             ->call('updateDomain')
-            ->assertDispatched('warning', 'The domain was updated, but its DNS record could not be deleted because the DNS provider did not respond. It was left untouched.');
+            ->assertDispatched('warning', 'The domain was updated, but the deletion of its DNS record could not be confirmed because the DNS provider did not respond. Coolify still tracks the record; check it at the DNS provider.');
 
         expect($application->fresh()->fqdn)->toBe('https://new.example.com')
             ->and($record->fresh())->not->toBeNull()

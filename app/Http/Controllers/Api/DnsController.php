@@ -432,7 +432,7 @@ class DnsController extends Controller
 
         return match ($result) {
             ManagedDnsDeletionResult::Busy => response()->json(['message' => $this->busyMessage($hostname)], 423),
-            ManagedDnsDeletionResult::Failed => response()->json(['message' => 'The DNS provider did not respond. The record was left untouched; try again.'], 502),
+            ManagedDnsDeletionResult::Failed => response()->json(['message' => 'The DNS provider did not respond, so the DNS change could not be confirmed. Try again to reconcile the record.'], 502),
             default => response()->json([
                 'result' => $result?->value ?? 'kept',
                 'message' => match ($result) {
