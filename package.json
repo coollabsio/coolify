@@ -6,19 +6,24 @@
         "dev": "vite --host",
         "build": "vite build",
         "clean": "docker compose -f docker-compose.yml -f docker-compose.dev.yml down --remove-orphans",
-        "test:js": "node --test resources/js/*.test.js"
+        "test:js": "node --test resources/js/*.test.js",
+        "check:svelte": "svelte-check --tsconfig ./tsconfig.json --threshold error"
     },
     "devDependencies": {
         "@sveltejs/vite-plugin-svelte": "7.3.2",
         "@tailwindcss/postcss": "4.3.5",
+        "@tsconfig/svelte": "5.0.9",
         "laravel-vite-plugin": "3.2.1",
         "postcss": "8.5.33",
         "svelte": "5.59.1",
+        "svelte-check": "4.8.1",
         "tailwind-scrollbar": "4.0.2",
         "tailwindcss": "4.3.5",
+        "typescript": "6.0.3",
         "vite": "8.3.8"
     },
     "dependencies": {
+        "@inertiajs/svelte": "3.11.0",
         "@laravel/passkeys": "^0.4.1",
         "@tailwindcss/forms": "0.5.11",
         "@tailwindcss/typography": "0.5.20",

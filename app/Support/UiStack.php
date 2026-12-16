@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Route as RouteFacade;
+
+/**
+ * Chooses between the Livewire and the Svelte (Inertia) version of a page that Route::ui() registered.
+ */
+final class UiStack
+{
+    public const LIVEWIRE = 'livewire';
+
+    public const SVELTE = 'svelte';
+
+    /** Request attribute of a page without a Route::ui() route that has both versions (Fortify views). */
+    public const HAS_TWO_STACKS_ATTRIBUTE = 'ui_stack.two_stacks';
+
+    public static function for(Request $request, Route $route): string
+    {
+        return self::forRequest($request, $route->getAction('ui')['default'] ?? self::LIVEWIRE);
+    }
+
+    /**
+     * The stack of a page without a Route::ui() route, for example a Fortify view: ?ui=, then an
+     * Inertia visit (Svelte), then config('ui.stack'), then $default.
+     */
+    public static function forRequest(Request $request, string $default = self::LIVEWIRE): string
+    {
+        $chosen = self::chosen($request);
+        if ($chosen !== null) {
+            return $chosen;
+        }
+
+        $forced = config('ui.stack');
+        if (in_array($forced, [self::LIVEWIRE, self::SVELTE], true)) {
+            return $forced;
+        }
+
+        return $default;
+    }
+
+    /**
+     * The stack that this request chose: ?ui=livewire or ?ui=svelte, else Svelte for an Inertia visit.
+     * Only a Svelte page sends Inertia visits, so a link on a Svelte page opens the Svelte version.
+     * Nothing is stored, so a full page load without ?ui= uses the default again.
+     */
+    private static function chosen(Request $request): ?string
+    {
+        $override = $request->query('ui');
+        if (in_array($override, [self::LIVEWIRE, self::SVELTE], true)) {
+            return $override;
+        }
+
+        return $request->header('X-Inertia') ? self::SVELTE : null;
+    }
+
+    /**
+     * URI patterns (for example "/storages" or "/project/{project_uuid}") of the pages that
+     * this request shows with Svelte. Livewire pages use them to leave wire:navigate for a full load.
+     *
+     * @return list<string>
+     */
+    public static function svelteUris(Request $request): array
+    {
+        $uris = [];
+        foreach (RouteFacade::getRoutes()->getRoutes() as $route) {
+            if ($route->getAction('ui') !== null && self::for($request, $route) === self::SVELTE) {
+                $uris[] = '/'.ltrim($route->uri(), '/');
+            }
+        }
+
+        return $uris;
+    }
+}

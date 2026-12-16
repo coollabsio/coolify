@@ -415,6 +415,7 @@
     <meta name="apple-mobile-web-app-title" content="Coolify" />
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @vite(['resources/js/app.js', 'resources/css/app.css'])
+    @yield('head')
     <script>
         // Update theme-color meta tag (non-critical, can run async)
         const isDark = document.documentElement.classList.contains('dark');
@@ -441,8 +442,30 @@
 
 <body class="dark:text-inherit text-black">
     <x-toast />
+    <x-ui-stack-hint />
     <x-icon-tooltip />
     <script data-navigate-once>
+        // Pages that this request shows with Svelte (Inertia) cannot load through wire:navigate.
+        // Load them in full. On an Inertia page, the Inertia router takes every visit.
+        window.__coolifySvelteUris = @json(\App\Support\UiStack::svelteUris(request()));
+        document.addEventListener('livewire:navigate', (event) => {
+            const url = event.detail.url;
+            if (url.origin !== window.location.origin) {
+                return;
+            }
+            if (window.__coolifyInertiaVisit) {
+                event.preventDefault();
+                window.__coolifyInertiaVisit(url.href);
+                return;
+            }
+            const isSveltePage = window.__coolifySvelteUris.some((uri) =>
+                new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(url.pathname));
+            if (isSveltePage) {
+                event.preventDefault();
+                window.location.href = url.href;
+            }
+        });
+
         // Global HTML sanitization function using DOMPurify
         window.sanitizeHTML = function (html) {
             if (!html) return '';

@@ -188,15 +188,15 @@ class Project extends BaseModel
             ->concat($this->sqlites()->with($with)->get());
     }
 
-    public function navigateTo()
+    public function navigateTo(bool $absolute = true): string
     {
         if ($this->environments->count() === 1) {
             return route('project.resource.index', [
                 'project_uuid' => $this->uuid,
                 'environment_uuid' => $this->environments->first()->uuid,
-            ]);
+            ], $absolute);
         }
 
-        return route('project.show', ['project_uuid' => $this->uuid]);
+        return route('project.show', ['project_uuid' => $this->uuid], $absolute);
     }
 }

@@ -1,0 +1,87 @@
+/**
+ * Alpine's x-trap.inert.noscroll for the mobile drawer: keeps Tab focus inside the element, hides
+ * everything else from assistive technology (aria-hidden on the siblings up to <body>), stops the page
+ * from scrolling, and gives focus back on release.
+ */
+const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boolean } = {}): () => void {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const undos: (() => void)[] = [];
+
+    // .inert
+    const crawlSiblingsUp = (node: Element) => {
+        if (node === document.body || !node.parentElement) {
+            return;
+        }
+        Array.from(node.parentElement.children).forEach((sibling) => {
+            if (sibling === node) {
+                crawlSiblingsUp(node.parentElement as Element);
+            } else {
+                const hadAttribute = sibling.hasAttribute('aria-hidden');
+                sibling.setAttribute('aria-hidden', 'true');
+                undos.push(() => hadAttribute || sibling.removeAttribute('aria-hidden'));
+            }
+        });
+    };
+    crawlSiblingsUp(el);
+
+    // .noscroll (x-trap.inert without it leaves the page scrollable)
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    const paddingRight = root.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - root.clientWidth;
+    const scrollbarGutter = window.getComputedStyle(root).scrollbarGutter;
+    if (noscroll) {
+        root.style.overflow = 'hidden';
+        if (!scrollbarGutter || scrollbarGutter === 'auto') {
+            root.style.paddingRight = `${scrollbarWidth}px`;
+        }
+        undos.push(() => {
+            root.style.overflow = overflow;
+            root.style.paddingRight = paddingRight;
+        });
+    }
+
+    const tabbables = () => Array.from(el.querySelectorAll<HTMLElement>(TABBABLE)).filter((node) => node.offsetParent !== null || node === document.activeElement);
+    const onKeydown = (event: KeyboardEvent) => {
+        if (event.key !== 'Tab') {
+            return;
+        }
+        const nodes = tabbables();
+        if (nodes.length === 0) {
+            event.preventDefault();
+            return;
+        }
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !el.contains(document.activeElement))) {
+            event.preventDefault();
+            first.focus();
+        }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+        if (!el.contains(event.target as Node)) {
+            tabbables()[0]?.focus();
+        }
+    };
+    // Alpine activates the trap after 15 ms.
+    const timer = window.setTimeout(() => {
+        tabbables()[0]?.focus();
+        document.addEventListener('keydown', onKeydown, true);
+        document.addEventListener('focusin', onFocusIn);
+    }, 15);
+
+    return () => {
+        window.clearTimeout(timer);
+        document.removeEventListener('keydown', onKeydown, true);
+        document.removeEventListener('focusin', onFocusIn);
+        while (undos.length) {
+            undos.pop()?.();
+        }
+        previouslyFocused?.focus?.();
+    };
+}

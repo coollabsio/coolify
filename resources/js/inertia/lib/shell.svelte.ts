@@ -1,0 +1,149 @@
+import type { UpgradeState } from '@/components/shell/Upgrade/upgradeFlow.svelte';
+import { page, router } from '@inertiajs/svelte';
+
+/** The `nav` prop: App\Support\Navigation::toArray(). */
+export type NavItem = {
+    label: string;
+    icon?: string;
+    brandIconUrl?: string;
+    href?: string | null;
+    active: boolean;
+    navigate: boolean;
+    warning: boolean;
+    sectionStart: boolean;
+    children?: NavItem[];
+};
+
+export type Nav = {
+    showWorkspace: boolean;
+    sections: { label: string; items: NavItem[] }[];
+    activeSubmenu: string | null;
+    admin: { label: string; icon: string; href: string; active: boolean } | null;
+    subscription: { href: string; active: boolean; canDeleteTeam: boolean } | null;
+};
+
+/** A resource menu (Blade: registerMainNavContext). The page portals its items into #main-nav-context-{depth}. */
+export type NavContextLevel = { depth: number; label: string; backTitle: string; name?: string | null };
+
+export type Instance = {
+    version: string;
+    isCloud: boolean;
+    isSubscribed: boolean;
+    isInstanceAdmin: boolean;
+    titleDisplayName: string;
+    iconSprite: string;
+};
+
+export type ShellTeam = { id: number; name: string; avatarUrl: string | null; current: boolean };
+
+export type BreadcrumbItem = { label: string; uuid?: string | null; href: string; active: boolean };
+
+export type BreadcrumbSwitcher = {
+    title: string;
+    label: string;
+    uuid: string | null;
+    items: BreadcrumbItem[];
+    status: { ok: boolean; okText: string; failText: string; failTone: 'error' | 'warning'; event: string | null } | null;
+    /** 'plain': the project/environment switchers of top-breadcrumb.blade.php (no search box, no status, "Switch <singular>"). */
+    variant?: 'resource' | 'plain';
+};
+
+/** The `breadcrumbs` prop: App\Support\ShellBreadcrumbs, or the page's own prop of the same shape. */
+export type Breadcrumbs = { context: { label: string; href: string } | null; switchers: BreadcrumbSwitcher[] };
+
+export type ShellUser = { id: number; name: string; email: string; avatarUrl: string | null };
+
+export type ShellProps = {
+    auth: { user: ShellUser | null; team: { id: number; name: string } | null };
+    nav: Nav | null;
+    navContext: NavContextLevel[];
+    instance: Instance;
+    teams: ShellTeam[];
+    breadcrumbs: Breadcrumbs | null;
+    /** components/shell/Upgrade: null unless the user is an instance admin of a self-hosted instance. */
+    upgrade: UpgradeState | null;
+};
+
+export function shellProps(): ShellProps {
+    return page.props as unknown as ShellProps;
+}
+
+/** State of the shell that several shell components read (Blade: the x-data of layouts/app.blade.php). */
+export const shell = $state({
+    // New users start expanded.
+    collapsed: localStorage.getItem('sidebarCollapsed') === 'true',
+    pageWidth: localStorage.getItem('pageWidth') || 'centered',
+    /** The mobile drawer. */
+    open: false,
+    sidebarReady: false,
+});
+
+export function toggleSidebar(): void {
+    shell.collapsed = !shell.collapsed;
+    localStorage.setItem('sidebarCollapsed', String(shell.collapsed));
+}
+
+/** The URL of a glyph of App\Support\Reicons. 'danger' is shield-alert in the error color (components/reicon.blade.php). */
+export function iconHref(name: string): string {
+    return `${shellProps().instance.iconSprite}#${name === 'danger' ? 'shield-alert' : name}`;
+}
+
+/** True when the page at this path renders with Svelte (layouts/base.blade.php sets the list). */
+export function isSveltePath(pathname: string): boolean {
+    return (window.__coolifySvelteUris ?? []).some((uri) =>
+        new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(pathname),
+    );
+}
+
+/**
+ * A shell link. It opens a Svelte page with an Inertia visit, and any other page with a full load:
+ * an Inertia visit to a Livewire page renders it on the server and then loads it again (409).
+ * `navigate: false` (Blade: no wire:navigate) always loads in full.
+ */
+export function visit(node: HTMLAnchorElement, navigate: boolean = true): { update(value: boolean): void; destroy(): void } {
+    let enabled = navigate;
+    const onClick = (event: MouseEvent) => {
+        if (!enabled || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+        }
+        if (node.target && node.target !== '_self') {
+            return;
+        }
+        const url = new URL(node.href, window.location.href);
+        if (url.origin !== window.location.origin || !isSveltePath(url.pathname)) {
+            return;
+        }
+        event.preventDefault();
+        router.visit(url.href);
+    };
+    node.addEventListener('click', onClick);
+
+    return {
+        update(value: boolean) {
+            enabled = value;
+        },
+        destroy() {
+            node.removeEventListener('click', onClick);
+        },
+    };
+}
+
+/** Calls `handler` for a click outside `node` (Alpine: @click.outside). */
+export function clickOutside(node: HTMLElement, handler: () => void): { update(next: () => void): void; destroy(): void } {
+    let current = handler;
+    const onClick = (event: MouseEvent) => {
+        if (node.isConnected && !node.contains(event.target as Node)) {
+            current();
+        }
+    };
+    document.addEventListener('click', onClick);
+
+    return {
+        update(next: () => void) {
+            current = next;
+        },
+        destroy() {
+            document.removeEventListener('click', onClick);
+        },
+    };
+}

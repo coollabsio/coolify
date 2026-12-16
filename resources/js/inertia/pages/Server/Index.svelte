@@ -1,0 +1,288 @@
+<script lang="ts">
+    // livewire/server/index.blade.php: the servers of the current team, as a table or a grid of cards.
+    import { router } from '@inertiajs/svelte';
+    import ServerMetricsChart from '@/components/servers/ServerMetricsChart.svelte';
+    import AppLink from '@/components/ui/AppLink.svelte';
+    import Empty from '@/components/ui/Empty.svelte';
+    import Reicon from '@/components/ui/Reicon.svelte';
+    import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
+    import { isSveltePath } from '@/lib/shell.svelte';
+
+    type PatchBadge = { label: string; type: StatusBadgeType };
+    type ServerRow = {
+        uuid: string;
+        name: string;
+        description: string | null;
+        href: string;
+        patchesHref: string;
+        status: string;
+        statusType: 'success' | 'warning' | 'error';
+        resourceCount: number;
+        patchBadges: PatchBadge[];
+        patchCheckedAt: string | null;
+        metricsUrl: string | null;
+    };
+    type ViewMode = 'table' | 'grid';
+
+    let { servers, showPatches, viewMode: initialViewMode, canCreate, urls }: {
+        servers: ServerRow[];
+        showPatches: boolean;
+        viewMode: ViewMode;
+        canCreate: boolean;
+        urls: { create: string; list: string; canvas: string; saveView: string };
+    } = $props();
+
+    // svelte-ignore state_referenced_locally
+    let viewMode = $state<ViewMode>(initialViewMode);
+    // Blade: x-model.debounce.150ms. `search` follows the input 150 ms after the last keystroke.
+    let inputValue = $state('');
+    let search = $state('');
+    let searchTimer: ReturnType<typeof setTimeout> | undefined;
+    function onSearchInput(): void {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => (search = inputValue), 150);
+    }
+    function clearSearch(): void {
+        clearTimeout(searchTimer);
+        inputValue = '';
+        search = '';
+    }
+    $effect(() => () => clearTimeout(searchTimer));
+
+    const query = $derived(search.trim().toLowerCase());
+    const filteredServers = $derived(
+        query
+            ? servers.filter((server) =>
+                  [server.name, server.description, server.status, ...server.patchBadges.map((badge) => badge.label)].some((value) =>
+                      String(value || '').toLowerCase().includes(query),
+                  ),
+              )
+            : servers,
+    );
+    const visibleUuids = $derived(new Set(filteredServers.map((server) => server.uuid)));
+
+    // Blade: $wire.saveListView('servers', mode) remembers the view in a cookie.
+    function setViewMode(mode: ViewMode): void {
+        viewMode = mode;
+        const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+        fetch(urls.saveView, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({ view: mode }),
+            keepalive: true,
+        }).catch(() => {});
+    }
+
+    // Blade: Livewire.navigate(url). The patches page is Livewire unless this session shows it with Svelte.
+    function openPatches(url: string): void {
+        if (isSveltePath(new URL(url, window.location.href).pathname)) {
+            router.visit(url);
+        } else {
+            window.location.assign(url);
+        }
+    }
+    function onPatchesClick(event: MouseEvent, url: string): void {
+        event.preventDefault();
+        event.stopPropagation();
+        openPatches(url);
+    }
+    function onPatchesKeydown(event: KeyboardEvent, url: string): void {
+        if (event.key !== 'Enter') {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openPatches(url);
+    }
+
+    const views: [ViewMode, string, string][] = [
+        ['table', 'Table view', 'unordered-list'],
+        ['grid', 'Grid view', 'grid'],
+    ];
+    const viewItem = 'relative flex h-7.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors text-neutral-400 hover:bg-neutral-100 hover:text-black dark:hover:text-white';
+    const dotClass = (type: string): string => (type === 'success' ? 'bg-emerald-500' : type === 'warning' ? 'bg-warning' : 'bg-red-500');
+    const hidden = (shown: boolean): string | null => (shown ? null : 'none');
+</script>
+
+<div class="application-settings-form w-full">
+    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Servers</h1>
+        <div class="flex flex-wrap items-center gap-2">
+            {#if canCreate}
+                <AppLink href={urls.create}
+                    class="button w-fit shrink-0 whitespace-nowrap button-highlighted">
+                    <Reicon name="plus" class="size-3.5" />
+                    New server
+                </AppLink>
+            {/if}
+        </div>
+    </div>
+
+    <div>
+        {#if servers.length === 0}
+            <Empty title="No servers yet"
+                description="Add a server to deploy applications, databases, and services."
+                iconName="servers" />
+        {:else}
+            <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="relative w-full sm:max-w-sm">
+                    <Reicon name="search"
+                        class="pointer-events-none absolute top-1/2 left-2.5 z-10 size-3.5 -translate-y-1/2 text-neutral-400 dark:text-fg-faint" />
+                    <input bind:value={inputValue} oninput={onSearchInput} type="search" placeholder="Search servers"
+                        class="h-8! w-full rounded-lg! border-neutral-200! bg-white! py-0! pr-8! pl-8! text-[12px]! shadow-none! placeholder:text-neutral-400 focus:border-accent! focus:ring-0! dark:border-white/[0.08]! dark:bg-white/[0.035]! dark:text-fg! dark:placeholder:text-fg-faint">
+                    <button style:display={hidden(!!search)} onclick={clearSearch} type="button"
+                        class="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg"
+                        aria-label="Clear search">
+                        <Reicon name="x" class="size-3" />
+                    </button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3 sm:justify-end">
+                    <!-- components/canvas-view-toggle.blade.php -->
+                    <div class="view-toggle">
+                        <span class="flex w-7.5 shrink-0">
+                            {#each views as [mode, label, icon] (mode)}
+                                <button type="button" onclick={() => setViewMode(mode)} style:display={hidden(viewMode !== mode)}
+                                    class="{viewItem} w-7.5 justify-center px-0!"
+                                    title={label} aria-label={label}>
+                                    <Reicon name={icon} class="size-3.5" />
+                                </button>
+                            {/each}
+                        </span>
+                        <AppLink href={urls.canvas}
+                            class={viewItem} title="Canvas view (beta): see everything and how it connects">
+                            <Reicon name="deploy-canvas" class="size-3.5" />
+                            Canvas
+                            <span
+                                class="ml-0.5 inline-flex items-center rounded-full bg-coollabs px-1.5 py-px text-[10px] leading-4 font-semibold text-white">
+                                Try it
+                            </span>
+                        </AppLink>
+                    </div>
+                </div>
+            </div>
+
+            <div style:display={hidden(viewMode === 'grid')}
+                class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {#each servers as server (server.uuid)}
+                    {@const cardPatchBadges = server.patchBadges.filter((badge) => badge.type !== 'success')}
+                    <AppLink style="display: {visibleUuids.has(server.uuid) ? '' : 'none'}"
+                        href={server.href}
+                        class="group relative flex min-h-28 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:no-underline hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
+                        {#if server.metricsUrl}
+                            <ServerMetricsChart uuid={server.uuid} url={server.metricsUrl} />
+                        {/if}
+
+                        <div class="relative z-10 flex items-start gap-3">
+                            <div
+                                class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
+                                <Reicon name="servers" />
+                            </div>
+                            <div class="min-w-0 flex-1 self-center">
+                                <h2 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
+                                    {server.name}
+                                </h2>
+                                {#if server.description}
+                                    <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
+                                        {server.description}
+                                    </p>
+                                {/if}
+                            </div>
+                            {#if server.statusType !== 'success'}
+                                <span data-tooltip={server.status}
+                                    aria-label="Server status: {server.status}"
+                                    class={[
+                                        'ml-auto flex size-6 shrink-0 items-center justify-center rounded-md',
+                                        server.statusType === 'warning' && 'text-orange-500 dark:text-warning',
+                                        server.statusType === 'error' && 'text-red-500 dark:text-red-400',
+                                    ]}>
+                                    <Reicon name="alert-triangle" />
+                                </span>
+                            {/if}
+                        </div>
+
+                        {#if cardPatchBadges.length > 0}
+                            <div class="relative z-10 mt-auto flex cursor-pointer flex-wrap gap-1.5 pt-3"
+                                role="link" tabindex="0" aria-label="Open patches"
+                                onclick={(event) => onPatchesClick(event, server.patchesHref)}
+                                onkeydown={(event) => onPatchesKeydown(event, server.patchesHref)}
+                                data-tooltip={server.patchCheckedAt}>
+                                {#each cardPatchBadges as badge (badge.label)}
+                                    <StatusBadge label={badge.label} type={badge.type} />
+                                {/each}
+                            </div>
+                        {/if}
+                    </AppLink>
+                {/each}
+            </div>
+
+            <div style:display={hidden(viewMode === 'table')}
+                class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
+                <div class={[
+                    'grid min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_6rem_9.5rem] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint',
+                    showPatches && 'lg:min-w-[760px] lg:grid-cols-[minmax(0,1fr)_6rem_12rem_9.5rem]',
+                ]}>
+                    <div>Server</div>
+                    <div class="hidden md:block">Resources</div>
+                    {#if showPatches}
+                        <div class="hidden lg:block">Patches</div>
+                    {/if}
+                    <div>Status</div>
+                </div>
+                {#each filteredServers as server (server.uuid)}
+                    <AppLink href={server.href}
+                        class={[
+                            'grid min-h-14 min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_6rem_9.5rem] dark:border-white/[0.07] dark:hover:bg-white/[0.025]',
+                            showPatches && 'lg:min-w-[760px] lg:grid-cols-[minmax(0,1fr)_6rem_12rem_9.5rem]',
+                        ]}>
+                        <div class="flex min-w-0 items-center gap-3">
+                            <div
+                                class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
+                                <Reicon name="servers" />
+                            </div>
+                            <div class="min-w-0">
+                                <p class="truncate text-[13px] font-semibold text-black dark:text-fg">{server.name}</p>
+                                <p class="truncate text-[11px] text-neutral-500 dark:text-fg-faint">{server.description ?? ''}</p>
+                            </div>
+                            <span style:display={hidden(server.statusType !== 'success')} data-tooltip={server.status}
+                                aria-label="Server status: {server.status}"
+                                class="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md md:hidden {server.statusType === 'warning' ? 'text-orange-500 dark:text-warning' : 'text-red-500 dark:text-red-400'}">
+                                <Reicon name="alert-triangle" />
+                            </span>
+                        </div>
+                        <div class="hidden text-[12px] font-medium text-neutral-600 md:block dark:text-fg-dim">
+                            <span class="inline-flex items-center gap-1" title="{server.resourceCount} {server.resourceCount === 1 ? 'resource' : 'resources'}">
+                                <Reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
+                                <span>{server.resourceCount}</span>
+                            </span>
+                        </div>
+                        {#if showPatches}
+                            <div class="hidden cursor-pointer flex-wrap gap-1 lg:flex" data-tooltip={server.patchCheckedAt}
+                                role="link" tabindex="0" aria-label="Open patches"
+                                onclick={(event) => onPatchesClick(event, server.patchesHref)}
+                                onkeydown={(event) => onPatchesKeydown(event, server.patchesHref)}>
+                                {#each server.patchBadges as badge (badge.label)}
+                                    <span class="inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg gap-1.5 text-[13px]">
+                                        <span class="relative inline-flex size-1.5 shrink-0 rounded-full {dotClass(badge.type)}"></span>
+                                        <span class="truncate">{badge.label}</span>
+                                    </span>
+                                {/each}
+                            </div>
+                        {/if}
+                        <div class="flex items-center gap-1.5 text-[13px] text-neutral-700 dark:text-fg">
+                            <span class="hidden size-1.5 shrink-0 rounded-full md:inline-block {dotClass(server.statusType)}"></span>
+                            <span>{server.status}</span>
+                        </div>
+                    </AppLink>
+                {/each}
+            </div>
+
+            <div style:display={hidden(filteredServers.length === 0)}
+                class="flex min-h-52 flex-col items-center justify-center rounded-xl border border-neutral-200 bg-white px-6 text-center dark:border-white/[0.08] dark:bg-white/[0.05]">
+                <Reicon name="search" class="mb-3 size-6 text-neutral-300 dark:text-fg-faint" />
+                <p class="text-[13px] font-medium">No matching servers</p>
+                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Try a different search.</p>
+            </div>
+        {/if}
+    </div>
+</div>

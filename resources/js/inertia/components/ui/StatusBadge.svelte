@@ -1,0 +1,56 @@
+<script lang="ts" module>
+    export type StatusBadgeType = 'neutral' | 'success' | 'warning' | 'error' | 'severity-critical' | 'severity-high' | 'severity-medium' | 'severity-low';
+</script>
+
+<script lang="ts">
+    // components/status-badge.blade.php (as="span"): a colored dot and text, no pill.
+    let {
+        label = null,
+        status = null,
+        type = 'neutral',
+        size = 'md',
+        pulse = false,
+        spinning = false,
+        class: className = '',
+    }: {
+        label?: string | null;
+        status?: string | null;
+        type?: StatusBadgeType;
+        size?: 'sm' | 'md';
+        pulse?: boolean;
+        spinning?: boolean;
+        class?: string;
+    } = $props();
+
+    const dotClasses: Record<StatusBadgeType, string> = {
+        neutral: 'bg-neutral-400 dark:bg-neutral-500',
+        success: 'bg-emerald-500',
+        warning: 'bg-warning',
+        error: 'bg-red-500',
+        'severity-critical': 'bg-error',
+        'severity-high': 'bg-severity-high',
+        'severity-medium': 'bg-severity-medium',
+        'severity-low': 'bg-neutral-400 dark:bg-neutral-500',
+    };
+    const sizeClasses = { sm: 'gap-1 text-[11px]', md: 'gap-1.5 text-[13px]' };
+
+    const dot = $derived(dotClasses[type] ?? dotClasses.neutral);
+    const text = $derived([label, status].filter(Boolean).join(' '));
+</script>
+
+<span class={['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size], className]}>
+    {#if spinning}
+        <svg class="loading-indicator size-3 shrink-0 animate-spin text-neutral-500 dark:text-fg-dim" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle class="opacity-20" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
+            <path class="opacity-80" d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+    {:else}
+        <span class="relative flex size-1.5 shrink-0">
+            {#if pulse}
+                <span class="absolute inline-flex size-full rounded-full opacity-75 motion-safe:animate-ping {dot}"></span>
+            {/if}
+            <span class="relative inline-flex size-1.5 rounded-full {dot}"></span>
+        </span>
+    {/if}
+    <span class="truncate">{text}</span>
+</span>

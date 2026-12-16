@@ -2,10 +2,8 @@
 
 namespace App\Livewire;
 
+use App\Actions\Help\SendFeedback;
 use DanHarrin\LivewireRateLimiting\WithRateLimiting;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Support\Facades\Http;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
@@ -25,34 +23,10 @@ class Help extends Component
             $this->validate();
             $this->rateLimit(3, 30);
 
-            $settings = instanceSettings();
-            $mail = new MailMessage;
-            $mail->view(
-                'emails.help',
-                [
-                    'description' => $this->description,
-                ]
-            );
-            $mail->subject("[HELP]: {$this->subject}");
-            $type = set_transanctional_email_settings($settings);
+            if (! SendFeedback::run(auth()->user(), $this->subject, $this->description)) {
+                $this->dispatch('error', 'Feedback could not be sent.', 'Please try again later or contact us on Discord.');
 
-            // Sending feedback through Cloud API
-            if (blank($type)) {
-                $url = 'https://app.coolify.io/api/feedback';
-                try {
-                    $response = Http::timeout(10)->post($url, [
-                        'content' => 'User: `'.auth()->user()?->email.'` with subject: `'.$this->subject.'` has the following problem: `'.$this->description.'`',
-                    ]);
-                } catch (ConnectionException) {
-                    $response = null;
-                }
-                if (! $response?->successful()) {
-                    $this->dispatch('error', 'Feedback could not be sent.', 'Please try again later or contact us on Discord.');
-
-                    return;
-                }
-            } else {
-                send_user_an_email($mail, auth()->user()?->email, 'feedback@coollabs.io');
+                return;
             }
             $this->dispatch('success', 'Feedback sent.', 'We will get in touch with you as soon as possible.');
             $this->reset('description', 'subject');

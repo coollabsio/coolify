@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Server;
 
+use App\Actions\Server\BuildServerListRows;
 use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Server;
 use Illuminate\Database\Eloquent\Collection;
@@ -26,6 +27,11 @@ class Index extends Component
 
     public function render()
     {
-        return view('livewire.server.index');
+        $serverRows = BuildServerListRows::run($this->servers ?? new Collection);
+
+        return view('livewire.server.index', [
+            'serverRows' => $serverRows,
+            'showPatches' => $serverRows->pluck('patchStatus')->filter()->isNotEmpty(),
+        ]);
     }
 }

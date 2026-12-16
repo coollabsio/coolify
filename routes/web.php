@@ -22,6 +22,17 @@ use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
 use App\Http\Controllers\TeamAvatarController;
 use App\Http\Controllers\UploadController;
+use App\Http\Controllers\Web\AppearanceController;
+use App\Http\Controllers\Web\DestinationController;
+use App\Http\Controllers\Web\FeedbackController;
+use App\Http\Controllers\Web\ProjectController as WebProjectController;
+use App\Http\Controllers\Web\ProjectShowController;
+use App\Http\Controllers\Web\SearchController;
+use App\Http\Controllers\Web\ServerController;
+use App\Http\Controllers\Web\ShellController;
+use App\Http\Controllers\Web\StorageController;
+use App\Http\Controllers\Web\UpgradeController;
+use App\Http\Controllers\Web\WhatsNewController;
 use App\Http\Middleware\CheckForcePasswordReset;
 use App\Http\Middleware\DecideWhatToDoWithUser;
 use App\Http\Middleware\EnsureTeamWideAccess;
@@ -199,6 +210,28 @@ if (app()->environment(['local', 'testing'])) {
 }
 
 Route::middleware(['auth', 'verified'])->group(function () {
+    // The team switcher of the Svelte page shell (resources/js/inertia/layouts/AppLayout.svelte).
+    Route::post('/shell/team', [ShellController::class, 'switchTeam'])->name('shell.team.switch');
+    Route::post('/shell/list-view/{page}', [ShellController::class, 'saveListView'])->name('shell.list-view');
+    // What's new and Feedback of the account menu of the Svelte page shell (App\Livewire\SettingsDropdown, App\Livewire\Help).
+    Route::get('/shell/whats-new', [WhatsNewController::class, 'index'])->name('shell.whats-new.index');
+    Route::post('/shell/whats-new/read', [WhatsNewController::class, 'markAsRead'])->name('shell.whats-new.read');
+    Route::post('/shell/whats-new/read-all', [WhatsNewController::class, 'markAllAsRead'])->name('shell.whats-new.read-all');
+    Route::post('/shell/whats-new/fetch', [WhatsNewController::class, 'fetch'])->name('shell.whats-new.fetch');
+    Route::post('/shell/feedback', [FeedbackController::class, 'store'])->name('shell.feedback');
+    // The upgrade button of the Svelte page shell (instance admins only, like App\Livewire\Upgrade).
+    Route::get('/shell/upgrade/status', [UpgradeController::class, 'status'])->name('shell.upgrade.status');
+    Route::post('/shell/upgrade/start', [UpgradeController::class, 'start'])->name('shell.upgrade.start');
+    Route::get('/shell/deployments', [ShellController::class, 'deployments'])->name('shell.deployments');
+    // The global search of the Svelte page shell (components/shell/GlobalSearch/). Loaded when the palette opens.
+    Route::get('/shell/search', [SearchController::class, 'index'])->name('shell.search.index');
+    Route::get('/shell/search/servers', [SearchController::class, 'servers'])->name('shell.search.servers');
+    Route::get('/shell/search/destinations', [SearchController::class, 'destinations'])->name('shell.search.destinations');
+    Route::get('/shell/search/projects', [SearchController::class, 'projects'])->name('shell.search.projects');
+    Route::get('/shell/search/environments', [SearchController::class, 'environments'])->name('shell.search.environments');
+    Route::post('/shell/search/choose', [SearchController::class, 'choose'])->name('shell.search.choose');
+    Route::post('/shell/search/project', [SearchController::class, 'storeProject'])->name('shell.search.project');
+    Route::post('/shell/search/team', [SearchController::class, 'storeTeam'])->name('shell.search.team');
     Route::middleware(['throttle:force-password-reset'])->group(function () {
         Route::get('/force-password-reset', ForcePasswordReset::class)->name('auth.force-password-reset');
     });
@@ -305,7 +338,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::get('/profile', ProfileIndex::class)->name('profile');
     Route::get('/profile/avatar', ProfileAvatarController::class)->name('profile.avatar');
-    Route::get('/profile/appearance', ProfileAppearance::class)->name('profile.appearance');
+    Route::ui('/profile/appearance', ProfileAppearance::class, [AppearanceController::class, 'show'])->name('profile.appearance');
     Route::get('/profile/passkeys/confirm', fn () => redirect()->route('profile')->with('status', 'passkey-add'))
         ->middleware('password.confirm')
         ->name('profile.passkeys.confirm');
@@ -324,7 +357,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::prefix('storages')->middleware('access.team-wide')->group(function () {
-        Route::get('/', StorageIndex::class)->name('storage.index');
+        Route::ui('/', StorageIndex::class, [StorageController::class, 'index'])->name('storage.index');
+        Route::post('/', [StorageController::class, 'store'])->name('storage.store');
         Route::get('/{storage_uuid}', StorageShow::class)->name('storage.show');
         Route::get('/{storage_uuid}/danger', StorageShow::class)->name('storage.danger');
         Route::get('/{storage_uuid}/resources', StorageShow::class)->name('storage.resources');
@@ -408,12 +442,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/{uuid}', [Controller::class, 'acceptInvitation'])->name('team.invitation.accept');
     });
 
-    Route::get('/projects', ProjectIndex::class)->name('project.index');
+    Route::ui('/projects', ProjectIndex::class, [WebProjectController::class, 'index'])->name('project.index');
+    Route::post('/projects', [WebProjectController::class, 'store'])->name('project.index.store');
     Route::get('/projects/canvas', ProjectsCanvas::class)->name('project.canvas.index');
     Route::get('/project/{project_uuid}/icon', ProjectIconController::class)->name('project.icon');
     Route::get('/files/download/{token}', FileBrowserDownloadController::class)->name('project.files.download')->middleware('can.access.terminal');
     Route::prefix('project/{project_uuid}')->group(function () {
-        Route::get('/', ProjectShow::class)->name('project.show');
+        Route::ui('/', ProjectShow::class, [ProjectShowController::class, 'show'])->name('project.show');
+        Route::post('/environments', [ProjectShowController::class, 'storeEnvironment'])->name('project.environment.store');
         Route::get('/canvas', ProjectCanvas::class)->name('project.canvas');
         Route::get('/edit', ProjectEdit::class)->name('project.edit')->middleware('can.update.resource');
     });
@@ -531,8 +567,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('access.team-wide')->group(function () {
-        Route::get('/servers', ServerIndex::class)->name('server.index');
+        Route::ui('/servers', ServerIndex::class, [ServerController::class, 'index'])->name('server.index');
         Route::get('/servers/canvas', ServerCanvas::class)->name('server.canvas.index');
+        // Not under server/{server_uuid}: SwitchToResourceTeam must not switch the session team on each poll.
+        Route::get('/servers/dashboard-metrics/{uuid}', [ServerController::class, 'dashboardMetrics'])->name('server.dashboard-metrics');
         Route::get('/registries', ServerDockerRegistries::class)->name('registries.index');
         Route::get('/servers/new', ServerCreatePage::class)->name('server.create')->middleware('can:create,'.Server::class);
         Route::get('/servers/new/{type}/{token_uuid}', ServerCreatePage::class)->name('server.create.token')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
@@ -576,7 +614,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     ->name("server.security.{$page}");
             }
         });
-        Route::get('/destinations', DestinationIndex::class)->name('destination.index');
+        Route::ui('/destinations', DestinationIndex::class, [DestinationController::class, 'index'])->name('destination.index');
+        Route::post('/destinations', [DestinationController::class, 'store'])->name('destination.store');
         Route::get('/destination/{destination_uuid}', DestinationShow::class)->name('destination.show');
         Route::get('/destination/{destination_uuid}/danger', DestinationShow::class)->name('destination.danger');
         Route::get('/destination/{destination_uuid}/resources', DestinationResources::class)->name('destination.resources');

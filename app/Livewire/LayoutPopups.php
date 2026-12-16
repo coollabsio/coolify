@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Actions\Team\LoadLayoutPopups;
 use App\Traits\ListensToTeamChannel;
 use Livewire\Component;
 
@@ -23,6 +24,8 @@ class LayoutPopups extends Component
 
     public function render()
     {
-        return view('livewire.layout-popups');
+        return view('livewire.layout-popups', [
+            'popups' => LoadLayoutPopups::run(currentTeam()),
+        ]);
     }
 }

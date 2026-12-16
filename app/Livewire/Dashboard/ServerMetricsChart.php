@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Dashboard;
 
+use App\Actions\Server\LoadDashboardMetrics;
 use App\Models\Server;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Isolate;
@@ -17,18 +18,9 @@ class ServerMetricsChart extends Component
 
     public function loadData(): void
     {
-        if (! $this->server->isFunctional()) {
-            return;
-        }
-
-        try {
-            $this->server->prefetchMetrics(['cpu', 'memory'], 10);
-            $this->dispatch("dashboard-server-metrics-{$this->server->uuid}", [
-                'cpu' => $this->server->getCpuMetrics(10),
-                'memory' => $this->server->getMemoryMetrics(10),
-            ]);
-        } catch (\Throwable $e) {
-            report($e);
+        $metrics = LoadDashboardMetrics::run($this->server);
+        if ($metrics !== null) {
+            $this->dispatch("dashboard-server-metrics-{$this->server->uuid}", $metrics);
         }
     }
 

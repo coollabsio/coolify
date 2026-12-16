@@ -2,8 +2,9 @@
 
 namespace App\Livewire;
 
+use App\Actions\Changelog\LoadChangelogEntries;
+use App\Actions\Changelog\MarkChangelogAsRead;
 use App\Jobs\PullChangelog;
-use App\Services\ChangelogService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 
@@ -20,9 +21,7 @@ class SettingsDropdown extends Component
 
     public function getEntriesProperty()
     {
-        $user = Auth::user();
-
-        return app(ChangelogService::class)->getEntriesForUser($user);
+        return LoadChangelogEntries::run(Auth::user());
     }
 
     public function getCurrentVersionProperty()
@@ -42,12 +41,12 @@ class SettingsDropdown extends Component
 
     public function markAsRead($identifier)
     {
-        app(ChangelogService::class)->markAsReadForUser($identifier, Auth::user());
+        MarkChangelogAsRead::run(Auth::user(), (string) $identifier);
     }
 
     public function markAllAsRead()
     {
-        app(ChangelogService::class)->markAllAsReadForUser(Auth::user());
+        MarkChangelogAsRead::run(Auth::user());
     }
 
     public function manualFetchChangelog()
