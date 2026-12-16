@@ -14,6 +14,7 @@ use App\Models\ServiceApplication;
 use App\Services\Dns\Providers\CloudflareDnsApi;
 use App\Services\Dns\Providers\DigitalOceanDnsApi;
 use App\Services\Dns\Providers\DnsProviderApi;
+use App\Services\Dns\Providers\DnsRecordRestoredException;
 use App\Services\Dns\Providers\HetznerDnsApi;
 use App\Support\DnsRecordHints;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -312,7 +313,13 @@ class DnsRecordManager
             throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
         }
 
-        $newRecordId = $this->api($zone->integrationToken)->updateRecord($zone, $remote, $type, $content, $proxied);
+        try {
+            $newRecordId = $this->api($zone->integrationToken)->updateRecord($zone, $remote, $type, $content, $proxied);
+        } catch (DnsRecordRestoredException $e) {
+            ManagedDnsRecord::query()->where('dns_provider_zone_id', $zone->id)->where('provider_record_id', $remote['id'])
+                ->update(['provider_record_id' => $e->restoredRecordId]);
+            throw $e;
+        }
 
         $record = $this->trackExistingRecord($zone, $remote, $type, $hostname, $content, $resource, $newRecordId);
         $this->auditDnsRecord('replaced', $zone, $hostname, $resource);

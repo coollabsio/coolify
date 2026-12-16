@@ -72,7 +72,12 @@ class DigitalOceanDnsApi implements DnsProviderApi
         return $this->insertRecord($zone, $type, $hostname, $content, $comment, self::TTL);
     }
 
-    /** DigitalOcean cannot change the type of a record, so a new type deletes the record and creates it again. */
+    /**
+     * DigitalOcean cannot change the type of a record, so a new type deletes the record and creates it again. When the
+     * new record fails, the old record comes back with its value, TTL, and ownership mark.
+     *
+     * @throws DnsRecordRestoredException when the old record came back with a new id
+     */
     public function updateRecord(DnsProviderZone $zone, array $remote, string $type, string $content, bool $proxied): string
     {
         if ($remote['type'] === $type) {
@@ -83,8 +88,17 @@ class DigitalOceanDnsApi implements DnsProviderApi
         }
 
         $this->deleteRecord($zone, $remote);
-
-        return $this->insertRecord($zone, $type, $remote['name'], $content, $remote['comment'], $remote['ttl'] ?? self::TTL);
+        $ttl = $remote['ttl'] ?? self::TTL;
+        try {
+            return $this->insertRecord($zone, $type, $remote['name'], $content, $remote['comment'], $ttl);
+        } catch (Throwable $e) {
+            try {
+                $restoredId = $this->insertRecord($zone, $remote['type'], $remote['name'], $remote['content'], $remote['comment'], $ttl);
+            } catch (Throwable) {
+                throw new RuntimeException('DigitalOcean could not replace the conflicting DNS record or restore the old DNS record.', 0, $e);
+            }
+            throw new DnsRecordRestoredException($e->getMessage(), $restoredId, $e);
+        }
     }
 
     public function updateComment(DnsProviderZone $zone, array $remote, string $comment): void
