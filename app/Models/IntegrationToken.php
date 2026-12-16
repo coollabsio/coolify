@@ -12,8 +12,12 @@ class IntegrationToken extends BaseModel
 
     public const SECRET_MANAGER_PROVIDERS = ['doppler', 'infisical', 'vault'];
 
+    public const DNS_PROVIDERS = ['cloudflare', 'hetzner', 'digitalocean'];
+
     public const PROVIDER_NAMES = [
         'cloudflare' => 'Cloudflare',
+        'hetzner' => 'Hetzner DNS',
+        'digitalocean' => 'DigitalOcean DNS',
         'doppler' => 'Doppler',
         'infisical' => 'Infisical',
         'vault' => 'HashiCorp Vault',
@@ -82,6 +86,11 @@ class IntegrationToken extends BaseModel
         return in_array($this->provider, self::SECRET_MANAGER_PROVIDERS, true);
     }
 
+    public function isDnsProvider(): bool
+    {
+        return in_array($this->provider, self::DNS_PROVIDERS, true);
+    }
+
     public function providerName(): string
     {
         return self::PROVIDER_NAMES[$this->provider] ?? ucfirst($this->provider);
@@ -94,7 +103,11 @@ class IntegrationToken extends BaseModel
      */
     public static function allowedCapabilities(string $provider): array
     {
-        return $provider === 'cloudflare' ? ['dns', 'tunnel'] : ['secrets'];
+        return match (true) {
+            $provider === 'cloudflare' => ['dns', 'tunnel'],
+            in_array($provider, self::DNS_PROVIDERS, true) => ['dns'],
+            default => ['secrets'],
+        };
     }
 
     /**
@@ -129,7 +142,7 @@ class IntegrationToken extends BaseModel
 
     public function automaticDnsEnabled(): bool
     {
-        return $this->provider === 'cloudflare' && data_get($this->metadata, 'automatic_dns', true) !== false;
+        return $this->isDnsProvider() && data_get($this->metadata, 'automatic_dns', true) !== false;
     }
 
     /** New Cloudflare records are created proxied (orange cloud) when enabled, so the server IP is not exposed. */

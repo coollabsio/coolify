@@ -55,7 +55,7 @@ trait BuildsResponse
         'git_full_url',
         'install_command', 'build_command', 'start_command',
         'health_check_command', 'health_check_response_text',
-        'custom_docker_run_options', 'pre_deployment_command', 'post_deployment_command',
+        'custom_docker_run_options', 'custom_docker_build_options', 'pre_deployment_command', 'post_deployment_command',
         'docker_compose_custom_start_command', 'docker_compose_custom_build_command',
         'custom_nginx_configuration',
 

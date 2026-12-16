@@ -2,6 +2,8 @@
     <form class="application-settings-form flex w-full flex-col gap-4" wire:submit="addToken">
         <x-forms.listbox required id="provider" label="Provider" :live="true" :options="[
             ['value' => 'cloudflare', 'label' => 'Cloudflare'],
+            ['value' => 'hetzner', 'label' => 'Hetzner DNS'],
+            ['value' => 'digitalocean', 'label' => 'DigitalOcean DNS'],
             ['value' => 'doppler', 'label' => 'Doppler'],
             ['value' => 'infisical', 'label' => 'Infisical'],
             ['value' => 'vault', 'label' => 'HashiCorp Vault'],
@@ -23,7 +25,7 @@
         @else
             <div class="grid gap-4 lg:grid-cols-2">
                 <x-forms.input required id="name" label="Token name"
-                    placeholder="{{ $provider === 'cloudflare' ? 'Production DNS' : 'Production secrets' }}" />
+                    placeholder="{{ in_array($provider, \App\Models\IntegrationToken::DNS_PROVIDERS, true) ? 'Production DNS' : 'Production secrets' }}" />
                 <x-forms.input required type="password" id="token"
                     label="{{ $provider === 'vault' ? 'Vault token' : 'API token' }}"
                     placeholder="Paste the provider token" />
@@ -60,6 +62,14 @@
                     <span class="text-xs text-red-500">{{ $message }}</span>
                 @enderror
             </fieldset>
+        @elseif (in_array($provider, \App\Models\IntegrationToken::DNS_PROVIDERS, true))
+            <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
+                <div class="font-medium text-black dark:text-fg">Capability: DNS</div>
+                <p>Manage {{ \App\Models\IntegrationToken::PROVIDER_NAMES[$provider] ?? $provider }} records.</p>
+            </div>
+        @endif
+
+        @if (in_array($provider, \App\Models\IntegrationToken::DNS_PROVIDERS, true))
             <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
                 <x-forms.checkbox id="automatic-dns" label="Automatically configure DNS" fullWidth
                     wire:model.live="automaticDns" canGate="create" :canResource="\App\Models\IntegrationToken::class" />
@@ -67,13 +77,15 @@
                     Create DNS records automatically when a new domain has one unambiguous matching credential.
                 </p>
             </div>
-            <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
-                <x-forms.checkbox id="proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth
-                    wire:model.live="proxiedDns" canGate="create" :canResource="\App\Models\IntegrationToken::class" />
-                <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                    Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
-                </p>
-            </div>
+            @if ($provider === 'cloudflare')
+                <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
+                    <x-forms.checkbox id="proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth
+                        wire:model.live="proxiedDns" canGate="create" :canResource="\App\Models\IntegrationToken::class" />
+                    <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
+                        Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
+                    </p>
+                </div>
+            @endif
         @else
             <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
                 <div class="font-medium text-black dark:text-fg">Capability: Secrets (read-only)</div>
@@ -100,6 +112,8 @@
                     <x-external-link />
                 </a>
             </div>
+        @elseif (in_array($provider, \App\Models\IntegrationToken::DNS_PROVIDERS, true))
+            <x-dns-provider-token-help :provider="$provider" button />
         @elseif ($provider === 'doppler')
             <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
                 <div class="font-medium text-black dark:text-fg">Recommended Doppler token</div>

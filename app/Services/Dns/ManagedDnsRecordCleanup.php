@@ -32,7 +32,7 @@ class ManagedDnsRecordCleanup
     public const ORPHAN_GRACE_MINUTES = 60;
 
     public function __construct(
-        private CloudflareDnsProvider $provider,
+        private DnsRecordManager $provider,
         private ManagedDnsHostnameLock $hostnameLock,
     ) {}
 
@@ -544,7 +544,7 @@ class ManagedDnsRecordCleanup
         auditLog("{$source}.dns_record.delete_skipped", [
             'team_id' => $record->team_id,
             'hostname' => $record->name,
-            'provider' => 'cloudflare',
+            'provider' => $record->integrationToken?->provider,
             'reason' => $reason,
         ], $level);
     }

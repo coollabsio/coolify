@@ -26,6 +26,7 @@ const APP_SECRET_COLUMNS = [
     'pre_deployment_command' => 'preDeploymentCommand',
     'post_deployment_command' => 'postDeploymentCommand',
     'custom_docker_run_options' => 'customDockerRunOptions',
+    'custom_docker_build_options' => 'customDockerBuildOptions',
     'docker_compose_custom_start_command' => 'dockerComposeCustomStartCommand',
     'docker_compose_custom_build_command' => 'dockerComposeCustomBuildCommand',
     'custom_nginx_configuration' => 'customNginxConfiguration',
