@@ -56,12 +56,17 @@ class DnsRecordManager
         return count($zones);
     }
 
-    /** @return Collection<int, DnsProviderZone> */
-    public function findZones(int $teamId, string $hostname): Collection
+    /**
+     * The zones with the longest name that manage the hostname, of one provider when $provider is set.
+     *
+     * @return Collection<int, DnsProviderZone>
+     */
+    public function findZones(int $teamId, string $hostname, ?string $provider = null): Collection
     {
         $hostname = strtolower(rtrim($hostname, '.'));
         $matches = $this->zonesForTeam($teamId)->filter(
-            fn (DnsProviderZone $zone) => $hostname === $zone->name || str_ends_with($hostname, '.'.$zone->name)
+            fn (DnsProviderZone $zone) => ($provider === null || $zone->integrationToken->provider === $provider)
+                && ($hostname === $zone->name || str_ends_with($hostname, '.'.$zone->name))
         );
         $longest = $matches->max(fn (DnsProviderZone $zone) => strlen($zone->name));
 
@@ -91,13 +96,14 @@ class DnsRecordManager
      * Whether Cloudflare sends a proxied hostname to another server than the given one. A Cloudflare IP in DNS hides
      * the origin, so the zone's records are read: the hostname's own record, or else the closest wildcard record that
      * covers it (a Cloudflare wildcard also covers deeper names, so `*.example.com` covers `app.apps.example.com`).
-     * False when Coolify cannot tell: no zone of the server's team manages the hostname, the records cannot be read,
+     * Only Cloudflare zones count, because only Cloudflare hides the origin.
+     * False when Coolify cannot tell: no Cloudflare zone of the server's team manages the hostname, the records cannot be read,
      * a CNAME sends the hostname on, or no record is found.
      */
     public function sendsHostnameToAnotherServer(Server $server, string $hostname, ?string $expectedIp = null, int $timeoutSeconds = 5): bool
     {
         $hostname = strtolower(rtrim($hostname, '.'));
-        $zone = $server->team_id === null ? null : $this->findZones($server->team_id, $hostname)->first();
+        $zone = $server->team_id === null ? null : $this->findZones($server->team_id, $hostname, 'cloudflare')->first();
         if ($zone === null) {
             return false;
         }
