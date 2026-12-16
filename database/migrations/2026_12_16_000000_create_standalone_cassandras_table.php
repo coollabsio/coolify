@@ -47,7 +47,8 @@ return new class extends Migration
             $table->integer('health_check_interval')->default(15);
             $table->integer('health_check_timeout')->default(5);
             $table->integer('health_check_retries')->default(5);
-            $table->integer('health_check_start_period')->default(5);
+            // Cassandra needs about a minute to boot and create the admin role.
+            $table->integer('health_check_start_period')->default(90);
 
             $table->integer('restart_count')->default(0);
             $table->timestamp('last_restart_at')->nullable();

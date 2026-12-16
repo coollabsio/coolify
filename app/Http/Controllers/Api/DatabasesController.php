@@ -813,6 +813,16 @@ class DatabasesController extends Controller
                     'cassandra_admin_user' => ValidationPatterns::databaseIdentifierRules(required: false),
                     'cassandra_admin_password' => ValidationPatterns::databasePasswordRules(required: false),
                 ]);
+                // Cassandra creates the admin role only on the first start.
+                if ($database->started_at) {
+                    $validator->after(function ($validator) use ($request) {
+                        foreach (['cassandra_admin_user', 'cassandra_admin_password'] as $field) {
+                            if ($request->has($field)) {
+                                $validator->errors()->add($field, 'This value can only be changed before the first start.');
+                            }
+                        }
+                    });
+                }
                 break;
             case 'standalone-influxdb':
                 $allowedFields = ['name', 'description', 'image', 'public_port', 'public_port_timeout', 'is_public', 'instant_deploy', 'limits_memory', 'limits_memory_swap', 'limits_memory_swappiness', 'limits_memory_reservation', 'limits_cpus', 'limits_cpuset', 'limits_cpu_shares', 'influxdb_admin_user', 'influxdb_admin_password', 'influxdb_admin_token', 'influxdb_org', 'influxdb_bucket'];

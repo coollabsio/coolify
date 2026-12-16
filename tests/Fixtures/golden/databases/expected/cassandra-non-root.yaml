@@ -5,6 +5,7 @@ calls:
     script: |-
       echo 'Starting database.'
       sudo mkdir -p /data/coolify/databases/goldencassandra000000001 && sudo find /data/coolify/databases/goldencassandra000000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldencassandra000000001
+      echo '<file /data/coolify/databases/goldencassandra000000001/coolify-entrypoint.sh>' | sudo base64 -d | sudo tee /data/coolify/databases/goldencassandra000000001/coolify-entrypoint.sh > /dev/null
       echo '<file /data/coolify/databases/goldencassandra000000001/docker-compose.yml>' | sudo base64 -d | sudo tee /data/coolify/databases/goldencassandra000000001/docker-compose.yml > /dev/null
       echo '<file /data/coolify/databases/goldencassandra000000001/README.md>' | sudo tee /data/coolify/databases/goldencassandra000000001/README.md > /dev/null
       echo 'Pulling cassandra:5.0 image.'
@@ -20,6 +21,45 @@ files:
   'golden-server:/data/coolify/databases/goldencassandra000000001/README.md': |
     Resource name: golden-cassandra
     Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldencassandra000000001/coolify-entrypoint.sh': |-
+    #!/bin/bash
+    set -e
+    conf="${CASSANDRA_CONF:-/etc/cassandra}/cassandra.yaml"
+    sed -i -E 's/^authenticator:.*/authenticator: PasswordAuthenticator/; s/^authorizer:.*/authorizer: CassandraAuthorizer/' "$conf"
+
+    coolify_cql() {
+        cqlsh -u "$1" -p "$2" -e "$3" > /dev/null 2>&1
+    }
+
+    coolify_setup_admin() {
+        local user="$CASSANDRA_USER" password="$CASSANDRA_PASSWORD"
+        local cql_user cql_password
+        cql_user=$(printf '%s' "$user" | sed 's/"/""/g')
+        cql_password=$(printf '%s' "$password" | sed "s/'/''/g")
+        for _ in $(seq 1 120); do
+            sleep 5
+            if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                return 0
+            fi
+            if coolify_cql cassandra cassandra 'SELECT release_version FROM system.local'; then
+                if [ "$user" = cassandra ]; then
+                    coolify_cql cassandra cassandra "ALTER ROLE cassandra WITH PASSWORD = '$cql_password'"
+                else
+                    coolify_cql cassandra cassandra "CREATE ROLE IF NOT EXISTS \"$cql_user\" WITH PASSWORD = '$cql_password' AND SUPERUSER = true AND LOGIN = true" \
+                        && coolify_cql "$user" "$password" 'DROP ROLE cassandra'
+                fi
+                if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                    echo 'Coolify: the admin role is ready.'
+
+                    return 0
+                fi
+            fi
+        done
+        echo 'Coolify: could not log in with the admin user or create it.' >&2
+    }
+
+    coolify_setup_admin &
+    exec docker-entrypoint.sh "$@"
   'golden-server:/data/coolify/databases/goldencassandra000000001/docker-compose.yml': |
     services:
         goldencassandra000000001:
@@ -58,14 +98,25 @@ files:
                 interval: 15s
                 timeout: 5s
                 retries: 5
-                start_period: 5s
+                start_period: 90s
             mem_limit: '0'
             memswap_limit: '0'
             mem_swappiness: 60
             mem_reservation: '0'
             cpus: 0.0
             cpu_shares: 1024
+            entrypoint:
+                - bash
+                - /usr/local/bin/coolify-entrypoint.sh
+            command:
+                - cassandra
+                - '-f'
             volumes:
+                -
+                    type: bind
+                    source: /data/coolify/databases/goldencassandra000000001/coolify-entrypoint.sh
+                    target: /usr/local/bin/coolify-entrypoint.sh
+                    read_only: true
                 - 'cassandra-data-goldencassandra000000001:/var/lib/cassandra'
     networks:
         coolify:

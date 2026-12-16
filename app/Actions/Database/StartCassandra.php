@@ -13,6 +13,56 @@ class StartCassandra
 {
     use AsAction, ExecutesDatabaseStartCommands;
 
+    public const ENTRYPOINT_FILE = 'coolify-entrypoint.sh';
+
+    public const ENTRYPOINT_PATH = '/usr/local/bin/coolify-entrypoint.sh';
+
+    /**
+     * Turns on password authentication, then starts the image entrypoint. In the background it waits for the
+     * server and, on the first start, replaces the default cassandra/cassandra superuser with CASSANDRA_USER
+     * and CASSANDRA_PASSWORD.
+     */
+    public const ENTRYPOINT_SCRIPT = <<<'BASH'
+        #!/bin/bash
+        set -e
+        conf="${CASSANDRA_CONF:-/etc/cassandra}/cassandra.yaml"
+        sed -i -E 's/^authenticator:.*/authenticator: PasswordAuthenticator/; s/^authorizer:.*/authorizer: CassandraAuthorizer/' "$conf"
+
+        coolify_cql() {
+            cqlsh -u "$1" -p "$2" -e "$3" > /dev/null 2>&1
+        }
+
+        coolify_setup_admin() {
+            local user="$CASSANDRA_USER" password="$CASSANDRA_PASSWORD"
+            local cql_user cql_password
+            cql_user=$(printf '%s' "$user" | sed 's/"/""/g')
+            cql_password=$(printf '%s' "$password" | sed "s/'/''/g")
+            for _ in $(seq 1 120); do
+                sleep 5
+                if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                    return 0
+                fi
+                if coolify_cql cassandra cassandra 'SELECT release_version FROM system.local'; then
+                    if [ "$user" = cassandra ]; then
+                        coolify_cql cassandra cassandra "ALTER ROLE cassandra WITH PASSWORD = '$cql_password'"
+                    else
+                        coolify_cql cassandra cassandra "CREATE ROLE IF NOT EXISTS \"$cql_user\" WITH PASSWORD = '$cql_password' AND SUPERUSER = true AND LOGIN = true" \
+                            && coolify_cql "$user" "$password" 'DROP ROLE cassandra'
+                    fi
+                    if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                        echo 'Coolify: the admin role is ready.'
+
+                        return 0
+                    fi
+                fi
+            done
+            echo 'Coolify: could not log in with the admin user or create it.' >&2
+        }
+
+        coolify_setup_admin &
+        exec docker-entrypoint.sh "$@"
+        BASH;
+
     public StandaloneCassandra $database;
 
     public array $commands = [];
@@ -88,7 +138,16 @@ class StartCassandra
             $docker_compose['services'][$container_name]['ports'] = $this->database->ports_mappings_array;
         }
 
-        $docker_compose['services'][$container_name]['volumes'] ??= [];
+        // The official image has no setting for authentication, so a wrapper turns it on and creates the admin role.
+        $this->commands[] = "echo '".base64_encode(self::ENTRYPOINT_SCRIPT)."' | base64 -d | tee $this->configuration_dir/".self::ENTRYPOINT_FILE.' > /dev/null';
+        $docker_compose['services'][$container_name]['entrypoint'] = ['bash', self::ENTRYPOINT_PATH];
+        $docker_compose['services'][$container_name]['command'] = ['cassandra', '-f'];
+        $docker_compose['services'][$container_name]['volumes'] = [[
+            'type' => 'bind',
+            'source' => $this->configuration_dir.'/'.self::ENTRYPOINT_FILE,
+            'target' => self::ENTRYPOINT_PATH,
+            'read_only' => true,
+        ]];
 
         if (count($persistent_storages) > 0) {
             $docker_compose['services'][$container_name]['volumes'] = array_merge(
