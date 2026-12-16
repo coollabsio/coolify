@@ -4,7 +4,7 @@
 
 <script lang="ts">
     // auth/reset-password.blade.php. The form posts natively to Fortify's /reset-password.
-    import AuthInput from '@/components/auth/AuthInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
     import CsrfField from '@/components/auth/CsrfField.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
@@ -31,9 +31,9 @@
             <CsrfField />
             <input hidden id="token" name="token" value={token}>
             <input hidden value={email} type="email" name="email" />
-            <AuthInput required type="password" id="password" name="password" autocomplete="new-password"
+            <Input copyable={false} required type="password" id="password" name="password" autocomplete="new-password"
                 autofocus label={labels.password} error={fieldErrors.password} />
-            <AuthInput required type="password" id="password_confirmation" name="password_confirmation"
+            <Input copyable={false} required type="password" id="password_confirmation" name="password_confirmation"
                 autocomplete="new-password" label={labels.passwordAgain} error={fieldErrors.password_confirmation} />
 
             <Guidance>

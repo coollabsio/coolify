@@ -1,26 +1,38 @@
-<script lang="ts">
-    // components/forms/checkbox.blade.php.
-    import Helper from './Helper.svelte';
-
-    let {
-        id,
-        checked = $bindable(false),
-        label = null,
-        helper = null,
-        disabled = false,
-        fullWidth = false,
-        onchange,
-    }: {
+<script lang="ts" module>
+    export type CheckboxProps = {
+        /** Blade `id`: the form field name. The element id is "{id}-{suffix}". */
         id: string;
+        /** The name attribute; defaults to `id`. */
+        name?: string | null;
         checked?: boolean;
+        /** Blade domValue: the value attribute of a native form checkbox. */
+        domValue?: string | null;
         /** HTML, like {!! $label !!} in Blade. */
         label?: string | null;
         /** HTML. */
         helper?: string | null;
         disabled?: boolean;
         fullWidth?: boolean;
+        /** instantSave / wire:model.live: runs after each toggle with the new state. */
         onchange?: (checked: boolean) => void;
-    } = $props();
+    };
+</script>
+
+<script lang="ts">
+    // components/forms/checkbox.blade.php.
+    import Helper from './Helper.svelte';
+
+    let {
+        id,
+        name = null,
+        checked = $bindable(false),
+        domValue = null,
+        label = null,
+        helper = null,
+        disabled = false,
+        fullWidth = false,
+        onchange,
+    }: CheckboxProps = $props();
 
     const uid = $props.id();
     const htmlId = $derived(`${id}-${uid}`);
@@ -44,7 +56,8 @@
         </span>
 
         <span class="relative flex size-[18px] shrink-0">
-            <input type="checkbox" {disabled} bind:checked onchange={() => onchange?.(checked)} name={id}
+            <input type="checkbox" {disabled} bind:checked onchange={() => onchange?.(checked)} name={name ?? id}
+                value={domValue ?? undefined}
                 class="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
                 id={htmlId} aria-labelledby={label ? `${htmlId}-label` : undefined} />
 

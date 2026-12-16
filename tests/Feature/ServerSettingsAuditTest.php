@@ -266,14 +266,14 @@ test('github runner settings record created, updated and disabled events', funct
 
 test('CA certificate save and regeneration record events without certificate contents', function () {
     Livewire::test(CaCertificateShow::class, ['server_uuid' => $this->server->uuid])
-        ->call('regenerateCaCertificate')
+        ->call('regenerateCaCertificate', 'password')
         ->assertDispatched('success');
 
     $caCertificate = $this->server->sslCertificates()->where('is_ca_certificate', true)->firstOrFail();
 
     Livewire::test(CaCertificateShow::class, ['server_uuid' => $this->server->uuid])
         ->set('certificateContent', $caCertificate->ssl_certificate)
-        ->call('saveCaCertificate')
+        ->call('saveCaCertificate', 'password')
         ->assertDispatched('success');
 
     expect(serverSettingsAuditRows('ui.server.ca_certificate.regenerated'))->toHaveCount(1)

@@ -1,5 +1,5 @@
 <script lang="ts">
-    // components/banner.blade.php: slides down 100 ms after mount.
+    // components/banner.blade.php: a bar at the top of the page that slides down 100 ms after mount.
     import { onMount, type Snippet } from 'svelte';
     import type { TransitionConfig } from 'svelte/transition';
     import { easeIn, easeOut } from '@/lib/transitions';

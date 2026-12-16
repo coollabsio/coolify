@@ -1,13 +1,32 @@
 <script lang="ts">
     // components/helper.blade.php: an info icon with a popup on hover, focus, or tap.
+    import type { Snippet } from 'svelte';
+    import type { ClassValue } from 'svelte/elements';
+    import type { TransitionConfig } from 'svelte/transition';
     import { portal } from '@/lib/portal';
+    import { easeIn, easeOut } from '@/lib/transitions';
     import Reicon from './Reicon.svelte';
 
-    let { helper, label = 'More information' }: {
+    let { helper, label = 'More information', trigger: triggerContent, icon, class: className = '' }: {
         /** HTML, like {!! $helper !!} in Blade. Pass only trusted text. */
         helper: string;
         label?: string;
+        /** <x-slot:trigger>: replaces the info icon (the button then has no fixed size). */
+        trigger?: Snippet;
+        /** <x-slot:icon>: replaces the info icon inside the fixed-size button. */
+        icon?: Snippet;
+        class?: ClassValue;
     } = $props();
+
+    /** x-transition enter: opacity-0 translate-y-0.5 -> opacity-100 translate-y-0, 100 ms ease-out. */
+    function popupIn(_node: Element): TransitionConfig {
+        return { duration: 100, easing: easeOut, css: (t) => `opacity: ${t}; transform: translateY(${(1 - t) * 0.125}rem)` };
+    }
+
+    /** x-transition leave: opacity-100 -> opacity-0, 75 ms ease-in. */
+    function popupOut(_node: Element): TransitionConfig {
+        return { duration: 75, easing: easeIn, css: (t) => `opacity: ${t}` };
+    }
 
     const popupId = $props.id();
     let open = $state(false);
@@ -98,18 +117,24 @@
 <svelte:window onpointerdown={closeWhenPointerIsOutside} onkeydown={(event) => event.key === 'Escape' && close()}
     onresize={position} onscroll={position} />
 
-<div class="relative inline-flex align-middle">
+<div class={['relative inline-flex align-middle', className]}>
     <!-- button (not div) so label-for associations do not steal the click on mobile -->
     <button type="button" bind:this={trigger} data-icon-tooltip-ignore
-        class="info-helper relative inline-flex shrink-0 items-center justify-center border-0 bg-transparent p-0 leading-none size-3.5"
+        class={['info-helper relative inline-flex shrink-0 items-center justify-center border-0 bg-transparent p-0 leading-none', !triggerContent && 'size-3.5']}
         aria-label={label} aria-describedby={open ? popupId : null}
         onmouseenter={show} onmouseleave={hide} onfocus={show} onblur={closeWhenFocusLeaves}
         onclick={(event) => { event.preventDefault(); event.stopPropagation(); show(); }}>
-        <Reicon name="info-circle" class="size-3.5 text-neutral-400 transition-colors hover:text-neutral-600 dark:text-fg-faint dark:hover:text-fg-dim" />
+        {#if triggerContent}
+            {@render triggerContent()}
+        {:else if icon}
+            {@render icon()}
+        {:else}
+            <Reicon name="info-circle" class="size-3.5 text-neutral-400 transition-colors hover:text-neutral-600 dark:text-fg-faint dark:hover:text-fg-dim" />
+        {/if}
     </button>
     {#if open}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <div use:portal bind:this={popup} id={popupId} role="tooltip" {style}
+        <div use:portal bind:this={popup} id={popupId} role="tooltip" {style} in:popupIn out:popupOut
             class="info-helper-popup fixed z-[10000] w-max max-w-[min(20rem,calc(100vw-2rem))] whitespace-normal"
             onmouseenter={cancelHide} onmouseleave={hide} onfocusout={closeWhenFocusLeaves} onclick={(event) => event.stopPropagation()}>
             <div class="px-3 py-2.5 text-[13px] leading-5">

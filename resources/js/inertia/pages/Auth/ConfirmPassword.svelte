@@ -4,7 +4,7 @@
 
 <script lang="ts">
     // auth/confirm-password.blade.php. The form posts natively to Fortify's /user/confirm-password.
-    import AuthInput from '@/components/auth/AuthInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
     import CsrfField from '@/components/auth/CsrfField.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
@@ -31,7 +31,7 @@
 
         <form action="/user/confirm-password" method="POST" class="flex flex-col gap-4">
             <CsrfField />
-            <AuthInput required type="password" name="password" autocomplete="current-password" autofocus
+            <Input copyable={false} required type="password" name="password" autocomplete="current-password" autofocus
                 label={labels.password} />
             <SubmitButton>
                 {labels.confirmPassword}

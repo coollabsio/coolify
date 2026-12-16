@@ -5,7 +5,7 @@
     import { iconHref } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import TableDropdown from './TableDropdown.svelte';
+    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
 
     let {
         options = [10, 25, 50, 100],

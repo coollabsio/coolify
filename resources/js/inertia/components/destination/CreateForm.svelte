@@ -6,6 +6,8 @@
         /** A new random network name (new_public_id()). */
         network: string;
         servers: ListboxOption[];
+        /** The chosen server (Livewire mount($server_id)); default: the first server. */
+        serverId?: string;
     };
 
     /** Str::kebab() of Laravel: ucwords, remove whitespace, a dash before each capital, lower case. */
@@ -30,12 +32,12 @@
     // shows below its field, as on the Livewire form.
     import { useForm } from '@inertiajs/svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
-    import DirtyInput from './DirtyInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
 
     let { create }: { create: CreateDestinationProps } = $props();
 
     // svelte-ignore state_referenced_locally (the values at the time the page opened, as Livewire mount())
-    const initialServer = create.servers[0];
+    const initialServer = create.servers.find((option) => String(option.value) === create.serverId) ?? create.servers[0];
     // svelte-ignore state_referenced_locally
     const initialNetwork = create.network;
     const initialName = defaultName(initialServer?.label ?? '', initialNetwork);
@@ -69,8 +71,8 @@
 <div class="w-full">
     <form class="flex w-full flex-col gap-4" onsubmit={submit}>
         <div class="grid gap-4 sm:grid-cols-2">
-            <DirtyInput id="name" label="Name" required bind:value={form.name} synced={synced.name} error={form.errors.name} disabled={form.processing} />
-            <DirtyInput id="network" label="Network" required bind:value={form.network} synced={synced.network} error={form.errors.network} disabled={form.processing} />
+            <Input id="name" label="Name" required bind:value={form.name} dirty={form.name !== synced.name} error={form.errors.name} disabled={form.processing} />
+            <Input id="network" label="Network" required bind:value={form.network} dirty={form.network !== synced.network} error={form.errors.network} disabled={form.processing} />
         </div>
         <Listbox id="serverId" label="Server" required options={create.servers} bind:value={form.serverId} onchange={serverChanged} error={form.errors.serverId} />
         <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/[0.07]">

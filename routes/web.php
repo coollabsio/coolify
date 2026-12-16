@@ -25,12 +25,30 @@ use App\Http\Controllers\UploadController;
 use App\Http\Controllers\Web\AppearanceController;
 use App\Http\Controllers\Web\DestinationController;
 use App\Http\Controllers\Web\FeedbackController;
+use App\Http\Controllers\Web\Profile\ProfileController as WebProfileController;
 use App\Http\Controllers\Web\ProjectController as WebProjectController;
 use App\Http\Controllers\Web\ProjectShowController;
 use App\Http\Controllers\Web\SearchController;
+use App\Http\Controllers\Web\Server\ServerAdvancedController;
+use App\Http\Controllers\Web\Server\ServerCaCertificateController;
+use App\Http\Controllers\Web\Server\ServerCloudProviderTokenController;
+use App\Http\Controllers\Web\Server\ServerDangerController;
+use App\Http\Controllers\Web\Server\ServerDestinationsController;
+use App\Http\Controllers\Web\Server\ServerLayoutController;
+use App\Http\Controllers\Web\Server\ServerPrivateKeyController;
+use App\Http\Controllers\Web\Server\ServerResourcesController;
+use App\Http\Controllers\Web\Server\ServerShowController;
+use App\Http\Controllers\Web\Server\ServerTransferFinishController;
 use App\Http\Controllers\Web\ServerController;
+use App\Http\Controllers\Web\Settings\AdvancedController as SettingsAdvancedController;
+use App\Http\Controllers\Web\Settings\BackupController as SettingsBackupController;
+use App\Http\Controllers\Web\Settings\EmailController as SettingsEmailController;
+use App\Http\Controllers\Web\Settings\GeneralController as SettingsGeneralController;
+use App\Http\Controllers\Web\Settings\OauthController as SettingsOauthController;
+use App\Http\Controllers\Web\Settings\UpdatesController as SettingsUpdatesController;
 use App\Http\Controllers\Web\ShellController;
 use App\Http\Controllers\Web\StorageController;
+use App\Http\Controllers\Web\Team\TeamController as WebTeamController;
 use App\Http\Controllers\Web\UpgradeController;
 use App\Http\Controllers\Web\WhatsNewController;
 use App\Http\Middleware\CheckForcePasswordReset;
@@ -324,22 +342,72 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/subscription', SubscriptionShow::class)->name('subscription.show');
         Route::get('/subscription/new', SubscriptionIndex::class)->name('subscription.index');
 
-        Route::get('/settings', SettingsIndex::class)->name('settings.index');
-        Route::get('/settings/advanced', SettingsAdvanced::class)->name('settings.advanced');
-        Route::get('/settings/updates', SettingsUpdates::class)->name('settings.updates');
+        Route::ui('/settings', SettingsIndex::class, [SettingsGeneralController::class, 'show'])->name('settings.index');
+        Route::post('/settings', [SettingsGeneralController::class, 'save'])->name('settings.index.save');
+        Route::post('/settings/detect-public-ips', [SettingsGeneralController::class, 'detectPublicIps'])->name('settings.index.detect-public-ips');
+        Route::ui('/settings/advanced', SettingsAdvanced::class, [SettingsAdvancedController::class, 'show'])->name('settings.advanced');
+        Route::post('/settings/advanced', [SettingsAdvancedController::class, 'submit'])->name('settings.advanced.submit');
+        Route::post('/settings/advanced/instant-save', [SettingsAdvancedController::class, 'instantSave'])->name('settings.advanced.instant-save');
+        Route::post('/settings/advanced/domain-connect-key/clear', [SettingsAdvancedController::class, 'clearDomainConnectPrivateKey'])->name('settings.advanced.domain-connect-key.clear');
+        Route::ui('/settings/updates', SettingsUpdates::class, [SettingsUpdatesController::class, 'show'])->name('settings.updates');
+        Route::post('/settings/updates', [SettingsUpdatesController::class, 'save'])->name('settings.updates.save');
+        Route::post('/settings/updates/instant-save', [SettingsUpdatesController::class, 'instantSave'])->name('settings.updates.instant-save');
+        Route::post('/settings/updates/check', [SettingsUpdatesController::class, 'check'])->name('settings.updates.check');
         Route::get('/settings/image-scanning', InstanceImageScanning::class)->name('settings.image-scanning');
 
-        Route::get('/settings/backup', SettingsBackup::class)->name('settings.backup');
-        Route::get('/settings/email', SettingsEmail::class)->name('settings.email');
-        Route::get('/settings/oauth', SettingsOauth::class)->name('settings.oauth');
-        Route::get('/settings/oauth/{provider}', SettingsOauth::class)
+        Route::ui('/settings/backup', SettingsBackup::class, [SettingsBackupController::class, 'show'])->name('settings.backup');
+        Route::controller(SettingsBackupController::class)->prefix('/settings/backup')->name('settings.backup.')->group(function () {
+            Route::post('/configure', 'configure')->name('configure');
+            Route::post('/description', 'description')->name('description');
+            Route::post('/before-update', 'beforeUpdate')->name('before-update');
+            Route::post('/schedule', 'schedule')->name('schedule');
+            Route::post('/toggle', 'toggle')->name('toggle');
+            Route::post('/toggle-s3', 'toggleS3')->name('toggle-s3');
+            Route::post('/now', 'backupNow')->name('now');
+            Route::get('/executions', 'executions')->name('executions');
+            Route::post('/executions/cleanup-failed', 'cleanupFailed')->name('executions.cleanup-failed');
+            Route::post('/executions/cleanup-deleted', 'cleanupDeleted')->name('executions.cleanup-deleted');
+            Route::post('/executions/delete', 'deleteExecution')->name('executions.delete');
+            Route::post('/executions/download', 'download')->name('executions.download');
+            Route::get('/executions/download-status', 'downloadStatus')->name('executions.download-status');
+        });
+        Route::ui('/settings/email', SettingsEmail::class, [SettingsEmailController::class, 'show'])->name('settings.email');
+        Route::post('/settings/email', [SettingsEmailController::class, 'save'])->name('settings.email.save');
+        Route::post('/settings/email/test', [SettingsEmailController::class, 'test'])->name('settings.email.test');
+        Route::post('/settings/email/smtp-server/switch', [SettingsEmailController::class, 'switchServer'])->name('settings.email.smtp-server.switch');
+        Route::post('/settings/email/smtp-server/rename', [SettingsEmailController::class, 'renameServer'])->name('settings.email.smtp-server.rename');
+        Route::post('/settings/email/smtp-server/delete', [SettingsEmailController::class, 'deleteServer'])->name('settings.email.smtp-server.delete');
+        Route::ui('/settings/oauth', SettingsOauth::class, [SettingsOauthController::class, 'show'])->name('settings.oauth');
+        Route::post('/settings/oauth', [SettingsOauthController::class, 'save'])->name('settings.oauth.save');
+        Route::post('/settings/oauth/registration', [SettingsOauthController::class, 'registration'])->name('settings.oauth.registration');
+        Route::post('/settings/oauth/{provider}/toggle', [SettingsOauthController::class, 'toggle'])
+            ->where('provider', '[A-Za-z0-9_-]+')
+            ->name('settings.oauth.toggle');
+        Route::ui('/settings/oauth/{provider}', SettingsOauth::class, [SettingsOauthController::class, 'show'])
             ->where('provider', '[A-Za-z0-9_-]+')
             ->name('settings.oauth.provider');
     });
-    Route::get('/profile', ProfileIndex::class)->name('profile');
+    Route::ui('/profile', ProfileIndex::class, [WebProfileController::class, 'show'])->name('profile');
+    // The endpoints of the Svelte profile page. Each works on the signed-in user only.
+    Route::prefix('profile')->controller(WebProfileController::class)->group(function () {
+        Route::post('/', 'update')->name('profile.update');
+        Route::post('/avatar', 'storeAvatar')->name('profile.avatar.store');
+        Route::delete('/avatar', 'destroyAvatar')->name('profile.avatar.destroy');
+        Route::post('/email', 'requestEmailChange')->name('profile.email.request');
+        Route::post('/email/verify', 'verifyEmailChange')->name('profile.email.verify');
+        Route::post('/email/resend', 'resendEmailChange')->name('profile.email.resend');
+        Route::delete('/email', 'cancelEmailChange')->name('profile.email.cancel');
+        Route::put('/password', 'updatePassword')->name('profile.password.update');
+        Route::post('/two-factor/{change}', 'twoFactor')->whereIn('change', ['enable', 'disable', 'recovery-codes'])->name('profile.two-factor');
+        Route::post('/passkeys/registered', 'passkeyRegistered')->name('profile.passkeys.registered');
+        Route::patch('/passkeys/{passkeyId}', 'renamePasskey')->whereNumber('passkeyId')->name('profile.passkeys.rename');
+        Route::delete('/passkeys/{passkeyId}', 'destroyPasskey')->whereNumber('passkeyId')->name('profile.passkeys.destroy');
+        Route::delete('/', 'destroy')->name('profile.destroy');
+    });
     Route::get('/profile/avatar', ProfileAvatarController::class)->name('profile.avatar');
     Route::ui('/profile/appearance', ProfileAppearance::class, [AppearanceController::class, 'show'])->name('profile.appearance');
-    Route::get('/profile/passkeys/confirm', fn () => redirect()->route('profile')->with('status', 'passkey-add'))
+    // ?ui= keeps the stack of the page that sent the user here (the Svelte profile page sends ?ui=svelte).
+    Route::get('/profile/passkeys/confirm', fn (Request $request) => redirect()->route('profile', in_array($request->query('ui'), ['livewire', 'svelte'], true) ? ['ui' => $request->query('ui')] : [])->with('status', 'passkey-add'))
         ->middleware('password.confirm')
         ->name('profile.passkeys.confirm');
 
@@ -379,7 +447,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::prefix('team')->group(function () {
-        Route::get('/', TeamIndex::class)->name('team.index')->middleware('access.team-wide');
+        Route::ui('/', TeamIndex::class, [WebTeamController::class, 'index'])->name('team.index')->middleware('access.team-wide');
+        Route::post('/', [WebTeamController::class, 'update'])->name('team.update')->middleware('access.team-wide');
+        Route::post('/avatar', [WebTeamController::class, 'storeAvatar'])->name('team.avatar.store')->middleware('access.team-wide');
+        Route::delete('/avatar', [WebTeamController::class, 'destroyAvatar'])->name('team.avatar.destroy')->middleware('access.team-wide');
         Route::get('/{team_id}/avatar', TeamAvatarController::class)->whereNumber('team_id')->name('team.avatar');
         Route::get('/members', TeamMemberIndex::class)->name('team.member.index')->middleware('access.team-wide');
         Route::get('/members/{user_id}/avatar', ProfileAvatarController::class)->whereNumber('user_id')->name('team.member.avatar');
@@ -571,28 +642,74 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/servers/canvas', ServerCanvas::class)->name('server.canvas.index');
         // Not under server/{server_uuid}: SwitchToResourceTeam must not switch the session team on each poll.
         Route::get('/servers/dashboard-metrics/{uuid}', [ServerController::class, 'dashboardMetrics'])->name('server.dashboard-metrics');
+        // components/server/ServerLayout.svelte (Livewire\Server\Navbar). Not under server/{server_uuid}, like dashboard-metrics.
+        Route::prefix('servers/layout/{uuid}')->name('server.layout.')->group(function () {
+            Route::get('/status', [ServerLayoutController::class, 'status'])->name('status');
+            Route::get('/activity/{activity}', [ServerLayoutController::class, 'activity'])->whereNumber('activity')->name('activity');
+            Route::post('/star', [ServerLayoutController::class, 'star'])->name('star');
+            Route::post('/proxy/start', [ServerLayoutController::class, 'startProxy'])->name('proxy.start');
+            Route::post('/proxy/restart', [ServerLayoutController::class, 'restartProxy'])->name('proxy.restart');
+            Route::post('/proxy/stop', [ServerLayoutController::class, 'stopProxy'])->name('proxy.stop');
+            Route::post('/proxy/check', [ServerLayoutController::class, 'checkProxy'])->name('proxy.check');
+        });
         Route::get('/registries', ServerDockerRegistries::class)->name('registries.index');
         Route::get('/servers/new', ServerCreatePage::class)->name('server.create')->middleware('can:create,'.Server::class);
         Route::get('/servers/new/{type}/{token_uuid}', ServerCreatePage::class)->name('server.create.token')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
         Route::get('/servers/new/{type}', ServerCreatePage::class)->name('server.create.type')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger', 'manual']);
 
         Route::prefix('server/{server_uuid}')->group(function () {
-            Route::get('/', ServerShow::class)->name('server.show');
+            Route::ui('/', ServerShow::class, [ServerShowController::class, 'show'])->name('server.show');
+            Route::prefix('general')->name('server.show.')->controller(ServerShowController::class)->group(function () {
+                Route::post('/save', 'save')->name('save');
+                Route::post('/role', 'role')->name('role');
+                Route::post('/validate', 'startValidation')->name('validate');
+                Route::post('/validation-step', 'validationStep')->name('validation-step');
+                Route::post('/check-localhost', 'checkLocalhost')->name('check-localhost');
+                Route::post('/metadata', 'refreshMetadata')->name('metadata');
+                Route::post('/provider/status', 'providerStatus')->name('provider-status');
+                Route::post('/provider/power-on', 'powerOn')->name('power-on');
+                Route::post('/provider/search', 'providerSearch')->name('provider-search');
+                Route::post('/provider/link', 'providerLink')->name('provider-link');
+                Route::post('/enable-management', 'enableManagement')->name('enable-management');
+            });
+            Route::prefix('transfer-finish')->name('server.transfer-finish.')->controller(ServerTransferFinishController::class)->group(function () {
+                Route::post('/refresh', 'refresh')->name('refresh');
+                Route::post('/check-all', 'checkAll')->name('check-all');
+                Route::post('/step', 'step')->name('step');
+                Route::post('/finish', 'finish')->name('finish');
+            });
             Route::get('/canvas', ServerCanvas::class)->name('server.canvas');
-            Route::get('/advanced', ServerAdvanced::class)->name('server.advanced');
+            Route::ui('/advanced', ServerAdvanced::class, [ServerAdvancedController::class, 'show'])->name('server.advanced');
+            Route::post('/advanced', [ServerAdvancedController::class, 'update'])->name('server.advanced.update');
             Route::get('/swarm', ServerSwarm::class)->name('server.swarm');
             Route::get('/sentinel', SentinelShow::class)->name('server.sentinel');
             Route::get('/sentinel/logs', SentinelLogs::class)->name('server.sentinel.logs');
-            Route::get('/private-key', PrivateKeyShow::class)->name('server.private-key');
-            Route::get('/cloud-provider-token', CloudProviderTokenShow::class)->name('server.cloud-provider-token');
-            Route::get('/ca-certificate', CaCertificateShow::class)->name('server.ca-certificate');
-            Route::get('/resources', ResourcesShow::class)->name('server.resources');
+            Route::ui('/private-key', PrivateKeyShow::class, [ServerPrivateKeyController::class, 'show'])->name('server.private-key');
+            Route::post('/private-key/use', [ServerPrivateKeyController::class, 'use'])->name('server.private-key.use');
+            Route::post('/private-key/check', [ServerPrivateKeyController::class, 'check'])->name('server.private-key.check');
+            Route::post('/private-key/generate', [ServerPrivateKeyController::class, 'generate'])->name('server.private-key.generate');
+            Route::post('/private-key/inspect', [ServerPrivateKeyController::class, 'inspect'])->name('server.private-key.inspect');
+            Route::post('/private-key', [ServerPrivateKeyController::class, 'store'])->name('server.private-key.store');
+            Route::ui('/cloud-provider-token', CloudProviderTokenShow::class, [ServerCloudProviderTokenController::class, 'show'])->name('server.cloud-provider-token');
+            Route::post('/cloud-provider-token/validate', [ServerCloudProviderTokenController::class, 'validateToken'])->name('server.cloud-provider-token.validate');
+            Route::post('/cloud-provider-token/use', [ServerCloudProviderTokenController::class, 'useToken'])->name('server.cloud-provider-token.use');
+            Route::post('/cloud-provider-token/tokens', [ServerCloudProviderTokenController::class, 'storeToken'])->name('server.cloud-provider-token.store');
+            Route::ui('/ca-certificate', CaCertificateShow::class, [ServerCaCertificateController::class, 'show'])->name('server.ca-certificate');
+            Route::post('/ca-certificate', [ServerCaCertificateController::class, 'save'])->name('server.ca-certificate.save');
+            Route::post('/ca-certificate/regenerate', [ServerCaCertificateController::class, 'regenerate'])->name('server.ca-certificate.regenerate');
+            Route::ui('/resources', ResourcesShow::class, [ServerResourcesController::class, 'show'])->name('server.resources');
+            Route::post('/resources/unmanaged', [ServerResourcesController::class, 'unmanaged'])->name('server.resources.unmanaged');
+            Route::post('/resources/unmanaged/action', [ServerResourcesController::class, 'containerAction'])->name('server.resources.unmanaged.action');
             Route::get('/cloudflare-tunnel', CloudflareTunnel::class)->name('server.cloudflare-tunnel');
-            Route::get('/destinations', ServerDestinations::class)->name('server.destinations');
+            Route::ui('/destinations', ServerDestinations::class, [ServerDestinationsController::class, 'show'])->name('server.destinations');
+            Route::post('/destinations', [ServerDestinationsController::class, 'store'])->name('server.destinations.store');
+            Route::post('/destinations/scan', [ServerDestinationsController::class, 'scan'])->name('server.destinations.scan');
+            Route::post('/destinations/add', [ServerDestinationsController::class, 'add'])->name('server.destinations.add');
             Route::get('/log-drains', LogDrains::class)->name('server.log-drains');
             Route::get('/metrics', ServerCharts::class)->name('server.metrics');
             Route::get('/analytics', ServerAnalytics::class)->name('server.analytics');
-            Route::get('/danger', DeleteServer::class)->name('server.delete');
+            Route::ui('/danger', DeleteServer::class, [ServerDangerController::class, 'show'])->name('server.delete');
+            Route::delete('/danger', [ServerDangerController::class, 'destroy'])->name('server.delete.destroy');
             Route::get('/transfer', ServerTransfer::class)->name('server.transfer');
             Route::get('/proxy', ProxyShow::class)->name('server.proxy');
             Route::get('/proxy/certificates', ProxyCertificatesShow::class)->name('server.proxy.certificates');

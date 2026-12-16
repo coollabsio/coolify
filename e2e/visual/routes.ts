@@ -26,8 +26,17 @@ export const fixture = {
 
 export const routes: ParityRoute[] = [
     { name: 'storages', path: '/storages' },
+    { name: 'settings-updates', path: '/settings/updates' },
+    { name: 'settings-backup', path: '/settings/backup' },
+    { name: 'settings-index', path: '/settings' },
+    { name: 'settings-advanced', path: '/settings/advanced' },
+    { name: 'settings-email', path: '/settings/email' },
+    { name: 'settings-oauth', path: '/settings/oauth' },
+    { name: 'settings-oauth-provider', path: '/settings/oauth/github' },
     { name: 'destinations', path: '/destinations' },
     { name: 'appearance', path: '/profile/appearance' },
+    { name: 'profile', path: '/profile' },
+    { name: 'team', path: '/team' },
     // ?view= keeps the remembered list view off the canvas, which would redirect.
     { name: 'projects', path: '/projects?view=grid' },
     { name: 'projects-table', path: '/projects?view=table' },
@@ -35,4 +44,12 @@ export const routes: ParityRoute[] = [
     { name: 'servers', path: '/servers?view=table', mask: ['[id^="dashboard-server-metrics-"]'] },
     // The project of the dev seed ("My first project", uuid "project").
     { name: 'project-show', path: '/project/project?view=grid' },
+    { name: 'server-danger', path: '/server/localhost/danger' },
+    { name: 'server-ca-certificate', path: '/server/localhost/ca-certificate' },
+    { name: 'server-cloud-provider-token', path: '/server/localhost/cloud-provider-token' },
+    { name: 'server-private-key', path: '/server/localhost/private-key' },
+    { name: 'server-destinations', path: '/server/localhost/destinations' },
+    { name: 'server-resources', path: '/server/localhost/resources?view=list' },
+    { name: 'server-advanced', path: '/server/localhost/advanced' },
+    { name: 'server-show', path: '/server/localhost' },
 ];

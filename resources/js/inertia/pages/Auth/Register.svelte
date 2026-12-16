@@ -6,7 +6,7 @@
     // auth/register.blade.php, with the root-account variants of the first user. The form posts natively
     // to Fortify's /register, like the Blade view.
     import AuthAlert from '@/components/auth/AuthAlert.svelte';
-    import AuthInput from '@/components/auth/AuthInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
     import CsrfField from '@/components/auth/CsrfField.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
@@ -82,13 +82,13 @@
         {#if !isRootSetupWindowClosed}
             <form action="/register" method="POST" class="flex flex-col gap-4">
                 <CsrfField />
-                <AuthInput id="name" required type="text" name="name" value={old.name} autofocus
+                <Input copyable={false} id="name" required type="text" name="name" value={old.name} autofocus
                     autocomplete="name" label={labels.name} error={fieldErrors.name} />
-                <AuthInput id="email" required type="email" name="email" value={old.email}
+                <Input copyable={false} id="email" required type="email" name="email" value={old.email}
                     autocomplete="email" label={labels.email} error={fieldErrors.email} />
-                <AuthInput id="password" required type="password" name="password" autocomplete="new-password"
+                <Input copyable={false} id="password" required type="password" name="password" autocomplete="new-password"
                     label={labels.password} error={fieldErrors.password} />
-                <AuthInput id="password_confirmation" required type="password" name="password_confirmation"
+                <Input copyable={false} id="password_confirmation" required type="password" name="password_confirmation"
                     autocomplete="new-password" label={labels.passwordAgain} error={fieldErrors.password_confirmation} />
 
                 <Guidance>

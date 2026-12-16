@@ -63,7 +63,8 @@ final class Navigation
             ]
             : null;
 
-        return new self($showWorkspace, $showWorkspace && $user ? self::sections($request) : [], $admin, $subscription);
+        // A password change invalidates the session in the same request, so the response can have no current team.
+        return new self($showWorkspace, $showWorkspace && $user && currentTeam() ? self::sections($request) : [], $admin, $subscription);
     }
 
     /**
@@ -141,7 +142,7 @@ final class Navigation
                     ['label' => 'Updates', 'icon' => 'refresh3', 'href' => route('settings.updates'), 'active' => $request->is('settings/updates')],
                     ['label' => 'Image Scanning', 'icon' => 'shield-alert', 'href' => route('settings.image-scanning'), 'active' => $request->is('settings/image-scanning')],
                     ['label' => 'Authentication', 'icon' => 'keys', 'href' => route('settings.oauth'), 'active' => $request->is('settings/oauth*'), 'sectionStart' => true],
-                    ['label' => 'Email', 'icon' => 'mail', 'href' => route('settings.email'), 'active' => $request->is('settings/email')],
+                    ['label' => 'Email', 'icon' => 'mail', 'href' => route('settings.email'), 'active' => $request->is('settings/email*')],
                     ['label' => 'Backup', 'icon' => 'database', 'href' => route('settings.backup'), 'active' => $request->is('settings/backup')],
                 ]],
             ],

@@ -6,10 +6,10 @@
     import Modal from '@/components/ui/Modal.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
-    import ClientPagination from '@/components/projects/ClientPagination.svelte';
+    import ClientPagination from '@/components/ui/ClientPagination.svelte';
     import CreateProjectForm from '@/components/projects/CreateProjectForm.svelte';
-    import SortHeader from '@/components/projects/SortHeader.svelte';
-    import TableDropdown from '@/components/projects/TableDropdown.svelte';
+    import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
 
     type ProjectItem = {
         uuid: string;

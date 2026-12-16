@@ -505,7 +505,7 @@ class GlobalSearch extends Component
 
     public function loadDestinations()
     {
-        if (! auth()->user()->can('createAnyResource')) {
+        if (! auth()->user()->can('createAnyResource') || $this->selectedServerId === null) {
             return;
         }
         $this->loadingDestinations = true;
@@ -604,9 +604,12 @@ class GlobalSearch extends Component
                 (string) $this->selectedEnvironmentUuid,
             );
 
-            if ($parameters !== null) {
-                redirectRoute($this, 'project.resource.create', $parameters);
+            if ($parameters === null) {
+                $this->dispatch('error', ResourceCreationTargets::CHOICE_NOT_FOUND_MESSAGE);
+
+                return;
             }
+            redirectRoute($this, 'project.resource.create', $parameters);
         }
     }
 

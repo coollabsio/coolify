@@ -6,7 +6,7 @@
     import { visit } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import Banner from './Banner.svelte';
+    import Banner from '@/components/ui/Banner.svelte';
     import Popup from './Popup.svelte';
     import type { LayoutPopupsProp } from './LayoutPopups.svelte';
 

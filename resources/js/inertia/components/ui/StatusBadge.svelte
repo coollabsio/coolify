@@ -12,6 +12,7 @@
         pulse = false,
         spinning = false,
         class: className = '',
+        title = undefined,
     }: {
         label?: string | null;
         status?: string | null;
@@ -20,6 +21,8 @@
         pulse?: boolean;
         spinning?: boolean;
         class?: string;
+        /** The title attribute (a tooltip). */
+        title?: string;
     } = $props();
 
     const dotClasses: Record<StatusBadgeType, string> = {
@@ -38,7 +41,7 @@
     const text = $derived([label, status].filter(Boolean).join(' '));
 </script>
 
-<span class={['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size], className]}>
+<span {title} class={['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size], className]}>
     {#if spinning}
         <svg class="loading-indicator size-3 shrink-0 animate-spin text-neutral-500 dark:text-fg-dim" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle class="opacity-20" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />

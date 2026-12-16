@@ -5,7 +5,7 @@
 <script lang="ts">
     // auth/forgot-password.blade.php. The form posts natively to Fortify's /forgot-password.
     import AuthAlert from '@/components/auth/AuthAlert.svelte';
-    import AuthInput from '@/components/auth/AuthInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
     import CsrfField from '@/components/auth/CsrfField.svelte';
     import SessionMessages from '@/components/auth/SessionMessages.svelte';
@@ -27,7 +27,7 @@
         {#if transactionalEmails}
             <form action="/forgot-password" method="POST" class="flex flex-col gap-4">
                 <CsrfField />
-                <AuthInput required type="email" name="email" autocomplete="email" autofocus label={labels.email} />
+                <Input copyable={false} required type="email" name="email" autocomplete="email" autofocus label={labels.email} />
                 <SubmitButton>
                     {labels.sendEmail}
                 </SubmitButton>

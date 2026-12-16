@@ -1,0 +1,252 @@
+<?php
+
+namespace App\Support;
+
+use App\Enums\ProxyTypes;
+use App\Models\Server;
+use App\Services\ProxyDashboardCacheService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+
+/**
+ * The `serverLayout` and `navContext` props of the Svelte server pages (components/server/ServerLayout.svelte):
+ * the Svelte version of livewire/server/navbar.blade.php (top bar context, status summary, star, proxy actions)
+ * and of components/server/sidebar.blade.php (the server menu in the main sidebar).
+ *
+ * A server page controller passes `...ServerLayout::props($server, $request)` to Inertia::render().
+ */
+final class ServerLayout
+{
+    /**
+     * @return array{serverLayout: array<string, mixed>, navContext: list<array{depth: int, label: string, backTitle: string, name: string}>}
+     */
+    public static function props(Server $server, Request $request): array
+    {
+        $user = $request->user();
+        $parameters = ['server_uuid' => $server->uuid];
+        $routeName = $request->route()?->getName();
+        $menu = self::menu($server, $request);
+
+        return [
+            'serverLayout' => [
+                'uuid' => $server->uuid,
+                'name' => $server->name,
+                'isCoolifyHost' => $server->id === 0,
+                'menu' => $menu,
+                'searchItems' => self::searchItems($menu),
+                'switcher' => self::switcher($server, $request),
+                'status' => self::status($server, $request),
+                'canManageProxy' => $user?->can('manageProxy', $server) ?? false,
+                // livewire/server/navbar.blade.php $showProxyActions: the proxy actions show on the proxy pages only.
+                'showProxyActions' => $routeName === 'server.proxy' || str_starts_with((string) $routeName, 'server.proxy.'),
+                'starred' => $user ? $user->stars()->where('starrable_type', $server->getMorphClass())->where('starrable_id', $server->id)->exists() : false,
+                'urls' => [
+                    'show' => route('server.show', $parameters, absolute: false),
+                    'proxy' => route('server.proxy', $parameters, absolute: false),
+                    'sentinel' => route('server.sentinel', $parameters, absolute: false),
+                    'status' => route('server.layout.status', ['uuid' => $server->uuid], absolute: false),
+                    'star' => route('server.layout.star', ['uuid' => $server->uuid], absolute: false),
+                    'proxyStart' => route('server.layout.proxy.start', ['uuid' => $server->uuid], absolute: false),
+                    'proxyRestart' => route('server.layout.proxy.restart', ['uuid' => $server->uuid], absolute: false),
+                    'proxyStop' => route('server.layout.proxy.stop', ['uuid' => $server->uuid], absolute: false),
+                    'proxyCheck' => route('server.layout.proxy.check', ['uuid' => $server->uuid], absolute: false),
+                    // The client appends /{activityId}.
+                    'activity' => str(route('server.layout.status', ['uuid' => $server->uuid], absolute: false))->beforeLast('/status')->append('/activity')->value(),
+                ],
+            ],
+            // registerMainNavContext(0, ...) of components/server/sidebar.blade.php.
+            'navContext' => [['depth' => 0, 'label' => 'Servers', 'backTitle' => 'Back to the main menu', 'name' => $server->name]],
+        ];
+    }
+
+    /**
+     * The state that changes without a page load (Livewire Navbar: poll, ProxyStatusChangedUI, Sentinel events).
+     *
+     * @return array{functional: bool, proxySet: bool, proxyStatus: string, proxyConfigurationPending: bool, traefikOutdated: bool, showSentinelStatus: bool, sentinelEnabled: bool, sentinelStatus: string, sentinelExpiresInMilliseconds: int, traefikDashboardUrl: string|null, hostKeyPending: bool}
+     */
+    public static function status(Server $server, Request $request): array
+    {
+        $user = $request->user();
+        $proxyStatus = $server->proxy->status ?? 'unknown';
+        $proxySet = $server->proxySet();
+        $functional = $server->isFunctional();
+        $sentinelStatusStartedAt = $server->sentinel_waiting_since ?? Carbon::parse($server->sentinel_updated_at);
+        $sentinelTimeoutSeconds = $server->sentinel_waiting_since !== null
+            ? $server->firstSentinelReportTimeoutSeconds()
+            : $server->waitBeforeDoingSshCheck();
+        $serverIp = $server->id === 0 ? base_ip() : $server->ip;
+        $dashboardAvailable = false;
+        if ($proxyStatus === 'running') {
+            try {
+                $dashboardAvailable = ProxyDashboardCacheService::isTraefikDashboardAvailableFromCache($server);
+            } catch (\Throwable) {
+                $dashboardAvailable = false;
+            }
+        }
+
+        return [
+            'functional' => $functional,
+            'proxySet' => $proxySet,
+            'proxyStatus' => $proxyStatus,
+            'proxyConfigurationPending' => $proxySet && $server->hasPendingProxyConfiguration(),
+            'traefikOutdated' => $server->proxyType() === ProxyTypes::TRAEFIK->value && $server->hasCurrentTraefikOutdatedInfo(),
+            'showSentinelStatus' => $functional && $server->isSentinelEnabled() && ($user?->can('viewSentinel', $server) ?? false),
+            'sentinelEnabled' => $server->isSentinelEnabled(),
+            'sentinelStatus' => $server->sentinelStatus(),
+            'sentinelExpiresInMilliseconds' => max(0, ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000),
+            'traefikDashboardUrl' => $dashboardAvailable ? 'http://'.formatHostForUrl((string) $serverIp).':8080' : null,
+            'hostKeyPending' => filled($server->settings->ssh_host_key_pending),
+        ];
+    }
+
+    /**
+     * Livewire Navbar::$serverSwitcherOptions: the servers of the current team, each linked to the same page.
+     *
+     * @return list<array{uuid: string, name: string, href: string, functional: bool}>
+     */
+    private static function switcher(Server $server, Request $request): array
+    {
+        $routeName = $request->route()?->getName();
+        $routeParameters = $request->route()?->parameters() ?? [];
+
+        return (currentTeam()?->servers()->orderBy('name')->get() ?? collect([$server]))
+            ->map(function (Server $item) use ($routeName, $routeParameters): array {
+                try {
+                    $href = $routeName
+                        ? route($routeName, [...$routeParameters, 'server_uuid' => $item->uuid], absolute: false)
+                        : route('server.show', $item->uuid, absolute: false);
+                } catch (\Throwable) {
+                    $href = route('server.show', $item->uuid, absolute: false);
+                }
+
+                return ['uuid' => $item->uuid, 'name' => $item->name, 'href' => $href, 'functional' => $item->isFunctional()];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * components/server/sidebar.blade.php $serverMenuItems, grouped. `key` is the activeMenu/activeSubMenu value.
+     *
+     * @return list<array{group: string, items: list<array<string, mixed>>}>
+     */
+    private static function menu(Server $server, Request $request): array
+    {
+        $user = $request->user();
+        $functional = $server->isFunctional();
+        $parameters = ['server_uuid' => $server->uuid];
+        $link = fn (string $route): string => route($route, $parameters, absolute: false);
+
+        $items = [
+            ['key' => 'general', 'label' => 'General', 'href' => $link('server.show'), 'icon' => 'settings', 'group' => 'Settings'],
+            ['key' => 'advanced', 'label' => 'Advanced', 'href' => $link('server.advanced'), 'icon' => 'grid', 'group' => 'Settings', 'disabled' => ! $functional],
+            ['key' => 'private-key', 'label' => 'Private Key', 'href' => $link('server.private-key'), 'icon' => 'keys', 'group' => 'Settings', 'warning' => (bool) $server->privateKey?->isWeak()],
+            ['key' => 'cloud-provider-token', 'label' => 'Cloud Token', 'href' => $link('server.cloud-provider-token'), 'icon' => 'subscription', 'group' => 'Settings',
+                'visible' => (bool) ($server->hetzner_server_id || $server->vultr_instance_id || $server->digitalocean_droplet_id || $server->hostinger_virtual_machine_id)],
+            ['key' => 'ca-certificate', 'label' => 'CA Certificate', 'href' => $link('server.ca-certificate'), 'icon' => 'file', 'group' => 'Settings', 'disabled' => ! $functional],
+            ['key' => 'security', 'label' => 'Security', 'href' => $link('server.security'), 'icon' => 'shield-alert', 'group' => 'Security',
+                'visible' => $user?->can('update', $server) ?? false,
+                'warning' => filled($server->settings->ssh_host_key_pending),
+                'children' => [
+                    ['key' => 'overview', 'label' => 'General', 'href' => $link('server.security'), 'icon' => 'settings'],
+                    ['key' => 'patches', 'label' => 'Patching', 'href' => $link('server.security.patches'), 'icon' => 'refresh', 'visible' => $functional],
+                    ['key' => 'vulnerabilities', 'label' => 'Vulnerabilities', 'href' => $link('server.security.vulnerabilities'), 'icon' => 'shield-alert', 'visible' => $functional],
+                ]],
+            ['key' => 'cloudflare-tunnel', 'label' => 'Cloudflare Tunnel', 'href' => $link('server.cloudflare-tunnel'), 'icon' => 'cloudflare', 'group' => 'Networking', 'visible' => ! $server->isLocalhost()],
+            ['key' => 'proxy', 'label' => 'Proxy', 'href' => $link('server.proxy'), 'icon' => 'network', 'group' => 'Platform',
+                'visible' => ! $server->isSwarmWorker() && $server->canHostResources(),
+                'warning' => $server->hasCurrentTraefikOutdatedInfo(),
+                'disabled' => ! $functional,
+                'tracks' => 'proxy',
+                'children' => [
+                    ['key' => 'configuration', 'label' => 'Configuration', 'href' => $link('server.proxy'), 'icon' => 'settings'],
+                    ['key' => 'dynamic-confs', 'label' => 'Dynamic Configurations', 'href' => $link('server.proxy.dynamic-confs'), 'icon' => 'sliders', 'visible' => $server->proxySet()],
+                    ['key' => 'certificates', 'label' => 'TLS Certificates', 'href' => $link('server.proxy.certificates'), 'icon' => 'shield-star', 'visible' => $server->proxyType() === ProxyTypes::TRAEFIK->value],
+                    ['key' => 'logs', 'label' => 'Logs', 'href' => $link('server.proxy.logs'), 'icon' => 'file-content', 'visible' => $server->proxySet(), 'navigate' => false],
+                ]],
+            ['key' => 'sentinel', 'label' => 'Sentinel', 'href' => $link('server.sentinel'), 'icon' => 'shield-star', 'group' => 'Platform',
+                'visible' => ! $server->isSwarm() && $server->canHostResources() && ($user?->can('viewSentinel', $server) ?? false),
+                'disabled' => ! $functional,
+                'tracks' => 'sentinel',
+                'children' => [
+                    ['key' => 'configuration', 'label' => 'Configuration', 'href' => $link('server.sentinel'), 'icon' => 'settings'],
+                    ['key' => 'logs', 'label' => 'Logs', 'href' => $link('server.sentinel.logs'), 'icon' => 'file-content'],
+                ]],
+            ['key' => 'resources', 'label' => 'Resources', 'href' => $link('server.resources'), 'icon' => 'projects', 'group' => 'Platform', 'disabled' => ! $functional],
+            ['key' => 'terminal', 'label' => 'Terminal', 'href' => $link('server.command'), 'icon' => 'browser-terminal', 'group' => 'Operations', 'navigate' => false,
+                'visible' => $user?->can('canAccessTerminal') ?? false, 'disabled' => ! $functional],
+            ['key' => 'destinations', 'label' => 'Destinations', 'href' => $link('server.destinations'), 'icon' => 'destinations', 'group' => 'Networking', 'disabled' => ! $functional],
+            ['key' => 'swarm', 'label' => 'Swarm', 'href' => $link('server.swarm'), 'icon' => 'layers', 'group' => 'Networking',
+                'visible' => $server->isSwarm() || ($server->team->usesSwarm() && ! $server->isBuildServer() && ! $server->settings->is_cloudflare_tunnel)],
+            ['key' => 'docker-images', 'label' => 'Images', 'href' => $link('server.docker-images'), 'icon' => 'layers', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'docker-cleanup', 'label' => 'Docker Cleanup', 'href' => $link('server.docker-cleanup'), 'icon' => 'broom', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'github-runners', 'label' => 'GitHub Runners', 'href' => $link('server.github-runners'), 'icon' => 'play-circle', 'group' => 'Operations',
+                'visible' => ! $server->isLocalhost(), 'beta' => true, 'disabled' => ! $functional],
+            ['key' => 'registries', 'label' => 'Registries', 'href' => $link('server.registries'), 'icon' => 'layers', 'group' => 'Operations',
+                'visible' => $user?->can('update', $server) ?? false, 'disabled' => ! $functional],
+            ['key' => 'log-drains', 'label' => 'Log Drains', 'href' => $link('server.log-drains'), 'icon' => 'notifications', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'metrics', 'label' => 'Metrics', 'href' => $link('server.metrics'), 'icon' => 'graph', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'analytics', 'label' => 'Analytics', 'href' => $link('server.analytics'), 'icon' => 'analytics', 'group' => 'Operations',
+                'visible' => ! $server->isSwarm() && ! $server->isBuildServer(), 'disabled' => ! $functional],
+            ['key' => 'transfer', 'label' => 'Transfer', 'href' => $link('server.transfer'), 'icon' => 'arrow-right', 'group' => 'Operations', 'beta' => true,
+                'visible' => ! $server->isLocalhost() && ($user?->can('update', $server) ?? false), 'disabled' => ! $functional],
+            // The Coolify host (id 0) cannot be deleted.
+            ['key' => 'danger', 'label' => 'Danger Zone', 'href' => $link('server.delete'), 'icon' => 'danger', 'group' => 'Danger Zone', 'visible' => ! $server->is_coolify_host],
+        ];
+
+        return collect($items)
+            ->filter(fn (array $item): bool => $item['visible'] ?? true)
+            ->map(fn (array $item): array => [
+                'key' => $item['key'],
+                'label' => $item['label'],
+                'href' => $item['href'],
+                'icon' => $item['icon'],
+                'group' => $item['group'],
+                'disabled' => $item['disabled'] ?? false,
+                'warning' => $item['warning'] ?? false,
+                'beta' => $item['beta'] ?? false,
+                'navigate' => $item['navigate'] ?? true,
+                'tracks' => $item['tracks'] ?? null,
+                'children' => collect($item['children'] ?? [])
+                    ->filter(fn (array $child): bool => $child['visible'] ?? true)
+                    ->map(fn (array $child): array => [
+                        'key' => $child['key'],
+                        'label' => $child['label'],
+                        'href' => $child['href'],
+                        'icon' => $child['icon'],
+                        'navigate' => $child['navigate'] ?? true,
+                    ])->values()->all(),
+            ])
+            ->groupBy('group')
+            ->map(fn ($groupItems, string $group): array => ['group' => $group, 'items' => $groupItems->values()->all()])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * settingsSearchItems() of bootstrap/helpers/shared.php for the command palette ("This page").
+     *
+     * @param  list<array{group: string, items: list<array<string, mixed>>}>  $menu
+     * @return list<array{label: string, breadcrumb: string, search_text: string, href: string, navigate: bool}>
+     */
+    private static function searchItems(array $menu): array
+    {
+        $items = [];
+        $add = function (string $label, string $breadcrumb, string $href, bool $navigate) use (&$items): void {
+            $items[] = ['label' => $label, 'breadcrumb' => $breadcrumb, 'search_text' => $label.' '.$breadcrumb, 'href' => url($href), 'navigate' => $navigate];
+        };
+        foreach ($menu as $group) {
+            foreach ($group['items'] as $item) {
+                if ($item['disabled']) {
+                    continue;
+                }
+                $add($item['label'], $group['group'], $item['href'], $item['navigate']);
+                foreach ($item['children'] as $child) {
+                    $add($child['label'], $group['group'].' · '.$item['label'], $child['href'], $child['navigate']);
+                }
+            }
+        }
+
+        return $items;
+    }
+}

@@ -1,6 +1,9 @@
 import { createInertiaApp, router, type ResolvedComponent } from '@inertiajs/svelte';
 import { mount } from 'svelte';
+import IconTooltip from '@/components/ui/IconTooltip.svelte';
+import Toaster from '@/components/ui/Toaster.svelte';
 import AppLayout from '@/layouts/AppLayout.svelte';
+import '../page-globals.js';
 import { isSveltePath } from '@/lib/shell.svelte';
 import { showFlashToast } from '@/lib/toast';
 
@@ -20,6 +23,9 @@ createInertiaApp({
         if (el) {
             mount(App, { target: el, props });
         }
+        // <x-toast /> and <x-icon-tooltip /> of layouts/base.blade.php, which Svelte pages do not render (no Alpine).
+        mount(Toaster, { target: document.body });
+        mount(IconTooltip, { target: document.body });
     },
     progress: false,
 }).then(() => {

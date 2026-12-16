@@ -7,7 +7,7 @@
     // The form posts natively to Fortify's /two-factor-challenge.
     import { show } from '@/components/auth/show';
     import { onMount, tick } from 'svelte';
-    import AuthInput from '@/components/auth/AuthInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
     import CsrfField from '@/components/auth/CsrfField.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
@@ -92,7 +92,7 @@
             </div>
 
             <div {@attach show(showRecovery)} class="flex flex-col gap-3">
-                <AuthInput bind:input={recoveryCode} name="recovery_code" autocomplete="one-time-code"
+                <Input copyable={false} bind:input={recoveryCode} name="recovery_code" autocomplete="one-time-code"
                     disabled={!showRecovery} label={labels.recoveryCode} />
                 <button type="button" class="auth-text-link self-center" onclick={() => useRecoveryCode(false)}>
                     Use an authenticator code

@@ -21,6 +21,9 @@ class ResourceCreationTargets
 {
     use AsAction;
 
+    /** The error toast when choose() refuses the choice. */
+    public const CHOICE_NOT_FOUND_MESSAGE = 'Server, destination, project, or environment not found.';
+
     /**
      * @return array{items: list<array{id: int, name: string, description: string|null}>}
      */

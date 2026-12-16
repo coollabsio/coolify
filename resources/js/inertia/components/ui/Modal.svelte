@@ -13,6 +13,7 @@
         isFullWidth = false,
         isLarge = false,
         fixedHeight = false,
+        triggerClicks = true,
         trigger,
         headerActions,
         footer,
@@ -25,6 +26,8 @@
         isFullWidth?: boolean;
         isLarge?: boolean;
         fixedHeight?: boolean;
+        /** contentClicks of modal-input: false renders the trigger without opening the dialog on a click on it. */
+        triggerClicks?: boolean;
         /** The element that opens the dialog (the content slot of modal-input). Without it, only `open` opens the dialog. */
         trigger?: Snippet;
         headerActions?: Snippet;
@@ -163,7 +166,7 @@
 <div class={['relative', isFullWidth ? 'h-full w-full' : 'h-auto w-auto', open && 'z-40']}>
     {#if trigger}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div onclick={() => (open = true)} class={[isFullWidth && 'h-full w-full']}>
+        <div onclick={() => triggerClicks && (open = true)} class={[isFullWidth && 'h-full w-full']}>
             {@render trigger()}
         </div>
     {/if}

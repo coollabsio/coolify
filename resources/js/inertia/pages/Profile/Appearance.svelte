@@ -3,7 +3,7 @@
     // browser. The state and every action are window.themeControls() of layouts/base.blade.php (the x-data of the
     // Blade page), so both stacks write the same localStorage keys, <html> attributes, and theme-color meta.
     import { onDestroy, tick } from 'svelte';
-    import ShownIcon from '@/components/appearance/ShownIcon.svelte';
+    import ShownIcon from '@/components/ui/ShownIcon.svelte';
     import Swatch, { type CustomTheme } from '@/components/appearance/Swatch.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';

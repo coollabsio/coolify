@@ -5,9 +5,9 @@
     import Empty from '@/components/ui/Empty.svelte';
     import Modal from '@/components/ui/Modal.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import ClientPagination from '@/components/projects/ClientPagination.svelte';
-    import SortHeader from '@/components/projects/SortHeader.svelte';
-    import TableDropdown from '@/components/projects/TableDropdown.svelte';
+    import ClientPagination from '@/components/ui/ClientPagination.svelte';
+    import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import NewEnvironmentForm from '@/components/project-show/NewEnvironmentForm.svelte';
 
     type Environment = {

@@ -4,6 +4,7 @@
     // (App\Actions\Server\CheckCoolifyUpgrade, instance admins only); actions: Web\UpgradeController.
     import { onDestroy } from 'svelte';
     import type { TransitionConfig } from 'svelte/transition';
+    import Button from '@/components/ui/Button.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
@@ -12,7 +13,8 @@
     import UpgradeProgress from './UpgradeProgress.svelte';
     import { UpgradeFlow, type UpgradeState } from './upgradeFlow.svelte';
 
-    let { upgrade }: { upgrade: UpgradeState } = $props();
+    // fullButton: the large button of the Updates settings page (Livewire\Upgrade with :full-button="true").
+    let { upgrade, fullButton = false }: { upgrade: UpgradeState; fullButton?: boolean } = $props();
 
     const uid = $props.id();
     const flow = new UpgradeFlow(() => upgrade);
@@ -48,7 +50,11 @@
 <div title={upgrade.isUpgradeAvailable ? 'New version available' : 'No upgrade available'}>
     {#if upgrade.isUpgradeAvailable}
         <div class={['relative w-auto h-auto', flow.modalOpen && 'z-40']}>
-            {#if flow.showProgress}
+            {#if fullButton}
+                <Button isHighlighted onclick={() => (flow.modalOpen = true)}>
+                    {flow.showProgress ? 'Updating…' : 'Upgrade now'}
+                </Button>
+            {:else if flow.showProgress}
                 <button type="button" title="Upgrade in progress" aria-label="Upgrade in progress"
                     onclick={() => (flow.modalOpen = true)}
                     class="inline-flex h-[18px] cursor-pointer items-center rounded-full bg-coollabs/10 px-1.5 text-[9.5px] font-semibold leading-none text-coollabs ring-1 ring-inset ring-coollabs/25 transition-colors hover:bg-coollabs/15 dark:bg-warning/15 dark:text-warning dark:ring-warning/25 dark:hover:bg-warning/20">
@@ -205,5 +211,7 @@
                 </div>
             {/if}
         </div>
+    {:else if fullButton}
+        <p class="text-sm text-neutral-600 dark:text-fg-dim">Coolify is up to date.</p>
     {/if}
 </div>

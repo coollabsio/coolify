@@ -67,6 +67,12 @@ class HandleInertiaRequests extends Middleware
             'popups' => fn () => $this->popups($request),
             // The badge of What's new in the account menu (components/shell/WhatsNew/), like Livewire\SettingsDropdown on every page.
             'changelogUnreadCount' => fn () => $request->user()?->getUnreadChangelogCount() ?? 0,
+            // The steps of components/ui/ModalConfirmation.svelte, as modal-confirmation.blade.php computes them on each render.
+            'confirmation' => fn () => $request->user() ? [
+                'disableTwoStepConfirmation' => (bool) data_get(instanceSettings(), 'disable_two_step_confirmation'),
+                'skipPassword' => shouldSkipPasswordConfirmation(),
+                'skipPasswordForAccountSecurity' => shouldSkipPasswordConfirmation(false),
+            ] : null,
         ];
     }
 

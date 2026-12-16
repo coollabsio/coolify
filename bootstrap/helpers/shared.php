@@ -5721,6 +5721,28 @@ function verifyPasswordConfirmation(mixed $password, ?Component $component = nul
 }
 
 /**
+ * verifyPasswordConfirmation() for controller endpoints (the Svelte dialog components/ui/ModalConfirmation.svelte):
+ * the same skip rules, rate limit, and messages, but a wrong password throws a ValidationException on `password`,
+ * so a JSON request gets 422 `{"message": "...", "errors": {"password": ["..."]}}`.
+ *
+ * @param  bool  $honorTwoStepSetting  See shouldSkipPasswordConfirmation()
+ *
+ * @throws ValidationException
+ */
+function ensurePasswordConfirmation(mixed $password, bool $honorTwoStepSetting = true): void
+{
+    if (shouldSkipPasswordConfirmation($honorTwoStepSetting)) {
+        return;
+    }
+
+    if (! checkCurrentUserPassword($password)) {
+        throw ValidationException::withMessages([
+            'password' => currentUserPasswordThrottleMessage() ?? 'The provided password is incorrect.',
+        ]);
+    }
+}
+
+/**
  * Check a password against the password of the signed-in user.
  * Wrong guesses are limited to 5 per user and minute, like at the login form, so a session
  * whose holder does not know the password cannot try candidates without limit. While the

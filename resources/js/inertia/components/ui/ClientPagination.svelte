@@ -2,7 +2,7 @@
     // components/client-pagination.blade.php: the pager under a list that pages in the browser. It is hidden
     // while the list fits on the smallest page size.
     import Reicon from '@/components/ui/Reicon.svelte';
-    import PageSizeSelect from './PageSizeSelect.svelte';
+    import PageSizeSelect from '@/components/ui/PageSizeSelect.svelte';
 
     let {
         summary,

@@ -1,0 +1,289 @@
+<?php
+
+namespace App\Http\Controllers\Web\Settings;
+
+use App\Actions\Settings\UpdateAdvancedSettings;
+use App\Http\Controllers\Controller;
+use App\Models\InstanceSettings;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * The Svelte (Inertia) version of the Advanced instance settings (Livewire\Settings\Advanced). Each mutation runs
+ * the steps of the Livewire method in the same order (UpdateAdvancedSettings) and answers with the page: its
+ * `form` prop is the state of the form after the request, as the Livewire properties would be (normalized
+ * values after a save, the reverted download method after a refused storage).
+ */
+class AdvancedController extends Controller
+{
+    /**
+     * The text fields that both forms send.
+     */
+    private const STRING_FIELDS = ['custom_dns_servers', 'allowed_ips', 'webhook_allowed_internal_hosts', 'domain_connect_private_key', 'image_cdn_url'];
+
+    private const INTEGER_FIELDS = ['server_validation_rate_limit_seconds', 'server_validation_max_failures_per_ip', 'server_validation_max_failures_per_team'];
+
+    /**
+     * Like Livewire\Settings\Advanced::mount(), only instance admins see the page.
+     */
+    public function show(): Response|RedirectResponse
+    {
+        if (! isInstanceAdmin()) {
+            return redirect()->route('dashboard');
+        }
+
+        return $this->render($this->savedForm(instanceSettings()));
+    }
+
+    /**
+     * The Save button (Livewire submit()).
+     */
+    public function submit(Request $request): Response
+    {
+        $settings = instanceSettings();
+        $this->authorize('update', $settings);
+
+        $form = $this->submittedForm($request);
+        if (is_string($form)) {
+            return $this->failed($request, $this->savedForm($settings), $form);
+        }
+
+        try {
+            Validator::make($form, UpdateAdvancedSettings::rules())->validate();
+
+            $form['custom_dns_servers'] = UpdateAdvancedSettings::normalizeCustomDnsServers($form['custom_dns_servers']);
+            $form['allowed_ips'] = UpdateAdvancedSettings::trimAllowedIps($form['allowed_ips']);
+            $form['allowed_ips'] = UpdateAdvancedSettings::normalizeAllowedIps($form['allowed_ips']);
+
+            $webhookAllowedInternalHosts = UpdateAdvancedSettings::normalizeWebhookAllowedInternalHosts($form['webhook_allowed_internal_hosts']);
+            $form['webhook_allowed_internal_hosts'] = implode(',', $webhookAllowedInternalHosts);
+
+            if (isCloud()) {
+                $settings->server_validation_rate_limit_seconds = (int) $form['server_validation_rate_limit_seconds'];
+                $settings->server_validation_max_failures_per_ip = (int) $form['server_validation_max_failures_per_ip'];
+                $settings->server_validation_max_failures_per_team = (int) $form['server_validation_max_failures_per_team'];
+            }
+
+            if (isCloud() && filled($form['domain_connect_private_key'])) {
+                $settings->domain_connect_private_key = UpdateAdvancedSettings::normalizeDomainConnectPrivateKey($form['domain_connect_private_key']);
+                $form['domain_connect_private_key'] = null;
+            }
+        } catch (\Exception $e) {
+            return $this->failed($request, $form, $e->getMessage());
+        }
+
+        return $this->save($request, $settings, $form, $webhookAllowedInternalHosts);
+    }
+
+    /**
+     * A listbox with onChange="instantSave" (Livewire instantSave()): saves every field of the form as it is, with
+     * only the `allowed_ips` check.
+     */
+    public function instantSave(Request $request): Response
+    {
+        $settings = instanceSettings();
+        $this->authorize('update', $settings);
+
+        $form = $this->submittedForm($request);
+        if (is_string($form)) {
+            return $this->failed($request, $this->savedForm($settings), $form);
+        }
+
+        return $this->save($request, $settings, $form);
+    }
+
+    /**
+     * The "Remove key" button of Domain Connect (Livewire clearDomainConnectPrivateKey()), only on Coolify Cloud.
+     */
+    public function clearDomainConnectPrivateKey(Request $request): Response
+    {
+        $settings = instanceSettings();
+        $this->authorize('update', $settings);
+        $form = $this->submittedForm($request);
+        $form = is_string($form) ? $this->savedForm($settings) : $form;
+
+        if (! isCloud()) {
+            return $this->render($form, $request);
+        }
+
+        try {
+            $settings->domain_connect_private_key = null;
+            UpdateAdvancedSettings::saveAndAudit($settings);
+            $form['domain_connect_private_key'] = null;
+        } catch (\Exception $e) {
+            return $this->failed($request, $form, $e->getMessage());
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'title' => 'Success', 'description' => e('Domain Connect private key removed.')]);
+
+        return $this->render($form, $request);
+    }
+
+    /**
+     * Livewire instantSave() after its authorization.
+     *
+     * @param  array<string, mixed>  $form
+     * @param  array<int, string>|null  $webhookAllowedInternalHosts
+     */
+    private function save(Request $request, InstanceSettings $settings, array $form, ?array $webhookAllowedInternalHosts = null): Response
+    {
+        $message = UpdateAdvancedSettings::allowedIpsError($form['allowed_ips']);
+        if ($message !== null) {
+            return $this->failed($request, $form, $message, ['allowed_ips' => $message]);
+        }
+
+        try {
+            UpdateAdvancedSettings::fill($settings, $form, $webhookAllowedInternalHosts);
+            UpdateAdvancedSettings::applyAvatarStorage($settings, $form['avatar_storage']);
+            try {
+                UpdateAdvancedSettings::applyFileDownloadStorage($settings, $form['file_download_storage']);
+            } catch (\InvalidArgumentException $e) {
+                $form['file_download_storage'] = 'stream';
+                throw $e;
+            } catch (\RuntimeException $e) {
+                $form['file_download_storage'] = UpdateAdvancedSettings::fileDownloadStorageValue($settings);
+                throw $e;
+            }
+            UpdateAdvancedSettings::saveAndAudit($settings);
+        } catch (\Exception $e) {
+            return $this->failed($request, $form, $e->getMessage());
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'title' => 'Success', 'description' => e('Settings updated!')]);
+
+        return $this->render($form, $request);
+    }
+
+    /**
+     * The form fields of the request with the types of the Livewire properties, or the error text when a field has
+     * the wrong type.
+     *
+     * @return array<string, mixed>|string
+     */
+    private function submittedForm(Request $request): array|string
+    {
+        $rules = [
+            ...array_fill_keys(UpdateAdvancedSettings::BOOLEAN_FIELDS, ['required', 'boolean']),
+            ...array_fill_keys(self::STRING_FIELDS, ['nullable', 'string']),
+            ...array_fill_keys(self::INTEGER_FIELDS, ['nullable']),
+            'avatar_storage' => ['required', 'string'],
+            'file_download_storage' => ['required', 'string'],
+        ];
+        $validator = Validator::make($request->only(array_keys($rules)), $rules);
+        if ($validator->fails()) {
+            return $validator->errors()->first();
+        }
+
+        $form = $validator->validated();
+        foreach (UpdateAdvancedSettings::BOOLEAN_FIELDS as $field) {
+            $form[$field] = filter_var($form[$field], FILTER_VALIDATE_BOOLEAN);
+        }
+        foreach (self::STRING_FIELDS as $field) {
+            $form[$field] ??= null;
+        }
+        foreach (self::INTEGER_FIELDS as $field) {
+            $value = $form[$field] ?? null;
+            // The integer rules of a Save reject everything else with the Livewire message.
+            $form[$field] = is_scalar($value) ? (string) $value : null;
+        }
+
+        return $form;
+    }
+
+    /**
+     * The form as Livewire\Settings\Advanced::mount() fills it. The Domain Connect key is never sent to the browser.
+     *
+     * @return array<string, mixed>
+     */
+    private function savedForm(InstanceSettings $settings): array
+    {
+        return [
+            'is_registration_enabled' => (bool) $settings->is_registration_enabled,
+            'disable_registration_when_oauth_enabled' => (bool) $settings->disable_registration_when_oauth_enabled,
+            'do_not_track' => (bool) $settings->do_not_track,
+            'is_dns_validation_enabled' => (bool) $settings->is_dns_validation_enabled,
+            'custom_dns_servers' => $settings->custom_dns_servers,
+            'is_api_enabled' => (bool) $settings->is_api_enabled,
+            'allowed_ips' => $settings->allowed_ips,
+            'is_sponsorship_popup_enabled' => (bool) $settings->is_sponsorship_popup_enabled,
+            'disable_two_step_confirmation' => (bool) $settings->disable_two_step_confirmation,
+            'is_passkey_enabled' => (bool) ($settings->is_passkey_enabled ?? true),
+            'is_wire_navigate_enabled' => (bool) ($settings->is_wire_navigate_enabled ?? true),
+            'is_mcp_server_enabled' => (bool) ($settings->is_mcp_server_enabled ?? false),
+            'webhook_allowed_internal_hosts' => collect($settings->webhook_allowed_internal_hosts ?? [])->implode(','),
+            'webhook_allow_localhost' => (bool) ($settings->webhook_allow_localhost ?? false),
+            'domain_connect_private_key' => null,
+            'avatar_storage' => UpdateAdvancedSettings::avatarStorageValue($settings),
+            'image_cdn_url' => $settings->image_cdn_url,
+            'file_download_storage' => UpdateAdvancedSettings::fileDownloadStorageValue($settings),
+            'server_validation_rate_limit_seconds' => (string) $settings->server_validation_rate_limit_seconds,
+            'server_validation_max_failures_per_ip' => (string) $settings->server_validation_max_failures_per_ip,
+            'server_validation_max_failures_per_team' => (string) $settings->server_validation_max_failures_per_team,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     * @param  array<string, string>  $fieldErrors
+     */
+    private function failed(Request $request, array $form, string $message, array $fieldErrors = []): Response
+    {
+        Inertia::flash('toast', ['type' => 'error', 'title' => 'Error', 'description' => e($message)]);
+
+        return $this->render($form, $request, $fieldErrors);
+    }
+
+    /**
+     * @param  array<string, mixed>  $form
+     * @param  array<string, string>  $fieldErrors
+     */
+    private function render(array $form, ?Request $request = null, array $fieldErrors = []): Response
+    {
+        if ($request !== null) {
+            Inertia::resolveUrlUsing(fn (): string => $this->pageUrl($request));
+        }
+
+        $settings = instanceSettings()->refresh();
+        $isCloud = isCloud();
+        // A key that the admin typed is not sent back: the browser keeps its field until a save clears it (null).
+        if ($form['domain_connect_private_key'] !== null) {
+            unset($form['domain_connect_private_key']);
+        }
+
+        return Inertia::render('Settings/Advanced', [
+            'title' => 'Advanced Settings | Coolify',
+            'form' => $form,
+            'fieldErrors' => (object) $fieldErrors,
+            'canUpdate' => Gate::allows('update', $settings),
+            'storageOptions' => UpdateAdvancedSettings::storageOptions(),
+            'isCloud' => $isCloud,
+            'isDev' => isDev(),
+            'mcpUrl' => url('/mcp'),
+            'apiTokensUrl' => route('security.api-tokens', absolute: false),
+            'domainConnect' => $isCloud ? [
+                'keyConfigured' => filled($settings->domain_connect_private_key),
+                'envKeyConfigured' => filled(config('services.domain_connect.private_key')),
+            ] : null,
+            'urls' => [
+                'submit' => route('settings.advanced.submit', absolute: false),
+                'instantSave' => route('settings.advanced.instant-save', absolute: false),
+                'clearDomainConnectPrivateKey' => route('settings.advanced.domain-connect-key.clear', absolute: false),
+            ],
+        ]);
+    }
+
+    /**
+     * The page URL with the query of the page that sent the form (for example ?ui=svelte), so the browser keeps it.
+     */
+    private function pageUrl(Request $request): string
+    {
+        $referer = (string) $request->headers->get('referer');
+        $query = parse_url($referer, PHP_URL_HOST) === $request->getHost() ? parse_url($referer, PHP_URL_QUERY) : null;
+
+        return route('settings.advanced', absolute: false).($query ? '?'.$query : '');
+    }
+}

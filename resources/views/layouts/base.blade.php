@@ -414,7 +414,10 @@
     <link rel="manifest" href="{{ asset('site.webmanifest') }}" />
     <meta name="apple-mobile-web-app-title" content="Coolify" />
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @vite(['resources/js/app.js', 'resources/css/app.css'])
+    {{-- Svelte (Inertia) pages set $inertia (inertia.blade.php). They load no Livewire and no Alpine, so they skip
+         app.js and the Alpine parts of this layout. Their bundle has the same toasts, tooltip, and page globals. --}}
+    @php($inertia = $inertia ?? false)
+    @vite([...($inertia ? [] : ['resources/js/app.js']), 'resources/css/app.css'])
     @yield('head')
     <script>
         // Update theme-color meta tag (non-critical, can run async)
@@ -437,13 +440,21 @@
         <script type="text/javascript" src="{{ URL::asset('js/apexcharts.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
     @endauth
+    @if ($inertia && ! auth()->check())
+        {{-- The Svelte toast sanitizes its HTML with DOMPurify on the signed-out pages too. --}}
+        <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
+    @endif
 </head>
 @section('body')
 
 <body class="dark:text-inherit text-black">
-    <x-toast />
+    @unless ($inertia)
+        <x-toast />
+    @endunless
     <x-ui-stack-hint />
-    <x-icon-tooltip />
+    @unless ($inertia)
+        <x-icon-tooltip />
+    @endunless
     <script data-navigate-once>
         // Pages that this request shows with Svelte (Inertia) cannot load through wire:navigate.
         // Load them in full. On an Inertia page, the Inertia router takes every visit.
@@ -616,6 +627,7 @@
         let checkHealthInterval = null;
         let checkIfIamDeadInterval = null;
 
+        @unless ($inertia)
         document.addEventListener('livewire:init', () => {
             window.Livewire.on('reloadWindow', (timeout) => {
                 if (timeout) {
@@ -708,6 +720,7 @@
                 }
             })
         });
+        @endunless
     </script>
 </body>
 @show

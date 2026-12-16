@@ -302,8 +302,11 @@
             });
             // A newer flow (the user typed another command) replaces this one.
             if (result.redirect && current === flow) openUrl(result.redirect);
-        } catch {
+        } catch (error) {
             // The choice is no longer possible (for example a removed server): stay on the step.
+            if (error instanceof Error && error.message === '404') {
+                stepError('Server, destination, project, or environment not found.');
+            }
         }
     }
 

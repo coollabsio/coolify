@@ -109,7 +109,9 @@ class SearchController extends Controller
             $validated['project'],
             $validated['environment'],
         );
-        abort_if($parameters === null, 404);
+        if ($parameters === null) {
+            return response()->json(['message' => ResourceCreationTargets::CHOICE_NOT_FOUND_MESSAGE], 404);
+        }
 
         return response()->json(['redirect' => route('project.resource.create', $parameters, absolute: false)]);
     }

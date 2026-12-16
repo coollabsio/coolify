@@ -6,7 +6,7 @@
     // auth/login.blade.php. The form posts natively to Fortify's /login, like the Blade view.
     import { show } from '@/components/auth/show';
     import AuthShell from '@/components/auth/AuthShell.svelte';
-    import AuthInput from '@/components/auth/AuthInput.svelte';
+    import Input from '@/components/ui/Input.svelte';
     import CsrfField from '@/components/auth/CsrfField.svelte';
     import PasskeyVerify from '@/components/auth/PasskeyVerify.svelte';
     import SessionMessages from '@/components/auth/SessionMessages.svelte';
@@ -78,9 +78,9 @@
 
         <form action="/login" method="POST" class="flex flex-col gap-4">
             <CsrfField />
-            <AuthInput value={defaults?.email ?? ''} type="email" autocomplete={passkeysAvailable ? 'email webauthn' : 'email'}
+            <Input copyable={false} value={defaults?.email ?? ''} type="email" autocomplete={passkeysAvailable ? 'email webauthn' : 'email'}
                 name="email" required autofocus label={labels.email} />
-            <AuthInput value={defaults?.password ?? ''} type="password" autocomplete="current-password" name="password"
+            <Input copyable={false} value={defaults?.password ?? ''} type="password" autocomplete="current-password" name="password"
                 required label={labels.password} />
 
             <div class="flex justify-end">
