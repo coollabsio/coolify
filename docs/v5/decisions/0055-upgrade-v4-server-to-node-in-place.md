@@ -1,8 +1,33 @@
 # Decision 0055: Upgrade a v4 server to a Node in place
 
-**Status: Accepted, not built**
+**Status: Accepted, on hold (2026-12-17)**
 
 **Date: 2026-12-16**
+
+## On hold (2026-12-17)
+
+This decision is on hold. It stays accepted as a design, but it is not built
+now.
+
+Reason: a comparison of the steps for an install with 3 servers, 15 resources,
+and 12 domains:
+
+| Path | Steps | Engineering |
+|---|---|---|
+| Upgrade in place (decisions 0053, 0054, 0055) | 21 when the preflight passes | 25 to 35 engineer-weeks |
+| Move to cluster today | 87 to 99, a third of them at the DNS provider | built |
+| Move to cluster with the amendments of 2026-12-17 (bulk move and the v4 proxy forward in 0041, the DNS status in 0019) | about 13 to 16, all in Coolify | 4 to 6 engineer-weeks |
+
+The improved **Move to cluster** has no downtime with the forward, keeps the
+v4 server untouched, and has **Move back**. The upgrade in place often fails
+its preflight on real v4 hosts (operating system, cgroup v1, Traefik v2, the
+`10.0.0.0/8` Docker pools of the v4 installer, no Docker builds yet), and a
+failure on a live host can stop every application on it. Its one advantage is
+that no second server is necessary.
+
+Look at this decision again when users report that a second server for the
+move is a blocker, or when the Go application (decision 0050) adds a second
+container engine for another reason.
 
 ## Context
 
