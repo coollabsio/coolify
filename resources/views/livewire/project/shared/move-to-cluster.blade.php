@@ -15,11 +15,12 @@
                     </x-callout>
                 @else
                     <x-callout type="success" title="Moved to the cluster">
-                        The v4 resource is stopped. Coolify deletes it and its volumes
-                        {{ $move->deletesAt()?->diffForHumans() }}.
+                        The v4 resource is stopped.
                         @if ($move->hasActiveForward())
-                            While the v4 proxy forwards the domains, Coolify waits for the DNS change, at the latest until
-                            {{ $move->deletesAt()?->toDateString() }}.
+                            Coolify deletes it and its volumes when the DNS records of the domains point to the cluster, or
+                            when you stop forwarding, at the latest on {{ $move->deletesAt()?->toDateString() }}.
+                        @else
+                            Coolify deletes it and its volumes {{ $move->deletesAt()?->diffForHumans() }}.
                         @endif
                     </x-callout>
                 @endif
