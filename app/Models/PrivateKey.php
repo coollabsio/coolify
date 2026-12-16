@@ -132,11 +132,12 @@ class PrivateKey extends BaseModel
      */
     public function keyInfo(): ?array
     {
-        if ($this->isPostQuantum()) {
-            return ['type' => 'mldsa44-ed25519', 'bits' => null];
-        }
-
         try {
+            // Inside the try: a key that cannot be decrypted (for example after an APP_KEY change) must not
+            // break every page, because the sidebars check the keys of the team for weak ones.
+            if ($this->isPostQuantum()) {
+                return ['type' => 'mldsa44-ed25519', 'bits' => null];
+            }
             self::rejectEncryptedKey($this->private_key);
             $key = PublicKeyLoader::loadPrivateKey((string) $this->private_key);
         } catch (\Throwable) {
