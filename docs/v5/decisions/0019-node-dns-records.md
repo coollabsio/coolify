@@ -102,3 +102,30 @@ Deviations:
   deleted it when the address went away, and made no writes when nothing
   changed. A record of the user was reported and kept. When every domain was
   removed, Coolify deleted only its own records.
+
+## Amendment (2026-12-17): DNS status and provider detection (not built)
+
+Coolify supports automatic DNS only for Cloudflare. A user who moves resources
+must know, for each domain, whether Coolify changes the record or the user
+does.
+
+- **Status of each domain.** The **Domains** page of a cluster application, and
+  the check list of **Move to cluster** (decision 0041), show one status for
+  each domain:
+  - **Automatic**: exactly one zone of the team manages the domain, and its
+    token has automatic DNS on. Coolify changes the record.
+  - **Cloudflare, not connected**: no zone of the team manages the domain, and
+    the NS records of its zone are Cloudflare name servers
+    (`*.ns.cloudflare.com`). Coolify shows a tip: add a Cloudflare token with
+    automatic DNS in the DNS settings of the team, so Coolify changes the
+    record. A link opens that page.
+  - **Automatic DNS off**: a zone of the team manages the domain, but its token
+    has automatic DNS off. Coolify shows **Create records**, as today.
+  - **Manual**: another DNS provider. Coolify shows the record to create: the
+    name, the type, and the address of each ingress Node.
+- **Detection.** Coolify finds the zone of a domain by a query for NS records,
+  from the full name up to the registered domain, with `DnsResolver`. The
+  result is kept in the cache for 1 hour. A failed query gives **Manual**.
+- **More providers.** A provider gets the **Automatic** status when Coolify has
+  a `DnsProvider` implementation for it. Its NS pattern is then also used for
+  the tip.

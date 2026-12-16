@@ -83,10 +83,7 @@ through a one-time Flux download), and the column list of
 
 ## Not decided here
 
-- A move without downtime, for example a temporary forward from the v4 proxy
-  to the ingress Nodes until DNS changes.
 - A direct copy from the v4 server to the Node, without the Coolify host.
-- A bulk move of all resources of a server or project.
 - Preview deployments and deployment history. A move starts with no history.
 
 ## Amendment (2026-12-10): databases move as a volume copy
@@ -149,3 +146,59 @@ Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) replaces "A second
 server is necessary" and the refusal of the in-place upgrade in the context.
 **Move to cluster** stays, and gets a fast path when the target Node is the
 same host: the data moves with `mv` instead of a copy through the Coolify host.
+
+## Amendment (2026-12-17): move all resources of a server (not built)
+
+- **Move all resources.** The page of a v4 server gets **Move all to
+  cluster**. The user selects the cluster and the target Node, or lets Coolify
+  place each resource. The project and environment of each resource stay the
+  same.
+- **One check first.** Coolify checks every resource against the rules of the
+  cluster before it moves the first one, and shows one list: the resources
+  that can move, and each refused resource with its reason. The user confirms
+  the list one time.
+- **Order.** Databases move first, then the other resources, in the order of
+  their dependencies when Coolify knows them (`depends_on` of a stack, and the
+  connections of decision 0004). The resources move one after the other, each
+  with the steps of a single move.
+- **Failures.** When one resource fails, Coolify moves it back, continues with
+  the next one, and shows the failed resources at the end. A failure does not
+  move back the resources that moved.
+- **Move back.** Each resource keeps its own **Move back**. There is no move
+  back of the whole server.
+- A move of all resources of a project is not decided.
+
+## Amendment (2026-12-17): forward from the v4 proxy until DNS changes (not built)
+
+The domain of a moved resource still points to the v4 server until the user or
+Coolify (decision 0019) changes its DNS record. Until then, the v4 proxy
+forwards the domain to the cluster, so the move has no downtime and the user
+does not wait for DNS or certificates.
+
+- **Forward.** When the cluster workload is healthy, Coolify writes a file for
+  the domains of the resource into the dynamic directory of the v4 proxy
+  (Traefik):
+  - an HTTP router for `/.well-known/acme-challenge/` to port 80 of an ingress
+    Node, with a priority above the ACME router of Traefik;
+  - a TCP router `HostSNI` with TLS passthrough to port 443 of an ingress
+    Node, with PROXY protocol version 2, so the cluster sees the client
+    address;
+  - the HTTP to HTTPS redirect, as before the move.
+  Then Coolify stops the v4 container. The routes of its labels go away, and
+  the file takes over the domains.
+- **Certificates before the DNS change.** The issuer of the cluster accepts a
+  domain that resolves to the v4 server of a forward as valid (this changes
+  the DNS check of decision 0005). Let's Encrypt reaches the issuer through the
+  forward, so the cluster has the certificate before DNS changes.
+- **Trusted forwards.** The ingress Nodes accept PROXY protocol only from the
+  public addresses of v4 servers that have an active forward. From other
+  addresses, the header is refused.
+- **End.** Coolify checks the DNS of each domain every 10 minutes. When every
+  domain resolves only to ingress Nodes, Coolify removes the forward file. The
+  forward also ends when the user deletes the v4 resource or clicks **Move
+  back**. Before the v4 resource is deleted after 7 days, Coolify warns about
+  each domain that still points to the v4 server.
+- **Caddy and no proxy.** A v4 server with Caddy gets the same forward without
+  passthrough: Caddy terminates TLS with its own certificate and connects to
+  the ingress Node over HTTPS. A v4 server without a Coolify proxy gets no
+  forward, and the move has downtime until DNS changes.
