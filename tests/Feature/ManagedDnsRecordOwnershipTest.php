@@ -94,6 +94,29 @@ test('an adopted hand-made record is never deleted when the domain is removed', 
         ->and(ManagedDnsRecord::query()->find($record->id))->toBeNull();
 });
 
+test('a record that Coolify created before its worker stopped is adopted as owned and deleted with the domain', function (string $comment, bool $owned) {
+    fakeCloudflareDns([[
+        'id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '203.0.113.10',
+        'proxied' => false, 'ttl' => 1, 'comment' => $comment,
+    ]]);
+    ManagedDnsRecord::factory()->create(['uuid' => 'takenuuid', 'team_id' => $this->team->id, 'integration_token_id' => $this->token->id, 'dns_provider_zone_id' => $this->zone->id, 'provider_record_id' => 'record-9']);
+    $application = createDnsTestApplication($this, 'https://app.example.com');
+
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+
+    expect($record->owned)->toBe($owned);
+
+    Livewire::test(Domains::class, ['application' => $application])
+        ->call('removeDomain', 0, '', ['deleteManagedDns'])
+        ->assertDispatched('success');
+
+    expect(sentDnsRequests('DELETE'))->toBe($owned ? 1 : 0);
+})->with([
+    'own comment, unused uuid' => ['managed-by: coolify test-instance/lostuuid', true],
+    'own comment, uuid of another row' => ['managed-by: coolify test-instance/takenuuid', false],
+    'comment of another instance' => ['managed-by: coolify other-instance/lostuuid', false],
+]);
+
 test('replacing a hand-made record keeps proxied, ttl and comment and never deletes it later', function () {
     $cloudflare = fakeCloudflareDns([[
         'id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.50',

@@ -58,7 +58,7 @@ class CloudflareDnsApi implements DnsProviderApi
             ->all();
     }
 
-    public function findRecord(DnsProviderZone $zone, string $recordId, string $content): ?array
+    public function findRecord(DnsProviderZone $zone, string $recordId): ?array
     {
         $response = $this->client($zone->integrationToken)->get($this->recordsUrl($zone, $recordId));
         if ($response->status() === 404) {

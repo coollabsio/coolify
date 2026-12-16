@@ -51,7 +51,7 @@ class DigitalOceanDnsApi implements DnsProviderApi
         return array_map(fn (array $record): array => $this->toRemote($zone, $record, $marks[$record['type']] ?? null), $records);
     }
 
-    public function findRecord(DnsProviderZone $zone, string $recordId, string $content): ?array
+    public function findRecord(DnsProviderZone $zone, string $recordId): ?array
     {
         $response = $this->client($zone->integrationToken)->get($this->recordsUrl($zone, $recordId));
         if ($response->status() === 404) {

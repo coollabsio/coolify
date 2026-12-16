@@ -12,7 +12,8 @@ use RuntimeException;
  * a message for the user when the provider rejects the request.
  *
  * A record is one value with one ownership comment. The `id` identifies it at the provider and can change when its
- * type changes (providers that store record sets use `name/type`).
+ * type or its value changes (providers that store record sets use `name/type/value`, so each value of a set has its
+ * own id).
  *
  * @phpstan-type RemoteRecord array{id: string, type: string, name: string, content: string, proxied: bool|null, ttl: int|null, comment: string|null}
  */
@@ -35,14 +36,13 @@ interface DnsProviderApi
     public function listRecords(DnsProviderZone $zone, string $hostname, ?string $type, int $timeoutSeconds = 30): array;
 
     /**
-     * The record with the id. For a record set, the value that matches $content, or another value of the set when
-     * none matches. Null when the record is gone.
+     * The record with the id. Null when the record is gone.
      *
      * @return RemoteRecord|null
      *
      * @throws RuntimeException
      */
-    public function findRecord(DnsProviderZone $zone, string $recordId, string $content): ?array;
+    public function findRecord(DnsProviderZone $zone, string $recordId): ?array;
 
     /**
      * @return string The id of the new record.

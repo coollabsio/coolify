@@ -362,7 +362,7 @@ class DnsRecordManager
 
         try {
             $api = $this->api($record->integrationToken);
-            $remote = $api->findRecord($record->zone, $record->provider_record_id, $record->content);
+            $remote = $api->findRecord($record->zone, $record->provider_record_id);
             if ($remote === null) {
                 return $this->forgetDeletedRecord($record, ManagedDnsDeletionResult::AlreadyGone, $resource);
             }
@@ -419,7 +419,7 @@ class DnsRecordManager
                 (int) $record->integrationToken->team_id,
                 $record->name,
                 function () use ($record): bool {
-                    $comment = $this->api($record->integrationToken)->findRecord($record->zone, $record->provider_record_id, $record->content)['comment'] ?? null;
+                    $comment = $this->api($record->integrationToken)->findRecord($record->zone, $record->provider_record_id)['comment'] ?? null;
                     $pattern = '/^'.preg_quote(ManagedDnsRecord::OWNERSHIP_COMMENT_PREFIX, '/').' \\S+\\/'.preg_quote($record->uuid, '/').'$/';
                     if (! is_string($comment) || preg_match($pattern, $comment) !== 1) {
                         return false;
@@ -436,7 +436,7 @@ class DnsRecordManager
     private function adoptRecordLocked(ManagedDnsRecord $record, string $previousComment): bool
     {
         $api = $this->api($record->integrationToken);
-        $remote = $api->findRecord($record->zone, $record->provider_record_id, $record->content);
+        $remote = $api->findRecord($record->zone, $record->provider_record_id);
         if ($remote === null || ! $this->remoteMatches($remote, $record, $previousComment)) {
             return false;
         }
@@ -467,8 +467,10 @@ class DnsRecordManager
     }
 
     /**
-     * Tracks a record that already exists in the provider. New rows are never owned; an owned row whose
-     * provider comment no longer matches loses its ownership. $newRecordId is the provider id after a change of the type.
+     * Tracks a record that already exists in the provider. A new row is owned only when the record has this instance's
+     * ownership comment with a uuid that no row uses: Coolify created it, but the worker stopped before the row was saved.
+     * An owned row whose provider comment no longer matches loses its ownership. $newRecordId is the provider id after a
+     * change of the type.
      *
      * @param  array{id: string, comment: string|null}  $remote
      */
@@ -480,7 +482,13 @@ class DnsRecordManager
             'team_id' => $zone->integrationToken->team_id, 'integration_token_id' => $zone->integration_token_id,
             'type' => $type, 'name' => $name, 'content' => $content,
         ]);
-        if (! $record->exists || $remote['comment'] !== $record->ownershipComment()) {
+        if (! $record->exists) {
+            $uuid = ManagedDnsRecord::uuidFromOwnershipComment($remote['comment']);
+            $record->owned = $uuid !== null && ! ManagedDnsRecord::query()->where('uuid', $uuid)->exists();
+            if ($record->owned) {
+                $record->uuid = $uuid;
+            }
+        } elseif ($remote['comment'] !== $record->ownershipComment()) {
             $record->owned = false;
         }
         $record->save();
