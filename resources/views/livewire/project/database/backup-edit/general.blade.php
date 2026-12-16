@@ -91,6 +91,10 @@
                 <x-forms.input label="Bucket to back up"
                     helper="The InfluxDB bucket name. Leave empty to back up the default bucket."
                     id="databasesToBackup" />
+            @elseif ($backup->database_type === 'App\Models\StandaloneCassandra')
+                <x-forms.input label="Keyspaces to back up"
+                    helper="Comma-separated keyspace names. Leave empty to back up every keyspace except the system keyspaces."
+                    id="databasesToBackup" />
             @elseif ($backup->database_type === 'App\Models\StandaloneSqlite')
                 <x-forms.input label="Database files to back up"
                     helper="Comma-separated file names inside the data volume. Leave empty to back up every configured file."

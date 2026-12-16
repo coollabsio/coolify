@@ -12,6 +12,7 @@ use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\Server;
 use App\Models\ServiceDatabase;
+use App\Models\StandaloneCassandra;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneMariadb;
@@ -29,6 +30,7 @@ use App\Services\RcloneTransfer;
 use App\Services\ScheduledJobDeliveryService;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\BackupCompression;
+use App\Support\CassandraBackupCommand;
 use App\Support\ClickhouseBackupCommand;
 use App\Support\DatabaseOperationReservation;
 use App\Support\InfluxdbBackupCommand;
@@ -63,7 +65,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
     public Server $server;
 
-    public StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|ServiceDatabase $database;
+    public StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneClickhouse|StandaloneInfluxdb|StandaloneCassandra|StandaloneSqlite|ServiceDatabase $database;
 
     public ?string $container_name = null;
 
@@ -308,6 +310,8 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                     $databasesToBackup = [$this->database->clickhouse_db];
                 } elseif ($this->database instanceof StandaloneInfluxdb) {
                     $databasesToBackup = [$this->database->influxdb_bucket];
+                } elseif ($this->database instanceof StandaloneCassandra) {
+                    $databasesToBackup = [CassandraBackupCommand::ALL_KEYSPACES];
                 } elseif ($this->database instanceof StandaloneSqlite) {
                     $databasesToBackup = $this->database->sqlite_databases;
                 } else {
@@ -452,6 +456,18 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                         ]);
                         BackupCreated::dispatch($this->team->id);
                         $this->backup_standalone_influxdb($database);
+                    } elseif ($this->database instanceof StandaloneCassandra) {
+                        $this->backup_file = '/cassandra-backup-'.Carbon::now()->timestamp."-{$this->backup_log_uuid}.tar.gz";
+                        $this->backup_location = $this->backup_dir.$this->backup_file;
+                        $this->backup_log = ScheduledDatabaseBackupExecution::create([
+                            'uuid' => $this->backup_log_uuid,
+                            'database_name' => $database,
+                            'filename' => $this->backup_location,
+                            'scheduled_database_backup_id' => $this->backup->id,
+                            'local_storage_deleted' => false,
+                        ]);
+                        BackupCreated::dispatch($this->team->id);
+                        $this->backup_standalone_cassandra($database);
                     } elseif ($this->database instanceof StandaloneSqlite) {
                         $this->backup_file = "/sqlite-backup-$database-".Carbon::now()->timestamp."-{$this->backup_log_uuid}.gz";
                         $this->backup_location = $this->backup_dir.$this->backup_file;
@@ -748,7 +764,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             return array_map('trim', explode('|', $databases));
         }
 
-        if ($type->contains(['postgres', 'mysql', 'mariadb', 'clickhouse', 'influxdb', 'sqlite'])) {
+        if ($type->contains(['postgres', 'mysql', 'mariadb', 'clickhouse', 'influxdb', 'cassandra', 'sqlite'])) {
             return array_map('trim', explode(',', $databases));
         }
 
@@ -934,6 +950,28 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             throw $e;
         } finally {
             $cleanupCommand = InfluxdbBackupCommand::cleanup($this->container_name, $archiveName);
+            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+        }
+    }
+
+    private function backup_standalone_cassandra(string $keyspace): void
+    {
+        $archiveName = ltrim($this->backup_file, '/');
+
+        try {
+            $commands = [...backupDirectoryCommands($this->backup_dir, $this->server), ...CassandraBackupCommand::make(
+                containerName: $this->container_name,
+                keyspace: $keyspace,
+                archiveName: $archiveName,
+                backupDirectory: $this->backup_dir,
+            )];
+
+            $this->runBackupCommands($commands);
+        } catch (Throwable $e) {
+            $this->add_to_error_output($e->getMessage());
+            throw $e;
+        } finally {
+            $cleanupCommand = CassandraBackupCommand::cleanup($this->container_name, $archiveName);
             instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
         }
     }
