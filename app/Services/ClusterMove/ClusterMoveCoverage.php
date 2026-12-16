@@ -390,7 +390,10 @@ final class ClusterMoveCoverage
                 continue;
             }
             $value = $attributes[$column];
-            if ($value === null || $value === '' || $value === false || (string) $value === (string) $unset || ($unset === false && in_array($value, [0, '0', 'f'], true))) {
+            if ($value === null || $value === '') {
+                continue;
+            }
+            if (is_bool($unset) ? filter_var($value, FILTER_VALIDATE_BOOLEAN) === $unset : (string) $value === (string) $unset) {
                 continue;
             }
             $lost[] = $label;

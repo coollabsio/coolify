@@ -277,6 +277,9 @@ final class ClusterMoveMapper
             if (filled($resource->maintenance_page) && strlen((string) $resource->maintenance_page) > NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES) {
                 $lost[] = 'Custom maintenance page larger than '.(NodeWorkload::MAINTENANCE_PAGE_MAX_BYTES / 1024).' KB (the cluster uses the default page)';
             }
+            if ($resource->settings?->is_container_label_readonly_enabled === false && filled($resource->custom_labels)) {
+                $lost[] = 'Edited proxy labels (the cluster ingress makes its own routes; other container labels move)';
+            }
             if ($git && filled($resource->git_https_username)) {
                 $lost[] = 'HTTPS credentials of the repository';
             }
@@ -287,6 +290,9 @@ final class ClusterMoveMapper
             $backups = ScheduledDatabaseBackup::query()->where('database_type', $resource->getMorphClass())->where('database_id', $resource->id)->get();
             if ($backups->contains(fn (ScheduledDatabaseBackup $backup): bool => ! $backup->save_s3 || $backup->s3_storage_id === null)) {
                 $lost[] = 'Backup schedules without S3 storage (cluster databases back up only to S3; enable S3 on the schedule to move it)';
+            }
+            if ($backups->contains(fn (ScheduledDatabaseBackup $backup): bool => $backup->s3Storages()->where('s3_storages.id', '!=', $backup->s3_storage_id)->exists())) {
+                $lost[] = 'Additional S3 storages of backup schedules (a cluster backup schedule uses one S3 storage)';
             }
         }
         if ($resource->fileStorages()->where('is_directory', false)->where('is_host_file', true)->exists()) {
@@ -647,6 +653,7 @@ final class ClusterMoveMapper
                 'frequency' => $task->frequency,
                 'timeout' => $task->timeout,
                 'enabled' => $task->enabled,
+                'use_shell' => $task->use_shell ?? true,
                 'node_workload_id' => $workload->id,
                 'team_id' => $workload->team_id,
             ]);
@@ -726,6 +733,7 @@ final class ClusterMoveMapper
         $settings = $application->settings;
         UpdateNodeWorkloadRuntimeOptions::run($workload, array_filter([
             'custom_docker_run_options' => $application->custom_docker_run_options,
+            'custom_labels' => self::customLabels($application),
             'is_gpu_enabled' => (bool) ($settings?->is_gpu_enabled ?? false),
             'gpu_count' => $settings?->is_gpu_enabled ? $settings->gpu_count : null,
             'gpu_device_ids' => $settings?->is_gpu_enabled ? $settings->gpu_device_ids : null,
@@ -765,6 +773,49 @@ final class ClusterMoveMapper
             ->where('save_s3', true)
             ->whereNotNull('s3_storage_id')
             ->get()
-            ->each(fn (ScheduledDatabaseBackup $backup) => app(ManageNodeDatabaseBackups::class)->createSchedule($workload, (string) $backup->frequency, $backup->s3, $user));
+            ->each(function (ScheduledDatabaseBackup $backup) use ($workload, $user): void {
+                $backups = app(ManageNodeDatabaseBackups::class);
+                $copy = $backups->createSchedule($workload, (string) $backup->frequency, $backup->s3, $user);
+                try {
+                    $backups->updateSchedule($workload, $copy, [
+                        'frequency' => (string) $backup->frequency,
+                        'enabled' => (bool) $backup->enabled,
+                        'databases_to_backup' => $copy->databases_to_backup === null ? null : ($backup->databases_to_backup ?: $copy->databases_to_backup),
+                        'dump_all' => (bool) $backup->dump_all,
+                        's3_storage' => $backup->s3,
+                        'database_backup_retention_amount_s3' => (int) $backup->database_backup_retention_amount_s3,
+                        'database_backup_retention_days_s3' => (int) $backup->database_backup_retention_days_s3,
+                        'database_backup_retention_max_storage_s3' => $backup->database_backup_retention_max_storage_s3 ?? 0,
+                        'timeout' => (int) ($backup->timeout ?? 3600),
+                        'missing_backup_notification_days' => (int) ($backup->missing_backup_notification_days ?? 0),
+                    ], $user);
+                } catch (ValidationException) {
+                    // A v4 value that the cluster refuses keeps the defaults of the new schedule.
+                }
+            });
+    }
+
+    /** Copies the container labels that the user edited in v4, without the proxy and Coolify labels. */
+    private static function customLabels(Application $application): ?string
+    {
+        if ($application->settings?->is_container_label_readonly_enabled !== false || blank($application->custom_labels)) {
+            return null;
+        }
+        $labels = collect(preg_split('/\r\n|\r|\n/', (string) (decodeBase64EncodedLabels($application->custom_labels) ?? $application->custom_labels)))
+            ->map(fn (string $line): string => trim($line))
+            ->filter(function (string $line): bool {
+                $key = strtolower(trim(Str::before($line, '=')));
+
+                return $line !== '' && str_contains($line, '=') && ! str_starts_with($key, 'traefik.') && ! str_starts_with($key, 'caddy')
+                    && ! collect(NodeRuntimeOptions::RESERVED_LABEL_PREFIXES)->contains(fn (string $prefix): bool => str_starts_with($key, $prefix));
+            })
+            ->implode("\n");
+        try {
+            NodeRuntimeOptions::parseLabels($labels);
+        } catch (RuntimeException) {
+            return null;
+        }
+
+        return $labels !== '' ? $labels : null;
     }
 }
