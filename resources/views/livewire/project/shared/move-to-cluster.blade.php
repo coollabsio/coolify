@@ -148,7 +148,7 @@
                             :actions="[
                                 'Coolify creates the resource on the cluster and copies the data two times.',
                                 'This resource stops before the second copy. The downtime lasts until the cluster resource is healthy and the domains point to the cluster.',
-                                'This resource stays stopped for 7 days. Then Coolify deletes it and its volumes.',
+                                'This resource stays stopped for at least 7 days. Then Coolify deletes it and its volumes.',
                                 ...($manualDnsDomains === [] ? [] : ['You must point the DNS records of '.implode(', ', $manualDnsDomains).' to the cluster after the move. Until then, the proxy of this server forwards them, and Coolify keeps this resource for up to '.\App\Models\ClusterMove::MAX_KEEP_DAYS.' days.']),
                             ]"
                             :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Move to cluster" />
