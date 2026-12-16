@@ -96,12 +96,12 @@ v5.0 narrows the fresh-install modes:
 
 A join without SSH (for example with a token) is also postponed.
 
-## Amendment (2026-12-16): in-place upgrade of servers
+## Amendment (2026-12-16): in-place upgrade of servers (rejected)
 
 Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) upgrades a v4
 server to a Node in place, without a new engine on the host (decision 0054)
 and without a change of ports 80 and 443 (decision 0053). The localhost server
 is excluded.
 
-On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
-built, the earlier rules of this decision apply.
+Rejected on 2026-12-16, with decisions 0053, 0054, and 0055. Nodes run only
+Podman, and the earlier rules of this decision apply.

@@ -39,7 +39,7 @@ case "$(uname -m)" in
     aarch64) podman_arch=arm64 podman_sha256="$podman_arm64_sha256" ;;
     *) echo "Podman is not available for the $(uname -m) architecture." >&2; exit 1 ;;
 esac
-# A Node links /run/docker.sock to Podman, which would break Docker Engine and every v4 resource on this server (decisions 0045 and 0055).
+# A Node links /run/docker.sock to Podman, which would break Docker Engine and every v4 resource on this server (decision 0045).
 if [ -S /var/run/docker.sock ] && [ ! -L /var/run/docker.sock ] && [ ! -L /run/docker.sock ]; then
     echo 'Docker Engine runs on this server. A Node needs a server without Docker. Use a clean server, or move the resources of a v4 server with Move to cluster.' >&2
     exit 1

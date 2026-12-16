@@ -55,15 +55,15 @@ workloads. To use a cluster, the operator adds a new server as a Node and
 moves each resource with **Move to cluster** (decision
 [0041](0041-move-v4-resources-to-clusters.md)).
 
-## Amendment (2026-12-16): in-place upgrade
+## Amendment (2026-12-16): in-place upgrade (rejected)
 
 Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) replaces the two
 amendments above. A team admin can upgrade a v4 server to a Docker Node in
 place. During the upgrade, one host is a `Server` and a `Node`, linked by
 `nodes.legacy_server_id`. The models stay separate.
 
-On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
-built, the earlier rules of this decision apply.
+Rejected on 2026-12-16, with decisions 0053, 0054, and 0055. Nodes run only
+Podman, and the earlier rules of this decision apply.
 
 ## Consequences
 

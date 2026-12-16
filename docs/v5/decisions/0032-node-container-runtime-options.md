@@ -335,7 +335,7 @@ where it was wrong.
   deploy, and the old container kept running. A failed post-deployment
   command gave a warning. Another team got `404`.
 
-## Amendment (2026-12-16): converted v4 servers
+## Amendment (2026-12-16): converted v4 servers (rejected)
 
 On a Node that was a v4 server (decision
 [0055](0055-upgrade-v4-server-to-node-in-place.md)), a member with write access
@@ -344,8 +344,8 @@ access does not give root on the Node" does not hold for that Node until the
 last v4 resource moves. The admin confirms the list of these members before the
 upgrade.
 
-On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
-built, the earlier rules of this decision apply.
+Rejected on 2026-12-16, with decisions 0053, 0054, and 0055. Nodes run only
+Podman, and the earlier rules of this decision apply.
 
 ## Not decided here
 

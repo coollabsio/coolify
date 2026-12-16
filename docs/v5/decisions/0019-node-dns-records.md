@@ -103,7 +103,7 @@ Deviations:
   changed. A record of the user was reported and kept. When every domain was
   removed, Coolify deleted only its own records.
 
-## Amendment (2026-12-17): DNS status and provider detection (not built)
+## Amendment (2026-12-16): DNS status and provider detection (not built)
 
 Coolify supports automatic DNS only for Cloudflare. A user who moves resources
 must know, for each domain, whether Coolify changes the record or the user

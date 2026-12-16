@@ -1,22 +1,36 @@
 # Decision 0055: Upgrade a v4 server to a Node in place
 
-**Status: Accepted, on hold (2026-12-17)**
+**Status: Rejected (2026-12-16)**
 
 **Date: 2026-12-16**
 
-## On hold (2026-12-17)
+## Rejected (2026-12-16)
 
-This decision is on hold. It stays accepted as a design, but it is not built
-now.
+Nodes run only Podman (decision 0045). Decisions 0053, 0054, and 0055 are
+rejected together. The text below stays as the record.
 
-Reason: a comparison of the steps for an install with 3 servers, 15 resources,
-and 12 domains:
+Reasons:
+
+- **Security.** Docker gives containers more default capabilities than
+  Podman, has no user mapping for each container (the build isolation of
+  decision 0006), and is a second owner of the Node firewall.
+- **Complexity.** Two engines double the engine code of Sentinel and the test
+  matrix. Fresh Docker Nodes alone need about 21 engineer-weeks.
+- **Operations.** Docker containers depend on the daemon, so an upgrade of
+  Docker needs a drain of the Node. Podman has no daemon.
+- A v4 server joins a cluster with **Move to cluster** (decision 0041, with
+  the bulk move and the v4 proxy forward). Nodes keep Caddy as the ingress
+  (decision 0005).
+
+The comparison that first put these decisions on hold:
+
+Steps for an install with 3 servers, 15 resources, and 12 domains:
 
 | Path | Steps | Engineering |
 |---|---|---|
 | Upgrade in place (decisions 0053, 0054, 0055) | 21 when the preflight passes | 25 to 35 engineer-weeks |
 | Move to cluster today | 87 to 99, a third of them at the DNS provider | built |
-| Move to cluster with the amendments of 2026-12-17 (bulk move and the v4 proxy forward in 0041, the DNS status in 0019) | about 13 to 16, all in Coolify | 4 to 6 engineer-weeks |
+| Move to cluster with the amendments of 2026-12-16 (bulk move and the v4 proxy forward in 0041, the DNS status in 0019) | about 13 to 16, all in Coolify | 4 to 6 engineer-weeks |
 
 The improved **Move to cluster** has no downtime with the forward, keeps the
 v4 server untouched, and has **Move back**. The upgrade in place often fails
@@ -25,9 +39,8 @@ its preflight on real v4 hosts (operating system, cgroup v1, Traefik v2, the
 failure on a live host can stop every application on it. Its one advantage is
 that no second server is necessary.
 
-Look at this decision again when users report that a second server for the
-move is a blocker, or when the Go application (decision 0050) adds a second
-container engine for another reason.
+Look at this again only when users report that a second server for the move
+is a blocker.
 
 ## Context
 

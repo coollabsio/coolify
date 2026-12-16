@@ -142,17 +142,17 @@ cluster resource per service.
   stack does not have (for example, service database backups and image
   overrides of a Compose application) show in the move dialog.
 
-## Amendment (2026-12-16): in-place upgrade
+## Amendment (2026-12-16): in-place upgrade (rejected)
 
 Decision [0055](0055-upgrade-v4-server-to-node-in-place.md) replaces "A second
 server is necessary" and the refusal of the in-place upgrade in the context.
 **Move to cluster** stays, and gets a fast path when the target Node is the
 same host: the data moves with `mv` instead of a copy through the Coolify host.
 
-On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
-built, the earlier rules of this decision apply.
+Rejected on 2026-12-16, with decisions 0053, 0054, and 0055. Nodes run only
+Podman, and the earlier rules of this decision apply.
 
-## Amendment (2026-12-17): move all resources of a server (not built)
+## Amendment (2026-12-16): move all resources of a server (not built)
 
 - **Move all resources.** The page of a v4 server gets **Move all to
   cluster**. The user selects the cluster and the target Node, or lets Coolify
@@ -173,7 +173,7 @@ built, the earlier rules of this decision apply.
   back of the whole server.
 - A move of all resources of a project is not decided.
 
-## Amendment (2026-12-17): forward from the v4 proxy until DNS changes (not built)
+## Amendment (2026-12-16): forward from the v4 proxy until DNS changes (not built)
 
 The domain of a moved resource still points to the v4 server until the user or
 Coolify (decision 0019) changes its DNS record. Until then, the v4 proxy
