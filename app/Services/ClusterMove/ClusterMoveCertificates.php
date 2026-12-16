@@ -75,6 +75,9 @@ class ClusterMoveCertificates
                 continue;
             }
             $expiresAt = now()->setTimestamp((int) data_get($result, 'not_after_unix'));
+            if ($move->certificates_expire_at === null || $expiresAt->lt($move->certificates_expire_at)) {
+                $move->update(['certificates_expire_at' => $expiresAt]);
+            }
             $move->addLog((data_get($result, 'imported') === true
                 ? "Copied the certificate of {$host} from the v4 proxy."
                 : "The cluster already has a certificate of {$host} that expires later.")

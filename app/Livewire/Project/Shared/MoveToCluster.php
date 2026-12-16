@@ -234,6 +234,8 @@ class MoveToCluster extends Component
             ],
             'dns' => $dns,
             'domainDns' => $domainDns,
+            // Domains whose DNS record Coolify does not change at the move: the user must change them.
+            'manualDnsDomains' => collect($domainDns)->reject(fn (array $domain): bool => $domain['status'] === DomainDnsStatus::Automatic)->pluck('hostname')->values()->all(),
             'ingressAddresses' => $ingressAddresses,
         ]);
     }

@@ -252,5 +252,29 @@ get a 404 from the v4 proxy.
   `tls_server_name`. Caddy redirects HTTP to HTTPS itself. When Caddy rejects
   the file, Coolify removes it. A v4 server without a Coolify proxy gets no
   forward, and the move log says so.
-- **Not built.** A warning before the 7-day delete about each domain that
-  still points to the v4 server.
+- **Warning before the delete (built).** See the amendment below.
+
+## Amendment (2026-12-16): the delete waits for DNS (built)
+
+A user cannot point DNS to the cluster before the move, because the cluster
+resource does not exist yet. So the move does not wait for DNS. The delete of
+the v4 resource does, because the delete also ends the forward of the v4
+proxy.
+
+- **Confirmation.** The confirmation of **Move to cluster** lists the domains
+  whose DNS status (decision 0019) is not **Automatic**: the user must point
+  them to the cluster after the move.
+- **The delete waits.** While the v4 proxy forwards the domains, Coolify keeps
+  the stopped v4 resource after the 7 days, until the forward ends: every
+  domain resolves only to the ingress Nodes, or the user clicks **Stop
+  forwarding** (the manual confirmation, also for a domain behind the
+  Cloudflare proxy). The next hourly run then deletes it. The wait ends 30 days
+  after the move (`ClusterMove::MAX_KEEP_DAYS`); then Coolify deletes the v4
+  resource, and the forward ends. The API returns the date as `deletes_at`.
+- **Notifications.** While the forward runs, the team gets a notification (the
+  `Server unreachable` event) when the delete starts to wait, 2 days before the
+  delete, and 14 days before the earliest certificate that the move copied
+  expires (`certificates_expire_at`, also in the API). The forward checks the
+  certificate of the cluster, and the cluster cannot renew it while DNS points
+  to the v4 server, so the forward fails at that date. Each notification is
+  sent once for a move.

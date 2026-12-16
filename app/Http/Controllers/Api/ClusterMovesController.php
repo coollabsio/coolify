@@ -255,6 +255,8 @@ class ClusterMovesController extends Controller
             'log' => $move->log,
             'completed_at' => $move->completed_at?->toIso8601String(),
             'purge_after' => $move->purge_after?->toIso8601String(),
+            'deletes_at' => $move->deletesAt()?->toIso8601String(),
+            'certificates_expire_at' => $move->certificates_expire_at?->toIso8601String(),
         ];
     }
 }

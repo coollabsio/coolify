@@ -16,7 +16,11 @@
                 @else
                     <x-callout type="success" title="Moved to the cluster">
                         The v4 resource is stopped. Coolify deletes it and its volumes
-                        {{ $move->purge_after?->diffForHumans() }}.
+                        {{ $move->deletesAt()?->diffForHumans() }}.
+                        @if ($move->hasActiveForward())
+                            While the v4 proxy forwards the domains, Coolify waits for the DNS change, at the latest until
+                            {{ $move->deletesAt()?->toDateString() }}.
+                        @endif
                     </x-callout>
                 @endif
 
@@ -55,10 +59,11 @@
                 @if ($move->hasActiveForward())
                     <x-callout type="info" title="The v4 proxy forwards the domains">
                         Clients with an old DNS answer still reach the cluster through the proxy of the v4 server. The forward ends when every domain points only to the cluster, at the earliest {{ \App\Services\ClusterMove\ClusterMoveForward::MINIMUM_HOURS }} hours after the move, or when the v4 resource is deleted.
+                        A domain behind the Cloudflare proxy never points to the cluster in DNS: click Stop forwarding when you changed its record.
                     </x-callout>
                     <div class="flex justify-end">
                         <x-modal-confirmation title="Stop forwarding?" buttonTitle="Stop forwarding" submitAction="stopForwarding"
-                            :actions="['The proxy of the v4 server no longer sends the domains to the cluster.', 'Clients that still use the address of the v4 server get an error until their DNS answer expires.']"
+                            :actions="['The proxy of the v4 server no longer sends the domains to the cluster.', 'Clients that still use the address of the v4 server get an error until their DNS answer expires.', 'Coolify no longer waits for the DNS change, and deletes the v4 resource '.(($move->purge_after?->isPast() ?? false) ? 'within the next hour.' : 'on '.$move->purge_after?->toDateString().'.')]"
                             :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Stop forwarding" />
                     </div>
                 @endif
@@ -139,7 +144,12 @@
                     <x-forms.button wire:click="check">Check</x-forms.button>
                     @if ($reasons === [])
                         <x-modal-confirmation title="Move to the cluster?" buttonTitle="Move to cluster" submitAction="move"
-                            :actions="['Coolify creates the resource on the cluster and copies the data two times.', 'This resource stops before the second copy. The downtime lasts until the cluster resource is healthy and the domains point to the cluster.', 'This resource stays stopped for 7 days. Then Coolify deletes it and its volumes.']"
+                            :actions="[
+                                'Coolify creates the resource on the cluster and copies the data two times.',
+                                'This resource stops before the second copy. The downtime lasts until the cluster resource is healthy and the domains point to the cluster.',
+                                'This resource stays stopped for 7 days. Then Coolify deletes it and its volumes.',
+                                ...($manualDnsDomains === [] ? [] : ['You must point the DNS records of '.implode(', ', $manualDnsDomains).' to the cluster after the move. Until then, the proxy of this server forwards them, and Coolify keeps this resource for up to '.\App\Models\ClusterMove::MAX_KEEP_DAYS.' days.']),
+                            ]"
                             :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Move to cluster" />
                     @endif
                 </div>
