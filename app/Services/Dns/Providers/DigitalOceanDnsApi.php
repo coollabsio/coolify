@@ -4,10 +4,12 @@ namespace App\Services\Dns\Providers;
 
 use App\Models\DnsProviderZone;
 use App\Models\IntegrationToken;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /**
  * DigitalOcean DNS (https://docs.digitalocean.com/reference/api/reference/domain-records/). A record has a numeric
@@ -67,22 +69,7 @@ class DigitalOceanDnsApi implements DnsProviderApi
 
     public function createRecord(DnsProviderZone $zone, string $type, string $hostname, string $content, bool $proxied, string $comment): string
     {
-        $response = $this->client($zone->integrationToken)->post($this->recordsUrl($zone), [
-            'type' => $type, 'name' => $this->relativeName($zone, $hostname), 'data' => $this->value($type, $content), 'ttl' => self::TTL,
-        ]);
-        $this->throwUnlessSuccessful($response, 'DigitalOcean could not create the DNS record.');
-        $recordId = $response->json('domain_record.id');
-        if ($recordId === null) {
-            throw new RuntimeException('DigitalOcean could not create the DNS record.');
-        }
-        try {
-            $this->writeOwnershipRecord($zone, $hostname, $type, (string) $recordId, $comment);
-        } catch (RuntimeException $e) {
-            $this->client($zone->integrationToken)->delete($this->recordsUrl($zone, (string) $recordId));
-            throw $e;
-        }
-
-        return (string) $recordId;
+        return $this->insertRecord($zone, $type, $hostname, $content, $comment, self::TTL);
     }
 
     /** DigitalOcean cannot change the type of a record, so a new type deletes the record and creates it again. */
@@ -96,16 +83,8 @@ class DigitalOceanDnsApi implements DnsProviderApi
         }
 
         $this->deleteRecord($zone, $remote);
-        if ($remote['comment'] === null) {
-            $response = $this->client($zone->integrationToken)->post($this->recordsUrl($zone), [
-                'type' => $type, 'name' => $this->relativeName($zone, $remote['name']), 'data' => $this->value($type, $content), 'ttl' => self::TTL,
-            ]);
-            $this->throwUnlessSuccessful($response, 'DigitalOcean could not replace the conflicting DNS record.');
 
-            return (string) $response->json('domain_record.id');
-        }
-
-        return $this->createRecord($zone, $type, $remote['name'], $content, $proxied, $remote['comment']);
+        return $this->insertRecord($zone, $type, $remote['name'], $content, $remote['comment'], $remote['ttl'] ?? self::TTL);
     }
 
     public function updateComment(DnsProviderZone $zone, array $remote, string $comment): void
@@ -124,6 +103,50 @@ class DigitalOceanDnsApi implements DnsProviderApi
         }
 
         return $response->status() !== 404;
+    }
+
+    /** Creates the record, and its ownership TXT record when it has a comment. */
+    private function insertRecord(DnsProviderZone $zone, string $type, string $hostname, string $content, ?string $comment, int $ttl): string
+    {
+        $response = $this->client($zone->integrationToken)->post($this->recordsUrl($zone), [
+            'type' => $type, 'name' => $this->relativeName($zone, $hostname), 'data' => $this->value($type, $content), 'ttl' => $ttl,
+        ]);
+        $this->throwUnlessSuccessful($response, 'DigitalOcean could not create the DNS record.');
+        $recordId = $response->json('domain_record.id');
+        if ($recordId === null) {
+            throw new RuntimeException('DigitalOcean could not create the DNS record.');
+        }
+        if ($comment === null) {
+            return (string) $recordId;
+        }
+        try {
+            $this->writeOwnershipRecord($zone, $hostname, $type, (string) $recordId, $comment);
+        } catch (Throwable $e) {
+            $this->deleteUnmarkedRecord($zone, $type, $hostname, (string) $recordId, $e);
+            throw $e;
+        }
+
+        return (string) $recordId;
+    }
+
+    /**
+     * Removes a new record whose ownership TXT record could not be written. A record without the mark is not
+     * Coolify's, so a record that stays must be deleted by the user: the error names it.
+     */
+    private function deleteUnmarkedRecord(DnsProviderZone $zone, string $type, string $hostname, string $recordId, Throwable $cause): void
+    {
+        try {
+            $response = $this->client($zone->integrationToken)->delete($this->recordsUrl($zone, $recordId));
+            $deleted = $response->successful() || $response->status() === 404;
+        } catch (ConnectionException) {
+            $deleted = false;
+        }
+        if (! $deleted) {
+            throw new RuntimeException(
+                "{$cause->getMessage()} The new {$type} record {$hostname} (id {$recordId}) could not be deleted. Delete it in DigitalOcean.",
+                previous: $cause,
+            );
+        }
     }
 
     /**
