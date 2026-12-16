@@ -88,6 +88,26 @@ function dnsApiFakeCloudflare(array $records = []): void
     ]);
 }
 
+/**
+ * Fakes the zone list of a Hetzner or DigitalOcean token. The token check asks for one zone (`per_page=1`);
+ * the zone synchronization asks for a full page.
+ */
+function dnsApiFakeZoneProvider(string $provider, int $checkStatus, int $syncStatus = 200): void
+{
+    Http::fake(function (HttpRequest $request) use ($provider, $checkStatus, $syncStatus) {
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+        $isCheck = ($query['per_page'] ?? null) === '1';
+        $body = $provider === 'hetzner'
+            ? ['zones' => [
+                ['id' => 42, 'name' => 'Example.org', 'mode' => 'primary'],
+                ['id' => 43, 'name' => 'secondary.example', 'mode' => 'secondary'],
+            ], 'meta' => ['pagination' => ['next_page' => null]]]
+            : ['domains' => [['name' => 'example.org']], 'links' => []];
+
+        return Http::response($body, $isCheck ? $checkStatus : $syncStatus);
+    });
+}
+
 function dnsApiService(object $test, string $fqdn): ServiceApplication
 {
     $service = Service::factory()->create([
@@ -267,6 +287,77 @@ describe('integration tokens', function () {
         expect($this->token->dnsZones()->orderBy('name')->pluck('name')->all())->toBe(['example.com', 'example.net']);
     });
 
+    test('an owner creates a dns provider token with its zones', function (string $provider, string $zonesUrl, string $zoneId) {
+        dnsApiFakeZoneProvider($provider, 200);
+
+        $uuid = $this->withToken(dnsApiToken($this->user, $this->team))->postJson('/api/v1/security/integration-tokens', [
+            'provider' => $provider, 'name' => 'DNS', 'token' => 'new-dns-secret', 'automatic_dns' => false,
+        ])->assertCreated()->json('uuid');
+
+        $token = IntegrationToken::query()->where('uuid', $uuid)->firstOrFail();
+        expect($token->provider)->toBe($provider)
+            ->and($token->token)->toBe('new-dns-secret')
+            ->and($token->capabilities)->toBe(['dns'])
+            ->and($token->automaticDnsEnabled())->toBeFalse()
+            ->and($token->dnsZones()->get(['provider_zone_id', 'name'])->toArray())->toBe([['provider_zone_id' => $zoneId, 'name' => 'example.org']]);
+        Http::assertSent(fn (HttpRequest $request): bool => $request->url() === "{$zonesUrl}?per_page=1"
+            && $request->header('Authorization') === ['Bearer new-dns-secret']);
+    })->with('dns zone providers');
+
+    test('a dns provider token is not stored when the provider rejects it', function (string $provider, string $zonesUrl, string $zoneId, string $rejectedMessage) {
+        dnsApiFakeZoneProvider($provider, 401);
+
+        $this->withToken(dnsApiToken($this->user, $this->team))->postJson('/api/v1/security/integration-tokens', [
+            'provider' => $provider, 'name' => 'Rejected', 'token' => 'bad',
+        ])->assertStatus(400)->assertJson(['message' => $rejectedMessage]);
+
+        expect(IntegrationToken::query()->where('name', 'Rejected')->exists())->toBeFalse();
+    })->with('dns zone providers');
+
+    test('a dns provider token is not stored when its zones cannot be read', function (string $provider, string $zonesUrl, string $zoneId, string $rejectedMessage, string $syncFailedMessage) {
+        dnsApiFakeZoneProvider($provider, 200, 500);
+
+        $this->withToken(dnsApiToken($this->user, $this->team))->postJson('/api/v1/security/integration-tokens', [
+            'provider' => $provider, 'name' => 'No zones', 'token' => 'dns-secret',
+        ])->assertStatus(400)->assertJson(['message' => $syncFailedMessage]);
+
+        expect(IntegrationToken::query()->where('name', 'No zones')->exists())->toBeFalse()
+            ->and(DnsProviderZone::query()->where('name', 'example.org')->exists())->toBeFalse();
+    })->with('dns zone providers');
+
+    test('a dns provider token gets a new secret, its zones, and automatic dns off after the provider accepts it', function (string $provider, string $zonesUrl, string $zoneId) {
+        dnsApiFakeZoneProvider($provider, 200);
+        $token = IntegrationToken::factory()->for($this->team)->create(['provider' => $provider, 'token' => 'old-secret', 'capabilities' => ['dns']]);
+
+        $this->withToken(dnsApiToken($this->user, $this->team))
+            ->patchJson("/api/v1/security/integration-tokens/{$token->uuid}", ['token' => 'rotated-secret', 'automatic_dns' => false])
+            ->assertOk()
+            ->assertJson(['automatic_dns' => false, 'capabilities' => ['dns']]);
+
+        $token->refresh();
+        expect($token->token)->toBe('rotated-secret')
+            ->and($token->automaticDnsEnabled())->toBeFalse()
+            ->and($token->dnsZones()->pluck('provider_zone_id')->all())->toBe([$zoneId]);
+        Http::assertSent(fn (HttpRequest $request): bool => $request->url() === "{$zonesUrl}?per_page=1"
+            && $request->header('Authorization') === ['Bearer rotated-secret']);
+    })->with('dns zone providers');
+
+    test('a dns provider token keeps its secret and settings when its zones cannot be read after an update', function (string $provider, string $zonesUrl, string $zoneId, string $rejectedMessage, string $syncFailedMessage) {
+        dnsApiFakeZoneProvider($provider, 200, 500);
+        $token = IntegrationToken::factory()->for($this->team)->create(['provider' => $provider, 'name' => 'DNS', 'token' => 'old-secret', 'capabilities' => ['dns']]);
+
+        $this->withToken(dnsApiToken($this->user, $this->team))
+            ->patchJson("/api/v1/security/integration-tokens/{$token->uuid}", ['name' => 'Renamed', 'token' => 'rotated-secret', 'automatic_dns' => false])
+            ->assertStatus(400)
+            ->assertJson(['message' => $syncFailedMessage]);
+
+        $token->refresh();
+        expect($token->name)->toBe('DNS')
+            ->and($token->token)->toBe('old-secret')
+            ->and($token->automaticDnsEnabled())->toBeTrue()
+            ->and($token->dnsZones()->exists())->toBeFalse();
+    })->with('dns zone providers');
+
     test('a cloudflare connection failure returns 502', function (string $method, string $path, array $body) {
         Http::fake(fn () => throw new ConnectionException('Connection refused'));
 
@@ -282,6 +373,19 @@ describe('integration tokens', function () {
         'sync zones' => ['POST', '/api/v1/security/integration-tokens/{uuid}/sync-zones', []],
     ]);
 });
+
+dataset('dns zone providers', [
+    'hetzner' => [
+        'hetzner', 'https://api.hetzner.cloud/v1/zones', '42',
+        'The Hetzner token could not list DNS zones. Use an API token with Read & Write permission from the Hetzner Console project that holds the zones.',
+        'Hetzner DNS zones could not be synchronized.',
+    ],
+    'digitalocean' => [
+        'digitalocean', 'https://api.digitalocean.com/v2/domains', 'example.org',
+        'The DigitalOcean token could not list domains. Use a personal access token with the domain read, create, update, and delete scopes.',
+        'DigitalOcean domains could not be synchronized.',
+    ],
+]);
 
 describe('resource dns', function () {
     test('the zones and the dns status of an application are listed', function () {
