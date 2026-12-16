@@ -19,7 +19,7 @@ are in each item below.
 
 | Order | # | Work | Decision |
 | --- | --- | --- | --- |
-| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.6, then remove the digest from `constants.sentinel.host_image` | — |
+| 1 | R1 | Update the CDN `versions.json` to Sentinel 1.2.7, then remove the digest from `constants.sentinel.host_image` | — |
 | 2 | R2 | Live tests: GPU, published-port failover to a third Node, Git previews of GitHub, GitLab, and Bitbucket | — |
 | 3 | B17 | Replicas: a live failover that starts a lost replica on a free third Node, and a live failover of a workload with more than one replica on a Node | [0042](decisions/0042-node-workload-replicas.md) |
 | 4 | L24 | Merge the template fixes for `executor`, `gramps-web`, and `langfuse` (branch `fix/template-compose-defects`, to `main`) | [0043](decisions/0043-parse-compose-with-compose-go.md) (rejected) |
@@ -45,7 +45,7 @@ are in each item below.
 
 | # | Work | Notes |
 | --- | --- | --- |
-| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) 1.2.1 (CertMagic), 1.2.2 (DNS retry backoff), 1.2.3 (ingress error pages), 1.2.4 (sticky sessions), 1.2.5 (maintenance mode), and 1.2.6 (database import from a file on the server) on 2026-12-14, 1.2.6 pinned by digest | Left: update the CDN `versions.json` to 1.2.6, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
+| R1 | ~~Release Sentinel~~ Released 1.2.0 (the Go build) 1.2.1 (CertMagic), 1.2.2 (DNS retry backoff), 1.2.3 (ingress error pages), 1.2.4 (sticky sessions), 1.2.5 (maintenance mode), 1.2.6 (database import from a file on the server) on 2026-12-14, and 1.2.7 (certificate import and trusted forwards for Move to cluster) on 2026-12-16, 1.2.7 pinned by digest | Left: update the CDN `versions.json` to 1.2.7, then remove the digest from `constants.sentinel.host_image` (see "Sentinel versions"). |
 | R2 | Live tests that are not done | GPU (L17), a crash failover of a published port to a third Node (L22), and GitHub, GitLab, and Bitbucket previews (L5, checked by code reading only). |
 
 ## Build for beta
@@ -93,12 +93,13 @@ application and the 404 page for an unknown domain on cluster ingress.
 Sentinel 1.2.4 (2026-12-14) adds sticky sessions per ingress route (decision 0051).
 Sentinel 1.2.5 (2026-12-14) adds maintenance mode per ingress route (decision 0052).
 Sentinel 1.2.6 (2026-12-14) imports a database from a file on the server (decision 0034).
+Sentinel 1.2.7 (2026-12-16) imports a certificate from the v4 proxy and trusts forwarded client addresses from v4 proxies during a Move to cluster (decision 0041).
 Flux (`FLUX_IMAGE` in the Dockerfiles), the builder
 (`constants.node.builder_image`), `constants.sentinel.host_image`, and
-`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.6 by digest.
+`sentinel` and `sentinel-host` in `upstream.json` pin 1.2.7 by digest.
 
-The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.6, the digest on
-`host_image` keeps Nodes on 1.2.6. After the CDN update, remove that digest so
+The CDN `versions.json` still lists 1.1.10. Until it lists 1.2.7, the digest on
+`host_image` keeps Nodes on 1.2.7. After the CDN update, remove that digest so
 that host Sentinel follows `versions.json` again.
 
 ## Build when there is time

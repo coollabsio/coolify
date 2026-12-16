@@ -200,10 +200,10 @@ Decision [0044](0044-keep-corrosion.md) records why Corrosion stays: Nodes
 write the endpoints, certificates, and challenges that the other Nodes read,
 also while Coolify is down.
 
-## Amendment (2026-12-17): certificates copied from a v4 proxy
+## Amendment (2026-12-16): certificates copied from a v4 proxy
 
 The DNS check does not change. For a resource that moved from a v4 server
-(decision 0041, amendment of 2026-12-17), Coolify copies the certificate of
+(decision 0041, amendment of 2026-12-16), Coolify copies the certificate of
 each domain from the v4 proxy to the issuer Node with
 `ingress.certificate.import.v1`. The issuer stores it in `tls_certificates`
 when the key matches, the certificate is valid for the domain now, and its
