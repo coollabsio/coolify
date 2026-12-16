@@ -35,7 +35,7 @@ test('a new cassandra database gets the default image, user, and a generated pas
         ->and($database->environment_id)->toBe($this->environment->id)
         ->and($database->destination_id)->toBe($this->destination->id)
         ->and($database->destination_type)->toBe($this->destination->getMorphClass())
-        ->and($database->isBackupSolutionAvailable())->toBeFalse();
+        ->and($database->isBackupSolutionAvailable())->toBeTrue();
 });
 
 test('a new cassandra database stores its data in a named volume', function () {

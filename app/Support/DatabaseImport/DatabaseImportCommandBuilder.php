@@ -200,6 +200,7 @@ AWK;
             'mongodb' => $this->mongodb($replaceExisting),
             'sqlite' => $this->sqlite($resource->databaseFilePath($sqliteDatabase)),
             'influxdb' => $this->influxdb(),
+            'cassandra' => $this->cassandra(),
             default => throw new InvalidArgumentException('Database import is not supported for this database type.'),
         };
 
@@ -311,7 +312,7 @@ SH;
 
     public function supports(object $resource): bool
     {
-        return in_array($this->databaseType($resource), ['postgresql', 'mysql', 'mariadb', 'mongodb', 'sqlite', 'influxdb'], true);
+        return in_array($this->databaseType($resource), ['postgresql', 'mysql', 'mariadb', 'mongodb', 'sqlite', 'influxdb', 'cassandra'], true);
     }
 
     public function databaseType(object $resource): string
@@ -328,6 +329,7 @@ SH;
             str_contains($type, 'mongo') => 'mongodb',
             str_contains($type, 'sqlite') => 'sqlite',
             str_contains($type, 'influxdb') => 'influxdb',
+            str_contains($type, 'standalonecassandra') => 'cassandra',
             default => 'unsupported',
         };
     }
@@ -629,6 +631,58 @@ if cli bucket list --name "$bucket" --org "$org" >/dev/null 2>&1; then
 fi
 cli bucket update --id "$staging_id" --name "$bucket" >/dev/null || fail "The data was restored into bucket $staging, but it cannot be renamed to $bucket."
 echo "Restored bucket $source into $bucket."
+SH;
+    }
+
+    /**
+     * Cassandra restores a Coolify Cassandra backup: a tar or tar.gz with schema.cql and
+     * data/<keyspace>/<table>/ SSTables. Every check runs before the first change. Then each
+     * keyspace of schema.cql is dropped (Cassandra keeps an automatic snapshot of it), the schema
+     * is created again, and `nodetool import` loads the SSTables of each table. Credentials come
+     * from the CASSANDRA_* variables of the container.
+     */
+    private function cassandra(): string
+    {
+        return <<<'SH'
+cq() {
+  cqlsh -u "$CASSANDRA_USER" -p "$CASSANDRA_PASSWORD" "$@" 2> "$work/cqlsh.err"; status=$?
+  grep -v -e '^Warning: Using a password' -e '^Recommendation: use the credentials' -e '^$' "$work/cqlsh.err" >&2
+  return $status
+}
+valid_name() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_]{1,48}$'; }
+is_tar || fail 'Unsupported Cassandra backup format. Use a Coolify Cassandra backup: a tar.gz with schema.cql and a data directory. Nothing was changed.'
+extract_tar
+schema=$(find "$work" -maxdepth 2 -type f -name schema.cql | head -n 1)
+[ -n "$schema" ] || fail 'The backup does not contain schema.cql. Nothing was changed.'
+root=$(dirname "$schema")
+[ -d "$root/data" ] || fail 'The backup does not contain a data directory. Nothing was changed.'
+keyspaces=$(sed -n 's/^CREATE KEYSPACE "\{0,1\}\([^" ]*\)"\{0,1\} .*/\1/p' "$schema")
+[ -n "$keyspaces" ] || fail 'schema.cql does not create a keyspace. Nothing was changed.'
+for ks in $keyspaces; do
+  valid_name "$ks" || fail "The backup contains the invalid keyspace name $ks. Nothing was changed."
+  case "$ks" in system|system_*) fail "The backup contains the system keyspace $ks. Nothing was changed." ;; esac
+done
+for dir in "$root"/data/*/*; do
+  [ -d "$dir" ] || continue
+  table=${dir##*/}; ks_dir=${dir%/*}; ks=${ks_dir##*/}
+  valid_name "$table" || fail "The backup contains the invalid table name $table. Nothing was changed."
+  printf '%s\n' $keyspaces | grep -qx "$ks" || fail "The backup has data for keyspace $ks, but schema.cql does not create it. Nothing was changed."
+done
+cq -e 'SELECT release_version FROM system.local' > /dev/null || fail 'Coolify cannot log in to Cassandra with the CASSANDRA_USER and CASSANDRA_PASSWORD of the container. Nothing was changed.'
+chown -R cassandra:cassandra "$work" || fail 'The backup files cannot be given to the cassandra user. Nothing was changed.'
+for ks in $keyspaces; do
+  cq -e "DROP KEYSPACE IF EXISTS \"$ks\"" || fail "Keyspace $ks cannot be dropped."
+  echo "Dropped keyspace $ks."
+done
+cq -f "$schema" || fail 'The schema of the backup cannot be created.'
+for dir in "$root"/data/*/*; do
+  [ -d "$dir" ] || continue
+  table=${dir##*/}; ks_dir=${dir%/*}; ks=${ks_dir##*/}
+  rm -f "$dir/manifest.json" "$dir/schema.cql"
+  nodetool import "$ks" "$table" "$dir" || fail "The data of $ks.$table cannot be imported."
+  echo "Imported $ks.$table."
+done
+echo "Restored keyspaces:" $keyspaces
 SH;
     }
 }

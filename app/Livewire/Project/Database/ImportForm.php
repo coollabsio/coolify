@@ -6,7 +6,6 @@ use App\Actions\Database\StartDatabaseImport;
 use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\ServiceDatabase;
-use App\Models\StandaloneCassandra;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneKeydb;
@@ -382,8 +381,7 @@ class ImportForm extends Component
             $resource->getMorphClass() === StandaloneRedis::class ||
             $resource->getMorphClass() === StandaloneKeydb::class ||
             $resource->getMorphClass() === StandaloneDragonfly::class ||
-            $resource->getMorphClass() === StandaloneClickhouse::class ||
-            $resource->getMorphClass() === StandaloneCassandra::class
+            $resource->getMorphClass() === StandaloneClickhouse::class
         ) {
             $this->unsupported = true;
         }

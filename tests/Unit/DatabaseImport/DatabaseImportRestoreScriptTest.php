@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\StandaloneCassandra;
 use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -226,6 +227,7 @@ function restoreScriptResource(string $engine): object
         'mariadb' => StandaloneMariadb::class,
         'mongodb' => StandaloneMongodb::class,
         'influxdb' => StandaloneInfluxdb::class,
+        'cassandra' => StandaloneCassandra::class,
     };
 
     $resource = Mockery::mock($class);
@@ -248,7 +250,7 @@ function restoreScriptRun(string $engine, string $contents, bool $dumpAll = fals
         mkdir($dir.'/bin');
         mkdir($dir.'/stdin');
 
-        foreach (['pg_restore', 'psql', 'dropdb', 'createdb', 'mysql', 'mariadb', 'mongorestore', 'influx'] as $client) {
+        foreach (['pg_restore', 'psql', 'dropdb', 'createdb', 'mysql', 'mariadb', 'mongorestore', 'influx', 'cqlsh', 'nodetool', 'chown'] as $client) {
             $escapedLog = escapeshellarg($log);
             $escapedStdin = escapeshellarg($dir.'/stdin');
             file_put_contents($dir.'/bin/'.$client, <<<SH
@@ -295,6 +297,8 @@ SH);
             'DOCKER_INFLUXDB_INIT_ORG' => 'coolify',
             'DOCKER_INFLUXDB_INIT_BUCKET' => 'coolify',
             'DOCKER_INFLUXDB_INIT_ADMIN_TOKEN' => 'influx_token',
+            'CASSANDRA_USER' => 'admin',
+            'CASSANDRA_PASSWORD' => 'cassandra_pass',
         ], $env);
         $result = restoreScriptProcess(['sh', '-c', $script], $dir, array_filter($environment, fn (?string $value): bool => $value !== null));
 
@@ -1074,3 +1078,82 @@ test('normalize rejects backups it cannot unpack', function (string $format, str
     'zip with two files' => ['zip with two files', 'unzip', 'A zip backup must contain exactly one file.'],
     'corrupt bz2' => ['corrupt bz2', 'bunzip2', 'The bz2 backup cannot be decompressed.'],
 ]);
+
+/**
+ * A Coolify Cassandra backup: schema.cql and the SSTables of each table in data/<keyspace>/<table>/.
+ *
+ * @param  array<string, string>  $extraFiles
+ */
+function cassandraBackupTar(string $schema = "CREATE KEYSPACE shop WITH replication = {};\n\nCREATE TABLE shop.orders (id int PRIMARY KEY);\n\nCREATE KEYSPACE logs WITH replication = {};\n", array $extraFiles = []): string
+{
+    return restoreScriptTar([
+        'cassandra-backup-1/schema.cql' => $schema,
+        'cassandra-backup-1/data/logs/events/nb-1-big-Data.db' => 'sstable',
+        'cassandra-backup-1/data/shop/orders/nb-1-big-Data.db' => 'sstable',
+        'cassandra-backup-1/data/shop/orders/manifest.json' => '{}',
+        ...$extraFiles,
+    ]);
+}
+
+/**
+ * @param  array{calls: list<array{name: string, args: string}>, dir: string}  $run
+ * @return list<string>
+ */
+function cassandraCommands(array $run): array
+{
+    return array_map(
+        fn (array $call): string => preg_replace('#'.preg_quote($run['dir'], '#').'/tmp\.[^/ ]+#', '<work>', $call['name'].' '.$call['args']),
+        $run['calls'],
+    );
+}
+
+test('restores the keyspaces of a cassandra backup after dropping them', function (bool $gzip) {
+    $backup = cassandraBackupTar();
+    $run = restoreScriptRun('cassandra', $gzip ? gzencode($backup) : $backup);
+
+    $login = 'cqlsh -u admin -p cassandra_pass';
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(cassandraCommands($run))->toBe([
+            "{$login} -e SELECT release_version FROM system.local",
+            'chown -R cassandra:cassandra <work>',
+            "{$login} -e DROP KEYSPACE IF EXISTS \"shop\"",
+            "{$login} -e DROP KEYSPACE IF EXISTS \"logs\"",
+            "{$login} -f <work>/cassandra-backup-1/schema.cql",
+            'nodetool import logs events <work>/cassandra-backup-1/data/logs/events',
+            'nodetool import shop orders <work>/cassandra-backup-1/data/shop/orders',
+        ])
+        ->and($run['stdout'])->toContain('Restored keyspaces: shop logs')
+        ->and($run['leftovers'])->toBe([]);
+})->with(['tar' => false, 'tar.gz' => true]);
+
+test('rejects cassandra backups that cannot be restored before calling cqlsh', function (Closure $contents, string $message) {
+    $run = restoreScriptRun('cassandra', $contents());
+
+    expect($run['exit'])->toBe(1)
+        ->and($run['stderr'])->toContain($message.' Nothing was changed.')
+        ->and($run['calls'])->toBe([])
+        ->and($run['leftovers'])->toBe([]);
+})->with([
+    'not a tar archive' => [fn () => restoreScriptFixture('garbage'), 'Unsupported Cassandra backup format. Use a Coolify Cassandra backup: a tar.gz with schema.cql and a data directory.'],
+    'tar without schema.cql' => [fn () => restoreScriptTar(['cassandra-backup-1/data/shop/orders/nb-1-big-Data.db' => 'sstable']), 'The backup does not contain schema.cql.'],
+    'schema without a keyspace' => [fn () => cassandraBackupTar("CREATE TABLE shop.orders (id int PRIMARY KEY);\n"), 'schema.cql does not create a keyspace.'],
+    'system keyspace' => [fn () => cassandraBackupTar("CREATE KEYSPACE system_auth WITH replication = {};\n"), 'The backup contains the system keyspace system_auth.'],
+    'data of a keyspace without schema' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {};\n"), 'The backup has data for keyspace logs, but schema.cql does not create it.'],
+    'invalid table name' => [fn () => cassandraBackupTar(extraFiles: ['cassandra-backup-1/data/shop/orders-old/nb-1-big-Data.db' => 'sstable']), 'The backup contains the invalid table name orders-old.'],
+]);
+
+test('changes nothing in cassandra when the configured credentials cannot log in', function () {
+    $run = restoreScriptRun('cassandra', cassandraBackupTar(), env: ['STUB_FAIL_MATCH' => 'release_version']);
+
+    expect($run['exit'])->toBe(1)
+        ->and($run['stderr'])->toContain('Coolify cannot log in to Cassandra with the CASSANDRA_USER and CASSANDRA_PASSWORD of the container. Nothing was changed.')
+        ->and(cassandraCommands($run))->toBe(['cqlsh -u admin -p cassandra_pass -e SELECT release_version FROM system.local']);
+});
+
+test('stops the cassandra restore before importing data when the schema cannot be created', function () {
+    $run = restoreScriptRun('cassandra', cassandraBackupTar(), env: ['STUB_FAIL_MATCH' => '-f ']);
+
+    expect($run['exit'])->toBe(1)
+        ->and($run['stderr'])->toContain('The schema of the backup cannot be created.')
+        ->and(array_filter($run['calls'], fn (array $call): bool => $call['name'] === 'nodetool'))->toBe([]);
+});
