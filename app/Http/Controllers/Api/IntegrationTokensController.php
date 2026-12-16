@@ -6,7 +6,7 @@ use App\Actions\IntegrationToken\CreateIntegrationToken;
 use App\Actions\IntegrationToken\UpdateIntegrationToken;
 use App\Http\Controllers\Controller;
 use App\Models\IntegrationToken;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
@@ -22,12 +22,12 @@ use RuntimeException;
     properties: [
         new OA\Property(property: 'uuid', type: 'string'),
         new OA\Property(property: 'name', type: 'string'),
-        new OA\Property(property: 'provider', type: 'string', enum: ['cloudflare', 'doppler', 'infisical', 'vault']),
+        new OA\Property(property: 'provider', type: 'string', enum: ['cloudflare', 'hetzner', 'digitalocean', 'doppler', 'infisical', 'vault']),
         new OA\Property(property: 'capabilities', type: 'array', items: new OA\Items(type: 'string', enum: ['dns', 'tunnel', 'secrets'])),
-        new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'Cloudflare only. Create DNS records when a domain is added.'),
+        new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'DNS providers only. Create DNS records when a domain is added.'),
         new OA\Property(property: 'proxied_dns', type: 'boolean', description: 'Cloudflare only. Create new records proxied (orange cloud).'),
-        new OA\Property(property: 'dns_zones_count', type: 'integer', description: 'Cloudflare only.'),
-        new OA\Property(property: 'zones_synced_at', type: 'string', nullable: true, description: 'Cloudflare only.'),
+        new OA\Property(property: 'dns_zones_count', type: 'integer', description: 'DNS providers only.'),
+        new OA\Property(property: 'zones_synced_at', type: 'string', nullable: true, description: 'DNS providers only.'),
         new OA\Property(property: 'created_at', type: 'string'),
         new OA\Property(property: 'updated_at', type: 'string'),
     ],
@@ -36,7 +36,7 @@ class IntegrationTokensController extends Controller
 {
     #[OA\Get(
         summary: 'List Integration Tokens',
-        description: 'List the integration tokens (Cloudflare, Doppler, Infisical, Vault) of the team. Requires admin or owner.',
+        description: 'List the integration tokens (DNS providers and secret managers) of the team. Requires admin or owner.',
         path: '/security/integration-tokens',
         operationId: 'list-integration-tokens',
         security: [['bearerAuth' => []]],
@@ -92,7 +92,7 @@ class IntegrationTokensController extends Controller
 
     #[OA\Post(
         summary: 'Create Integration Token',
-        description: 'Create and validate a Cloudflare, Doppler, Infisical, or Vault integration token. A Cloudflare token also gets its DNS zones; it is not stored when the zones cannot be read. Requires admin or owner.',
+        description: 'Create and validate an integration token for a DNS provider or a secret manager. A DNS provider token also gets its DNS zones; it is not stored when the zones cannot be read. Requires admin or owner.',
         path: '/security/integration-tokens',
         operationId: 'create-secret-manager-integration-token',
         security: [['bearerAuth' => []]],
@@ -102,11 +102,11 @@ class IntegrationTokensController extends Controller
             content: new OA\JsonContent(
                 required: ['provider', 'name', 'token'],
                 properties: [
-                    new OA\Property(property: 'provider', type: 'string', enum: ['cloudflare', 'doppler', 'infisical', 'vault']),
+                    new OA\Property(property: 'provider', type: 'string', enum: ['cloudflare', 'hetzner', 'digitalocean', 'doppler', 'infisical', 'vault']),
                     new OA\Property(property: 'name', type: 'string'),
                     new OA\Property(property: 'token', type: 'string'),
-                    new OA\Property(property: 'capabilities', type: 'array', items: new OA\Items(type: 'string', enum: ['dns', 'tunnel', 'secrets']), description: 'Cloudflare: dns, tunnel (tunnel needs dns). Default: dns. Secret managers: secrets.'),
-                    new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'Cloudflare only. Create DNS records when a domain is added. Default: true.'),
+                    new OA\Property(property: 'capabilities', type: 'array', items: new OA\Items(type: 'string', enum: ['dns', 'tunnel', 'secrets']), description: 'Cloudflare: dns, tunnel (tunnel needs dns). Other DNS providers: dns. Default: dns. Secret managers: secrets.'),
+                    new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'DNS providers only. Create DNS records when a domain is added. Default: true.'),
                     new OA\Property(property: 'proxied_dns', type: 'boolean', description: 'Cloudflare only. Create new records proxied (orange cloud). Default: false.'),
                     new OA\Property(property: 'metadata', type: 'object', description: 'Secret managers only: base_url, client_id (Infisical), namespace (Vault), timeout.'),
                 ],
@@ -114,7 +114,7 @@ class IntegrationTokensController extends Controller
         ),
         responses: [
             new OA\Response(response: 201, description: 'Integration token created.', content: new OA\JsonContent(properties: [new OA\Property(property: 'uuid', type: 'string')])),
-            new OA\Response(response: 400, description: 'The provider rejected the token, or the Cloudflare zones could not be read.'),
+            new OA\Response(response: 400, description: 'The provider rejected the token, or the DNS zones could not be read.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Not an admin or owner of the team.'),
             new OA\Response(response: 422, ref: '#/components/responses/422'),
@@ -137,12 +137,13 @@ class IntegrationTokensController extends Controller
 
         $body = $request->json()->all();
         $provider = is_string($body['provider'] ?? null) ? $body['provider'] : '';
+        $isDnsProvider = in_array($provider, IntegrationToken::DNS_PROVIDERS, true);
         $isCloudflare = $provider === 'cloudflare';
-        $body['capabilities'] ??= $isCloudflare ? ['dns'] : ['secrets'];
+        $body['capabilities'] ??= $isDnsProvider ? ['dns'] : ['secrets'];
 
         $rules = CreateIntegrationToken::rules($provider) + [
-            'metadata' => $isCloudflare ? ['prohibited'] : ['sometimes', 'array'],
-            'automatic_dns' => $isCloudflare ? ['sometimes', 'boolean'] : ['prohibited'],
+            'metadata' => $isDnsProvider ? ['prohibited'] : ['sometimes', 'array'],
+            'automatic_dns' => $isDnsProvider ? ['sometimes', 'boolean'] : ['prohibited'],
             'proxied_dns' => $isCloudflare ? ['sometimes', 'boolean'] : ['prohibited'],
         ];
 
@@ -203,7 +204,7 @@ class IntegrationTokensController extends Controller
                     new OA\Property(property: 'name', type: 'string'),
                     new OA\Property(property: 'token', type: 'string', description: 'New secret. Required when base_url, client_id (Infisical), or namespace (Vault) changes.'),
                     new OA\Property(property: 'capabilities', type: 'array', items: new OA\Items(type: 'string', enum: ['dns', 'tunnel', 'secrets'])),
-                    new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'Cloudflare only.'),
+                    new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'DNS providers only.'),
                     new OA\Property(property: 'proxied_dns', type: 'boolean', description: 'Cloudflare only.'),
                     new OA\Property(property: 'metadata', type: 'object', description: 'Secret managers only. Fields to change: base_url, client_id, namespace, timeout. An empty value removes a field.'),
                 ],
@@ -211,7 +212,7 @@ class IntegrationTokensController extends Controller
         ),
         responses: [
             new OA\Response(response: 200, description: 'Integration token updated.', content: new OA\JsonContent(ref: '#/components/schemas/IntegrationToken')),
-            new OA\Response(response: 400, description: 'The provider rejected the token, or the Cloudflare zones could not be read.'),
+            new OA\Response(response: 400, description: 'The provider rejected the token, or the DNS zones could not be read.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Not an admin or owner of the team.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -233,6 +234,7 @@ class IntegrationTokensController extends Controller
             return $return;
         }
 
+        $isDnsProvider = $token->isDnsProvider();
         $isCloudflare = $token->provider === 'cloudflare';
         $storedMetadata = $token->metadata ?? [];
         $body = $request->json()->all();
@@ -246,8 +248,8 @@ class IntegrationTokensController extends Controller
         $rules = UpdateIntegrationToken::rules($token->provider);
         $validator = customApiValidator($merged, $rules);
         $flags = customApiValidator($body, [
-            'metadata' => $isCloudflare ? ['prohibited'] : ['sometimes', 'array'],
-            'automatic_dns' => $isCloudflare ? ['sometimes', 'boolean'] : ['prohibited'],
+            'metadata' => $isDnsProvider ? ['prohibited'] : ['sometimes', 'array'],
+            'automatic_dns' => $isDnsProvider ? ['sometimes', 'boolean'] : ['prohibited'],
             'proxied_dns' => $isCloudflare ? ['sometimes', 'boolean'] : ['prohibited'],
         ]);
         $extraFields = array_diff(array_keys($body), ['name', 'token', 'capabilities', 'automatic_dns', 'proxied_dns', 'metadata']);
@@ -328,8 +330,8 @@ class IntegrationTokensController extends Controller
     }
 
     #[OA\Post(
-        summary: 'Sync Cloudflare Zones',
-        description: 'Read the DNS zones that a Cloudflare token can access again. Requires admin or owner.',
+        summary: 'Sync DNS Zones',
+        description: 'Read the DNS zones that a DNS provider token can access again. Requires admin or owner.',
         path: '/security/integration-tokens/{uuid}/sync-zones',
         operationId: 'sync-integration-token-zones',
         security: [['bearerAuth' => []]],
@@ -339,15 +341,15 @@ class IntegrationTokensController extends Controller
         ],
         responses: [
             new OA\Response(response: 200, description: 'Zones synchronized.', content: new OA\JsonContent(properties: [new OA\Property(property: 'zones_count', type: 'integer')])),
-            new OA\Response(response: 400, description: 'Cloudflare did not return the zones.'),
+            new OA\Response(response: 400, description: 'The DNS provider did not return the zones.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'Not an admin or owner of the team.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
-            new OA\Response(response: 422, description: 'The token is not a Cloudflare token.'),
-            new OA\Response(response: 502, description: 'Coolify could not connect to the Cloudflare API.'),
+            new OA\Response(response: 422, description: 'The token is not a DNS provider token.'),
+            new OA\Response(response: 502, description: 'Coolify could not connect to the DNS provider API.'),
         ],
     )]
-    public function syncZones(Request $request, CloudflareDnsProvider $cloudflare): JsonResponse
+    public function syncZones(Request $request, DnsRecordManager $dnsRecords): JsonResponse
     {
         $token = $this->findToken($request);
         if ($token instanceof JsonResponse) {
@@ -356,12 +358,12 @@ class IntegrationTokensController extends Controller
 
         $this->authorize('update', $token);
 
-        if ($token->provider !== 'cloudflare') {
-            return response()->json(['message' => 'Only Cloudflare tokens have DNS zones.'], 422);
+        if (! $token->isDnsProvider()) {
+            return response()->json(['message' => 'Only DNS provider tokens have DNS zones.'], 422);
         }
 
         try {
-            $count = $cloudflare->syncZones($token);
+            $count = $dnsRecords->syncZones($token);
         } catch (ConnectionException) {
             return $this->connectionErrorResponse($token->provider);
         } catch (RuntimeException $e) {
@@ -401,10 +403,12 @@ class IntegrationTokensController extends Controller
             'capabilities' => $token->capabilities ?? [],
         ];
 
-        if ($token->provider === 'cloudflare') {
+        if ($token->isDnsProvider()) {
+            $data['automatic_dns'] = $token->automaticDnsEnabled();
+            if ($token->provider === 'cloudflare') {
+                $data['proxied_dns'] = $token->proxiedDnsEnabled();
+            }
             $data += [
-                'automatic_dns' => $token->automaticDnsEnabled(),
-                'proxied_dns' => $token->proxiedDnsEnabled(),
                 'dns_zones_count' => (int) $token->dns_zones_count,
                 'zones_synced_at' => data_get($token->metadata, 'zones_synced_at'),
             ];

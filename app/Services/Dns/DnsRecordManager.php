@@ -11,19 +11,22 @@ use App\Models\IntegrationToken;
 use App\Models\ManagedDnsRecord;
 use App\Models\Server;
 use App\Models\ServiceApplication;
+use App\Services\Dns\Providers\CloudflareDnsApi;
+use App\Services\Dns\Providers\DigitalOceanDnsApi;
+use App\Services\Dns\Providers\DnsProviderApi;
+use App\Services\Dns\Providers\DnsRecordRestoredException;
+use App\Services\Dns\Providers\HetznerDnsApi;
 use App\Support\DnsRecordHints;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
 
-class CloudflareDnsProvider
+class DnsRecordManager
 {
     public const TEAM_WIDE_ACCESS_MESSAGE = 'You need write access on the whole team to change a DNS record that Coolify did not create or that other resources use.';
 
@@ -35,28 +38,14 @@ class CloudflareDnsProvider
     public function syncZones(IntegrationToken $token): int
     {
         unset($this->zoneCache[$token->team_id]);
-        $zones = [];
-        $page = 1;
-        do {
-            $response = $this->client($token)->get('https://api.cloudflare.com/client/v4/zones', ['page' => $page, 'per_page' => 50]);
-            if ($response->status() === 403) {
-                throw new RuntimeException(self::missingPermissionMessage('Zone → Zone → Read'));
-            }
-            if (! $response->successful() || $response->json('success') !== true) {
-                throw new RuntimeException('Cloudflare zones could not be synchronized.');
-            }
-            array_push($zones, ...$response->json('result', []));
-            $totalPages = max(1, (int) $response->json('result_info.total_pages', 1));
-            $page++;
-        } while ($page <= $totalPages);
+        $zones = $this->api($token)->listZones($token);
 
         DB::transaction(function () use ($token, $zones): void {
             $ids = [];
             foreach ($zones as $zone) {
                 $ids[] = $zone['id'];
                 $token->dnsZones()->updateOrCreate(['provider_zone_id' => $zone['id']], [
-                    'name' => strtolower($zone['name']), 'account_id' => data_get($zone, 'account.id'),
-                    'account_name' => data_get($zone, 'account.name'),
+                    'name' => strtolower($zone['name']), 'account_id' => $zone['account_id'], 'account_name' => $zone['account_name'],
                 ]);
             }
             $token->dnsZones()->whereNotIn('provider_zone_id', $ids)->whereDoesntHave('managedRecords')->delete();
@@ -68,12 +57,17 @@ class CloudflareDnsProvider
         return count($zones);
     }
 
-    /** @return Collection<int, DnsProviderZone> */
-    public function findZones(int $teamId, string $hostname): Collection
+    /**
+     * The zones with the longest name that manage the hostname, of one provider when $provider is set.
+     *
+     * @return Collection<int, DnsProviderZone>
+     */
+    public function findZones(int $teamId, string $hostname, ?string $provider = null): Collection
     {
         $hostname = strtolower(rtrim($hostname, '.'));
         $matches = $this->zonesForTeam($teamId)->filter(
-            fn (DnsProviderZone $zone) => $hostname === $zone->name || str_ends_with($hostname, '.'.$zone->name)
+            fn (DnsProviderZone $zone) => ($provider === null || $zone->integrationToken->provider === $provider)
+                && ($hostname === $zone->name || str_ends_with($hostname, '.'.$zone->name))
         );
         $longest = $matches->max(fn (DnsProviderZone $zone) => strlen($zone->name));
 
@@ -84,14 +78,9 @@ class CloudflareDnsProvider
     private function zonesForTeam(int $teamId): Collection
     {
         return $this->zoneCache[$teamId] ??= DnsProviderZone::query()
-            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $teamId)->where('provider', 'cloudflare'))
+            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $teamId)->whereIn('provider', IntegrationToken::DNS_PROVIDERS))
             ->with('integrationToken')
             ->get();
-    }
-
-    public static function missingPermissionMessage(string $permission): string
-    {
-        return "The Cloudflare token needs the {$permission} permission.";
     }
 
     /**
@@ -101,36 +90,21 @@ class CloudflareDnsProvider
      */
     public function findRecords(DnsProviderZone $zone, string $hostname, ?string $type, int $timeoutSeconds = 30): array
     {
-        $hostname = strtolower(rtrim($hostname, '.'));
-        $response = $this->client($zone->integrationToken)->timeout($timeoutSeconds)->get(
-            "https://api.cloudflare.com/client/v4/zones/{$zone->provider_zone_id}/dns_records",
-            array_filter(['type' => $type, 'name' => $hostname, 'per_page' => 100]),
-        );
-        if ($response->status() === 403) {
-            throw new RuntimeException(self::missingPermissionMessage('Zone → DNS → Edit'));
-        }
-        if (! $response->successful()) {
-            throw new RuntimeException('Cloudflare DNS records could not be checked.');
-        }
-
-        return collect($response->json('result', []))
-            ->filter(fn ($remote): bool => is_array($remote))
-            ->map(fn (array $remote): array => $this->normalizeRemoteRecord($remote, $hostname, $type ?? ''))
-            ->values()
-            ->all();
+        return $this->api($zone->integrationToken)->listRecords($zone, strtolower(rtrim($hostname, '.')), $type, $timeoutSeconds);
     }
 
     /**
      * Whether Cloudflare sends a proxied hostname to another server than the given one. A Cloudflare IP in DNS hides
      * the origin, so the zone's records are read: the hostname's own record, or else the closest wildcard record that
      * covers it (a Cloudflare wildcard also covers deeper names, so `*.example.com` covers `app.apps.example.com`).
-     * False when Coolify cannot tell: no zone of the server's team manages the hostname, the records cannot be read,
+     * Only Cloudflare zones count, because only Cloudflare hides the origin.
+     * False when Coolify cannot tell: no Cloudflare zone of the server's team manages the hostname, the records cannot be read,
      * a CNAME sends the hostname on, or no record is found.
      */
     public function sendsHostnameToAnotherServer(Server $server, string $hostname, ?string $expectedIp = null, int $timeoutSeconds = 5): bool
     {
         $hostname = strtolower(rtrim($hostname, '.'));
-        $zone = $server->team_id === null ? null : $this->findZones($server->team_id, $hostname)->first();
+        $zone = $server->team_id === null ? null : $this->findZones($server->team_id, $hostname, 'cloudflare')->first();
         if ($zone === null) {
             return false;
         }
@@ -235,7 +209,7 @@ class CloudflareDnsProvider
         $matching = collect($remoteRecords)->first(fn (array $remote): bool => $remote['type'] === $type && DnsRecordHints::sameAddress($remote['content'], $content));
         if ($matching !== null) {
             if ($matching['id'] === '') {
-                throw new RuntimeException('Cloudflare DNS records could not be checked.');
+                throw new RuntimeException("{$zone->integrationToken->providerName()} DNS records could not be checked.");
             }
 
             $record = $this->trackExistingRecord($zone, $matching, $type, $hostname, $content, $resource);
@@ -244,28 +218,22 @@ class CloudflareDnsProvider
             return $record;
         }
         if (count($remoteRecords) > 1) {
-            throw new RuntimeException("Several DNS records already exist for {$hostname}. Update them in Cloudflare.");
+            throw new RuntimeException("Several DNS records already exist for {$hostname}. Update them in {$zone->integrationToken->providerName()}.");
         }
         if (count($remoteRecords) === 1) {
             throw new DnsRecordConflictException($remoteRecords[0]['id'], $remoteRecords[0]['content'], $content, $remoteRecords[0]['comment']);
         }
 
         $uuid = new_public_id();
-        $response = $this->client($zone->integrationToken)->post("https://api.cloudflare.com/client/v4/zones/{$zone->provider_zone_id}/dns_records", [
-            'type' => $type, 'name' => $hostname, 'content' => $content, 'ttl' => 1,
-            'proxied' => $proxied ?? $zone->integrationToken->proxiedDnsEnabled(),
-            'comment' => ManagedDnsRecord::ownershipCommentFor($uuid),
-        ]);
-        if ($response->status() === 403) {
-            throw new RuntimeException(self::missingPermissionMessage('Zone → DNS → Edit'));
-        }
-        if (! $response->successful() || ! is_string($response->json('result.id'))) {
-            throw new RuntimeException('Cloudflare could not create the DNS record.');
-        }
+        $recordId = $this->api($zone->integrationToken)->createRecord(
+            $zone, $type, $hostname, $content,
+            $proxied ?? $zone->integrationToken->proxiedDnsEnabled(),
+            ManagedDnsRecord::ownershipCommentFor($uuid),
+        );
 
         $record = ManagedDnsRecord::query()->create([
             'uuid' => $uuid, 'team_id' => $zone->integrationToken->team_id, 'integration_token_id' => $zone->integration_token_id,
-            'dns_provider_zone_id' => $zone->id, 'provider_record_id' => $response->json('result.id'),
+            'dns_provider_zone_id' => $zone->id, 'provider_record_id' => $recordId,
             'type' => $type, 'name' => $hostname, 'content' => $content, 'owned' => true,
         ]);
         if ($resource !== null) {
@@ -330,7 +298,7 @@ class CloudflareDnsProvider
         $type = $this->recordType($content);
         $remoteRecords = $this->conflictingRecords($zone, $hostname, $type);
         if (count($remoteRecords) > 1) {
-            throw new RuntimeException("Several DNS records already exist for {$hostname}. Update them in Cloudflare.");
+            throw new RuntimeException("Several DNS records already exist for {$hostname}. Update them in {$zone->integrationToken->providerName()}.");
         }
         $remote = $remoteRecords[0] ?? null;
         if ($remote === null
@@ -345,25 +313,15 @@ class CloudflareDnsProvider
             throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
         }
 
-        $changes = ['content' => $content];
-        if ($remote['type'] !== $type) {
-            $changes['type'] = $type;
-        }
-        if ($proxied) {
-            $changes['proxied'] = true;
-        }
-        $response = $this->client($zone->integrationToken)->patch(
-            "https://api.cloudflare.com/client/v4/zones/{$zone->provider_zone_id}/dns_records/{$remote['id']}",
-            $changes,
-        );
-        if ($response->status() === 403) {
-            throw new RuntimeException(self::missingPermissionMessage('Zone → DNS → Edit'));
-        }
-        if (! $response->successful()) {
-            throw new RuntimeException('Cloudflare could not replace the conflicting DNS record.');
+        try {
+            $newRecordId = $this->api($zone->integrationToken)->updateRecord($zone, $remote, $type, $content, $proxied);
+        } catch (DnsRecordRestoredException $e) {
+            ManagedDnsRecord::query()->where('dns_provider_zone_id', $zone->id)->where('provider_record_id', $remote['id'])
+                ->update(['provider_record_id' => $e->restoredRecordId]);
+            throw $e;
         }
 
-        $record = $this->trackExistingRecord($zone, $remote, $type, $hostname, $content, $resource);
+        $record = $this->trackExistingRecord($zone, $remote, $type, $hostname, $content, $resource, $newRecordId);
         $this->auditDnsRecord('replaced', $zone, $hostname, $resource);
 
         return $record;
@@ -401,30 +359,18 @@ class CloudflareDnsProvider
         }
 
         $record->loadMissing(['zone', 'integrationToken']);
-        $url = "https://api.cloudflare.com/client/v4/zones/{$record->zone->provider_zone_id}/dns_records/{$record->provider_record_id}";
 
         try {
-            $response = $this->client($record->integrationToken)->get($url);
-            if ($response->status() === 404) {
+            $api = $this->api($record->integrationToken);
+            $remote = $api->findRecord($record->zone, $record->provider_record_id);
+            if ($remote === null) {
                 return $this->forgetDeletedRecord($record, ManagedDnsDeletionResult::AlreadyGone, $resource);
             }
-            $remote = $response->json('result');
-            if (! $response->successful() || ! is_array($remote)) {
-                return ManagedDnsDeletionResult::Failed;
-            }
-            if (($remote['type'] ?? null) !== $record->type
-                || strtolower((string) ($remote['name'] ?? '')) !== $record->name
-                || ! DnsRecordHints::sameAddress(is_string($remote['content'] ?? null) ? $remote['content'] : null, $record->content)
-                || ($remote['comment'] ?? null) !== $record->ownershipComment()) {
+            if (! $this->remoteMatches($remote, $record, $record->ownershipComment())) {
                 return ManagedDnsDeletionResult::ChangedExternally;
             }
-
-            $deleteResponse = $this->client($record->integrationToken)->delete($url);
-            if ($deleteResponse->status() === 404) {
+            if (! $api->deleteRecord($record->zone, $remote)) {
                 return $this->forgetDeletedRecord($record, ManagedDnsDeletionResult::AlreadyGone, $resource);
-            }
-            if (! $deleteResponse->successful()) {
-                return ManagedDnsDeletionResult::Failed;
             }
         } catch (Throwable) {
             return ManagedDnsDeletionResult::Failed;
@@ -442,7 +388,7 @@ class CloudflareDnsProvider
     {
         try {
             $record->loadMissing(['zone', 'integrationToken']);
-            if ($record->zone === null || $record->integrationToken?->provider !== 'cloudflare') {
+            if ($record->zone === null || ! $record->integrationToken?->isDnsProvider()) {
                 return false;
             }
 
@@ -465,7 +411,7 @@ class CloudflareDnsProvider
     {
         try {
             $record->loadMissing(['zone', 'integrationToken']);
-            if ($record->zone === null || $record->integrationToken?->provider !== 'cloudflare') {
+            if ($record->zone === null || ! $record->integrationToken?->isDnsProvider()) {
                 return false;
             }
 
@@ -473,8 +419,7 @@ class CloudflareDnsProvider
                 (int) $record->integrationToken->team_id,
                 $record->name,
                 function () use ($record): bool {
-                    $url = "https://api.cloudflare.com/client/v4/zones/{$record->zone->provider_zone_id}/dns_records/{$record->provider_record_id}";
-                    $comment = $this->client($record->integrationToken)->get($url)->json('result.comment');
+                    $comment = $this->api($record->integrationToken)->findRecord($record->zone, $record->provider_record_id)['comment'] ?? null;
                     $pattern = '/^'.preg_quote(ManagedDnsRecord::OWNERSHIP_COMMENT_PREFIX, '/').' \\S+\\/'.preg_quote($record->uuid, '/').'$/';
                     if (! is_string($comment) || preg_match($pattern, $comment) !== 1) {
                         return false;
@@ -490,26 +435,27 @@ class CloudflareDnsProvider
 
     private function adoptRecordLocked(ManagedDnsRecord $record, string $previousComment): bool
     {
-        $url = "https://api.cloudflare.com/client/v4/zones/{$record->zone->provider_zone_id}/dns_records/{$record->provider_record_id}";
-        $response = $this->client($record->integrationToken)->get($url);
-        $remote = $response->json('result');
-        if (! $response->successful() || ! is_array($remote)) {
-            return false;
-        }
-        if (($remote['type'] ?? null) !== $record->type
-            || strtolower((string) ($remote['name'] ?? '')) !== $record->name
-            || ! DnsRecordHints::sameAddress(is_string($remote['content'] ?? null) ? $remote['content'] : null, $record->content)
-            || ($remote['comment'] ?? null) !== $previousComment) {
+        $api = $this->api($record->integrationToken);
+        $remote = $api->findRecord($record->zone, $record->provider_record_id);
+        if ($remote === null || ! $this->remoteMatches($remote, $record, $previousComment)) {
             return false;
         }
 
-        $patchResponse = $this->client($record->integrationToken)->patch($url, ['comment' => $record->ownershipComment()]);
-        if (! $patchResponse->successful()) {
-            return false;
-        }
+        $api->updateComment($record->zone, $remote, $record->ownershipComment());
         $this->auditDnsRecord('ownership_adopted', $record->zone, $record->name, null);
 
         return true;
+    }
+
+    /**
+     * @param  array{type: string, name: string, content: string, comment: string|null}  $remote
+     */
+    private function remoteMatches(array $remote, ManagedDnsRecord $record, string $comment): bool
+    {
+        return $remote['type'] === $record->type
+            && $remote['name'] === $record->name
+            && DnsRecordHints::sameAddress($remote['content'], $record->content)
+            && $remote['comment'] === $comment;
     }
 
     private function forgetDeletedRecord(ManagedDnsRecord $record, ManagedDnsDeletionResult $result, ?Model $resource): ManagedDnsDeletionResult
@@ -521,19 +467,28 @@ class CloudflareDnsProvider
     }
 
     /**
-     * Tracks a record that already exists in the provider. New rows are never owned; an owned row whose
-     * provider comment no longer matches loses its ownership.
+     * Tracks a record that already exists in the provider. A new row is owned only when the record has this instance's
+     * ownership comment with a uuid that no row uses: Coolify created it, but the worker stopped before the row was saved.
+     * An owned row whose provider comment no longer matches loses its ownership. $newRecordId is the provider id after a
+     * change of the type.
      *
      * @param  array{id: string, comment: string|null}  $remote
      */
-    private function trackExistingRecord(DnsProviderZone $zone, array $remote, string $type, string $name, string $content, ?Model $resource): ManagedDnsRecord
+    private function trackExistingRecord(DnsProviderZone $zone, array $remote, string $type, string $name, string $content, ?Model $resource, ?string $newRecordId = null): ManagedDnsRecord
     {
         $record = ManagedDnsRecord::query()->firstOrNew(['dns_provider_zone_id' => $zone->id, 'provider_record_id' => $remote['id']]);
         $record->fill([
+            'provider_record_id' => $newRecordId ?? $remote['id'],
             'team_id' => $zone->integrationToken->team_id, 'integration_token_id' => $zone->integration_token_id,
             'type' => $type, 'name' => $name, 'content' => $content,
         ]);
-        if (! $record->exists || $remote['comment'] !== $record->ownershipComment()) {
+        if (! $record->exists) {
+            $uuid = ManagedDnsRecord::uuidFromOwnershipComment($remote['comment']);
+            $record->owned = $uuid !== null && ! ManagedDnsRecord::query()->where('uuid', $uuid)->exists();
+            if ($record->owned) {
+                $record->uuid = $uuid;
+            }
+        } elseif ($remote['comment'] !== $record->ownershipComment()) {
             $record->owned = false;
         }
         $record->save();
@@ -542,23 +497,6 @@ class CloudflareDnsProvider
         }
 
         return $record;
-    }
-
-    /**
-     * @param  array<string, mixed>  $remote
-     * @return array{id: string, type: string, name: string, content: string, proxied: bool|null, ttl: int|null, comment: string|null}
-     */
-    private function normalizeRemoteRecord(array $remote, string $hostname, string $type): array
-    {
-        return [
-            'id' => (string) ($remote['id'] ?? ''),
-            'type' => (string) ($remote['type'] ?? $type),
-            'name' => strtolower((string) ($remote['name'] ?? $hostname)),
-            'content' => (string) ($remote['content'] ?? ''),
-            'proxied' => isset($remote['proxied']) ? (bool) $remote['proxied'] : null,
-            'ttl' => isset($remote['ttl']) ? (int) $remote['ttl'] : null,
-            'comment' => isset($remote['comment']) && is_string($remote['comment']) ? $remote['comment'] : null,
-        ];
     }
 
     private function recordType(string $content): string
@@ -585,13 +523,18 @@ class CloudflareDnsProvider
             "{$resourceType}_uuid" => $resource?->getAttribute('uuid'),
             "{$resourceType}_name" => $resource?->getAttribute('name'),
             'hostname' => $hostname,
-            'provider' => 'cloudflare',
+            'provider' => $zone->integrationToken->provider,
             'zone' => $zone->name,
         ]);
     }
 
-    private function client(IntegrationToken $token): PendingRequest
+    private function api(IntegrationToken $token): DnsProviderApi
     {
-        return Http::withToken($token->token)->acceptJson();
+        return match ($token->provider) {
+            'cloudflare' => app(CloudflareDnsApi::class),
+            'hetzner' => app(HetznerDnsApi::class),
+            'digitalocean' => app(DigitalOceanDnsApi::class),
+            default => throw new RuntimeException("{$token->providerName()} is not a DNS provider."),
+        };
     }
 }
