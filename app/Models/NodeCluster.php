@@ -59,6 +59,9 @@ class NodeCluster extends BaseModel
     /** The issuer stores a certificate that another proxy obtained (decision 0041). */
     public const INGRESS_CERTIFICATE_IMPORT_CAPABILITY = 'ingress.certificate.import.v1';
 
+    /** Caddy takes the client address from X-Forwarded-For of the v4 servers that forward moved domains (decision 0041). */
+    public const INGRESS_TRUSTED_FORWARDS_CAPABILITY = 'ingress.trusted_forwards.v1';
+
     /** About how long after a Node stops reporting automatic failover starts: offline time plus the failover delay. */
     public function failoverAfterSeconds(): int
     {

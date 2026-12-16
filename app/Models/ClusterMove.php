@@ -42,6 +42,8 @@ class ClusterMove extends BaseModel
             'v4_domains' => 'encrypted:array',
             'completed_at' => 'datetime',
             'purge_after' => 'datetime',
+            'forward_started_at' => 'datetime',
+            'forward_ended_at' => 'datetime',
         ];
     }
 
@@ -96,6 +98,12 @@ class ClusterMove extends BaseModel
     public function isRunning(): bool
     {
         return $this->status === self::RUNNING;
+    }
+
+    /** The v4 proxy forwards the domains of the move to the cluster (ClusterMoveForward). */
+    public function hasActiveForward(): bool
+    {
+        return $this->forward_started_at !== null && $this->forward_ended_at === null;
     }
 
     public function canMoveBack(): bool

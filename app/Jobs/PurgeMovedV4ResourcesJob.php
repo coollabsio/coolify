@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\ClusterMove;
+use App\Services\ClusterMove\ClusterMoveForward;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +26,7 @@ class PurgeMovedV4ResourcesJob implements ShouldQueue
             ->each(function (ClusterMove $move): void {
                 try {
                     $resource = $move->source;
+                    ClusterMoveForward::end($move, 'the v4 resource is deleted '.ClusterMove::KEEP_DAYS.' days after the move.');
                     if ($resource !== null && ! $resource->trashed()) {
                         $resource->delete();
                         DeleteResourceJob::dispatch($resource, deleteVolumes: true, deleteConnectedNetworks: true, deleteConfigurations: true, dockerCleanup: true, deleteBackups: false);

@@ -22,6 +22,7 @@ use App\Models\ScheduledTask;
 use App\Models\Service;
 use App\Models\ServiceDatabase;
 use App\Models\User;
+use App\Services\ClusterMove\ClusterMoveForward;
 use App\Services\ClusterMove\ClusterMoveMapper;
 use App\Services\ClusterMove\ClusterMoveStackMapper;
 use App\Services\Dns\ManagedDnsRecordCleanup;
@@ -127,6 +128,8 @@ class MoveV4ResourceToCluster
             throw new RuntimeException('This move cannot go back: it did not finish, or the v4 resource was deleted.');
         }
         Gate::forUser($user)->authorize('update', $resource);
+        // The forward routes outrank the labels of the v4 resource, so they go first.
+        ClusterMoveForward::end($move, 'the resource moved back.');
         $stack = $move->stack;
         if ($stack !== null) {
             Gate::forUser($user)->authorize('update', $stack);

@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Services\ClusterMove\ClusterMoveCertificates;
 use App\Services\ClusterMove\ClusterMoveDataCopier;
+use App\Services\ClusterMove\ClusterMoveForward;
 use App\Services\ClusterMove\ClusterMoveMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
@@ -31,7 +32,7 @@ use Throwable;
  * Runs the steps of a move to a cluster (decision 0041): the build of a Git application and the first
  * data copy while the v4 resource runs, the stop of the v4 resource, the second copy, the deploy of
  * the cluster resource until it is healthy, the move of the domains, and the copy of their certificates
- * from the v4 proxy. A failure before the domains move starts the v4 resource
+ * from the v4 proxy, and the forward from the v4 proxy to the cluster until DNS changes. A failure before the domains move starts the v4 resource
  * again; the cluster resource stays, stopped or failed, for the user to look at or delete.
  */
 class MoveV4ResourceToClusterJob implements ShouldQueue
@@ -138,6 +139,11 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
             'purge_after' => now()->addDays(ClusterMove::KEEP_DAYS),
         ]);
         $move->addLog('The move finished. The v4 resource stays stopped for '.ClusterMove::KEEP_DAYS.' days; Move back starts it again.');
+        try {
+            ClusterMoveForward::start($move);
+        } catch (Throwable $exception) {
+            $move->addLog('The v4 proxy could not forward the domains: '.$exception->getMessage().' Coolify tries again in 10 minutes.');
+        }
     }
 
     private function step(ClusterMove $move, string $step, string $line): void

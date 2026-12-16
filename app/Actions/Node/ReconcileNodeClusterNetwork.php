@@ -14,6 +14,7 @@ use App\Models\NodePublishedPort;
 use App\Models\NodeWorkload;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
+use App\Services\ClusterMove\ClusterMoveForward;
 use App\Support\NodeImages;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Collection;
@@ -405,6 +406,10 @@ class ReconcileNodeClusterNetwork
             'names' => $names,
         ];
         $secrets = [];
+        // An older Sentinel keeps the address of the v4 server as the client address.
+        if ($node->is_ingress && $node->supportsCapability(NodeCluster::INGRESS_TRUSTED_FORWARDS_CAPABILITY) === true) {
+            $request['trusted_forward_ips'] = ClusterMoveForward::trustedAddresses($cluster);
+        }
         if ($tls !== null && $node->is_ingress) {
             $request['tls_enabled'] = true;
             $secrets['tls_key'] = $tls['key'];

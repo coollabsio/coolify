@@ -173,22 +173,31 @@ Podman, and the earlier rules of this decision apply.
   back of the whole server.
 - A move of all resources of a project is not decided.
 
-## Amendment (2026-12-16): forward from the v4 proxy until DNS changes (not built)
+## Amendment (2026-12-16): forward from the v4 proxy until DNS changes (built)
 
 The domain of a moved resource still points to the v4 server until the user or
-Coolify (decision 0019) changes its DNS record. Until then, the v4 proxy
-forwards the domain to the cluster, so the move has no downtime and the user
-does not wait for DNS or certificates.
+Coolify (decision 0019) changes its DNS record, and clients keep a cached
+answer (the record TTL, and up to 30 minutes for a negative answer). Until
+then, the v4 proxy forwards the domain to the cluster, so these clients do not
+get a 404 from the v4 proxy.
 
-- **Forward.** When the cluster workload is healthy, Coolify writes a file for
-  the domains of the resource into the dynamic directory of the v4 proxy
-  (Traefik):
-  - a TCP router `HostSNI` with TLS passthrough to port 443 of an ingress
-    Node, with PROXY protocol version 2, so the cluster sees the client
-    address;
-  - the HTTP to HTTPS redirect, as before the move.
-  Then Coolify stops the v4 container. The routes of its labels go away, and
-  the file takes over the domains.
+- **Forward (built).** At the end of a completed move, after the domains and
+  the certificates moved, Coolify writes `coolify-move-<move uuid>.yaml` into
+  `<proxy>/dynamic/` of the v4 Traefik. Traefik watches the directory, so no
+  restart is necessary. For each domain of the cluster resource:
+  - HTTPS: a router on the `https` entrypoint with `Host` (and the path of the
+    route), TLS with `certResolver: letsencrypt`, so Traefik uses the
+    certificate that it already has, and a priority above every label router
+    and below the ACME challenge router. Its service sends the request to
+    `https://<ip>` of each ingress Node with the original `Host`, a servers
+    transport with the domain as SNI, and a passive health check. HTTP/1.1,
+    HTTP/2, and HTTP/3 of the client end at Traefik, so all three work. A
+    router on `http` redirects to HTTPS, as before the move.
+  - HTTP: a router on `http` to `http://<ip>` of each ingress Node.
+  - The v4 resource is already stopped, so the file takes over its domains.
+  This replaces the TCP passthrough with PROXY protocol of the first draft:
+  the v4 proxy terminates TLS with its own certificate, which also works for
+  HTTP/3, and the Nodes need no PROXY protocol listener.
 - **Certificates before the DNS change (built).** After the domains move,
   Coolify copies the certificate of each HTTPS domain from the v4 proxy to the
   cluster, so the cluster has it before DNS changes
@@ -213,15 +222,32 @@ does not wait for DNS or certificates.
   - Without HTTPS in the cluster, a certificate issuer with the capability, or
     a Coolify proxy on the v4 server, nothing is copied, and the move log
     says why.
-- **Trusted forwards.** The ingress Nodes accept PROXY protocol only from the
-  public addresses of v4 servers that have an active forward. From other
-  addresses, the header is refused.
-- **End.** Coolify checks the DNS of each domain every 10 minutes. When every
-  domain resolves only to ingress Nodes, Coolify removes the forward file. The
-  forward also ends when the user deletes the v4 resource or clicks **Move
-  back**. Before the v4 resource is deleted after 7 days, Coolify warns about
-  each domain that still points to the v4 server.
-- **Caddy and no proxy.** A v4 server with Caddy gets the same forward without
-  passthrough: Caddy terminates TLS with its own certificate and connects to
-  the ingress Node over HTTPS. A v4 server without a Coolify proxy gets no
-  forward, and the move has downtime until DNS changes.
+- **Client address (built).** Traefik and Caddy add the client address to
+  `X-Forwarded-For`. The ingress Caddy trusts the header only from the public
+  addresses of v4 servers that have an active forward to the cluster
+  (`trusted_proxies`, static list). Coolify sends the list in the ingress
+  reconcile (`trusted_forward_ips`) to Nodes with
+  `ingress.trusted_forwards.v1`; the IP allow list of a route then also checks
+  the forwarded client address. With an older Sentinel the forward works, and
+  the workload sees the address of the v4 server.
+- **End (built).** The forward ends at **Move back** (before the v4 resource
+  starts again, because the forward routes outrank its labels), when the v4
+  resource is deleted, also by the automatic delete after 7 days, and when
+  every domain resolves only to ingress Node addresses through the DNS
+  servers of the instance settings. A scheduled check every 10 minutes ends
+  forwards, and starts the forward of each completed move that has none (also
+  of moves from before this amendment, while their v4 resource exists). The
+  DNS end never comes earlier than 30 minutes after the move, the longest
+  negative DNS TTL. The move records the start and the end
+  (`forward_started_at`, `forward_ended_at`) and writes both to the move log.
+  A domain behind the Cloudflare proxy never resolves to the ingress Nodes, so
+  its forward stays until the v4 resource is deleted.
+- **Caddy and no proxy (built).** A v4 server with Caddy gets
+  `coolify-move-<move uuid>.caddy` in `<proxy>/dynamic/`, which its base
+  Caddyfile imports, and Coolify reloads Caddy: one site block for each
+  domain with `reverse_proxy https://<ip>`, the domain as `Host` and as
+  `tls_server_name`. Caddy redirects HTTP to HTTPS itself. When Caddy rejects
+  the file, Coolify removes it. A v4 server without a Coolify proxy gets no
+  forward, and the move log says so.
+- **Not built.** A warning before the 7-day delete about each domain that
+  still points to the v4 server.

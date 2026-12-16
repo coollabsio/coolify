@@ -5,6 +5,7 @@ namespace App\Console;
 use App\Actions\Node\CleanupOperations;
 use App\Jobs\ApiTokenExpirationWarningJob;
 use App\Jobs\AutoUpgradeSentinelJob;
+use App\Jobs\CheckClusterMoveForwardsJob;
 use App\Jobs\CheckForUpdatesJob;
 use App\Jobs\CheckHelperImageJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
@@ -121,6 +122,11 @@ class Kernel extends ConsoleKernel
         // The stopped v4 resources of moves to a cluster, 7 days after the move (decision 0041).
         $this->scheduleInstance->job(new PurgeMovedV4ResourcesJob)
             ->hourly()
+            ->onOneServer()
+            ->when(fn () => nodesInUse());
+        // The forward from the v4 proxy after a move, until DNS points to the cluster (decision 0041).
+        $this->scheduleInstance->job(new CheckClusterMoveForwardsJob)
+            ->everyTenMinutes()
             ->onOneServer()
             ->when(fn () => nodesInUse());
         // Host Sentinel follows the sentinel-host release of versions.json (the CDN), like the v4 Sentinel.
