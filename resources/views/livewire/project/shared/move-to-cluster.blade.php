@@ -116,6 +116,23 @@
                             Every setting moves.
                         @endif
                     </x-callout>
+                    @if ($domainDns !== [])
+                        <div class="mt-4">
+                            <h4 class="text-[13px] font-medium text-black dark:text-fg">DNS of the domains</h4>
+                            <ul class="mt-2 divide-y divide-neutral-200 text-[13px] dark:divide-white/10">
+                                @foreach ($domainDns as $domain)
+                                    <li wire:key="move-to-cluster-dns-{{ $domain['hostname'] }}" class="flex flex-col gap-1 py-2 sm:flex-row sm:gap-4">
+                                        <span class="shrink-0 font-mono text-[12px] text-black sm:w-1/3 dark:text-fg" style="overflow-wrap: anywhere">{{ $domain['hostname'] }}</span>
+                                        <x-dns-domain-status class="min-w-0 flex-1" :hostname="$domain['hostname']" :status="$domain['status']"
+                                            :provider="$domain['provider']" :addresses="$ingressAddresses" />
+                                    </li>
+                                @endforeach
+                            </ul>
+                            @if (collect($domainDns)->contains(fn ($domain) => $domain['status'] === \App\Enums\DomainDnsStatus::AutomaticOff))
+                                <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">After the move, create the records of the domains with automatic DNS off with Create records on the Domains page of the cluster resource.</p>
+                            @endif
+                        </div>
+                    @endif
                 @endif
 
                 <div class="mt-4 flex justify-end gap-2">

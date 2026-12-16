@@ -159,13 +159,20 @@ class NodeWorkloadDnsRecords
     public function ingressAddresses(NodeWorkload $workload, bool $failover = true): array
     {
         $cluster = $workload->cluster();
-        if ($cluster === null) {
-            return [];
-        }
 
+        return $cluster === null ? [] : $this->clusterIngressAddresses($cluster, (int) $workload->team_id, $failover);
+    }
+
+    /**
+     * The public addresses of the ingress Nodes of a cluster, with the rules of ingressAddresses().
+     *
+     * @return list<string>
+     */
+    public function clusterIngressAddresses(NodeCluster $cluster, int $teamId, bool $failover = true): array
+    {
         $nodes = Node::query()
             ->where('node_cluster_id', $cluster->id)
-            ->where('team_id', $workload->team_id)
+            ->where('team_id', $teamId)
             ->where('is_ingress', true)
             ->orderBy('id')
             ->get();

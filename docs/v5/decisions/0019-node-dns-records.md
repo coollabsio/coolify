@@ -103,29 +103,40 @@ Deviations:
   changed. A record of the user was reported and kept. When every domain was
   removed, Coolify deleted only its own records.
 
-## Amendment (2026-12-16): DNS status and provider detection (not built)
+## Amendment (2026-12-16): DNS status and provider detection (built)
 
-Coolify supports automatic DNS only for Cloudflare. A user who moves resources
-must know, for each domain, whether Coolify changes the record or the user
-does.
+Coolify supports automatic DNS for Cloudflare, Hetzner DNS, and DigitalOcean
+DNS. A user who moves resources must know, for each domain, whether Coolify
+changes the record or the user does.
 
-- **Status of each domain.** The **Domains** page of a cluster application, and
-  the check list of **Move to cluster** (decision 0041), show one status for
-  each domain:
+- **Status of each domain.** The **DNS records** table of the **Domains** page
+  of a cluster application, and the check list of **Move to cluster**
+  (decision 0041), show one status for each domain:
   - **Automatic**: exactly one zone of the team manages the domain, and its
     token has automatic DNS on. Coolify changes the record.
-  - **Cloudflare, not connected**: no zone of the team manages the domain, and
-    the NS records of its zone are Cloudflare name servers
-    (`*.ns.cloudflare.com`). Coolify shows a tip: add a Cloudflare token with
-    automatic DNS in the DNS settings of the team, so Coolify changes the
-    record. A link opens that page.
+  - **<Provider>, not connected**: no zone of the team manages the domain, and
+    the NS records of its zone are name servers of a supported provider.
+    Coolify shows a tip: add a token of that provider with automatic DNS in
+    the DNS settings of the team (`Security` > `Integrations`), so Coolify
+    changes the record. A link opens that page. Until then, the user creates
+    the records, as for **Manual**.
   - **Automatic DNS off**: a zone of the team manages the domain, but its token
-    has automatic DNS off. Coolify shows **Create records**, as today.
-  - **Manual**: another DNS provider. Coolify shows the record to create: the
-    name, the type, and the address of each ingress Node.
-- **Detection.** Coolify finds the zone of a domain by a query for NS records,
-  from the full name up to the registered domain, with `DnsResolver`. The
-  result is kept in the cache for 1 hour. A failed query gives **Manual**.
-- **More providers.** A provider gets the **Automatic** status when Coolify has
-  a `DnsProvider` implementation for it. Its NS pattern is then also used for
-  the tip.
+    has automatic DNS off, or several zones of the team manage it. Coolify
+    shows **Create records**, as before.
+  - **Manual**: another DNS provider. Coolify shows the records to create: the
+    name, the type (A or AAAA), and the address of each ingress Node.
+- **Detection.** `DomainDnsStatusDetector` reads the zones and tokens of the
+  team of the resource, never of the session team. Without a zone, it queries
+  NS records with `DnsResolver`, from the full name up to the registered
+  domain, and stops at the first name with NS records. Only the DNS servers of
+  the instance settings get the queries, and only for the domains of the
+  resource. The result stays in the cache for 1 hour. A failed query gives
+  **Manual**. `DnsResolver` reads the name of an NS record with a bounded
+  walk: a compression pointer must point to an earlier offset.
+- **Name servers.** Each provider API (`DnsProviderApi::isNameServer()`) has
+  its pattern: Cloudflare `*.ns.cloudflare.com`, Hetzner DNS
+  `hydrogen.ns.hetzner.com`, `oxygen.ns.hetzner.com`, and
+  `helium.ns.hetzner.de`, DigitalOcean `ns<n>.digitalocean.com`. A zone
+  matches when one of its NS names matches.
+- **More providers.** A provider gets these statuses when Coolify has a
+  `DnsProviderApi` implementation for it in `DnsRecordManager::PROVIDER_APIS`.

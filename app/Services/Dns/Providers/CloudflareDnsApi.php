@@ -13,6 +13,11 @@ class CloudflareDnsApi implements DnsProviderApi
 {
     private const API = 'https://api.cloudflare.com/client/v4';
 
+    public static function isNameServer(string $nameServer): bool
+    {
+        return str_ends_with($nameServer, '.ns.cloudflare.com');
+    }
+
     public static function missingPermissionMessage(string $permission): string
     {
         return "The Cloudflare token needs the {$permission} permission.";

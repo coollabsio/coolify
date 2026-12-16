@@ -2,16 +2,16 @@
     // Generated sslip.io domains resolve by themselves, so they have no DNS records to manage.
     $rows = collect($hostnames)->reject(fn (array $row): bool => str_ends_with($row['hostname'], '.sslip.io'))->map(function (array $row) use ($addresses): array {
         $automatic = count($row['zones']) === 1 && $row['zones'][0]['automatic'];
-        [$status, $type] = match (true) {
-            $row['zones'] === [] => ['Manual', 'neutral'],
-            filled($row['problem']) => ['Failed', 'error'],
-            $addresses !== [] && $row['missing'] === [] => ['Managed', 'success'],
-            count($row['zones']) > 1 => ['Choose a provider', 'warning'],
-            $automatic && $addresses !== [] => ['Pending', 'warning'],
-            default => ['Not created', 'neutral'],
+        $status = match (true) {
+            $row['zones'] === [] => 'Manual',
+            filled($row['problem']) => 'Failed',
+            $addresses !== [] && $row['missing'] === [] => 'Managed',
+            count($row['zones']) > 1 => 'Choose a provider',
+            $automatic && $addresses !== [] => 'Pending',
+            default => 'Not created',
         };
 
-        return [...$row, 'status' => $status, 'type' => $type, 'automatic' => $automatic];
+        return [...$row, 'status' => $status, 'automatic' => $automatic];
     })->values();
     $isPending = $rows->contains('status', 'Pending');
     // Only a domain that a connected DNS provider manages needs a public address.
@@ -62,7 +62,7 @@
                                 </td>
                                 <td class="px-4 py-3" style="overflow-wrap: anywhere; white-space: normal">
                                     {{-- Addresses stay hidden until the user shows them, as on the Node page. --}}
-                                    @if ($row['records'] !== [] || ($row['status'] === 'Manual' && $addresses !== []))
+                                    @if ($row['records'] !== [] || ($row['zones'] === [] && $addresses !== []))
                                         <button type="button" class="icon-button float-right size-6!" x-on:click="shown = !shown"
                                             x-bind:aria-label="shown ? 'Hide addresses' : 'Show addresses'"
                                             x-bind:title="shown ? 'Hide' : 'Show'">
@@ -86,18 +86,21 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3" style="overflow-wrap: anywhere; white-space: normal">
-                                    <x-status-badge :status="$row['status']" :type="$row['type']" :pulse="$row['status'] === 'Pending'" />
+                                    <x-dns-domain-status :hostname="$row['hostname']" :status="$dnsStatuses[$row['hostname']]['status']"
+                                        :provider="$dnsStatuses[$row['hostname']]['provider']" :addresses="$addresses" :masked="true"
+                                        :pulse="$row['status'] === 'Pending'" />
+                                    @if ($row['zones'] !== [] && $row['status'] !== 'Failed')
+                                        <div class="pt-1 text-[12px] whitespace-normal text-neutral-500 dark:text-fg-dim">
+                                            {{ match ($row['status']) {
+                                                'Managed' => 'The records exist.',
+                                                'Pending' => 'Coolify creates the records.',
+                                                'Choose a provider' => 'Several DNS providers of the team manage this domain. Create the records in one of them.',
+                                                default => 'Turn on automatic DNS for the token, or create the records with Create records.',
+                                            } }}
+                                        </div>
+                                    @endif
                                     @if (filled($row['problem']))
                                         <div class="pt-1 text-[12px] break-words whitespace-normal text-red-600 dark:text-red-400">{{ $row['problem'] }}</div>
-                                    @endif
-                                    @if ($row['status'] === 'Manual')
-                                        <div class="pt-1 text-[12px] whitespace-normal text-neutral-500 dark:text-fg-dim">
-                                            @if ($addresses !== [])
-                                                Create the records at your DNS provider: an A or AAAA record to <span x-show="shown" x-cloak>{{ implode(', ', $addresses) }}</span><span x-show="!shown" class="tracking-widest" aria-hidden="true">••••••••</span>.
-                                            @else
-                                                Create the records at your DNS provider.
-                                            @endif
-                                        </div>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-right">

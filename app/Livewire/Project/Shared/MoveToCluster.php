@@ -3,14 +3,18 @@
 namespace App\Livewire\Project\Shared;
 
 use App\Actions\Node\MoveV4ResourceToCluster;
+use App\Enums\DomainDnsStatus;
 use App\Enums\NodeRole;
+use App\Models\Application;
 use App\Models\ClusterMove;
 use App\Models\Environment;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
+use App\Models\Service;
 use App\Services\ClusterMove\ClusterMoveForward;
 use App\Services\ClusterMove\ClusterMoveMapper;
+use App\Services\Dns\DomainDnsStatusDetector;
 use App\Services\Dns\NodeWorkloadDnsRecords;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
@@ -154,6 +158,46 @@ class MoveToCluster extends Component
         return NodeCluster::query()->where('team_id', $this->teamId())->orderBy('name')->get();
     }
 
+    /**
+     * The DNS status of each domain that moves, and the records to create, with the ingress addresses of the
+     * selected cluster. Zones and tokens come from the team of the resource.
+     *
+     * @return list<array{hostname: string, status: DomainDnsStatus, provider: ?string}>
+     */
+    private function domainDnsStatuses(): array
+    {
+        $detector = app(DomainDnsStatusDetector::class);
+
+        return collect($this->v4Hostnames())
+            ->map(fn (string $hostname): array => ['hostname' => $hostname, ...$detector->detect($this->teamId(), $hostname)])
+            ->all();
+    }
+
+    /**
+     * The domains of the v4 resource that move to the cluster, without the generated sslip.io domains of the v4 server.
+     *
+     * @return list<string>
+     */
+    private function v4Hostnames(): array
+    {
+        $resource = $this->resource;
+        $urls = match (true) {
+            $resource instanceof Service => $resource->applications()->pluck('fqdn')->all(),
+            $resource instanceof Application && $resource->build_pack === 'dockercompose' => collect(json_decode((string) $resource->docker_compose_domains, true) ?: [])
+                ->map(fn ($entry): string => (string) data_get($entry, 'domain'))->all(),
+            $resource instanceof Application => [(string) $resource->fqdn],
+            default => [],
+        };
+        $server = $resource->destination?->server;
+
+        return collect(ClusterMoveMapper::urlRoutes(implode(',', array_filter($urls)), $server, 80))
+            ->pluck('host')
+            ->reject(fn (string $host): bool => str_ends_with($host, '.sslip.io'))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     private function latestMove(): ?ClusterMove
     {
         return ClusterMove::latestOf($this->resource);
@@ -176,6 +220,9 @@ class MoveToCluster extends Component
             $dns = $hostnames->isEmpty() ? null : ['hostnames' => $hostnames->values()->all()];
         }
 
+        $domainDns = $this->reasons === [] && $cluster !== null ? $this->domainDnsStatuses() : [];
+        $ingressAddresses = $domainDns === [] ? [] : app(NodeWorkloadDnsRecords::class)->clusterIngressAddresses($cluster, $this->teamId());
+
         return view('livewire.project.shared.move-to-cluster', [
             'move' => $move,
             'clusterOptions' => $this->clusters()->map(fn (NodeCluster $item): array => ['value' => (string) $item->id, 'label' => $item->name])->values()->all(),
@@ -186,6 +233,8 @@ class MoveToCluster extends Component
                     ->map(fn (Node $node): array => ['value' => (string) $node->id, 'label' => $node->name])->values()->all() ?? []),
             ],
             'dns' => $dns,
+            'domainDns' => $domainDns,
+            'ingressAddresses' => $ingressAddresses,
         ]);
     }
 }

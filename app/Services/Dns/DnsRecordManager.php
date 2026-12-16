@@ -28,6 +28,13 @@ use Throwable;
 
 class DnsRecordManager
 {
+    /** @var array<string, class-string<DnsProviderApi>> The API of each DNS provider of `IntegrationToken::DNS_PROVIDERS`. */
+    public const PROVIDER_APIS = [
+        'cloudflare' => CloudflareDnsApi::class,
+        'hetzner' => HetznerDnsApi::class,
+        'digitalocean' => DigitalOceanDnsApi::class,
+    ];
+
     public const TEAM_WIDE_ACCESS_MESSAGE = 'You need write access on the whole team to change a DNS record that Coolify did not create or that other resources use.';
 
     /** @var array<int, Collection<int, DnsProviderZone>> */
@@ -556,11 +563,8 @@ class DnsRecordManager
 
     private function api(IntegrationToken $token): DnsProviderApi
     {
-        return match ($token->provider) {
-            'cloudflare' => app(CloudflareDnsApi::class),
-            'hetzner' => app(HetznerDnsApi::class),
-            'digitalocean' => app(DigitalOceanDnsApi::class),
-            default => throw new RuntimeException("{$token->providerName()} is not a DNS provider."),
-        };
+        $api = self::PROVIDER_APIS[$token->provider] ?? throw new RuntimeException("{$token->providerName()} is not a DNS provider.");
+
+        return app($api);
     }
 }
