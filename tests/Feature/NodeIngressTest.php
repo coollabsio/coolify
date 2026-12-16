@@ -752,6 +752,8 @@ describe('ingress toggle', function () {
 describe('cluster application domains page', function () {
     beforeEach(function () {
         Queue::fake();
+        // A domain change deploys the workload, which reads the current digest of its image from the registry.
+        Http::fake(['registry-1.docker.io/*' => Http::response(null, 404)]);
         [$this->cluster, [$this->node, $this->edge]] = ingressCluster($this->user, 2);
         $this->workload = routedWorkload($this->team);
         $this->node->workloads()->attach($this->workload, ['container_ip' => '100.64.0.10']);

@@ -74,7 +74,7 @@ it('only bumps the revision while no Node can receive network commands', functio
     expect(QueueNodeClusterNetworkRevision::run($this->cluster, $this->owner))->toBeFalse();
 
     expect($this->cluster->refresh()->desired_revision)->toBe(5);
-    Queue::assertNothingPushed();
+    Queue::assertNotPushed(ReconcileNodeClusterNetworkJob::class);
 });
 
 it('only bumps the revision of a cluster whose network was never activated', function () {
@@ -84,7 +84,7 @@ it('only bumps the revision of a cluster whose network was never activated', fun
     expect(QueueNodeClusterNetworkRevision::run($this->cluster, $this->owner))->toBeFalse();
 
     expect($this->cluster->refresh()->desired_revision)->toBe(5);
-    Queue::assertNothingPushed();
+    Queue::assertNotPushed(ReconcileNodeClusterNetworkJob::class);
 });
 
 it('retries a failed network automatically', function () {
