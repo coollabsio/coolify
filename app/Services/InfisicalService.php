@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Rules\SafeExternalUrl;
+use App\Support\LimitResponseBody;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -14,7 +15,7 @@ class InfisicalService
     /** @var array<string, mixed> */
     private array $httpClientOptions;
 
-    public function __construct(string $baseUrl, private string $clientId, private string $clientSecret)
+    public function __construct(string $baseUrl, private string $clientId, private string $clientSecret, private ?int $timeout = null)
     {
         $this->baseUrl = rtrim($baseUrl, '/');
         Validator::make(['base_url' => $this->baseUrl], ['base_url' => new SafeExternalUrl])->validate();
@@ -39,11 +40,15 @@ class InfisicalService
     {
         $client = $this->client()->withToken($this->login());
         $secretPath = $secretPath ?: '/';
+        // Older Infisical versions do not expand ${KEY} references unless asked to.
+        $valueOptions = ['expandSecretReferences' => 'true', 'viewSecretValue' => 'true'];
 
         $response = $client->get($this->baseUrl.'/api/v4/secrets', [
             'projectId' => $projectId,
             'environment' => $environment,
             'secretPath' => $secretPath,
+            'includeImports' => 'true',
+            ...$valueOptions,
         ]);
 
         // Older self-hosted instances only expose the v3 endpoint.
@@ -52,6 +57,8 @@ class InfisicalService
                 'workspaceId' => $projectId,
                 'environment' => $environment,
                 'secretPath' => $secretPath,
+                'include_imports' => 'true',
+                ...$valueOptions,
             ]);
         }
 
@@ -59,7 +66,20 @@ class InfisicalService
             throw new \RuntimeException('Infisical API error: '.($response->json('message') ?? 'HTTP '.$response->status()));
         }
 
-        return collect($response->json('secrets', []))
+        // Like `infisical export`: later imports override earlier ones, and the folder's own secrets override all imports.
+        return collect($response->json('imports', []))
+            ->pluck('secrets')
+            ->push($response->json('secrets', []))
+            ->reduce(fn (array $merged, ?array $secrets) => array_replace($merged, $this->keyValues($secrets ?? [])), []);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $secrets
+     * @return array<string, string>
+     */
+    private function keyValues(array $secrets): array
+    {
+        return collect($secrets)
             ->mapWithKeys(fn ($secret) => [(string) data_get($secret, 'secretKey') => (string) data_get($secret, 'secretValue', '')])
             ->all();
     }
@@ -83,7 +103,8 @@ class InfisicalService
     {
         return Http::acceptJson()
             ->withOptions($this->httpClientOptions)
-            ->connectTimeout(5)
-            ->timeout(10);
+            ->withMiddleware(new LimitResponseBody)
+            ->connectTimeout($this->timeout ?? 5)
+            ->timeout($this->timeout ?? 10);
     }
 }

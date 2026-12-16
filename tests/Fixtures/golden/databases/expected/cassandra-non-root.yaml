@@ -1,0 +1,80 @@
+operation: database.start
+calls:
+  - via: batch
+    host: golden-server
+    script: |-
+      echo 'Starting database.'
+      sudo mkdir -p /data/coolify/databases/goldencassandra000000001 && sudo find /data/coolify/databases/goldencassandra000000001 -user root -exec chown -h ubuntu:ubuntu {} + && sudo chmod o-rwx /data/coolify/databases/goldencassandra000000001
+      echo '<file /data/coolify/databases/goldencassandra000000001/docker-compose.yml>' | sudo base64 -d | sudo tee /data/coolify/databases/goldencassandra000000001/docker-compose.yml > /dev/null
+      echo '<file /data/coolify/databases/goldencassandra000000001/README.md>' | sudo tee /data/coolify/databases/goldencassandra000000001/README.md > /dev/null
+      echo 'Pulling cassandra:5.0 image.'
+      sudo DOCKER_CONTEXT=default DOCKER_CONFIG="$(sudo find "$HOME/.docker/config.json" -maxdepth 0 -exec dirname {} \; 2>/dev/null)" docker compose -f /data/coolify/databases/goldencassandra000000001/docker-compose.yml pull
+      sudo docker stop --time=30 goldencassandra000000001 2>/dev/null || sudo true
+      sudo docker rm -f goldencassandra000000001 2>/dev/null || sudo true
+      sudo docker compose -f /data/coolify/databases/goldencassandra000000001/docker-compose.yml up -d
+      echo 'Database started.'
+  - via: batch
+    host: golden-server
+    script: "sudo docker container inspect 'goldencassandra000000001' --format '{{json .}}'"
+files:
+  'golden-server:/data/coolify/databases/goldencassandra000000001/README.md': |
+    Resource name: golden-cassandra
+    Latest Deployment Date: 2026-01-01 00:00:00
+  'golden-server:/data/coolify/databases/goldencassandra000000001/docker-compose.yml': |
+    services:
+        goldencassandra000000001:
+            image: 'cassandra:5.0'
+            container_name: goldencassandra000000001
+            environment:
+                - CASSANDRA_USER=cassandra
+                - CASSANDRA_PASSWORD=fixture-cassandra-password
+                - 'CASSANDRA_CLUSTER_NAME=Coolify Cluster'
+                - COOLIFY_RESOURCE_UUID=goldencassandra000000001
+                - COOLIFY_CONTAINER_NAME=goldencassandra000000001
+                - COOLIFY_APP_NAME=golden-cassandra
+                - 'COOLIFY_PROJECT_NAME=Golden Project'
+                - COOLIFY_ENVIRONMENT_NAME=production
+                - COOLIFY_SERVER_IP=10.0.0.1
+            restart: unless-stopped
+            networks:
+                - coolify
+            ulimits:
+                nofile:
+                    soft: 262144
+                    hard: 262144
+            labels:
+                - coolify.managed=true
+                - coolify.type=database
+                - coolify.databaseUuid=goldencassandra000000001
+                - coolify.resourceName=golden-cassandra
+                - coolify.serviceName=golden-cassandra
+                - coolify.projectName=golden-project
+                - coolify.environmentName=production
+                - coolify.database.subType=standalone-cassandra
+            healthcheck:
+                test:
+                    - CMD-SHELL
+                    - "cqlsh -u 'cassandra' -p 'fixture-cassandra-password' -e 'SELECT release_version FROM system.local' > /dev/null 2>&1"
+                interval: 15s
+                timeout: 5s
+                retries: 5
+                start_period: 5s
+            mem_limit: '0'
+            memswap_limit: '0'
+            mem_swappiness: 60
+            mem_reservation: '0'
+            cpus: 0.0
+            cpu_shares: 1024
+            volumes:
+                - 'cassandra-data-goldencassandra000000001:/var/lib/cassandra'
+    networks:
+        coolify:
+            external: true
+            name: coolify
+            attachable: true
+    volumes:
+        cassandra-data-goldencassandra000000001:
+            name: cassandra-data-goldencassandra000000001
+            external: false
+http: []
+error: null

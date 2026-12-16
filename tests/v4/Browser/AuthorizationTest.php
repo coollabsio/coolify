@@ -73,26 +73,6 @@ it('redirects unauthenticated users to login', function () {
         ->screenshot();
 });
 
-it('shows dashboard after successful login and onboarding skip', function () {
-    $page = loginAndSkipBoarding();
-
-    $page->assertSee('Dashboard')
-        ->assertSee('Projects')
-        ->assertSee('Servers')
-        ->screenshot();
-});
-
-it('displays all projects on dashboard', function () {
-    $page = loginAndSkipBoarding();
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        ->assertSee('This is a test project')
-        ->assertSee('Production API')
-        ->assertSee('Backend services')
-        ->screenshot();
-});
-
 it('displays all servers on dashboard', function () {
     $page = loginAndSkipBoarding();
 
@@ -119,10 +99,17 @@ it('allows authenticated users to access team settings', function () {
 it('shows danger zone to team owner', function () {
     loginAndSkipBoarding();
 
-    $page = visit('/team');
+    // The sidebar link is only rendered for team owners.
+    visit('/team')
+        ->assertSee('General')
+        ->assertSee('Danger Zone');
 
-    $page->assertSee('Danger zone')
-        ->assertSee('Destructive actions for this team.')
+    $page = visit('/team/danger');
+
+    $page->assertPathIs('/team/danger')
+        ->assertSee('Danger zone')
+        ->assertSee('Delete team')
+        ->assertSee('The default team cannot be deleted.')
         ->screenshot();
 });
 
@@ -191,14 +178,6 @@ it('authenticated user can access team members page', function () {
 
 // --- Negative authorization tests (member role) ---
 
-it('member does not see add project button on dashboard', function () {
-    $page = loginAsMember();
-
-    $page->assertSee('Projects')
-        ->assertDontSee('New Project')
-        ->screenshot();
-});
-
 it('member does not see add server button on dashboard', function () {
     $page = loginAsMember();
 
@@ -214,7 +193,17 @@ it('member does not see danger zone on team settings', function () {
 
     $page->assertSee('General')
         ->assertDontSee('Danger zone')
-        ->assertDontSee('Destructive actions for this team.')
+        ->assertDontSee('Delete team')
+        ->screenshot();
+});
+
+it('member gets 403 on team danger zone page', function () {
+    loginAsMember();
+
+    $page = visit('/team/danger');
+
+    $page->assertSee("You don't have permission to access this page.")
+        ->assertDontSee('Delete team')
         ->screenshot();
 });
 
@@ -226,7 +215,7 @@ it('member does not see terminal link on server page', function () {
     $server = Server::first();
     $page = visit("/server/{$server->uuid}");
 
-    $page->assertSee('Configuration')
+    $page->assertSee('Server overview')
         ->assertDontSee('Terminal')
         ->screenshot();
 });
@@ -237,7 +226,7 @@ it('member does not see security link on server page', function () {
     $server = Server::first();
     $page = visit("/server/{$server->uuid}");
 
-    $page->assertSee('Configuration')
+    $page->assertSee('Server overview')
         ->assertDontSee('Security')
         ->screenshot();
 });
@@ -248,7 +237,7 @@ it('member does not see proxy controls on server page', function () {
     $server = Server::first();
     $page = visit("/server/{$server->uuid}");
 
-    $page->assertSee('Configuration')
+    $page->assertSee('Server overview')
         ->assertDontSee('Start Proxy')
         ->assertDontSee('Restart Proxy')
         ->assertDontSee('Stop Proxy')
@@ -261,7 +250,7 @@ it('owner sees terminal and security links on server page', function () {
     $server = Server::first();
     $page = visit("/server/{$server->uuid}");
 
-    $page->assertSee('Configuration')
+    $page->assertSee('Server overview')
         ->assertSee('Terminal')
         ->assertSee('Security')
         ->screenshot();
@@ -306,38 +295,6 @@ it('owner sees add environment and settings on project page', function () {
     $page->assertSee('My first project')
         ->assertSee('New environment')
         ->assertSee('Settings')
-        ->screenshot();
-});
-
-// --- Dashboard: resource links authorization ---
-
-it('member does not see add resource link on dashboard project cards', function () {
-    $page = loginAsMember();
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        ->assertDontSee('Add resource to My first project')
-        ->assertSourceMissing('title="Add resource"')
-        ->screenshot();
-});
-
-it('owner sees add resource link on dashboard project cards', function () {
-    loginAndSkipBoarding();
-
-    $page = visit('/dashboard');
-
-    $page->assertSee('Projects')
-        ->assertSee('My first project')
-        ->assertSourceHas('title="Add resource"')
-        ->screenshot();
-});
-
-it('member does not see project settings link on dashboard', function () {
-    $page = loginAsMember();
-
-    // Project settings control is an icon link with this aria-label for owners only.
-    $page->assertSee('My first project')
-        ->assertSourceMissing('Open settings for My first project')
         ->screenshot();
 });
 

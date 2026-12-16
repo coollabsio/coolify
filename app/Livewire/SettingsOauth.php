@@ -5,9 +5,9 @@ namespace App\Livewire;
 use App\Models\InstanceSettings;
 use App\Models\OauthSetting;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
+use Livewire\Features\SupportRedirects\Redirector;
 
 class SettingsOauth extends Component
 {
@@ -36,7 +36,7 @@ class SettingsOauth extends Component
             $carry["oauth_settings_map.$setting->provider.enabled"] = 'required|boolean';
             $carry["oauth_settings_map.$setting->provider.client_id"] = 'nullable|string';
             $carry["oauth_settings_map.$setting->provider.client_secret"] = 'nullable|string';
-            $carry["oauth_settings_map.$setting->provider.redirect_uri"] = 'nullable|string|max:2048|url:http,https';
+            $carry["oauth_settings_map.$setting->provider.redirect_uri"] = ['nullable', 'string', 'max:2048', 'url:http,https', $this->callbackPathRule($setting->provider)];
             $carry["oauth_settings_map.$setting->provider.tenant"] = 'nullable|string';
             $carry["oauth_settings_map.$setting->provider.base_url"] = 'nullable|string|max:2048|url:http,https';
             $carry["oauth_settings_map.$setting->provider.custom_label"] = 'nullable|string|max:255';
@@ -57,10 +57,27 @@ class SettingsOauth extends Component
         return $rules;
     }
 
-    public function mount(?string $provider = null): ?RedirectResponse
+    /**
+     * The provider sends the browser back to the redirect URI. Only the callback route can
+     * finish the login; any other path falls through to the catch-all route, which sends
+     * the user to the login page without an error.
+     */
+    private function callbackPathRule(string $provider): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($provider): void {
+            $expectedPath = route('auth.callback', $provider, false);
+            $path = rtrim((string) parse_url((string) $value, PHP_URL_PATH), '/');
+
+            if ($path !== $expectedPath) {
+                $fail("The redirect URI must end with {$expectedPath}.");
+            }
+        };
+    }
+
+    public function mount(?string $provider = null): ?Redirector
     {
         if (! isInstanceAdmin()) {
-            return redirect()->route('home');
+            return redirect()->route('dashboard');
         }
 
         $this->settings = instanceSettings();
@@ -97,6 +114,8 @@ class SettingsOauth extends Component
             $this->ensureProviderCanBeEnabled($oauth);
             $oauth->save();
 
+            $this->auditOauthSettings($oauth, 'updated');
+
             $this->oauth_settings_map[$provider] = $this->oauthSettingToArray($oauth);
 
             $this->dispatch('success', 'OAuth settings for '.$oauth->provider.' updated successfully!');
@@ -127,11 +146,17 @@ class SettingsOauth extends Component
             }
 
             $oauth->save();
+            $this->auditOauthSettings($oauth, 'updated');
             $this->oauth_settings_map[$oauth->provider] = $this->oauthSettingToArray($oauth);
         }
 
         instanceSettings()->update([
             'disable_registration_when_oauth_enabled' => $this->disable_registration_when_oauth_enabled,
+        ]);
+        auditLog('ui.instance.authentication.updated', [
+            'team_id' => null,
+            'resource' => 'instance',
+            'changed_fields' => ['disable_registration_when_oauth_enabled'],
         ]);
 
         if (! empty($errors)) {
@@ -219,8 +244,9 @@ class SettingsOauth extends Component
 
     public function instantSave(string $provider)
     {
+        $this->authorize('update', instanceSettings());
+
         try {
-            $this->authorize('update', instanceSettings());
             $this->updateOauthSettings($provider);
         } catch (\Exception $e) {
             return handleError($e, $this);
@@ -229,9 +255,9 @@ class SettingsOauth extends Component
 
     public function toggleProvider(string $provider)
     {
-        try {
-            $this->authorize('update', instanceSettings());
+        $this->authorize('update', instanceSettings());
 
+        try {
             if (! array_key_exists($provider, $this->oauth_settings_map)) {
                 abort(404);
             }
@@ -285,14 +311,20 @@ class SettingsOauth extends Component
         instanceSettings()->update([
             'disable_registration_when_oauth_enabled' => $this->disable_registration_when_oauth_enabled,
         ]);
+        auditLog('ui.instance.authentication.updated', [
+            'team_id' => null,
+            'resource' => 'instance',
+            'changed_fields' => ['disable_registration_when_oauth_enabled'],
+        ]);
 
         $this->dispatch('success', 'Authentication settings updated successfully!');
     }
 
     public function submit(): void
     {
+        $this->authorize('update', instanceSettings());
+
         try {
-            $this->authorize('update', instanceSettings());
             $this->updateOauthSettings($this->selectedProvider);
 
             if ($this->selectedProvider === null) {
@@ -310,5 +342,17 @@ class SettingsOauth extends Component
 
             handleError($e, $this);
         }
+    }
+
+    private function auditOauthSettings(OauthSetting $oauth, string $action): void
+    {
+        auditLog("ui.oauth_setting.{$action}", [
+            'team_id' => null,
+            'resource' => 'oauth_setting',
+            'oauth_setting_name' => $oauth->provider,
+            'provider' => $oauth->provider,
+            'enabled' => $oauth->enabled,
+            'changed_fields' => array_values(array_diff(array_keys($oauth->getChanges()), ['client_secret', 'updated_at'])),
+        ]);
     }
 }

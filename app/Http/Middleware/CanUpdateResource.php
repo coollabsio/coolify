@@ -12,12 +12,14 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneCassandra;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
 use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
+use App\Models\StandaloneSqlite;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -38,8 +40,10 @@ class CanUpdateResource
             StandaloneKeydb::class,
             StandaloneDragonfly::class,
             StandaloneClickhouse::class,
+            StandaloneInfluxdb::class,
             StandaloneCassandra::class,
             StandaloneMongodb::class,
+            StandaloneSqlite::class,
         ],
         'stack_service_uuid' => [ServiceApplication::class, ServiceDatabase::class],
         'service_uuid' => [Service::class],
@@ -52,7 +56,8 @@ class CanUpdateResource
     {
         $resource = $this->resourceFromRoute($request);
 
-        if (! $resource) {
+        // A record that the user cannot see, for example one of another team, is not found.
+        if (! $resource || ! Gate::allows('view', $resource)) {
             abort(404, 'Resource not found.');
         }
 

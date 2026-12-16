@@ -2,13 +2,13 @@
 
 namespace App\Models;
 
-use App\Traits\HasRestartLimit;
+use App\Traits\HasImageScans;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ServiceDatabase extends BaseModel
 {
-    use HasFactory, HasRestartLimit, SoftDeletes;
+    use HasFactory, HasImageScans, SoftDeletes;
 
     protected $fillable = [
         'service_id',
@@ -34,7 +34,9 @@ class ServiceDatabase extends BaseModel
     ];
 
     protected $casts = [
+        'is_migrated' => 'boolean',
         'exclude_from_status' => 'boolean',
+        'is_removed_from_compose' => 'boolean',
         'is_public' => 'boolean',
         'is_log_drain_enabled' => 'boolean',
         'is_include_timestamps' => 'boolean',
@@ -85,7 +87,7 @@ class ServiceDatabase extends BaseModel
     public function restart()
     {
         $container_id = $this->name.'-'.$this->service->uuid;
-        remote_process(["docker restart {$container_id}"], $this->service->server);
+        remote_process(['docker restart '.escapeshellarg($container_id)], $this->service->server);
     }
 
     public function isRunning()
@@ -152,7 +154,7 @@ class ServiceDatabase extends BaseModel
             $realIp = base_ip();
         }
 
-        return "{$realIp}:{$port}";
+        return formatHostForUrl((string) $realIp).":{$port}";
     }
 
     public function team()
@@ -170,14 +172,19 @@ class ServiceDatabase extends BaseModel
         return $this->belongsTo(Service::class);
     }
 
+    public function link(): ?string
+    {
+        return $this->service?->link();
+    }
+
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function getFilesFromServer(bool $isInit = false)

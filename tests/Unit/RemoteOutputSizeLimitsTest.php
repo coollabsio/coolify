@@ -32,18 +32,20 @@ function remoteOutputTestServer(): Server
 it('bounds dynamic proxy configuration files and their combined Livewire payload', function () {
     $server = Mockery::mock(remoteOutputTestServer())->makePartial();
     $server->shouldReceive('proxyPath')->andReturn('/data/proxy');
+    $server->shouldReceive('isFunctional')->andReturn(true);
+    $this->actingAs(User::query()->latest('id')->firstOrFail());
     $files = collect(range(1, 101))->map(fn (int $number) => sprintf('file%03d.yml', $number))->implode("\n");
 
     Process::fake(function ($process) use ($files) {
-        if (str_contains($process->command, 'ls -1')) {
+        if (str_contains(remoteProcessScript($process), 'ls -1')) {
             return Process::result(output: $files);
         }
 
-        if (str_contains($process->command, 'file001.yml')) {
+        if (str_contains(remoteProcessScript($process), 'file001.yml')) {
             return Process::result(output: str_repeat('x', DynamicConfigurations::MAX_CONFIGURATION_FILE_SIZE_BYTES + 1));
         }
 
-        if (preg_match('/file00[2-6]\.yml/', $process->command)) {
+        if (preg_match('/file00[2-6]\.yml/', remoteProcessScript($process))) {
             return Process::result(output: str_repeat('x', DynamicConfigurations::MAX_CONFIGURATION_FILE_SIZE_BYTES));
         }
 
@@ -59,20 +61,9 @@ it('bounds dynamic proxy configuration files and their combined Livewire payload
     expect($component->contents)->toHaveCount(5)
         ->toHaveKeys(['file002|yml', 'file003|yml', 'file004|yml', 'file005|yml', 'file006|yml'])
         ->not->toHaveKeys(['file001|yml', 'file007|yml', 'file101|yml']);
-    Process::assertNotRan(fn ($process) => str_contains($process->command, 'file101.yml'));
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'file101.yml'));
 });
-it('fails explicitly when a source fixture cannot be read', function () {
-    remoteOutputSource('missing-source-fixture.php');
-})->throws(RuntimeException::class, 'Unable to read source fixture:');
-
 it('bounds regular log viewer output before it reaches PHP', function () {
-    $source = remoteOutputSource('app/Livewire/Project/Shared/GetLogs.php');
-
-    expect($source)
-        ->toContain('MAX_DISPLAY_SIZE_BYTES')
-        ->toContain('boundedLogCommand(')
-        ->toContain('[... Output truncated at');
-
     $method = new ReflectionMethod(GetLogs::class, 'boundedLogCommand');
     $command = $method->invoke(new GetLogs, 'docker logs example', 100);
 
@@ -87,16 +78,12 @@ it('rejects oversized docker compose files loaded from git before parsing', func
     $application->base_directory = '/';
     $application->docker_compose_location = '/docker-compose.yml';
     $application->setRelation('destination', (object) ['server' => $server]);
-    $application->shouldReceive('generateGitImportCommands')->andReturn(['commands' => collect(['git clone example checkout'])]);
+    $application->shouldReceive('generateGitImportCommands')->andReturn(['commands' => collect(['git clone example checkout']), 'git' => 'git']);
     $application->shouldReceive('getGitRemoteStatus')->andReturn(['is_accessible' => true]);
     $application->shouldReceive('save')->once();
 
     Process::fake(function ($process) {
-        if (str_contains($process->command, 'git --version')) {
-            return Process::result(output: 'git version 2.40.0');
-        }
-
-        if (str_contains($process->command, 'wc -c')) {
+        if (str_contains(remoteProcessScript($process), 'git cat-file -s')) {
             return Process::result(output: '__COOLIFY_COMPOSE_TOO_LARGE__');
         }
 
@@ -106,16 +93,9 @@ it('rejects oversized docker compose files loaded from git before parsing', func
     expect(fn () => $application->loadComposeFile())
         ->toThrow(RuntimeException::class, 'Docker Compose file exceeds the 5 MiB size limit.');
     expect($application->docker_compose_raw)->toBeNull();
-    Process::assertRan(fn ($process) => str_contains($process->command, 'head -c '.(Application::MAX_DOCKER_COMPOSE_SIZE_BYTES + 1)));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), '-gt '.Application::MAX_DOCKER_COMPOSE_SIZE_BYTES));
 });
 it('bounds scheduled task output before storing or notifying', function () {
-    $source = remoteOutputSource('app/Jobs/ScheduledTaskJob.php');
-
-    expect($source)
-        ->toContain('MAX_OUTPUT_SIZE_BYTES')
-        ->toContain('head -c {$readLimit}')
-        ->toContain('[... Output truncated at');
-
     $reflection = new ReflectionClass(ScheduledTaskJob::class);
     $method = $reflection->getMethod('boundedTaskCommand');
     $command = $method->invoke($reflection->newInstanceWithoutConstructor(), 'printf hello');
@@ -147,24 +127,6 @@ it('marks scheduled task output that exceeds the limit as truncated', function (
         ->and($taskOutput)->toEndWith('[... Output truncated at 5MB limit ...]');
 });
 
-it('does not pass the scheduled task output wrapper through the sudo rewriter', function () {
-    $source = remoteOutputSource('app/Jobs/ScheduledTaskJob.php');
-    $reflection = new ReflectionClass(ScheduledTaskJob::class);
-    $method = $reflection->getMethod('boundedTaskCommand');
-    $command = $method->invoke($reflection->newInstanceWithoutConstructor(), 'sudo docker exec example true');
-    $server = new Server(['user' => 'ubuntu']);
-    $rewrittenCommand = parseCommandsByLineForSudo(collect([$command]), $server)[0];
-
-    exec('bash -n -c '.escapeshellarg($command), $output, $exitCode);
-    exec('bash -n -c '.escapeshellarg($rewrittenCommand).' 2>/dev/null', $rewrittenOutput, $rewrittenExitCode);
-
-    expect($source)
-        ->toContain("\$dockerCommand = \$this->server->isNonRoot() ? 'sudo docker' : 'docker'")
-        ->toContain('instant_remote_process([$exec], $this->server, throwError: true, no_sudo: true')
-        ->and($exitCode)->toBe(0)
-        ->and($rewrittenExitCode)->not->toBe(0);
-});
-
 it('rejects oversized proxy configuration backfill before persistence', function () {
     $proxy = Mockery::mock(SchemalessAttributes::class);
     $proxy->shouldNotReceive('set');
@@ -179,5 +141,5 @@ it('rejects oversized proxy configuration backfill before persistence', function
 
     expect(fn () => $method->invoke(new GetProxyConfiguration, $server))
         ->toThrow(RuntimeException::class, 'Proxy configuration exceeds the 5 MiB size limit.');
-    Process::assertRan(fn ($process) => str_contains($process->command, 'head -c '.(GetProxyConfiguration::MAX_CONFIGURATION_SIZE_BYTES + 1)));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'head -c '.(GetProxyConfiguration::MAX_CONFIGURATION_SIZE_BYTES + 1)));
 });

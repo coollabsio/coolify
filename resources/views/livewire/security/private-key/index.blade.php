@@ -14,7 +14,7 @@
                     :confirmWithText="false" :confirmWithPassword="false">
                     <x-slot:trigger>
                         <button type="button"
-                            class="button whitespace-nowrap text-error! hover:text-error! dark:text-error!">
+                            class="button button-error whitespace-nowrap">
                             <span class="max-sm:hidden">Delete unused keys</span>
                             <span class="sm:hidden">Delete unused</span>
                         </button>
@@ -33,7 +33,7 @@
                     </button>
 
                     <div x-cloak x-show="dropdownOpen" x-transition.origin.top.right role="menu"
-                        class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                        class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
                         <button type="button" class="listbox-option justify-start! gap-2.5!"
                             wire:click="generatePrivateKey('ed25519')" @click="dropdownOpen = false"
                             role="menuitem">
@@ -45,6 +45,13 @@
                             role="menuitem">
                             <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                             Generate RSA
+                        </button>
+                        <button type="button" class="listbox-option justify-start! gap-2.5!"
+                            wire:click="generatePrivateKey('mldsa44-ed25519')" @click="dropdownOpen = false"
+                            role="menuitem">
+                            <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
+                            Generate ML-DSA
+                            <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
                         </button>
                         <x-modal-input title="Add Private Key Manually">
                             <x-slot:content>
@@ -68,28 +75,36 @@
             icon-name="keys" />
     @else
         <div>
-            <div class="grid grid-cols-[minmax(0,1fr)_7rem_1.75rem] items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[13px] font-medium text-neutral-500 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_1.75rem] dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-faint">
+            <div class="grid grid-cols-[minmax(0,1fr)_7rem_4.5rem] items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[13px] font-medium text-neutral-500 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_4.5rem] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
                 <div class="pl-11">Private key</div>
                 <div class="hidden sm:block">Description</div>
                 <div class="text-center">Status</div>
-                <div class="w-7"></div>
+                <div class="text-right">Actions</div>
             </div>
             @foreach ($privateKeys as $key)
                 @can('view', $key)
                     <div wire:key="private-key-{{ $key->id }}"
                         class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                     <div
-                        class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem_1.75rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_1.75rem] dark:hover:bg-white/[0.025]"
+                        class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem_4.5rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_4.5rem] dark:hover:bg-white/[0.025]"
                     >
                         <div class="flex min-w-0 items-center gap-3">
                             <div
                                 class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
                                 <x-reicon name="keys" class="size-4" />
                             </div>
-                            <div class="min-w-0 flex-1">
+                            <div class="flex min-w-0 flex-1 items-center gap-2">
                                 <h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
                                     {{ data_get($key, 'name') }}
                                 </h3>
+                                @if ($key->isWeak())
+                                    <button type="button" class="shrink-0"
+                                        title="Weak key. Open it and rotate it to a new Ed25519 key."
+                                        @click="$dispatch('open-private-key-editor', { name: @js($key->name), description: @js($key->description ?? '') })"
+                                        wire:click="openEditor('{{ $key->uuid }}')">
+                                        <x-status-badge size="sm" label="Weak key" type="warning" />
+                                    </button>
+                                @endif
                             </div>
                         </div>
                         <p class="hidden truncate text-[12px] text-neutral-500 sm:block dark:text-fg-dim">
@@ -102,20 +117,22 @@
                                 <x-status-badge label="Unused" type="warning" />
                             @endif
                         </div>
-                        <button type="button" class="icon-button" title="Edit private key"
-                            aria-label="Edit {{ $key->name }}"
-                            @click="$dispatch('open-private-key-editor', { name: @js($key->name), description: @js($key->description ?? '') })"
-                            wire:click="openEditor('{{ $key->uuid }}')">
-                            <x-reicon name="settings" class="size-3.5" />
-                        </button>
+                        <div class="flex justify-end">
+                            <button type="button" class="icon-button" title="Edit private key"
+                                aria-label="Edit {{ $key->name }}"
+                                @click="$dispatch('open-private-key-editor', { name: @js($key->name), description: @js($key->description ?? '') })"
+                                wire:click="openEditor('{{ $key->uuid }}')">
+                                <x-reicon name="settings" class="size-3.5" />
+                            </button>
+                        </div>
                     </div>
                     </div>
                 @else
-                    <div class="grid min-h-14 cursor-not-allowed grid-cols-[minmax(0,1fr)_7rem_1.75rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 opacity-65 last:border-b-0 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_1.75rem] dark:border-white/[0.07]"
+                    <div class="grid min-h-14 cursor-not-allowed grid-cols-[minmax(0,1fr)_7rem_4.5rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 opacity-65 last:border-b-0 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_7rem_4.5rem] dark:border-white/[0.07]"
                         title="You do not have permission to view this private key">
                         <div class="flex items-start gap-3">
                             <div
-                                class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-400 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-faint">
+                                class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-400 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
                                 <x-reicon name="keys" class="size-4" />
                             </div>
                             <div class="min-w-0 flex-1">
@@ -165,7 +182,7 @@
         </div>
         @if ($selectedPrivateKeyUuid)
             <div wire:loading.remove wire:target="openEditor">
-                <livewire:security.private-key.show :private_key_uuid="$selectedPrivateKeyUuid" :modalMode="true"
+                <livewire:security.private-key.show :private_key_uuid="$selectedPrivateKeyUuid"
                     :key="'private-key-editor-'.$selectedPrivateKeyUuid" />
             </div>
         @endif

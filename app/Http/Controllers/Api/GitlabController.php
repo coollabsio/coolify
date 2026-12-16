@@ -247,6 +247,10 @@ class GitlabController extends Controller
             ], 422);
         }
 
+        if (! isCloud() && $request->boolean('is_system_wide')) {
+            $this->authorize('makeSystemWide', GitlabApp::class);
+        }
+
         try {
             $htmlUrl = rtrim((string) $request->input('html_url'), '/');
             $apiUrl = filled($request->input('api_url'))
@@ -420,6 +424,10 @@ class GitlabController extends Controller
                 ], 422);
             }
 
+            if (! isCloud() && filter_var($payload['is_system_wide'] ?? false, FILTER_VALIDATE_BOOLEAN) && ! $gitlabApp->is_system_wide) {
+                $this->authorize('makeSystemWide', GitlabApp::class);
+            }
+
             if (isset($payload['html_url'])) {
                 $payload['html_url'] = rtrim((string) $payload['html_url'], '/');
                 if (! filled($payload['api_url'] ?? null)) {
@@ -445,7 +453,7 @@ class GitlabController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitLab app not found',
+                'message' => 'GitLab app not found.',
             ], 404);
         }
     }
@@ -533,7 +541,7 @@ class GitlabController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitLab app not found',
+                'message' => 'GitLab app not found.',
             ], 404);
         }
     }

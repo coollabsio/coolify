@@ -2,8 +2,11 @@
 
 namespace App\Policies;
 
+use App\Enums\AccessLevel;
 use App\Models\Tag;
+use App\Models\Team;
 use App\Models\User;
+use App\Services\Access\AccessResolver;
 
 class TagPolicy
 {
@@ -24,11 +27,14 @@ class TagPolicy
     }
 
     /**
-     * Determine whether the user can create models.
+     * Determine whether the user can create models, in the given team or else the acting team. Tags are team-wide, so this
+     * needs team-wide write.
      */
-    public function create(User $user): bool
+    public function create(User $user, ?Team $team = null): bool
     {
-        return $user->isAdmin();
+        $teamId = $team?->id ?? $user->actingTeamId();
+
+        return $teamId !== null && $this->allowsTeamWideWrite($user, (int) $teamId);
     }
 
     /**
@@ -36,7 +42,7 @@ class TagPolicy
      */
     public function update(User $user, Tag $tag): bool
     {
-        return $user->isAdminOfTeam((int) $tag->team_id);
+        return $this->allowsTeamWideWrite($user, (int) $tag->team_id);
     }
 
     /**
@@ -44,7 +50,7 @@ class TagPolicy
      */
     public function delete(User $user, Tag $tag): bool
     {
-        return $user->isAdminOfTeam((int) $tag->team_id);
+        return $this->allowsTeamWideWrite($user, (int) $tag->team_id);
     }
 
     /**
@@ -61,5 +67,10 @@ class TagPolicy
     public function forceDelete(User $user, Tag $tag): bool
     {
         return false;
+    }
+
+    private function allowsTeamWideWrite(User $user, int $teamId): bool
+    {
+        return app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Write, $teamId);
     }
 }

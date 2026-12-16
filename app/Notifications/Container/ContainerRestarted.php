@@ -2,23 +2,45 @@
 
 namespace App\Notifications\Container;
 
+use App\Contracts\ThrottledNotification;
 use App\Models\Server;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 
-class ContainerRestarted extends CustomEmailNotification
+class ContainerRestarted extends CustomEmailNotification implements ThrottledNotification
 {
-    public function __construct(public string $name, public Server $server, public ?string $url = null)
+    /**
+     * When $restartedResource is set, a restart loop of that resource sends at most one notification per hour.
+     */
+    public function __construct(public string $name, public Server $server, public ?string $url = null, public ?Model $restartedResource = null)
     {
         $this->onQueue('high');
+    }
+
+    public function mailResource(object $notifiable): ?Model
+    {
+        return $this->restartedResource ?? $this->server;
     }
 
     public function via(object $notifiable): array
     {
         return $notifiable->getEnabledChannels('status_change');
+    }
+
+    public function throttleSubject(): ?Model
+    {
+        return $this->restartedResource;
+    }
+
+    public function throttleIntervalMinutes(): int
+    {
+        return 60;
     }
 
     public function toMail(): MailMessage
@@ -84,6 +106,42 @@ class ContainerRestarted extends CustomEmailNotification
             level: 'warning',
             message: "A resource ({$this->name}) has been restarted automatically on {$this->server->name}",
             buttons: $buttons,
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        $buttons = [];
+        if ($this->url) {
+            $buttons[] = [
+                'text' => 'Check Resource in Coolify',
+                'url' => $this->url,
+            ];
+        }
+
+        return new NtfyMessage(
+            title: 'Resource restarted',
+            message: "A resource ({$this->name}) has been restarted automatically on {$this->server->name}",
+            buttons: $buttons,
+            level: 'warning',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        $buttons = [];
+        if ($this->url) {
+            $buttons[] = [
+                'text' => 'Check Resource in Coolify',
+                'url' => $this->url,
+            ];
+        }
+
+        return new GotifyMessage(
+            title: 'Resource restarted',
+            message: "A resource ({$this->name}) has been restarted automatically on {$this->server->name}",
+            buttons: $buttons,
+            level: 'warning',
         );
     }
 

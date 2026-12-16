@@ -10,7 +10,9 @@ use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
+#[IsReadOnly]
 class GetEnvironment extends Tool
 {
     protected string $name = 'get_environment';
@@ -46,11 +48,9 @@ class GetEnvironment extends Tool
             return $this->mcpError($request, "Project [{$projectUuid}] not found.", ['resource_uuid' => $projectUuid]);
         }
 
-        $environment = Environment::where('project_id', $project->id)
-            ->where(function ($q) use ($envKey) {
-                $q->where('uuid', $envKey)->orWhere('name', $envKey);
-            })
-            ->first();
+        // UUID first: a user can name an environment after the UUID of another one.
+        $environment = Environment::where('project_id', $project->id)->where('uuid', $envKey)->first()
+            ?? Environment::where('project_id', $project->id)->where('name', $envKey)->first();
 
         if (! $environment) {
             return $this->mcpError($request, "Environment [{$envKey}] not found.", ['resource_uuid' => $envKey]);

@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Security;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Livewire\Server\CloudProviderToken\Show as ServerCloudProviderTokenShow;
 use App\Livewire\Server\New\ByDigitalOcean;
 use App\Livewire\Server\New\ByHetzner;
+use App\Livewire\Server\New\ByHostinger;
 use App\Models\CloudProviderToken;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Http;
@@ -13,6 +15,7 @@ use Livewire\Component;
 class CloudProviderTokenForm extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     public bool $modal_mode = false;
 
@@ -41,7 +44,7 @@ class CloudProviderTokenForm extends Component
     protected function rules(): array
     {
         return [
-            'provider' => 'required|string|in:hetzner,digitalocean,vultr',
+            'provider' => 'required|string|in:hetzner,digitalocean,vultr,hostinger',
             'token' => 'required|string',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string|max:1000',
@@ -86,6 +89,15 @@ class CloudProviderTokenForm extends Component
                 return $response->successful();
             }
 
+            if ($provider === 'hostinger') {
+                $response = Http::withToken($token)
+                    ->acceptJson()
+                    ->timeout(10)
+                    ->get('https://developers.hostinger.com/api/vps/v1/virtual-machines');
+
+                return $response->successful();
+            }
+
             return false;
         } catch (\Throwable $e) {
             return false;
@@ -98,6 +110,8 @@ class CloudProviderTokenForm extends Component
         $this->validate();
 
         try {
+            $teamId = $this->mountedTeamId();
+
             // Validate the token with the provider's API
             if (! $this->validateToken($this->provider, $this->token)) {
                 return $this->dispatch('error', 'Invalid API token. Please check your token and try again.');
@@ -106,7 +120,7 @@ class CloudProviderTokenForm extends Component
             $description = trim($this->description ?? '');
 
             $savedToken = CloudProviderToken::create([
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
                 'provider' => $this->provider,
                 'token' => $this->token,
                 'name' => $this->name,
@@ -114,7 +128,7 @@ class CloudProviderTokenForm extends Component
             ]);
 
             auditLog('ui.cloud_token.created', [
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
                 'cloud_token_uuid' => $savedToken->uuid,
                 'cloud_token_name' => $savedToken->name,
                 'provider' => $savedToken->provider,
@@ -128,11 +142,17 @@ class CloudProviderTokenForm extends Component
 
             if ($savedToken->provider === 'digitalocean') {
                 $this->dispatch('tokenAdded.digitalocean', tokenId: $savedToken->id)->to(ByDigitalOcean::class);
+                $this->dispatch('tokenAdded.digitalocean', tokenId: $savedToken->id)->to(ServerCloudProviderTokenShow::class);
             }
 
             if ($savedToken->provider === 'hetzner') {
                 $this->dispatch('tokenAdded.hetzner', tokenId: $savedToken->id)->to(ByHetzner::class);
                 $this->dispatch('tokenAdded.hetzner', tokenId: $savedToken->id)->to(ServerCloudProviderTokenShow::class);
+            }
+
+            if ($savedToken->provider === 'hostinger') {
+                $this->dispatch('tokenAdded.hostinger', tokenId: $savedToken->id)->to(ByHostinger::class);
+                $this->dispatch('tokenAdded.hostinger', tokenId: $savedToken->id)->to(ServerCloudProviderTokenShow::class);
             }
 
             if ($this->modal_mode) {

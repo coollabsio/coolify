@@ -1,5 +1,9 @@
 <?php
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
 describe('GitHub Manual Webhook', function () {
     test('ping event returns pong', function () {
         $response = $this->postJson('/webhooks/source/github/events/manual', [], [
@@ -64,7 +68,7 @@ describe('GitHub Normal Webhook', function () {
             'X-Hub-Signature-256' => 'sha256=fake',
         ]);
 
-        // Should not be a 500 error - either 200 with "not supported" or "No GitHub App found"
+        // Should not be a 500 error - either 200 with "not supported" or "Invalid signature."
         $response->assertOk();
     });
 });

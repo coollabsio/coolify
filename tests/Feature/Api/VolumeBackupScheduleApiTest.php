@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\VolumeBackupJob;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -18,6 +19,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -25,7 +27,7 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     Config::set('cache.default', 'array');
     Config::set('app.maintenance.store', 'array');
-    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::updateOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -101,9 +103,12 @@ it('sets an application volume backup schedule through the API', function () {
             'retention_days_s3' => 7,
             'retention_max_storage_s3' => 8.5,
             'timeout' => 600,
+            'missing_backup_notification_days' => 5,
         ]);
 
-    $response->assertCreated()->assertJsonStructure(['uuid', 'message']);
+    $response->assertCreated()
+        ->assertJsonStructure(['uuid', 'message'])
+        ->assertJsonPath('missing_backup_notification_days', 5);
 
     $backup = ScheduledVolumeBackup::query()->sole();
     expect($backup->backupable->is($this->volume))->toBeTrue()
@@ -120,7 +125,20 @@ it('sets an application volume backup schedule through the API', function () {
         ->and($backup->retention_amount_s3)->toBe(6)
         ->and($backup->retention_days_s3)->toBe(7)
         ->and($backup->retention_max_storage_s3)->toBe(8.5)
-        ->and($backup->timeout)->toBe(600);
+        ->and($backup->timeout)->toBe(600)
+        ->and($backup->missing_backup_notification_days)->toBe(5);
+});
+
+it('rejects a missing backup alert period above one year through the API', function () {
+    $this->withHeaders($this->headers)
+        ->putJson("/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups", [
+            'frequency' => 'daily',
+            'missing_backup_notification_days' => 366,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('missing_backup_notification_days');
+
+    expect(ScheduledVolumeBackup::query()->exists())->toBeFalse();
 });
 
 it('updates the existing backup schedule instead of creating another one', function () {
@@ -405,4 +423,183 @@ it('does not set a schedule for storage outside the scoped parent', function () 
         ->assertNotFound();
 
     expect(ScheduledVolumeBackup::query()->count())->toBe(0);
+});
+
+it('reads a storage backup schedule back through the API with a read token', function () {
+    $endpoint = "/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups";
+
+    $readToken = createVolumeBackupApiToken($this, $this->user, ['read']);
+    $this->withToken($readToken)->getJson($endpoint)
+        ->assertNotFound()
+        ->assertJsonPath('message', 'Storage backup schedule not found.');
+
+    auth()->forgetGuards();
+    $this->withHeaders($this->headers)->putJson($endpoint, [
+        'frequency' => '0 0,12 * * *',
+        'save_s3' => true,
+        's3_storage_uuid' => $this->s3Storage->uuid,
+        'retention_amount_s3' => 28,
+    ])->assertCreated();
+
+    auth()->forgetGuards();
+    $response = $this->withToken($readToken)->getJson($endpoint)->assertOk();
+
+    expect($response->json())
+        ->toMatchArray([
+            'storage_uuid' => $this->volume->uuid,
+            'storage_type' => 'persistent',
+            'frequency' => '0 0,12 * * *',
+            'save_s3' => true,
+            's3_storage_uuid' => $this->s3Storage->uuid,
+            's3_storage_uuids' => [$this->s3Storage->uuid],
+            'retention_amount_s3' => 28,
+        ])
+        ->not->toHaveKey('message');
+    expect($response->getContent())->not->toContain('secret');
+});
+
+it('does not read storage backup schedules of another team', function () {
+    $otherTeam = Team::factory()->create();
+    $otherProject = Project::factory()->create(['team_id' => $otherTeam->id]);
+    $otherEnvironment = Environment::factory()->create(['project_id' => $otherProject->id]);
+    $otherApplication = Application::factory()->create([
+        'environment_id' => $otherEnvironment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+    ]);
+    $otherVolume = LocalPersistentVolume::create([
+        'name' => 'other-volume',
+        'mount_path' => '/data',
+        'resource_id' => $otherApplication->id,
+        'resource_type' => $otherApplication->getMorphClass(),
+    ]);
+    $otherVolume->scheduledBackups()->create(['team_id' => $otherTeam->id, 'frequency' => 'daily']);
+
+    $this->withHeaders($this->headers)
+        ->getJson("/api/v1/applications/{$otherApplication->uuid}/storages/{$otherVolume->uuid}/backups")
+        ->assertNotFound();
+    $this->withHeaders($this->headers)
+        ->getJson("/api/v1/applications/{$this->application->uuid}/storages/{$otherVolume->uuid}/backups")
+        ->assertNotFound()
+        ->assertJsonPath('message', 'Storage not found.');
+});
+
+function createVolumeBackupExecutions($context): ScheduledVolumeBackup
+{
+    $backup = ScheduledVolumeBackup::create([
+        'backupable_type' => $context->volume->getMorphClass(),
+        'backupable_id' => $context->volume->id,
+        'team_id' => $context->team->id,
+        'frequency' => '0 2 * * *',
+    ]);
+    $context->travelTo('2026-12-14 02:00:00');
+    $backup->executions()->create([
+        'uuid' => 'older-execution',
+        'status' => 'success',
+        'size' => 2048,
+        'filename' => '/data/coolify/backups/volumes/older.tar.gz',
+        's3_uploaded' => true,
+        'finished_at' => '2026-12-14 02:01:00',
+    ]);
+    $context->travelTo('2026-12-15 02:00:00');
+    $backup->executions()->create([
+        'uuid' => 'newer-execution',
+        'status' => 'failed',
+        'message' => 'upload failed password=volumesecret01',
+        'filename' => '/data/coolify/backups/volumes/newer.tar.gz',
+        'local_storage_deleted' => true,
+        'finished_at' => '2026-12-15 02:03:00',
+    ]);
+    $context->travelBack();
+
+    return $backup;
+}
+
+it('lists the executions of a volume backup schedule newest first', function () {
+    $backup = createVolumeBackupExecutions($this);
+    $readToken = createVolumeBackupApiToken($this, $this->user, ['read']);
+
+    $response = $this->withToken($readToken)
+        ->getJson("/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups/executions?per_page=1");
+
+    $response->assertOk()
+        ->assertJsonPath('uuid', $backup->uuid)
+        ->assertJsonPath('storage_uuid', $this->volume->uuid)
+        ->assertJsonPath('message_included', false)
+        ->assertJsonPath('total', 2)
+        ->assertJsonCount(1, 'executions')
+        ->assertJsonPath('executions.0', [
+            'uuid' => 'newer-execution',
+            'status' => 'failed',
+            'size' => 0,
+            'filename' => '/data/coolify/backups/volumes/newer.tar.gz',
+            's3_uploaded' => null,
+            'local_storage_deleted' => true,
+            's3_storage_deleted' => false,
+            'created_at' => '2026-12-15T02:00:00+00:00',
+            'finished_at' => '2026-12-15T02:03:00+00:00',
+        ]);
+
+    auth()->forgetGuards();
+    $this->withToken($readToken)
+        ->getJson("/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups/executions?page=2&per_page=1")
+        ->assertOk()
+        ->assertJsonPath('executions.0.uuid', 'older-execution')
+        ->assertJsonPath('executions.0.status', 'success')
+        ->assertJsonPath('executions.0.size', 2048)
+        ->assertJsonPath('executions.0.s3_uploaded', true);
+});
+
+it('returns redacted volume backup execution messages only to sensitive tokens', function () {
+    createVolumeBackupExecutions($this);
+    $sensitiveToken = createVolumeBackupApiToken($this, $this->user, ['read', 'read:sensitive']);
+
+    $message = $this->withToken($sensitiveToken)
+        ->getJson("/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups/executions")
+        ->assertOk()
+        ->assertJsonPath('message_included', true)
+        ->json('executions.0.message');
+
+    expect($message)->toContain('upload failed password=')
+        ->not->toContain('volumesecret01');
+});
+
+it('does not list volume backup executions without a token, a schedule, or access to the resource', function () {
+    $endpoint = "/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups/executions";
+    $readToken = createVolumeBackupApiToken($this, $this->user, ['read']);
+
+    $this->getJson($endpoint)->assertUnauthorized();
+    $this->withToken($readToken)->getJson($endpoint)
+        ->assertNotFound()
+        ->assertJsonPath('message', 'Storage backup schedule not found.');
+
+    createVolumeBackupExecutions($this);
+    $this->withToken($readToken)->getJson($endpoint.'?per_page=101')->assertUnprocessable();
+
+    $otherTeam = Team::factory()->create();
+    $otherUser = User::factory()->create();
+    $otherTeam->members()->attach($otherUser, ['role' => 'owner']);
+    $plainTextToken = Str::random(40);
+    $otherToken = $otherUser->tokens()->create([
+        'name' => 'other-team',
+        'token' => hash('sha256', $plainTextToken),
+        'abilities' => ['root'],
+        'team_id' => $otherTeam->id,
+    ]);
+    auth()->forgetGuards();
+    $this->withToken($otherToken->getKey().'|'.$plainTextToken)->getJson($endpoint)->assertNotFound();
+});
+
+it('returns the uuid of the execution that a queued volume backup run records', function () {
+    Queue::fake();
+    $backup = createVolumeBackupExecutions($this);
+
+    $executionUuid = $this->withHeaders($this->headers)
+        ->postJson("/api/v1/applications/{$this->application->uuid}/storages/{$this->volume->uuid}/backups/run")
+        ->assertOk()
+        ->assertJsonPath('uuid', $backup->uuid)
+        ->json('execution_uuid');
+
+    expect($executionUuid)->toBeString()->not->toBeEmpty();
+    Queue::assertPushed(VolumeBackupJob::class, fn (VolumeBackupJob $job): bool => $job->backup->is($backup) && $job->executionUuid === $executionUuid);
 });

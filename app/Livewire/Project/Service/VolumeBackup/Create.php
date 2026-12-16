@@ -25,6 +25,8 @@ class Create extends Component
 
     public string $frequency = 'daily';
 
+    public ?string $existingBackupUrl = null;
+
     public Collection $targets;
 
     protected function rules(): array
@@ -52,7 +54,7 @@ class Create extends Component
 
     public function submit(): void
     {
-        $this->authorize('update', $this->service);
+        $this->authorize('manageBackups', $this->service);
         $this->validate();
         $target = $this->selectedTarget();
 
@@ -68,11 +70,26 @@ class Create extends Component
         }
 
         try {
-            $backup = $target->scheduledBackups()->updateOrCreate([], [
-                'team_id' => currentTeam()->id,
+            $backup = $target->scheduledBackups()->firstOrNew();
+            $backup->fill([
+                'team_id' => $this->service->environment->project->team_id,
                 'frequency' => $this->frequency,
                 'enabled' => true,
             ]);
+            $changedFields = auditChangedFields($backup);
+            $backup->save();
+            if ($backup->wasRecentlyCreated || $changedFields !== []) {
+                auditLog('ui.volume_backup.schedule_set', [
+                    'team_id' => $backup->team_id,
+                    'resource_type' => 'service',
+                    'resource_uuid' => $this->service->uuid,
+                    'resource_name' => $this->service->name,
+                    'storage_uuid' => $target->uuid,
+                    'backup_uuid' => $backup->uuid,
+                    'created' => $backup->wasRecentlyCreated,
+                    ...($backup->wasRecentlyCreated ? [] : ['changed_fields' => $changedFields]),
+                ]);
+            }
             $this->dispatch('success', $backup->wasRecentlyCreated ? 'Scheduled storage backup created.' : 'Scheduled storage backup updated.');
             redirectRoute($this, 'project.service.volume-backups.show', [
                 'project_uuid' => $this->service->project()->uuid,
@@ -97,7 +114,7 @@ class Create extends Component
 
         foreach ($resources as $resource) {
             $label = str($resource->name)->headline();
-            $targets->push(...$resource->persistentStorages()->orderBy('name')->get()->map(fn (LocalPersistentVolume $volume): array => [
+            $targets->push(...$resource->persistentStorages()->reorder('name')->get()->map(fn (LocalPersistentVolume $volume): array => [
                 'key' => 'volume:'.$volume->id,
                 'type' => $label,
                 'name' => str($volume->name)->after($this->service->uuid.'_')->value(),
@@ -105,7 +122,7 @@ class Create extends Component
             $targets->push(...$resource->fileStorages()
                 ->where('is_directory', true)
                 ->where('is_host_file', false)
-                ->orderBy('fs_path')
+                ->reorder('fs_path')
                 ->get()
                 ->map(fn (LocalFileVolume $directory): array => [
                     'key' => 'directory:'.$directory->id,
@@ -122,8 +139,15 @@ class Create extends Component
     private function loadSelectedBackup(): void
     {
         $backup = $this->selectedTarget()?->scheduledBackups()->first();
+        $this->existingBackupUrl = null;
         if ($backup) {
             $this->frequency = $backup->frequency;
+            $this->existingBackupUrl = route('project.service.volume-backups.index', [
+                'project_uuid' => $this->service->project()->uuid,
+                'environment_uuid' => $this->service->environment->uuid,
+                'service_uuid' => $this->service->uuid,
+                'backup_uuid' => $backup->uuid,
+            ]);
         }
     }
 

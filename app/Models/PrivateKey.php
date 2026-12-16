@@ -2,16 +2,24 @@
 
 namespace App\Models;
 
+use App\Actions\Server\AuthorizedKeys;
+use App\Helpers\SshMultiplexingHelper;
 use App\Traits\Auditable;
 use App\Traits\HasSafeStringAttribute;
 use DanHarrin\LivewireRateLimiting\WithRateLimiting;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
+use phpseclib3\Common\Functions\Strings;
+use phpseclib3\Crypt\DSA;
+use phpseclib3\Crypt\EC;
 use phpseclib3\Crypt\PublicKeyLoader;
+use phpseclib3\Crypt\RSA;
 
 #[OA\Schema(
     description: 'Private Key model',
@@ -24,6 +32,9 @@ use phpseclib3\Crypt\PublicKeyLoader;
         'private_key' => ['type' => 'string', 'format' => 'private-key'],
         'public_key' => ['type' => 'string', 'description' => 'The public key of the private key.'],
         'fingerprint' => ['type' => 'string', 'description' => 'The fingerprint of the private key.'],
+        'key_type' => ['type' => 'string', 'nullable' => true, 'enum' => ['ed25519', 'ecdsa', 'rsa', 'dsa', 'mldsa44-ed25519'], 'description' => 'The type of the key. Null when the key cannot be loaded.'],
+        'key_bits' => ['type' => 'integer', 'nullable' => true, 'description' => 'The size of the key in bits. Null when the key cannot be loaded, and for mldsa44-ed25519 keys.'],
+        'is_weak' => ['type' => 'boolean', 'description' => 'True for RSA keys with fewer than 3072 bits and for DSA keys. Rotate these keys.'],
         'is_git_related' => ['type' => 'boolean'],
         'team_id' => ['type' => 'integer'],
         'created_at' => ['type' => 'string'],
@@ -49,23 +60,36 @@ class PrivateKey extends BaseModel
 
     protected $casts = [
         'private_key' => 'encrypted',
+        'is_git_related' => 'boolean',
     ];
 
+    /**
+     * Accept any key that can be loaded. A server transfer sets it, because the key already works on the source.
+     */
+    public bool $allowLegacyKey = false;
+
     protected $appends = ['public_key'];
+
+    public const GENERATABLE_TYPES = ['ed25519', 'rsa', 'mldsa44-ed25519'];
 
     protected static function booted()
     {
         static::saving(function ($key) {
+            $storedPrivateKey = $key->exists ? $key->getOriginal('private_key') : null;
             $key->private_key = formatPrivateKey($key->private_key);
 
-            if (! self::validatePrivateKey($key->private_key)) {
+            // Check only new or changed keys, so older keys can still be renamed.
+            $normalize = fn (string $privateKey): string => str_replace("\r\n", "\n", formatPrivateKey($privateKey));
+            $isChanged = $storedPrivateKey === null || $normalize($key->private_key) !== $normalize($storedPrivateKey);
+            $error = $isChanged ? self::validationError($key->private_key, ! $key->allowLegacyKey) : null;
+            if ($error) {
                 throw ValidationException::withMessages([
-                    'private_key' => ['The private key is invalid.'],
+                    'private_key' => [$error],
                 ]);
             }
 
             $key->fingerprint = self::generateFingerprint($key->private_key);
-            if (self::fingerprintExists($key->fingerprint, $key->id)) {
+            if (self::fingerprintExists($key->fingerprint, $key->id, $key->team_id)) {
                 throw ValidationException::withMessages([
                     'private_key' => ['This private key already exists.'],
                 ]);
@@ -73,6 +97,7 @@ class PrivateKey extends BaseModel
         });
 
         static::saved(function ($key) {
+            Cache::forget(self::weakKeysCacheKey($key->team_id));
             if ($key->wasChanged('private_key')) {
                 try {
                     $key->storeInFileSystem();
@@ -87,6 +112,7 @@ class PrivateKey extends BaseModel
         });
 
         static::deleted(function ($key) {
+            Cache::forget(self::weakKeysCacheKey($key->team_id));
             self::deleteFromStorage($key);
         });
     }
@@ -94,6 +120,66 @@ class PrivateKey extends BaseModel
     public function getPublicKeyAttribute()
     {
         return self::extractPublicKeyFromPrivate($this->private_key) ?? 'Error loading private key';
+    }
+
+    /**
+     * RSA keys below this size give less than 128-bit security.
+     */
+    public const MIN_STRONG_RSA_BITS = 3072;
+
+    /**
+     * @return array{type: 'ed25519'|'ecdsa'|'rsa'|'dsa'|'mldsa44-ed25519', bits: ?int}|null
+     */
+    public function keyInfo(): ?array
+    {
+        try {
+            // Inside the try: a key that cannot be decrypted (for example after an APP_KEY change) must not
+            // break every page, because the sidebars check the keys of the team for weak ones.
+            if ($this->isPostQuantum()) {
+                return ['type' => 'mldsa44-ed25519', 'bits' => null];
+            }
+            self::rejectEncryptedKey($this->private_key);
+            $key = PublicKeyLoader::loadPrivateKey((string) $this->private_key);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return match (true) {
+            $key instanceof RSA => ['type' => 'rsa', 'bits' => $key->getLength()],
+            $key instanceof DSA => ['type' => 'dsa', 'bits' => $key->getLength()['L']],
+            $key instanceof EC => $key->getCurve() === 'Ed25519'
+                ? ['type' => 'ed25519', 'bits' => 256]
+                : ['type' => 'ecdsa', 'bits' => $key->getLength()],
+            default => null,
+        };
+    }
+
+    /**
+     * Whether the key is too weak for current attacks and should be rotated.
+     */
+    public function isWeak(?array $keyInfo = null): bool
+    {
+        $keyInfo ??= $this->keyInfo();
+
+        return match (data_get($keyInfo, 'type')) {
+            'dsa' => true,
+            'rsa' => $keyInfo['bits'] < self::MIN_STRONG_RSA_BITS,
+            default => false,
+        };
+    }
+
+    /**
+     * Whether the team has a weak key. The sidebars show a warning for it on every page, so the result is cached.
+     */
+    public static function teamHasWeakKeys(int $teamId): bool
+    {
+        return Cache::remember(self::weakKeysCacheKey($teamId), now()->addHour(),
+            fn (): bool => self::where('team_id', $teamId)->get()->contains(fn (self $key): bool => $key->isWeak()));
+    }
+
+    private static function weakKeysCacheKey(?int $teamId): string
+    {
+        return "team:{$teamId}:has-weak-private-keys";
     }
 
     public function getPublicKey()
@@ -133,14 +219,76 @@ class PrivateKey extends BaseModel
             ->select($selectArray->all());
     }
 
-    public static function validatePrivateKey($privateKey)
+    /**
+     * Returns why a private key cannot be used, or null when it is valid.
+     * Without $strict, only checks that the key can be loaded.
+     */
+    public static function validationError(?string $privateKey, bool $strict = true): ?string
     {
-        try {
-            PublicKeyLoader::load($privateKey);
+        if (self::mldsaPublicKey($privateKey)) {
+            return null;
+        }
 
-            return true;
+        try {
+            self::rejectEncryptedKey($privateKey);
+            $key = PublicKeyLoader::loadPrivateKey((string) $privateKey);
         } catch (\Throwable $e) {
-            return false;
+            return 'The private key is invalid. Paste an unencrypted private key, not a public key or a certificate.';
+        }
+
+        if (! $strict) {
+            return null;
+        }
+
+        if (! str_starts_with(trim((string) $privateKey), '-----BEGIN ')) {
+            return 'PuTTY and other key formats are not supported. Paste the key in OpenSSH or PEM format. It starts with "-----BEGIN".';
+        }
+
+        if ($key instanceof DSA) {
+            return 'DSA keys are not supported. Use an Ed25519 or RSA key.';
+        }
+
+        if ($key instanceof RSA && $key->getLength() < 2048) {
+            return 'RSA keys must have at least 2048 bits.';
+        }
+
+        try {
+            $key->getPublicKey()->toString('OpenSSH');
+        } catch (\Throwable $e) {
+            return 'This key type is not supported. Use an Ed25519, ECDSA (nistp256, nistp384, or nistp521), or RSA key.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Throws for an encrypted PuTTY or OpenSSH key. phpseclib derives the decryption key of these formats with the
+     * memory and CPU cost that the key text names, also without a password, so they must not reach PublicKeyLoader.
+     */
+    private static function rejectEncryptedKey(mixed $privateKey): void
+    {
+        if (! is_string($privateKey)) {
+            return;
+        }
+
+        // phpseclib joins the lines of an SSH2 public key block and reads them as an OpenSSH key, so the OpenSSH
+        // check below would not see the text that is parsed. Such a block is never a private key.
+        if (str_contains($privateKey, 'BEGIN SSH2 PUBLIC KEY')) {
+            throw new \UnexpectedValueException('SSH2 public key blocks are not supported.');
+        }
+
+        // Both checks read the cipher name the same way as the phpseclib loaders.
+        $lines = preg_split('#\r\n|\r|\n#', trim($privateKey));
+        $isEncrypted = str_starts_with($lines[0], 'PuTTY-User-Key-File-')
+            && trim(preg_replace('#Encryption: (.+)#', '$1', $lines[1] ?? '')) !== 'none';
+
+        if (str_contains($privateKey, 'BEGIN OPENSSH PRIVATE KEY')) {
+            $decoded = Strings::base64_decode(preg_replace('#(?:^-.*?-[\r\n]*$)|\s#ms', '', $privateKey));
+            $isEncrypted = $isEncrypted || ! str_starts_with($decoded, "openssh-key-v1\0".pack('N', 4).'none');
+        }
+
+        if ($isEncrypted) {
+            throw new \UnexpectedValueException('Encrypted private keys are not supported.');
         }
     }
 
@@ -160,14 +308,25 @@ class PrivateKey extends BaseModel
         });
     }
 
-    public static function generateNewKeyPair($type = 'rsa')
+    /**
+     * @param  int|null  $rsaKeyLength  The RSA key length in bits; null keeps the default of generateSSHKey().
+     */
+    public static function generateNewKeyPair($type = 'ed25519', ?int $rsaKeyLength = null)
     {
         try {
             $instance = new self;
             $instance->rateLimit(10);
             $name = generate_random_name();
             $description = 'Created by Coolify';
-            $keyPair = generateSSHKey($type === 'ed25519' ? 'ed25519' : 'rsa');
+            if ($type === 'rsa' && $rsaKeyLength !== null) {
+                $key = RSA::createKey($rsaKeyLength);
+                $keyPair = [
+                    'private' => $key->toString('PKCS1'),
+                    'public' => $key->getPublicKey()->toString('OpenSSH', ['comment' => 'coolify-generated-ssh-key']),
+                ];
+            } else {
+                $keyPair = generateSSHKey(in_array($type, self::GENERATABLE_TYPES, true) ? $type : 'ed25519');
+            }
 
             return [
                 'name' => $name,
@@ -182,7 +341,12 @@ class PrivateKey extends BaseModel
 
     public static function extractPublicKeyFromPrivate($privateKey)
     {
+        if ($publicKey = self::mldsaPublicKey($privateKey)) {
+            return $publicKey;
+        }
+
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::load($privateKey);
 
             return $key->getPublicKey()->toString('OpenSSH', ['comment' => '']);
@@ -191,15 +355,28 @@ class PrivateKey extends BaseModel
         }
     }
 
-    public static function validateAndExtractPublicKey($privateKey)
+    /**
+     * The key type and key data, without a comment. Lines in authorized_keys are found by this value.
+     */
+    public function publicKeyBody(): string
     {
-        $isValid = self::validatePrivateKey($privateKey);
-        $publicKey = $isValid ? self::extractPublicKeyFromPrivate($privateKey) : '';
+        $publicKey = self::extractPublicKeyFromPrivate($this->private_key);
+        if (is_null($publicKey)) {
+            throw new \RuntimeException('The private key is invalid.');
+        }
 
-        return [
-            'isValid' => $isValid,
-            'publicKey' => $publicKey,
-        ];
+        return implode(' ', array_slice(preg_split('/\s+/', trim($publicKey)), 0, 2));
+    }
+
+    /**
+     * The authorized_keys line that Coolify adds. The comment names the instance and the key,
+     * and does not contain the word "coolify", which old install scripts remove.
+     */
+    public function authorizedKeysLine(): string
+    {
+        $instance = substr(hash('sha256', (string) (config('app.id') ?: config('app.url'))), 0, 12);
+
+        return "{$this->publicKeyBody()} cpk:{$instance}:{$this->uuid}";
     }
 
     public function storeInFileSystem()
@@ -248,6 +425,7 @@ class PrivateKey extends BaseModel
                     'path' => $keyLocation,
                 ]);
             }
+            SshMultiplexingHelper::giveToSshDirectoryOwner($keyLocation, $lockFile);
 
             return $keyLocation;
         } finally {
@@ -278,8 +456,9 @@ class PrivateKey extends BaseModel
             }
         }
 
-        // Check if directory is writable by attempting a test file
-        $testFilename = '.test_write_'.uniqid();
+        // Check if directory is writable by attempting a test file. uniqid() repeats across processes,
+        // so a random name keeps one process from deleting the test file of another.
+        $testFilename = '.test_write_'.bin2hex(random_bytes(16));
         $testSuccess = $disk->put($testFilename, 'test');
 
         if (! $testSuccess) {
@@ -293,15 +472,6 @@ class PrivateKey extends BaseModel
     public function getKeyLocation()
     {
         return Storage::disk('ssh-keys')->path("ssh_key@{$this->uuid}");
-    }
-
-    public function updatePrivateKey(array $data)
-    {
-        return DB::transaction(function () use ($data) {
-            $this->update($data);
-
-            return $this;
-        });
     }
 
     public function servers()
@@ -324,12 +494,24 @@ class PrivateKey extends BaseModel
         return $this->hasMany(GitlabApp::class);
     }
 
+    public function giteaApps()
+    {
+        return $this->hasMany(GiteaApp::class);
+    }
+
+    public function s3Storages(): HasMany
+    {
+        return $this->hasMany(S3Storage::class);
+    }
+
     public function isInUse()
     {
         return $this->servers()->exists()
+            || $this->s3Storages()->exists()
             || $this->applications()->exists()
             || $this->githubApps()->exists()
-            || $this->gitlabApps()->exists();
+            || $this->gitlabApps()->exists()
+            || $this->giteaApps()->exists();
     }
 
     public function safeDelete()
@@ -343,9 +525,30 @@ class PrivateKey extends BaseModel
         return false;
     }
 
+    public function isPostQuantum(): bool
+    {
+        return self::mldsaPublicKey($this->private_key) !== null;
+    }
+
+    private static function mldsaPublicKey(?string $privateKey): ?string
+    {
+        $data = (string) base64_decode(preg_replace('/-----[^-]+-----|\s+/', '', (string) $privateKey));
+        if (strlen($data) < 43 || ! str_starts_with($data, "openssh-key-v1\0\0\0\0\4none\0\0\0\4none\0\0\0\0\0\0\0\1")) {
+            return null;
+        }
+        $publicKey = substr($data, 43, unpack('N', $data, 39)[1]);
+
+        return str_starts_with($publicKey, "\0\0\0\x13ssh-mldsa44-ed25519") ? 'ssh-mldsa44-ed25519 '.base64_encode($publicKey) : null;
+    }
+
     public static function generateFingerprint($privateKey)
     {
+        if ($publicKey = self::mldsaPublicKey($privateKey)) {
+            return AuthorizedKeys::fingerprint($publicKey);
+        }
+
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::load($privateKey);
 
             return $key->getPublicKey()->getFingerprint('sha256');
@@ -357,6 +560,7 @@ class PrivateKey extends BaseModel
     public static function generateMd5Fingerprint($privateKey)
     {
         try {
+            self::rejectEncryptedKey($privateKey);
             $key = PublicKeyLoader::load($privateKey);
 
             return $key->getPublicKey()->getFingerprint('md5');
@@ -365,17 +569,24 @@ class PrivateKey extends BaseModel
         }
     }
 
-    public static function fingerprintExists($fingerprint, $excludeId = null)
+    /**
+     * Whether another key with this fingerprint exists in the given team.
+     *
+     * The check is always limited to $teamId, never to the signed in user's
+     * team or to all teams. Without a team id nothing can match, because every
+     * key belongs to a team.
+     */
+    public static function fingerprintExists(?string $fingerprint, ?int $excludeId = null, ?int $teamId = null): bool
     {
-        $query = self::query()
-            ->where('fingerprint', $fingerprint)
-            ->where('id', '!=', $excludeId);
-
-        if (currentTeam()) {
-            $query->where('team_id', currentTeam()->id);
+        if (is_null($fingerprint) || is_null($teamId)) {
+            return false;
         }
 
-        return $query->exists();
+        return self::query()
+            ->where('team_id', $teamId)
+            ->where('fingerprint', $fingerprint)
+            ->when(! is_null($excludeId), fn ($query) => $query->whereKeyNot($excludeId))
+            ->exists();
     }
 
     public static function cleanupUnusedKeys()

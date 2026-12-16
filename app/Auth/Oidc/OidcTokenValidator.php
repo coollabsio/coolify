@@ -29,6 +29,23 @@ class OidcTokenValidator
         ?string $expectedNonce = null,
         int $clockSkewSeconds = 60,
     ): array {
+        return $this->validateForIssuer($idToken, $discovery->issuer, $jwks, $clientId, $expectedNonce, $clockSkewSeconds);
+    }
+
+    /**
+     * Validate a token of an issuer that has no full login discovery document, for example a CI provider.
+     *
+     * @param  array<string, mixed>  $jwks
+     * @return array<string, mixed>
+     */
+    public function validateForIssuer(
+        string $idToken,
+        string $issuer,
+        array $jwks,
+        string $clientId,
+        ?string $expectedNonce = null,
+        int $clockSkewSeconds = 60,
+    ): array {
         $kid = $this->extractKid($idToken);
 
         try {
@@ -59,7 +76,7 @@ class OidcTokenValidator
         }
 
         $this->assertExpiry($claims);
-        $this->assertIssuer($claims, $discovery->issuer);
+        $this->assertIssuer($claims, $issuer);
         $this->assertAudience($claims, $clientId);
         $this->assertNonce($claims, $expectedNonce);
         $this->assertSubject($claims);

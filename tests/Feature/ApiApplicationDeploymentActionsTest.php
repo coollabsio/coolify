@@ -1,6 +1,8 @@
 <?php
 
+use App\Enums\ApplicationDeploymentStatus;
 use App\Jobs\ApplicationDeploymentJob;
+use App\Livewire\Project\Application\Rollback;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
@@ -13,6 +15,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Testing\Fluent\AssertableJson;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -92,17 +95,118 @@ test('application restart API returns queued deployment uuid as a string', funct
         ->and($deployment->restart_only)->toBeTruthy();
 });
 
-test('deployment uuid strings are not converted as objects in API and webhook controllers', function () {
-    $files = [
-        app_path('Http/Controllers/Api/DeployController.php'),
-        app_path('Http/Controllers/Webhook/Bitbucket.php'),
-        app_path('Http/Controllers/Webhook/Gitea.php'),
-        app_path('Http/Controllers/Webhook/Gitlab.php'),
-    ];
+test('a second deploy of the same commit returns the uuid of the deployment that already exists', function (string $method, string $path) {
+    $application = makeDeploymentActionApplication($this->environment, $this->destination);
+    $path = str_replace('{uuid}', $application->uuid, $path);
 
-    foreach ($files as $file) {
-        expect(file_get_contents($file))
-            ->not->toContain('$deployment_uuid->toString()')
-            ->not->toContain('$deployment_uuid?->toString()');
-    }
+    $first = $this->withHeaders(deploymentActionHeaders($this->token))->json($method, $path)->assertSuccessful();
+    $second = $this->withHeaders(deploymentActionHeaders($this->token))->json($method, $path)->assertSuccessful();
+
+    $firstUuid = $first->json('deployment_uuid') ?? $first->json('deployments.0.deployment_uuid');
+    $secondUuid = $second->json('deployment_uuid') ?? $second->json('deployments.0.deployment_uuid');
+
+    $readToken = $this->user->createToken('deployment-actions-read', ['read'])->plainTextToken;
+    app('auth')->forgetGuards();
+
+    expect($secondUuid)->toBe($firstUuid)
+        ->and(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->count())->toBe(1);
+
+    $this->withHeaders(deploymentActionHeaders($readToken))
+        ->getJson("/api/v1/deployments/{$secondUuid}")
+        ->assertSuccessful()
+        ->assertJsonPath('deployment_uuid', $firstUuid);
+})->with([
+    'deploy by uuid' => ['POST', '/api/v1/deploy?uuid={uuid}'],
+    'start' => ['POST', '/api/v1/applications/{uuid}/start'],
+    'restart' => ['POST', '/api/v1/applications/{uuid}/restart'],
+]);
+
+test('start and restart answer 429 without a deployment uuid when the deployment queue is full', function (string $path) {
+    $application = makeDeploymentActionApplication($this->environment, $this->destination);
+    $this->server->settings->update(['deployment_queue_limit' => 0]);
+
+    $this->withHeaders(deploymentActionHeaders($this->token))
+        ->postJson(str_replace('{uuid}', $application->uuid, $path))
+        ->assertStatus(429)
+        ->assertJsonMissingPath('deployment_uuid');
+
+    expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->exists())->toBeFalse();
+})->with([
+    'start' => '/api/v1/applications/{uuid}/start',
+    'restart' => '/api/v1/applications/{uuid}/restart',
+]);
+
+describe('application rollback API', function () {
+    beforeEach(function () {
+        $this->application = makeDeploymentActionApplication($this->environment, $this->destination);
+        $this->deployedCommit = str_repeat('a', 40);
+        ApplicationDeploymentQueue::create([
+            'application_id' => $this->application->id,
+            'deployment_uuid' => 'deployed-commit',
+            'commit' => $this->deployedCommit,
+            'status' => ApplicationDeploymentStatus::FINISHED->value,
+            'pull_request_id' => 0,
+        ]);
+    });
+
+    test('queues a rollback to the commit of a successful deployment', function () {
+        $response = $this->withHeaders(deploymentActionHeaders($this->token))
+            ->postJson("/api/v1/applications/{$this->application->uuid}/rollback", ['commit' => $this->deployedCommit]);
+
+        $response->assertSuccessful()->assertJsonPath('message', 'Rollback deployment queued.');
+
+        expect(ApplicationDeploymentQueue::query()->where('deployment_uuid', $response->json('deployment_uuid'))->value('rollback'))->toBeTruthy();
+    });
+
+    test('rejects a commit that the application never deployed to production', function (array $deployment) {
+        $commit = str_repeat('b', 40);
+        if ($deployment !== []) {
+            ApplicationDeploymentQueue::create([
+                'application_id' => $this->application->id,
+                'deployment_uuid' => 'other-deployment',
+                'commit' => $commit,
+                'status' => ApplicationDeploymentStatus::FINISHED->value,
+                'pull_request_id' => 0,
+                ...$deployment,
+            ]);
+        }
+
+        $this->withHeaders(deploymentActionHeaders($this->token))
+            ->postJson("/api/v1/applications/{$this->application->uuid}/rollback", ['commit' => $commit])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('commit');
+
+        expect(ApplicationDeploymentQueue::query()->where('rollback', true)->where('deployment_uuid', '!=', 'other-deployment')->exists())->toBeFalse();
+    })->with([
+        'unknown commit' => [[]],
+        'failed deployment' => [['status' => ApplicationDeploymentStatus::FAILED->value]],
+        'preview deployment' => [['pull_request_id' => 7]],
+        'earlier rollback' => [['rollback' => true]],
+    ]);
+
+    test('rejects a commit that another application deployed', function () {
+        $other = makeDeploymentActionApplication($this->environment, $this->destination);
+        $commit = str_repeat('c', 40);
+        ApplicationDeploymentQueue::create([
+            'application_id' => $other->id,
+            'deployment_uuid' => 'other-application',
+            'commit' => $commit,
+            'status' => ApplicationDeploymentStatus::FINISHED->value,
+            'pull_request_id' => 0,
+        ]);
+
+        $this->withHeaders(deploymentActionHeaders($this->token))
+            ->postJson("/api/v1/applications/{$this->application->uuid}/rollback", ['commit' => $commit])
+            ->assertUnprocessable();
+    });
+
+    test('the rollback page rejects a commit that the application never deployed', function () {
+        $this->actingAs($this->user);
+
+        Livewire::test(Rollback::class, ['application' => $this->application])
+            ->call('rollbackImage', str_repeat('b', 40))
+            ->assertDispatched('error');
+
+        expect(ApplicationDeploymentQueue::query()->where('rollback', true)->exists())->toBeFalse();
+    });
 });

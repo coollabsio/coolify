@@ -7,6 +7,7 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneCassandra;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -21,7 +22,7 @@ class StopDatabaseProxy
 
     public string $jobQueue = 'high';
 
-    public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|ServiceDatabase|StandaloneDragonfly|StandaloneClickhouse|StandaloneCassandra $database)
+    public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|ServiceDatabase|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneCassandra $database)
     {
         $server = data_get($database, 'destination.server');
         $uuid = $database->uuid;
@@ -32,7 +33,6 @@ class StopDatabaseProxy
 
         $database->save();
 
-        DatabaseProxyStopped::dispatch();
-
+        DatabaseProxyStopped::dispatch($server->team_id);
     }
 }

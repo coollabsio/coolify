@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Database\StartDatabaseImport;
+use App\Livewire\Project\Database\ImportForm;
 use App\Models\Application;
 use App\Models\InstanceSettings;
 use App\Models\Project;
@@ -10,13 +12,20 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\DatabaseImport\UploadStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
+
+afterEach(fn () => UploadStorage::measureDiskUsing(null));
 
 beforeEach(function () {
     $this->withoutVite();
@@ -174,7 +183,12 @@ test('member gets 403 from POST /upload/backup and no file lands on disk', funct
     expect(File::exists($uploadDir.'/restore'))->toBeFalse();
 });
 
-test('user from different team hits null-resource branch with 500', function () {
+test('user from different team gets 404 from POST /upload/backup and no file lands on disk', function () {
+    $uploadDir = storage_path('app/upload/'.$this->database->uuid);
+    if (File::exists($uploadDir)) {
+        File::deleteDirectory($uploadDir);
+    }
+
     $otherTeam = Team::factory()->create();
     $otherUser = User::factory()->create();
     $otherUser->teams()->attach($otherTeam, ['role' => 'admin']);
@@ -182,13 +196,152 @@ test('user from different team hits null-resource branch with 500', function () 
     $this->actingAs($otherUser);
     session(['currentTeam' => $otherTeam]);
 
-    $response = $this->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]));
+    $response = $this->withHeader('Accept', 'application/json')
+        ->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]));
 
-    $response->assertStatus(500);
+    $response->assertNotFound();
+    $response->assertJsonMissing(['error' => 'You do not have permission for this database']);
+
+    expect(File::exists($uploadDir.'/restore'))->toBeFalse();
+});
+
+test('unknown database uuid gets 404 from POST /upload/backup and no file lands on disk', function () {
+    $unknownUuid = (string) Str::uuid();
+    $uploadDir = storage_path('app/upload/'.$unknownUuid);
+    if (File::exists($uploadDir)) {
+        File::deleteDirectory($uploadDir);
+    }
+
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    $response = $this->withHeader('Accept', 'application/json')
+        ->post(route('upload.backup', ['databaseUuid' => $unknownUuid]));
+
+    $response->assertNotFound();
+
+    expect(File::exists($uploadDir.'/restore'))->toBeFalse();
+});
+
+test('admin gets 422 from POST /upload/backup when the declared total size exceeds the limit', function () {
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    $response = $this->withHeader('Accept', 'application/json')
+        ->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]), [
+            'file' => UploadedFile::fake()->createWithContent('backup.sql', 'SELECT 1;'),
+            'dzuuid' => (string) Str::uuid(),
+            'dzchunkindex' => 0,
+            'dztotalchunkcount' => 2,
+            'dzchunksize' => 9,
+            'dzchunkbyteoffset' => 0,
+            'dztotalfilesize' => 10 * 1024 * 1024 * 1024 + 1,
+        ]);
+
+    $response->assertUnprocessable();
+    $response->assertJsonPath('error', 'File exceeds maximum allowed size of 10 GiB.');
 });
 
 test('unauthenticated request is redirected to login', function () {
     $response = $this->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]));
 
     $response->assertRedirect('/login');
+});
+
+// --- Uploads reserve their declared size on the disk ---
+
+function postBackupChunk(mixed $test, string $databaseUuid, string $uploadId, int $declaredBytes = 1024, int $chunkIndex = 0): TestResponse
+{
+    return $test->withHeader('Accept', 'application/json')->post(route('upload.backup', ['databaseUuid' => $databaseUuid]), [
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
+        'dzuuid' => $uploadId,
+        'dzchunkindex' => $chunkIndex,
+        'dztotalchunkcount' => 1000000,
+        'dztotalfilesize' => $declaredBytes,
+    ]);
+}
+
+test('backup upload chunks are refused after the declared size', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $uploadId = (string) Str::uuid();
+
+    postBackupChunk($this, $this->database->uuid, $uploadId)->assertOk()->assertJson(['status' => true]);
+    postBackupChunk($this, $this->database->uuid, $uploadId, chunkIndex: 1)->assertUnprocessable();
+
+    expect(Storage::allFiles('chunks'))->toHaveCount(1);
+});
+
+test('a retried backup upload chunk counts only once', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $uploadId = (string) Str::uuid();
+
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048)->assertOk();
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048)->assertOk();
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048, chunkIndex: 1)->assertOk();
+});
+
+test('a first backup upload chunk larger than the declared size is refused', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), declaredBytes: 1)->assertUnprocessable();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty();
+});
+
+test('backup uploads are refused when the uploads of the team would pass the team limit', function () {
+    Storage::fake('local');
+    UploadStorage::measureDiskUsing(fn (): array => ['free' => 1024 ** 4, 'total' => 1024 ** 4]);
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid())->assertStatus(507);
+});
+
+test('a staged backup upload is not offered to a database of another team with the same uuid', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $this->withHeader('Accept', 'application/json')->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]), [
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+        'dzuuid' => (string) Str::uuid(),
+        'dzchunkindex' => 0,
+        'dztotalchunkcount' => 1,
+        'dztotalfilesize' => 10,
+    ])->assertOk()->assertJsonStructure(['mime_type']);
+    $uuid = $this->database->uuid;
+    $this->database->forceDelete();
+
+    // The uuid is free again, so another team can get a database with it (for example through a server import).
+    $otherTeam = Team::factory()->create();
+    $otherAdmin = User::factory()->create();
+    $otherAdmin->teams()->attach($otherTeam, ['role' => 'admin']);
+    $otherServer = Server::factory()->create(['team_id' => $otherTeam->id, 'private_key_id' => $this->server->private_key_id]);
+    $otherDestination = StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail();
+    $otherDatabase = StandalonePostgresql::create([
+        'uuid' => $uuid,
+        'name' => 'Other DB',
+        'postgres_user' => 'postgres',
+        'postgres_password' => 'password',
+        'postgres_db' => 'other',
+        'image' => 'postgres:15',
+        'status' => 'running',
+        'environment_id' => Project::factory()->create(['team_id' => $otherTeam->id])->environments()->first()->id,
+        'destination_id' => $otherDestination->id,
+        'destination_type' => $otherDestination->getMorphClass(),
+    ]);
+    $this->actingAs($otherAdmin);
+    session(['currentTeam' => $otherTeam]);
+
+    Livewire::test(ImportForm::class, ['resource' => $otherDatabase])
+        ->call('selectUploadedFile', 'backup.sql')
+        ->assertDispatched('error', 'The uploaded file was not found. Please upload it again.')
+        ->assertSet('fileSource', null);
 });

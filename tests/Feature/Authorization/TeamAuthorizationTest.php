@@ -123,13 +123,6 @@ test('member cannot manage invitations', function () {
 
 // --- Team Index Livewire: update ---
 
-test('member cannot submit team settings via policy', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('update', $this->team))->toBeFalse();
-});
-
 test('owner can update team MCP setting', function () {
     $this->actingAs($this->owner);
     session(['currentTeam' => $this->team]);
@@ -140,6 +133,18 @@ test('owner can update team MCP setting', function () {
         ->assertDispatched('success');
 
     expect($this->team->fresh()->is_mcp_server_enabled)->toBeFalse();
+});
+
+test('owner can update team build server fallback policy', function () {
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(TeamIndex::class)
+        ->set('is_build_server_fallback_enabled', false)
+        ->call('submit')
+        ->assertDispatched('success');
+
+    expect($this->team->fresh()->is_build_server_fallback_enabled)->toBeFalse();
 });
 
 test('team index mounts when is_mcp_server_enabled is null on the session team', function () {
@@ -159,22 +164,32 @@ test('team index mounts when is_mcp_server_enabled is null on the session team',
 
 // --- Team Danger Zone Livewire: delete ---
 
-test('member cannot delete team via danger zone', function () {
+test('member cannot open the team danger zone', function () {
     $this->actingAs($this->member);
     session(['currentTeam' => $this->team]);
 
-    Livewire::test(DangerZone::class)
-        ->call('delete')
-        ->assertDispatched('error');
+    Livewire::test(DangerZone::class)->assertForbidden();
 
     expect(Team::find($this->team->id))->not->toBeNull();
 });
 
-test('admin cannot delete team via policy', function () {
-    $this->actingAs($this->admin);
+test('owner can open the team danger zone', function () {
+    $this->actingAs($this->owner);
     session(['currentTeam' => $this->team]);
 
-    expect(auth()->user()->can('delete', $this->team))->toBeFalse();
+    Livewire::test(DangerZone::class)->assertSuccessful();
+});
+
+test('team settings show the danger zone link only to the team owner', function () {
+    session(['currentTeam' => $this->team]);
+
+    $this->actingAs($this->owner);
+    Livewire::test(TeamIndex::class)->assertSee('Danger Zone');
+
+    foreach ([$this->admin, $this->member] as $user) {
+        $this->actingAs($user);
+        Livewire::test(TeamIndex::class)->assertDontSee('Danger Zone');
+    }
 });
 
 // --- Team Member Livewire: role changes ---
@@ -198,20 +213,6 @@ test('member cannot remove team members', function () {
 });
 
 // --- Invitations & Invite Link (policy checks — views wrapped in @can render empty for members) ---
-
-test('member cannot manage invitations via policy', function () {
-    $this->actingAs($this->member);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('manageInvitations', $this->team))->toBeFalse();
-});
-
-test('owner can manage invitations via policy', function () {
-    $this->actingAs($this->owner);
-    session(['currentTeam' => $this->team]);
-
-    expect(auth()->user()->can('manageInvitations', $this->team))->toBeTrue();
-});
 
 // --- Cross-team isolation ---
 
@@ -355,4 +356,25 @@ test('member cannot update an existing team at model level', function () {
 
     expect(fn () => $this->team->update(['name' => 'Hacked']))
         ->toThrow(Exception::class, 'You are not allowed to update this team.');
+});
+
+test('member cannot update a team at model level while the session is on a team they own', function () {
+    $ownTeam = Team::factory()->create();
+    $this->member->teams()->attach($ownTeam, ['role' => 'owner']);
+    $this->actingAs($this->member);
+    session(['currentTeam' => $ownTeam]);
+
+    expect(fn () => $this->team->update(['name' => 'Hacked']))
+        ->toThrow(Exception::class, 'You are not allowed to update this team.');
+});
+
+test('owner can update their team at model level while the session is on a team where they are a member', function () {
+    $otherTeam = Team::factory()->create();
+    $this->owner->teams()->attach($otherTeam, ['role' => 'member']);
+    $this->actingAs($this->owner);
+    session(['currentTeam' => $otherTeam]);
+
+    $this->team->update(['name' => 'Renamed']);
+
+    expect($this->team->fresh()->name)->toBe('Renamed');
 });

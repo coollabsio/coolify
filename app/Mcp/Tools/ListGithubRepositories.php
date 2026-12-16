@@ -10,7 +10,11 @@ use Illuminate\Support\Facades\Http;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
+#[IsReadOnly]
+#[IsOpenWorld]
 class ListGithubRepositories extends Tool
 {
     protected string $name = 'list_github_repositories';
@@ -60,6 +64,10 @@ class ListGithubRepositories extends Tool
                 'This GitHub source is public or missing app installation credentials. list_github_repositories requires a configured GitHub App with installation access. Use list_github_apps to pick a non-public app, or list_github_branches with owner/repo for public repositories.',
                 ['resource_uuid' => $appUuid],
             );
+        }
+
+        if ($error = $this->ensureTeamCredentials($request, $teamId, $this->name)) {
+            return $error;
         }
 
         try {

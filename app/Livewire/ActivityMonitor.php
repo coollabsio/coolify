@@ -2,27 +2,48 @@
 
 namespace App\Livewire;
 
+use App\Events\ServiceStatusChanged;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Spatie\Activitylog\Models\Activity;
 
 class ActivityMonitor extends Component
 {
+    /**
+     * Events that may be dispatched when an activity finishes. The event name comes from the
+     * client, so application events must be listed here explicitly.
+     */
+    private const ALLOWED_EVENTS = [
+        'activityFinished',
+        'init',
+        'prerequisitesInstalled',
+        'sysboxInstalled',
+        ServiceStatusChanged::class,
+    ];
+
     public ?string $header = null;
 
     #[Locked]
     public $activityId = null;
 
+    #[Locked]
     public $eventToDispatch = 'activityFinished';
 
+    #[Locked]
     public $eventData = null;
 
     public $isPollingActive = false;
 
     public bool $fullHeight = false;
 
+    /**
+     * Set only on the server, after the policy check in hydrateActivity().
+     */
+    #[Locked]
     public $activity;
 
     public bool $showWaiting = true;
@@ -34,13 +55,13 @@ class ActivityMonitor extends Component
         'processDialogClosed' => 'clearActivity',
     ];
 
-    public function newMonitorActivity($activityId, $eventToDispatch = 'activityFinished', $eventData = null, $header = null)
+    public function newMonitorActivity(int $activityId, $eventToDispatch = 'activityFinished', $eventData = null, $header = null)
     {
         // Reset event dispatched flag for new activity
         self::$eventDispatched = false;
 
         $this->activityId = $activityId;
-        $this->eventToDispatch = $eventToDispatch;
+        $this->eventToDispatch = in_array($eventToDispatch, self::ALLOWED_EVENTS, true) ? $eventToDispatch : null;
         $this->eventData = $eventData;
 
         // Update header if provided
@@ -79,41 +100,50 @@ class ActivityMonitor extends Component
             return;
         }
 
-        $currentTeamId = currentTeam()?->id;
+        $this->activity = $this->canReadActivity($activity) ? $activity : null;
+    }
 
-        // Check team_id stored directly in activity properties
-        $activityTeamId = data_get($activity, 'properties.team_id');
-        if ($activityTeamId !== null) {
-            if ((int) $activityTeamId !== (int) $currentTeamId) {
-                $this->activity = null;
-
-                return;
-            }
-
-            $this->activity = $activity;
-
-            return;
+    /**
+     * Activity output can contain secrets, so only users who can edit the resource that the
+     * activity ran for (or its server) may read it. The policy uses the team of that resource,
+     * not the session team.
+     */
+    private function canReadActivity(Activity $activity): bool
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return false;
         }
 
-        // Fallback: verify ownership via the server that ran the command
+        $subject = $activity->subject;
+        if ($subject instanceof Model) {
+            return $user->can('update', $subject);
+        }
+
+        // Service starts store the service uuid instead of a subject.
+        $typeUuid = data_get($activity, 'properties.type_uuid');
+        $service = filled($typeUuid) ? Service::where('uuid', $typeUuid)->first() : null;
+        if ($service !== null && $this->ranForTeam($activity, $service->team()?->id)) {
+            return $user->can('update', $service);
+        }
+
         $serverUuid = data_get($activity, 'properties.server_uuid');
-        if ($serverUuid) {
-            $server = Server::where('uuid', $serverUuid)->first();
-            if ($server && (int) $server->team_id !== (int) $currentTeamId) {
-                $this->activity = null;
+        $server = filled($serverUuid) ? Server::where('uuid', $serverUuid)->first() : null;
 
-                return;
-            }
+        // Fail closed: an activity without a resource or server cannot be authorized.
+        return $server !== null && $this->ranForTeam($activity, $server->team_id) && $user->can('update', $server);
+    }
 
-            if ($server) {
-                $this->activity = $activity;
+    /**
+     * The uuids stay in the activity after its resource or server is deleted, and another team can
+     * then create one with the same uuid. A record found by uuid counts only when it belongs to the
+     * team stored in the activity. A missing team id never matches, so it cannot become the root team (0).
+     */
+    private function ranForTeam(Activity $activity, mixed $teamId): bool
+    {
+        $activityTeamId = data_get($activity, 'properties.team_id');
 
-                return;
-            }
-        }
-
-        // Fail closed: no team_id and no server_uuid means we cannot verify ownership
-        $this->activity = null;
+        return is_numeric($activityTeamId) && is_numeric($teamId) && (int) $activityTeamId === (int) $teamId;
     }
 
     public function polling()
@@ -131,12 +161,8 @@ class ActivityMonitor extends Component
                             $teamId = data_get($this->activity, 'properties.team_id')
                                 ?? $user->currentTeam()?->id
                                 ?? $user->teams->first()?->id;
-                            if ($teamId && ! self::$eventDispatched) {
-                                if (filled($this->eventData)) {
-                                    $this->eventToDispatch::dispatch($teamId, $this->eventData);
-                                } else {
-                                    $this->eventToDispatch::dispatch($teamId);
-                                }
+                            if ($teamId !== null && ! self::$eventDispatched) {
+                                $this->eventToDispatch::dispatch($teamId);
                                 self::$eventDispatched = true;
                             }
                         }

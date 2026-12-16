@@ -2,7 +2,14 @@
 
 namespace App\Notifications\Channels;
 
+use Illuminate\Notifications\Notification;
+
 interface SendsEmail
 {
-    public function getRecipients(): array;
+    /**
+     * The email addresses that get the notification.
+     *
+     * @return list<string>
+     */
+    public function getRecipients(?Notification $notification = null): array;
 }

@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
 
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -85,4 +85,10 @@ test('public github repositories are stored as owner and repository with the pub
     expect($application->git_repository)->toBe('coollabsio/coolify-examples')
         ->and($application->source_type)->toBe(GithubApp::class)
         ->and($application->source_id)->toBe(0);
+});
+
+test('a public application gets a generated domain by default', function () {
+    $application = createPublicGitApplication(['autogenerate_domain' => true]);
+
+    expect($application->fqdn)->not->toBeEmpty();
 });

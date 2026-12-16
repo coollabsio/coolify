@@ -13,8 +13,10 @@
                         <a href="#{{ $provider }}-oauth-section" class="menu-item min-h-8! py-1! text-[12px]!"
                             :class="{ 'menu-item-active': activeProvider === '{{ $provider }}' }"
                             @click.prevent="activeProvider = '{{ $provider }}'; history.replaceState(null, '', '#{{ $provider }}-oauth-section'); window.scrollToSettingsSection?.('{{ $provider }}-oauth-section')">
-                            <span class="menu-item-icon bg-current"
-                                style="mask: url('{{ asset('svgs/' . $provider . '.svg') }}') center / contain no-repeat; -webkit-mask: url('{{ asset('svgs/' . $provider . '.svg') }}') center / contain no-repeat;"></span>
+                            <span class="menu-item-icon shrink-0">
+                                <span class="block size-4 bg-current"
+                                    style="mask: url('{{ asset('svgs/' . $provider . '.svg') }}') center / contain no-repeat; -webkit-mask: url('{{ asset('svgs/' . $provider . '.svg') }}') center / contain no-repeat;"></span>
+                            </span>
                             <span class="menu-item-label">{{ $oauth_setting['label'] }}</span>
                         </a>
                     @endforeach
@@ -58,10 +60,10 @@
                         @if ($provider === 'oidc')
                             <x-forms.input canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.redirect_uri"
-                                placeholder="{{ route('auth.callback', $provider) }}" label="Redirect URI" />
+                                placeholder="{{ oauth_default_redirect_uri($provider) }}" label="Redirect URI" />
                             <x-forms.input canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.base_url" label="Issuer URL" required
-                                helper="OpenID Provider issuer URL, for example https://example.okta.com. Coolify uses it to discover the authorization, token, userinfo, and JWKS endpoints." />
+                                helper="OpenID Provider issuer URL, for example https://example.okta.com. Coolify uses it to discover the authorization, token, userinfo, and JWKS endpoints. For Microsoft Entra ID, use https://login.microsoftonline.com/&lt;tenant ID&gt;/v2.0 and add the optional ID token claims email and xms_edov to the app registration." />
                             <x-forms.input canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.client_id" label="Client ID" required />
                             <x-forms.input canGate="update" :canResource="$settings"
@@ -81,7 +83,7 @@
                         @else
                             <x-forms.input canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.redirect_uri"
-                                placeholder="{{ route('auth.callback', $provider) }}" label="Redirect URI" />
+                                placeholder="{{ oauth_default_redirect_uri($provider) }}" label="Redirect URI" />
                             <x-forms.input canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.client_id" label="Client ID" required />
                             <x-forms.input canGate="update" :canResource="$settings"
@@ -97,7 +99,7 @@
                         @if ($provider === 'google')
                             <x-forms.input canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.tenant"
-                                helper="Optional hosted domain supplied to Google as a login hint."
+                                helper="Optional Google Workspace domain, for example example.com. Only accounts from this domain can sign in. Use * to allow any Workspace account but no personal Google accounts."
                                 label="Hosted domain" />
                         @endif
 
@@ -116,11 +118,12 @@
                                 label="Allow OIDC user creation"
                                 helper="Allow a successful OIDC login to create a user when password registration is disabled." />
                             <x-forms.checkbox canGate="update" :canResource="$settings"
-                                id="oauth_settings_map.{{ $provider }}.require_email_verified"
-                                label="Require verified email" />
-                            <x-forms.checkbox canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.use_pkce" label="Use PKCE" />
                         @endif
+                        <x-forms.checkbox canGate="update" :canResource="$settings"
+                            id="oauth_settings_map.{{ $provider }}.require_email_verified"
+                            label="Require verified email"
+                            helper="Create a user only when the provider confirms the email address. Linking to an existing account also needs a verified email, except for the first sign-in of a user who signed in with OAuth before the upgrade and has no password." />
                         <x-forms.checkbox canGate="update" :canResource="$settings"
                             id="oauth_settings_map.{{ $provider }}.auto_join_root_team"
                             label="Auto-join new users to Root team"

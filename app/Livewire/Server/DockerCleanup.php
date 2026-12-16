@@ -101,13 +101,19 @@ class DockerCleanup extends Component
     {
         if ($toModel) {
             $this->validate();
+            if (! validate_cron_expression($this->dockerCleanupFrequency)) {
+                $this->dockerCleanupFrequency = $this->server->settings->getOriginal('docker_cleanup_frequency');
+                throw new \Exception('Invalid Cron / Human expression for Docker Cleanup Frequency.');
+            }
             $this->server->settings->force_docker_cleanup = $this->forceDockerCleanup;
             $this->server->settings->docker_cleanup_frequency = $this->dockerCleanupFrequency;
             $this->server->settings->docker_cleanup_threshold = $this->dockerCleanupThreshold;
             $this->server->settings->delete_unused_volumes = $this->deleteUnusedVolumes;
             $this->server->settings->delete_unused_networks = $this->deleteUnusedNetworks;
             $this->server->settings->disable_application_image_retention = $this->disableApplicationImageRetention;
+            $changedFields = auditChangedFields($this->server->settings);
             $this->server->settings->save();
+            $this->auditSettingsUpdate($changedFields);
         } else {
             $this->forceDockerCleanup = $this->server->settings->force_docker_cleanup;
             $this->dockerCleanupFrequency = $this->server->settings->docker_cleanup_frequency;
@@ -150,10 +156,6 @@ class DockerCleanup extends Component
     public function submit()
     {
         try {
-            if (! validate_cron_expression($this->dockerCleanupFrequency)) {
-                $this->dockerCleanupFrequency = $this->server->settings->getOriginal('docker_cleanup_frequency');
-                throw new \Exception('Invalid Cron / Human expression for Docker Cleanup Frequency.');
-            }
             $this->authorize('update', $this->server);
             $this->syncData(true);
             $this->dispatch('success', 'Server updated.');
@@ -165,5 +167,22 @@ class DockerCleanup extends Component
     public function render()
     {
         return view('livewire.server.docker-cleanup');
+    }
+
+    /**
+     * @param  array<int, string>  $changedFields
+     */
+    private function auditSettingsUpdate(array $changedFields): void
+    {
+        if ($changedFields === []) {
+            return;
+        }
+
+        auditLog('ui.server.docker_cleanup.updated', [
+            'team_id' => $this->server->team_id,
+            'server_uuid' => $this->server->uuid,
+            'server_name' => $this->server->name,
+            'changed_fields' => $changedFields,
+        ]);
     }
 }

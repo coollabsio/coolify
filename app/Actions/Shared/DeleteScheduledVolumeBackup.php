@@ -4,16 +4,60 @@ namespace App\Actions\Shared;
 
 use App\Jobs\VolumeBackupJob;
 use App\Models\ScheduledVolumeBackup;
+use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Server;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Lorisleiva\Actions\Concerns\AsAction;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 
 class DeleteScheduledVolumeBackup
 {
     use AsAction;
 
-    public function handle(ScheduledVolumeBackup $backup, ?Server $server = null): void
+    /**
+     * ScheduledJobManager dispatches the cleanup again later, so the queued run does not retry by itself.
+     */
+    public int $jobTries = 1;
+
+    /**
+     * Bounds a queued run when the storage of the archives answers slowly or not at all. The archives that were
+     * deleted stay recorded, so a later run continues with the rest.
+     */
+    public int $jobTimeout = 300;
+
+    public static function dispatchCacheKey(int $backupId): string
     {
+        return "scheduled-volume-backup-cleanup-dispatched:{$backupId}";
+    }
+
+    public function configureJob(JobDecorator $job): void
+    {
+        $job->onQueue(crons_queue());
+    }
+
+    /**
+     * The queued cleanup of a schedule whose volume or directory no longer exists. A failure is logged like the
+     * other scheduler errors: ScheduledJobManager dispatches the cleanup again.
+     */
+    public function asJob(ScheduledVolumeBackup $backup): void
+    {
+        try {
+            $this->handle($backup);
+        } catch (\Throwable $e) {
+            Log::channel('scheduled-errors')->error('Error processing volume backup', [
+                'backup_id' => $backup->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    public function handle(
+        ScheduledVolumeBackup $backup,
+        ?Server $server = null,
+        bool $deleteLocalArchives = true,
+        bool $deleteS3Archives = true,
+    ): void {
         $lock = Cache::lock(VolumeBackupJob::lockKey($backup->id), $backup->timeout + 300);
 
         if (! $lock->get()) {
@@ -30,37 +74,28 @@ class DeleteScheduledVolumeBackup
                 throw new \RuntimeException('Wait for the running storage backup and recovery operations to finish before deleting this schedule.');
             }
 
-            $localFilenames = $backup->executions()
-                ->where('local_storage_deleted', false)
-                ->pluck('filename')
-                ->filter()
-                ->all();
+            if ($deleteLocalArchives) {
+                $localFilenames = $backup->executions()
+                    ->where('local_storage_deleted', false)
+                    ->pluck('filename')
+                    ->filter()
+                    ->all();
 
-            if ($localFilenames !== []) {
-                $server ??= $backup->server();
-                if (! $server) {
-                    throw new \RuntimeException('The server is unavailable, so local backup archives cannot be deleted.');
+                if ($localFilenames !== []) {
+                    $server ??= $backup->server();
+                    if (! $server) {
+                        throw new \RuntimeException('The server is unavailable, so local backup archives cannot be deleted.');
+                    }
+
+                    deleteBackupsLocally($localFilenames, $server, throwError: true);
                 }
-
-                deleteBackupsLocally($localFilenames, $server, throwError: true);
             }
 
-            $s3Executions = $backup->executions()
-                ->with('s3')
-                ->where('s3_uploaded', true)
-                ->where('s3_storage_deleted', false)
-                ->get();
-
-            foreach ($s3Executions->groupBy('s3_storage_id') as $executions) {
-                $s3 = $executions->first()->s3;
-                if (! $s3) {
-                    throw new \RuntimeException('The S3 storage used by an existing backup is unavailable.');
-                }
-
-                $filenames = $executions->pluck('filename')->filter()->all();
-                if ($filenames !== []) {
-                    deleteBackupsS3($filenames, $s3);
-                }
+            if ($deleteS3Archives) {
+                $backup->executions()
+                    ->whereHas('s3Replicas', fn ($query) => $query->where('s3_uploaded', true)->where('s3_storage_deleted', false))
+                    ->get()
+                    ->each(fn (ScheduledVolumeBackupExecution $execution) => $execution->deleteS3Copies());
             }
 
             $backup->delete();

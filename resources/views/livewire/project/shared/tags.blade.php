@@ -5,7 +5,9 @@
             <form wire:submit="submit"
                 class="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
                 <x-forms.input id="newTags" label="Tag names"
-                    helper="Existing tags are assigned automatically. New names create team tags."
+                    :helper="auth()->user()->can('create', [\App\Models\Tag::class, $resource->team()])
+                        ? 'Existing tags are assigned automatically. New names create team tags.'
+                        : 'Existing tags are assigned automatically. Creating a new team tag needs team-wide write access.'"
                     placeholder="production api customer-a" />
                 <x-forms.button type="submit"
                     class="button-highlighted">
@@ -33,8 +35,7 @@
                     {{ $tag->name }}
                 </span>
                 @can('update', $resource)
-                    <x-forms.button wire:click="deleteTag('{{ $tag->id }}')"
-                        class="h-7! text-neutral-500 dark:text-fg-dim">
+                    <x-forms.button isError wire:click="deleteTag('{{ $tag->id }}')" class="h-7!">
                         Remove
                     </x-forms.button>
                 @endcan
@@ -53,8 +54,8 @@
                 <div class="flex flex-wrap gap-2">
                     @foreach ($filteredTags as $tag)
                         <x-forms.button wire:key="available-tag-{{ $tag->id }}"
-                            wire:click="addTag('{{ $tag->id }}', '{{ $tag->name }}')">
-                            <x-reicon name="plus" class="size-3.5 text-coollabs dark:text-warning" />
+                            wire:click="addTag('{{ $tag->id }}')">
+                            <x-reicon name="plus" class="size-3.5 text-coollabs dark:text-brand-light" />
                             {{ $tag->name }}
                         </x-forms.button>
                     @endforeach

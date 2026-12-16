@@ -25,6 +25,8 @@ class Create extends Component
 
     public string $frequency = 'daily';
 
+    public ?string $existingBackupUrl = null;
+
     public Collection $targets;
 
     protected function rules(): array
@@ -65,7 +67,7 @@ class Create extends Component
         }
 
         $volumes = $this->application->persistentStorages()
-            ->orderBy('name')
+            ->reorder('name')
             ->get()
             ->map(fn (LocalPersistentVolume $volume): array => [
                 'key' => 'volume:'.$volume->id,
@@ -75,7 +77,7 @@ class Create extends Component
         $directories = $this->application->fileStorages()
             ->where('is_directory', true)
             ->where('is_host_file', false)
-            ->orderBy('fs_path')
+            ->reorder('fs_path')
             ->get()
             ->map(fn (LocalFileVolume $directory): array => [
                 'key' => 'directory:'.$directory->id,
@@ -94,7 +96,7 @@ class Create extends Component
 
     public function submit(): void
     {
-        $this->authorize('update', $this->application);
+        $this->authorize('manageBackups', $this->application);
         $this->validate();
 
         $target = $this->selectedTarget();
@@ -111,14 +113,26 @@ class Create extends Component
         }
 
         try {
-            $backup = $target->scheduledBackups()->updateOrCreate(
-                [],
-                [
-                    'team_id' => currentTeam()->id,
-                    'frequency' => $this->frequency,
-                    'enabled' => true,
-                ],
-            );
+            $backup = $target->scheduledBackups()->firstOrNew();
+            $backup->fill([
+                'team_id' => $this->application->environment->project->team_id,
+                'frequency' => $this->frequency,
+                'enabled' => true,
+            ]);
+            $changedFields = auditChangedFields($backup);
+            $backup->save();
+            if ($backup->wasRecentlyCreated || $changedFields !== []) {
+                auditLog('ui.volume_backup.schedule_set', [
+                    'team_id' => $backup->team_id,
+                    'resource_type' => 'application',
+                    'resource_uuid' => $this->application->uuid,
+                    'resource_name' => $this->application->name,
+                    'storage_uuid' => $target->uuid,
+                    'backup_uuid' => $backup->uuid,
+                    'created' => $backup->wasRecentlyCreated,
+                    ...($backup->wasRecentlyCreated ? [] : ['changed_fields' => $changedFields]),
+                ]);
+            }
 
             $this->dispatch('success', $backup->wasRecentlyCreated ? 'Scheduled storage backup created.' : 'Scheduled storage backup updated.');
             redirectRoute($this, 'project.application.backup.show', [
@@ -139,14 +153,16 @@ class Create extends Component
 
     private function loadSelectedBackup(): void
     {
-        $target = $this->selectedTarget();
-        if (! $target) {
-            return;
-        }
-
-        $backup = $target->scheduledBackups()->first();
+        $backup = $this->selectedTarget()?->scheduledBackups()->first();
+        $this->existingBackupUrl = null;
         if ($backup) {
             $this->frequency = $backup->frequency;
+            $this->existingBackupUrl = route('project.application.backup.show', [
+                'project_uuid' => $this->application->project()->uuid,
+                'environment_uuid' => $this->application->environment->uuid,
+                'application_uuid' => $this->application->uuid,
+                'backup_uuid' => $backup->uuid,
+            ]);
         }
     }
 

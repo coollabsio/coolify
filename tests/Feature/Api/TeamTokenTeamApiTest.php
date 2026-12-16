@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
@@ -56,7 +57,66 @@ describe('token team endpoints', function () {
             ->getJson('/api/v1/team')
             ->assertOk()
             ->assertJsonPath('id', $this->team->id)
-            ->assertJsonPath('name', 'Token Team');
+            ->assertJsonPath('name', 'Token Team')
+            ->assertJsonPath('is_build_server_fallback_enabled', true);
+    });
+
+    test('PATCH /team updates the build server fallback policy', function () {
+        $this->withHeaders(teamTokenApiHeaders($this->bearerToken))
+            ->patchJson('/api/v1/team', [
+                'is_build_server_fallback_enabled' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('is_build_server_fallback_enabled', false);
+
+        expect($this->team->fresh()->is_build_server_fallback_enabled)->toBeFalse();
+    });
+
+    test('PATCH /team records an audit event', function () {
+        $this->withHeaders(teamTokenApiHeaders($this->bearerToken))
+            ->patchJson('/api/v1/team', [
+                'is_build_server_fallback_enabled' => false,
+            ])
+            ->assertOk();
+
+        $event = AuditEvent::query()->where('event', 'api.team.updated')->sole();
+        expect($event->team_id)->toBe($this->team->id)
+            ->and(data_get($event->metadata, 'changed_fields'))->toBe(['is_build_server_fallback_enabled']);
+    });
+
+    test('PATCH /team validates the build server fallback policy', function () {
+        $this->withHeaders(teamTokenApiHeaders($this->bearerToken))
+            ->patchJson('/api/v1/team', [
+                'is_build_server_fallback_enabled' => 'invalid',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('is_build_server_fallback_enabled');
+
+        expect($this->team->fresh()->is_build_server_fallback_enabled)->toBeTrue();
+    });
+
+    test('team members cannot update the build server fallback policy', function () {
+        $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
+
+        $this->withHeaders(teamTokenApiHeaders($this->bearerToken))
+            ->patchJson('/api/v1/team', [
+                'is_build_server_fallback_enabled' => false,
+            ])
+            ->assertForbidden();
+
+        expect($this->team->fresh()->is_build_server_fallback_enabled)->toBeTrue();
+    });
+
+    test('read-only tokens cannot update the build server fallback policy', function () {
+        $readOnlyToken = $this->user->createToken('read-only-team-token', ['read'])->plainTextToken;
+
+        $this->withHeaders(teamTokenApiHeaders($readOnlyToken))
+            ->patchJson('/api/v1/team', [
+                'is_build_server_fallback_enabled' => false,
+            ])
+            ->assertForbidden();
+
+        expect($this->team->fresh()->is_build_server_fallback_enabled)->toBeTrue();
     });
 
     test('GET /team/members returns members of the token team', function () {
@@ -79,6 +139,37 @@ describe('token team endpoints', function () {
 
         expect($alias)->toBe($preferred);
     });
+
+    test('team members endpoints return only the account fields the caller may see', function (string $role, bool $seesAccountSecurityState) {
+        $teammate = User::factory()->create([
+            'two_factor_confirmed_at' => now(),
+            'pending_email' => 'teammate@next.example',
+        ]);
+        $this->team->members()->attach($teammate->id, ['role' => 'owner']);
+        $this->team->members()->updateExistingPivot($this->user->id, ['role' => $role]);
+        $readToken = $this->user->createToken('read-team-token', ['read'])->plainTextToken;
+
+        $expected = ['id', 'name', 'email', 'email_verified_at', 'created_at', 'updated_at', 'marketing_emails'];
+        if ($seesAccountSecurityState) {
+            array_push($expected, 'two_factor_confirmed_at', 'force_password_reset');
+        }
+
+        foreach (['/api/v1/team/members', '/api/v1/teams/current/members', "/api/v1/teams/{$this->team->id}/members"] as $path) {
+            $members = $this->withHeaders(teamTokenApiHeaders($readToken))
+                ->getJson($path)
+                ->assertOk()
+                ->json();
+
+            expect($members)->toHaveCount(2);
+            foreach ($members as $member) {
+                expect(array_keys($member))->toEqualCanonicalizing($expected);
+            }
+        }
+    })->with([
+        'member' => ['member', false],
+        'admin' => ['admin', true],
+        'owner' => ['owner', true],
+    ]);
 
     test('deprecated GET /teams/current/members aliases GET /team/members', function () {
         $preferred = $this->withHeaders(teamTokenApiHeaders($this->bearerToken))

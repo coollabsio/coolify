@@ -12,5 +12,7 @@ enum NewDatabaseTypes: string
     case KEYDB = 'keydb';
     case DRAGONFLY = 'dragonfly';
     case CLICKHOUSE = 'clickhouse';
+    case INFLUXDB = 'influxdb';
     case CASSANDRA = 'cassandra';
+    case SQLITE = 'sqlite';
 }

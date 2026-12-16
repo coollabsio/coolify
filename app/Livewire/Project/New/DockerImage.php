@@ -4,6 +4,7 @@ namespace App\Livewire\Project\New;
 
 use App\Models\Application;
 use App\Models\Project;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\DockerImageParser;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -83,8 +84,6 @@ class DockerImage extends Component
 
     public function submit()
     {
-        $this->authorize('create', Application::class);
-
         $this->validate([
             'imageName' => ValidationPatterns::dockerImageNameRules(required: true),
             'imageTag' => ValidationPatterns::dockerImageTagRules(),
@@ -123,6 +122,7 @@ class DockerImage extends Component
 
         $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
+        $this->authorize('create', [Application::class, $environment]);
 
         // Append @sha256 to image name if using digest and not already present
         $imageName = $parser->getFullImageNameWithoutTag();
@@ -154,6 +154,7 @@ class DockerImage extends Component
             'name' => 'docker-image-'.$application->uuid,
             'fqdn' => $fqdn,
         ]);
+        app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
         return redirectRoute($this, 'project.application.configuration', [
             'application_uuid' => $application->uuid,

@@ -117,7 +117,7 @@ test('cloning application reassigns settings to the cloned application', functio
         ->and($clonedSettings?->is_build_server_enabled)->toBeTrue();
 });
 
-test('cloning application reassigns scheduled tasks and previews to the cloned application', function () {
+test('cloning application reassigns scheduled tasks and does not copy previews', function () {
     $scheduledTask = ScheduledTask::create([
         'uuid' => 'scheduled-task-original',
         'application_id' => $this->application->id,
@@ -153,8 +153,24 @@ test('cloning application reassigns scheduled tasks and previews to the cloned a
         ->and($clonedTask?->uuid)->not->toBe($scheduledTask->uuid)
         ->and($clonedTask?->application_id)->toBe($newApp->id)
         ->and($clonedTask?->team_id)->toBe($this->team->id)
-        ->and($clonedPreview)->not->toBeNull()
-        ->and($clonedPreview?->uuid)->not->toBe($preview->uuid)
-        ->and($clonedPreview?->application_id)->toBe($newApp->id)
-        ->and($clonedPreview?->status)->toBe('exited');
+        // The clone gets its own previews from new pull requests (c94411fb92).
+        ->and($clonedPreview)->toBeNull()
+        ->and($preview->fresh()->application_id)->toBe($this->application->id);
+});
+
+test('cloning application gives the cloned volume the Compose driver options', function () {
+    $volume = LocalPersistentVolume::create([
+        'name' => $this->application->uuid.'_data',
+        'mount_path' => '/data',
+        'resource_id' => $this->application->id,
+        'resource_type' => $this->application->getMorphClass(),
+    ]);
+    LocalPersistentVolume::query()->update(['ignores_compose_driver_options' => true]);
+
+    $newApp = clone_application($this->application, $this->destination, [
+        'environment_id' => $this->environment->id,
+    ]);
+
+    expect($newApp->persistentStorages()->sole()->ignores_compose_driver_options)->toBeFalse()
+        ->and($volume->refresh()->ignores_compose_driver_options)->toBeTrue();
 });

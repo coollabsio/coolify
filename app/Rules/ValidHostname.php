@@ -59,7 +59,7 @@ class ValidHostname implements ValidationRule
                     ];
 
                     if (function_exists('request') && app()->has('request')) {
-                        $logData['ip'] = request()->ip();
+                        $logData['ip'] = client_ip(request());
                     }
 
                     if (function_exists('auth') && app()->has('auth')) {

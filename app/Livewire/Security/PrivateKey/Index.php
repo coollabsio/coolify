@@ -47,7 +47,7 @@ class Index extends Component
         try {
             $this->authorize('create', PrivateKey::class);
 
-            if (! in_array($type, ['ed25519', 'rsa'], true)) {
+            if (! in_array($type, PrivateKey::GENERATABLE_TYPES, true)) {
                 $this->dispatch('error', 'Invalid private key type.');
 
                 return;
@@ -69,7 +69,7 @@ class Index extends Component
 
     public function render()
     {
-        $privateKeys = PrivateKey::ownedByCurrentTeam(['name', 'uuid', 'is_git_related', 'description', 'team_id'])->get();
+        $privateKeys = PrivateKey::ownedByCurrentTeam(['name', 'uuid', 'is_git_related', 'description', 'team_id', 'private_key'])->get();
 
         return view('livewire.security.private-key.index', [
             'privateKeys' => $privateKeys,

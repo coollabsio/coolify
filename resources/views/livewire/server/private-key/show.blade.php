@@ -30,7 +30,7 @@
                                     <x-reicon name="chevron-down" class="size-3 opacity-55" />
                                 </x-forms.button>
                                 <div x-show="open" x-cloak x-transition.origin.top.right role="menu"
-                                    class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                                    class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
                                     <button type="button" class="listbox-option justify-start! gap-2.5!"
                                         wire:click="generatePrivateKey('ed25519')" @click="open = false"
                                         role="menuitem">
@@ -42,6 +42,13 @@
                                         role="menuitem">
                                         <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                                         Generate RSA
+                                    </button>
+                                    <button type="button" class="listbox-option justify-start! gap-2.5!"
+                                        wire:click="generatePrivateKey('mldsa44-ed25519')" @click="open = false"
+                                        role="menuitem">
+                                        <x-reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
+                                        Generate ML-DSA
+                                        <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
                                     </button>
                                     <x-modal-input title="Add Private Key Manually">
                                         <x-slot:content>
@@ -68,7 +75,7 @@
                                 class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
                                 <x-reicon name="keys" class="size-4" />
                             </div>
-                            <div class="min-w-0">
+                            <div class="min-w-0 self-center">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <p class="truncate text-sm font-medium text-neutral-950 dark:text-fg">
                                         {{ $privateKey->name }}
@@ -77,9 +84,11 @@
                                         <x-status-badge status="Active" type="success" />
                                     @endif
                                 </div>
-                                <p class="mt-1 text-xs text-neutral-500 dark:text-fg-dim">
-                                    {{ $privateKey->description ?: 'No description provided.' }}
-                                </p>
+                                @if (filled($privateKey->description))
+                                    <p class="mt-1 text-xs text-neutral-500 dark:text-fg-dim">
+                                        {{ $privateKey->description }}
+                                    </p>
+                                @endif
                             </div>
                         </div>
                         <div class="flex shrink-0 items-center gap-2">
@@ -87,7 +96,7 @@
                                 @click.prevent="copyPublicKeyToClipboard({{ Js::from($privateKey->public_key) }})">
                                 Copy public key
                             </x-forms.button>
-                            @if (data_get($server, 'privateKey.uuid') !== $privateKey->uuid)
+                            @if (data_get($server, 'privateKey.uuid') !== $privateKey->uuid && ! $server->isTransferredAway())
                                 <x-forms.button canGate="update" :canResource="$server"
                                     wire:click="setPrivateKey({{ $privateKey->id }})">
                                     Use this key

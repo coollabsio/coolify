@@ -16,4 +16,6 @@ if grep -qE '^SCHEDULER_ENABLED=false' .env 2>/dev/null; then
 fi
 
 echo "   INFO  Scheduler is enabled, starting..."
-exec php artisan schedule:work
+# Run as www-data like production. A root process creates root-owned files (daily logs, SSH keys) that PHP-FPM cannot write.
+export HOME=/home/www-data
+exec s6-setuidgid www-data php artisan schedule:work

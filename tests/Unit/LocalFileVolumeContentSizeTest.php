@@ -22,15 +22,6 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
 
-it('exposes a 5 MiB content size limit', function () {
-    expect(LocalFileVolume::MAX_CONTENT_SIZE)->toBe(5_242_880);
-});
-
-it('exposes binary and too-large placeholder constants', function () {
-    expect(LocalFileVolume::BINARY_PLACEHOLDER)->toBe('[binary file]');
-    expect(LocalFileVolume::TOO_LARGE_PLACEHOLDER)->toBe('[file too large to display]');
-});
-
 it('flags is_too_large when content matches the placeholder', function () {
     $volume = new LocalFileVolume;
     $volume->content = LocalFileVolume::TOO_LARGE_PLACEHOLDER;
@@ -83,7 +74,8 @@ it('does not read regular bind-mounted file contents while loading service setti
     ]);
 
     $volume = Mockery::mock(LocalFileVolume::class)->makePartial();
-    $volume->fs_path = '/data/large.bin';
+    $volume->fs_path = '/data/application/large.bin';
+    $volume->shouldReceive('contentPathOnServer')->once()->andReturn('/data/application/large.bin');
     $volume->is_based_on_git = false;
     $volume->shouldReceive('save')->once();
     $volume->shouldNotReceive('loadStorageOnServer');
@@ -97,44 +89,96 @@ it('does not read regular bind-mounted file contents while loading service setti
     $application->shouldReceive('fileStorages')->once()->andReturn($fileStorages);
     $application->setRelation('destination', (object) ['server' => $server]);
 
-    Process::fake(function ($process) {
-        if (str_contains($process->command, 'test -f /data/large.bin')) {
-            return Process::result(output: 'OK');
-        }
-
-        if (str_contains($process->command, 'test -d /data/large.bin')) {
-            return Process::result(output: 'NOK');
-        }
-
-        return Process::result();
-    });
+    Process::fake(fn ($process) => Process::result(
+        output: str_contains(remoteProcessScript($process), 'empty-directory') ? '1:file' : ''
+    ));
 
     getFilesystemVolumesFromServer($application);
 
     expect($volume->is_directory)->toBeFalse();
-    Process::assertRan(fn ($process) => str_contains($process->command, 'test -f /data/large.bin'));
-    Process::assertNotRan(fn ($process) => str_contains($process->command, 'cat /data/large.bin') || str_contains($process->command, 'head -c'));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'empty-directory')
+        && str_contains(remoteProcessScript($process), "'/data/application/large.bin'"));
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), 'cat /data/application/large.bin') || str_contains(remoteProcessScript($process), 'head -c'));
 });
 
-it('bounds the remote file read itself to prevent a size-check race', function () {
-    $source = remoteOutputSource('app/Models/LocalFileVolume.php');
-    $loadStorage = str($source)
-        ->after('public function loadStorageOnServer()')
-        ->before('public function deleteStorageOnServer()');
+it('does not interpolate unsafe persisted file-storage paths into remote commands', function (string $path) {
+    $user = User::factory()->create();
+    $privateKey = PrivateKey::factory()->create(['team_id' => $user->teams()->first()->id]);
+    Storage::fake('ssh-keys');
+    $server = Server::factory()->create([
+        'team_id' => $user->teams()->first()->id,
+        'private_key_id' => $privateKey->id,
+    ]);
 
-    expect($loadStorage->value())
-        ->toContain('head -c')
-        ->not->toContain('instant_remote_process(["cat {$escapedPath}"]');
-});
+    $volume = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $volume->fs_path = $path;
+    $volume->setRelation('resource', (object) ['docker_compose_raw' => 'services: {}']);
 
-it('bounds directory-to-file conflict reads the same way', function () {
-    $source = remoteOutputSource('app/Models/LocalFileVolume.php');
-    $saveStorage = str($source)
-        ->after('public function saveStorageOnServer()')
-        ->before('protected function plainMountPath');
+    $fileStorages = Mockery::mock(MorphMany::class);
+    $fileStorages->shouldReceive('get')->once()->andReturn(collect([$volume]));
 
-    expect($saveStorage->value())
-        ->not->toContain('instant_remote_process(["cat {$escapedPath}"]');
+    $application = Mockery::mock(Application::class)->makePartial();
+    $application->shouldReceive('getMorphClass')->andReturn(Application::class);
+    $application->shouldReceive('workdir')->once()->andReturn('/data/application');
+    $application->shouldReceive('fileStorages')->once()->andReturn($fileStorages);
+    $application->setRelation('destination', (object) ['server' => $server]);
+
+    Process::fake();
+    getFilesystemVolumesFromServer($application, true);
+
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), $path));
+})->with(['/tmp/evil`id`', '/tmp/evil$(id)', '/tmp/evil;id', '/tmp/evil|id', '${DATA:-/tmp/evil$(id)}', '/srv/$HOME;id', '${DATA:-/srv/app;id}/config.yml', '${DATA:-${HOME:-$(id)}}', '${DATA:+/srv/app;id}/config.yml']);
+
+it('quotes resolved file-storage paths in remote commands', function () {
+    $user = User::factory()->create();
+    $privateKey = PrivateKey::factory()->create(['team_id' => $user->teams()->first()->id]);
+    Storage::fake('ssh-keys');
+    $server = Server::factory()->create([
+        'team_id' => $user->teams()->first()->id,
+        'private_key_id' => $privateKey->id,
+    ]);
+
+    $directory = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $directory->shouldReceive('contentPathOnServer')->once()->andReturn('/data/my files/config.yaml');
+    $directory->is_directory = true;
+    $directory->shouldReceive('save')->once();
+    $file = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $file->shouldReceive('contentPathOnServer')->once()->andReturn('/data/my files/settings.json');
+    $file->content = '{}';
+    $file->is_directory = false;
+    $file->shouldReceive('save')->once();
+    $expression = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $expression->fs_path = '${DATA_PATH:-/srv/app/config.yaml}';
+    $expression->shouldReceive('contentPathOnServer')->once()->andReturn('/srv/app/config.yaml');
+    $expression->is_directory = true;
+    $expression->shouldReceive('save')->once();
+
+    $fileStorages = Mockery::mock(MorphMany::class);
+    $fileStorages->shouldReceive('get')->once()->andReturn(collect([$directory, $file, $expression]));
+
+    $application = Mockery::mock(Application::class)->makePartial();
+    $application->shouldReceive('getMorphClass')->andReturn(Application::class);
+    $application->shouldReceive('workdir')->andReturn('/data/application');
+    $application->shouldReceive('fileStorages')->once()->andReturn($fileStorages);
+    $application->setRelation('destination', (object) ['server' => $server]);
+    $file->setRelation('resource', $application);
+    $directory->setRelation('resource', $application);
+    $expression->setRelation('resource', $application);
+
+    Process::fake(fn ($process) => Process::result(output: match (true) {
+        str_contains(remoteProcessScript($process), 'empty-directory') => remoteFileStatesOutput('missing'),
+        str_contains(remoteProcessScript($process), 'readlink -f') => 'OK',
+        default => '',
+    }));
+    getFilesystemVolumesFromServer($application, true);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'empty-directory')
+        && str_contains(remoteProcessScript($process), "'/data/my files/config.yaml'")
+        && str_contains(remoteProcessScript($process), "'/srv/app/config.yaml'"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "mkdir -p -- '/data/my files/config.yaml'"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "mkdir -p -- '/data/my files'"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "tee -- '/data/my files/settings.json'"));
+    Process::assertNotRan(fn ($process) => str_contains(remoteProcessScript($process), '${DATA_PATH'));
 });
 
 it('treats a bounded remote read that exceeds the limit as too large', function () {
@@ -153,4 +197,43 @@ it('keeps a bounded remote read that fits the limit', function () {
         ->toBe($maximumSizedContent)
         ->and(LocalFileVolume::contentFromBoundedRead(null))
         ->toBe('');
+});
+
+it('skips pending and unresolved storages and still syncs the others', function () {
+    $user = User::factory()->create();
+    $privateKey = PrivateKey::factory()->create(['team_id' => $user->teams()->first()->id]);
+    Storage::fake('ssh-keys');
+    $server = Server::factory()->create([
+        'team_id' => $user->teams()->first()->id,
+        'private_key_id' => $privateKey->id,
+    ]);
+
+    $pending = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $pending->pending_initialization = true;
+    $pending->shouldNotReceive('contentPathOnServer');
+    $unresolved = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $unresolved->shouldReceive('contentPathOnServer')->once()->andThrow(new RuntimeException('compose file is missing'));
+    $resolved = Mockery::mock(LocalFileVolume::class)->makePartial();
+    $resolved->shouldReceive('contentPathOnServer')->once()->andReturn('/data/application/data');
+    $resolved->is_directory = true;
+    $resolved->shouldReceive('save')->once();
+
+    $fileStorages = Mockery::mock(MorphMany::class);
+    $fileStorages->shouldReceive('get')->once()->andReturn(collect([$pending, $unresolved, $resolved]));
+    $application = Mockery::mock(Application::class)->makePartial();
+    $application->shouldReceive('getMorphClass')->andReturn(Application::class);
+    $application->shouldReceive('workdir')->andReturn('/data/application');
+    $application->shouldReceive('fileStorages')->once()->andReturn($fileStorages);
+    $application->setRelation('destination', (object) ['server' => $server]);
+    $resolved->setRelation('resource', $application);
+
+    Process::fake(fn ($process) => Process::result(output: match (true) {
+        str_contains(remoteProcessScript($process), 'empty-directory') => remoteFileStatesOutput('missing'),
+        // The path resolves inside the resource directory on the server.
+        str_contains(remoteProcessScript($process), 'base=$(resolve') => 'OK',
+        default => '',
+    }));
+    getFilesystemVolumesFromServer($application, true);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "mkdir -p -- '/data/application/data'"));
 });

@@ -350,14 +350,15 @@ describe('DELETE /api/v1/applications/{uuid}/tags/{tag_uuid}', function () {
         expect($this->application->tags()->count())->toBe(0);
     });
 
-    test('garbage-collects orphaned tag', function () {
+    test('keeps the tag after its last resource is removed', function () {
         $tag = Tag::create(['name' => 'production', 'team_id' => $this->team->id]);
         $this->application->tags()->attach($tag->id);
 
         $this->withHeaders(tagApiAuthHeaders($this->bearerToken))
             ->deleteJson("/api/v1/applications/{$this->application->uuid}/tags/{$tag->uuid}");
 
-        expect(Tag::find($tag->id))->toBeNull();
+        // Tags can exist without resources; delete them with DELETE /api/v1/tags/{uuid}.
+        expect(Tag::find($tag->id))->not->toBeNull();
     });
 
     test('returns 404 when deleting a tag that is not attached to the application', function () {
@@ -684,5 +685,94 @@ describe('Cross-resource tag isolation', function () {
         expect($otherApp->tags()->count())->toBe(1);
         // Tag should NOT be garbage-collected since otherApp still uses it
         expect(Tag::find($tag->id))->not->toBeNull();
+    });
+});
+
+describe('New team tags through a resource', function () {
+    beforeEach(function () {
+        Tag::create(['name' => 'production', 'team_id' => $this->team->id]);
+
+        // Write on the project, not on the whole team: may tag its resources, may not create team tags.
+        $this->projectWriter = User::factory()->create();
+        $this->team->members()->attach($this->projectWriter->id, ['role' => 'member', 'access' => json_encode([
+            ['scope' => 'project', 'uuid' => $this->project->uuid, 'levels' => ['write']],
+        ])]);
+        $token = $this->projectWriter->createToken('project-writer', ['read', 'write'], null, $this->team->id);
+        $token->accessToken->forceFill(['scopes' => [['scope' => 'project', 'uuid' => $this->project->uuid]]])->save();
+        $this->projectWriterToken = $token->plainTextToken;
+    });
+
+    test('member without team-wide write attaches an existing team tag', function () {
+        $this->withHeaders(tagApiAuthHeaders($this->projectWriterToken))
+            ->postJson("/api/v1/applications/{$this->application->uuid}/tags", ['tag_name' => 'production'])
+            ->assertCreated();
+
+        expect($this->application->tags()->pluck('name')->all())->toBe(['production']);
+    });
+
+    test('member without team-wide write cannot create a team tag on a resource', function (array $payload) {
+        $this->withHeaders(tagApiAuthHeaders($this->projectWriterToken))
+            ->postJson("/api/v1/applications/{$this->application->uuid}/tags", $payload)
+            ->assertForbidden();
+
+        expect(Tag::where('team_id', $this->team->id)->pluck('name')->all())->toBe(['production'])
+            ->and($this->application->tags()->count())->toBe(0);
+    })->with([
+        'tag_name' => [['tag_name' => 'from-resource']],
+        'tag_names with an existing tag' => [['tag_names' => ['production', 'from-resource']]],
+    ]);
+
+    test('member without team-wide write creates a resource with existing team tags only', function () {
+        $payload = [
+            'server_uuid' => $this->server->uuid,
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $this->environment->uuid,
+            'instant_deploy' => false,
+        ];
+
+        $this->withHeaders(tagApiAuthHeaders($this->projectWriterToken))
+            ->postJson('/api/v1/databases/postgresql', [...$payload, 'tags' => ['production', 'from-create']])
+            ->assertForbidden();
+
+        expect(Tag::where('team_id', $this->team->id)->pluck('name')->all())->toBe(['production'])
+            ->and(StandalonePostgresql::count())->toBe(0);
+
+        $response = $this->withHeaders(tagApiAuthHeaders($this->projectWriterToken))
+            ->postJson('/api/v1/databases/postgresql', [...$payload, 'tags' => ['production']]);
+
+        $response->assertSuccessful();
+        expect(StandalonePostgresql::whereUuid($response->json('uuid'))->firstOrFail()->tags()->pluck('name')->all())
+            ->toBe(['production']);
+    });
+
+    test('member without team-wide write cannot create team tags with a new application or service', function () {
+        $this->withHeaders(tagApiAuthHeaders($this->projectWriterToken))
+            ->postJson('/api/v1/applications/public', [
+                'project_uuid' => $this->project->uuid,
+                'environment_uuid' => $this->environment->uuid,
+                'server_uuid' => $this->server->uuid,
+                'git_repository' => 'https://gitlab.com/coolify/test-static-app',
+                'git_branch' => 'main',
+                'build_pack' => 'static',
+                'ports_exposes' => '80',
+                'autogenerate_domain' => false,
+                'tags' => ['from-create'],
+            ])
+            ->assertForbidden();
+
+        $this->withHeaders(tagApiAuthHeaders($this->projectWriterToken))
+            ->postJson('/api/v1/services', [
+                'server_uuid' => $this->server->uuid,
+                'project_uuid' => $this->project->uuid,
+                'environment_uuid' => $this->environment->uuid,
+                'docker_compose_raw' => base64_encode("services:\n  nginx:\n    image: nginx:alpine\n"),
+                'instant_deploy' => false,
+                'tags' => ['from-create'],
+            ])
+            ->assertForbidden();
+
+        expect(Tag::where('team_id', $this->team->id)->pluck('name')->all())->toBe(['production'])
+            ->and(Application::count())->toBe(1)
+            ->and(Service::count())->toBe(0);
     });
 });

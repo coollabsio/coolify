@@ -5,6 +5,7 @@ namespace App\Livewire\Project\New;
 use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\Project;
+use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -32,8 +33,6 @@ CMD ["nginx", "-g", "daemon off;"]
 
     public function submit()
     {
-        $this->authorize('create', Application::class);
-
         $this->validate([
             'dockerfile' => 'required',
         ]);
@@ -46,6 +45,7 @@ CMD ["nginx", "-g", "daemon off;"]
 
         $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
+        $this->authorize('create', [Application::class, $environment]);
 
         $port = get_port_from_dockerfile($this->dockerfile);
         if (! $port) {
@@ -73,6 +73,7 @@ CMD ["nginx", "-g", "daemon off;"]
             'name' => 'dockerfile-'.$application->uuid,
             'fqdn' => $fqdn,
         ]);
+        app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
         $application->parseHealthcheckFromDockerfile(dockerfile: $this->dockerfile, isInit: true);
 

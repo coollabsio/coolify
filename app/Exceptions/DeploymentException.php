@@ -11,6 +11,12 @@ use Exception;
  */
 class DeploymentException extends Exception
 {
+    private bool $messageAlreadyLogged = false;
+
+    private ?string $summary = null;
+
+    private ?string $sensitiveDetail = null;
+
     /**
      * Create a new deployment exception instance.
      *
@@ -28,5 +34,49 @@ class DeploymentException extends Exception
     public static function fromException(\Throwable $exception): static
     {
         return new static($exception->getMessage(), $exception->getCode(), $exception);
+    }
+
+    /**
+     * Create an exception for a message that is already a visible line in the deployment log,
+     * so the failure handler does not show the same explanation again.
+     */
+    public static function alreadyLogged(string $message, int $code = 0, ?\Throwable $previous = null): static
+    {
+        $exception = new static($message, $code, $previous);
+        $exception->messageAlreadyLogged = true;
+
+        return $exception;
+    }
+
+    public function isMessageAlreadyLogged(): bool
+    {
+        return $this->messageAlreadyLogged;
+    }
+
+    /**
+     * Create an exception whose detail (for example the output of a command in the application container) only
+     * users who can change the application may read. The message holds both parts, so the SSH retry checks still
+     * see the whole error; logs show the summary and add the detail as a sensitive entry.
+     */
+    public static function withSensitiveDetail(string $summary, string $detail, int $code = 0, ?\Throwable $previous = null): static
+    {
+        $exception = new static($detail === '' ? $summary : "{$summary}\n{$detail}", $code, $previous);
+        $exception->summary = $summary;
+        $exception->sensitiveDetail = $detail === '' ? null : $detail;
+
+        return $exception;
+    }
+
+    /**
+     * The message without the sensitive detail.
+     */
+    public function summary(): string
+    {
+        return $this->summary ?? $this->getMessage();
+    }
+
+    public function sensitiveDetail(): ?string
+    {
+        return $this->sensitiveDetail;
     }
 }

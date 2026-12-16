@@ -2,24 +2,29 @@
 
 namespace App\Models;
 
+use App\Support\ValidationPatterns;
 use App\Traits\Auditable;
 use App\Traits\ClearsGlobalSearchCache;
 use App\Traits\HasDatabaseHealthCheck;
+use App\Traits\HasImageScans;
+use App\Traits\HasLogRedactionSetting;
 use App\Traits\HasMetrics;
-use App\Traits\HasRestartLimit;
 use App\Traits\HasSafeStringAttribute;
 use App\Traits\HasSecretManager;
+use App\Traits\HasStars;
+use App\Traits\ScopedByAccessGrants;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Throwable;
 
 class StandaloneClickhouse extends BaseModel
 {
-
-    use Auditable, ClearsGlobalSearchCache, HasDatabaseHealthCheck, HasFactory, HasMetrics, HasRestartLimit, HasSafeStringAttribute, HasSecretManager, SoftDeletes;
+    use Auditable, ClearsGlobalSearchCache, HasDatabaseHealthCheck, HasFactory, HasImageScans, HasLogRedactionSetting, HasMetrics, HasSafeStringAttribute, HasSecretManager, HasStars, ScopedByAccessGrants, SoftDeletes;
 
     protected array $auditExclude = ['last_online_at'];
 
+    public const DATA_DIRECTORY = '/var/lib/clickhouse';
 
     protected $fillable = [
         'uuid',
@@ -62,17 +67,30 @@ class StandaloneClickhouse extends BaseModel
     protected $appends = ['internal_db_url', 'external_db_url', 'database_type', 'server_status'];
 
     /**
+     * Free-form configuration that can embed credentials. Only users who can
+     * update the database and `read:sensitive` tokens may read it.
+     */
+    public const CONFIGURATION_ATTRIBUTES = [
+        'custom_docker_run_options',
+    ];
+
+    /**
      * Sensitive fields hidden by default in serialized output (toArray/toJson).
      * API controllers should call makeVisible([...]) for callers with the
      * `read:sensitive` or `root` token ability.
      */
     protected $hidden = [
         'clickhouse_admin_password',
+        ...self::CONFIGURATION_ATTRIBUTES,
         'internal_db_url',
         'external_db_url',
     ];
 
     protected $casts = [
+        'is_include_timestamps' => 'boolean',
+        'is_log_drain_enabled' => 'boolean',
+        'is_public' => 'boolean',
+        'include_coolify_default_variables' => 'boolean',
         'health_check_enabled' => 'boolean',
         'health_check_interval' => 'integer',
         'health_check_timeout' => 'integer',
@@ -132,7 +150,7 @@ class StandaloneClickhouse extends BaseModel
     {
         return Attribute::make(
             get: function () {
-                return $this->destination->server->isFunctional();
+                return $this->destination?->server?->isFunctional() ?? false;
             }
         );
     }
@@ -142,26 +160,8 @@ class StandaloneClickhouse extends BaseModel
         $newConfigHash = $this->image.$this->ports_mappings;
         $newConfigHash .= $this->healthCheckConfigurationHash();
         $newConfigHash .= json_encode($this->environment_variables()->get('value')->makeVisible('value')->sort());
-        $newConfigHash = md5($newConfigHash);
-        $oldConfigHash = data_get($this, 'config_hash');
-        if ($oldConfigHash === null) {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
 
-            return true;
-        }
-        if ($oldConfigHash === $newConfigHash) {
-            return false;
-        } else {
-            if ($save) {
-                $this->config_hash = $newConfigHash;
-                $this->save();
-            }
-
-            return true;
-        }
+        return updateResourceConfigurationHash($this, $newConfigHash, $save);
     }
 
     public function isRunning()
@@ -188,6 +188,58 @@ class StandaloneClickhouse extends BaseModel
         }
     }
 
+    /**
+     * Name of the unnamed Docker volume that holds this database's data, or null.
+     *
+     * Before v4.4, adding a file mount removed the data volume from the compose file, so the
+     * container keeps its data in an unnamed volume. Recreating the container leaves that volume
+     * behind and starts on the configured data volume, so the current data seems lost.
+     */
+    public function anonymousDataVolume(): ?string
+    {
+        $server = data_get($this, 'destination.server');
+        if (! $server?->isFunctional()) {
+            return null;
+        }
+
+        $format = '{{range .Mounts}}{{if eq .Destination "'.self::DATA_DIRECTORY.'"}}{{.Type}} {{.Name}}{{end}}{{end}}';
+        try {
+            $output = instant_remote_process_with_timeout([
+                'docker inspect --format '.escapeshellarg($format).' '.escapeshellarg($this->uuid).' 2>/dev/null || true',
+            ], $server, false);
+        } catch (Throwable) {
+            return null;
+        }
+
+        [$type, $name] = array_pad(explode(' ', trim((string) $output), 2), 2, '');
+        // The server prints the name, and a stored volume name becomes part of paths and mounts.
+        if ($type !== 'volume' || preg_match(ValidationPatterns::VOLUME_NAME_PATTERN, $name) !== 1 || $this->persistentStorages()->where('name', $name)->exists()) {
+            return null;
+        }
+
+        return $name;
+    }
+
+    /**
+     * Use the unnamed volume that holds the current data as the data volume, so a restart keeps that data.
+     */
+    public function keepAnonymousDataVolume(string $volumeName): void
+    {
+        $storage = $this->persistentStorages()->where('mount_path', self::DATA_DIRECTORY)->first();
+        if ($storage) {
+            $storage->update(['name' => $volumeName]);
+
+            return;
+        }
+
+        LocalPersistentVolume::create([
+            'name' => $volumeName,
+            'mount_path' => self::DATA_DIRECTORY,
+            'resource_id' => $this->id,
+            'resource_type' => $this->getMorphClass(),
+        ]);
+    }
+
     public function deleteVolumes()
     {
         $persistentStorages = $this->persistentStorages()->get() ?? collect();
@@ -196,6 +248,9 @@ class StandaloneClickhouse extends BaseModel
         }
         $server = data_get($this, 'destination.server');
         foreach ($persistentStorages as $storage) {
+            if ($storage->is_external) {
+                continue;
+            }
             instant_remote_process(['docker volume rm -f '.escapeshellarg($storage->name)], $server, false);
         }
     }
@@ -328,11 +383,12 @@ class StandaloneClickhouse extends BaseModel
                     if (empty($serverIp)) {
                         return null;
                     }
+                    $serverHost = formatHostForUrl($serverIp);
                     $encodedUser = rawurlencode($this->clickhouse_admin_user);
                     $encodedPass = rawurlencode($this->clickhouse_admin_password);
                     $database = $this->clickhouse_db ?? 'default';
 
-                    return "clickhouse://{$encodedUser}:{$encodedPass}@{$serverIp}:{$this->public_port}/{$database}";
+                    return "clickhouse://{$encodedUser}:{$encodedPass}@{$serverHost}:{$this->public_port}/{$database}";
                 }
 
                 return null;
@@ -347,7 +403,7 @@ class StandaloneClickhouse extends BaseModel
 
     public function fileStorages()
     {
-        return $this->morphMany(LocalFileVolume::class, 'resource');
+        return $this->morphMany(LocalFileVolume::class, 'resource')->orderBy('id');
     }
 
     public function destination()
@@ -362,12 +418,12 @@ class StandaloneClickhouse extends BaseModel
 
     public function runtime_environment_variables()
     {
-        return $this->morphMany(EnvironmentVariable::class, 'resourceable');
+        return $this->morphMany(EnvironmentVariable::class, 'resourceable')->orderBy('id');
     }
 
     public function persistentStorages()
     {
-        return $this->morphMany(LocalPersistentVolume::class, 'resource');
+        return $this->morphMany(LocalPersistentVolume::class, 'resource')->orderBy('id');
     }
 
     public function scheduledBackups()

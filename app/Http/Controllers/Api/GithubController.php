@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\AccessLevel;
 use App\Http\Controllers\Controller;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use App\Rules\SafeExternalUrl;
+use App\Services\Access\AccessResolver;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +18,18 @@ use OpenApi\Attributes as OA;
 
 class GithubController extends Controller
 {
+    /**
+     * Reading GitHub through the installation token of an app uses a team credential. This is the rule of the
+     * `useTeamCredentials` gate, checked on the team of the token: on the deploy canvas that team can differ
+     * from the session team, which the gate reads.
+     */
+    private function authorizeTeamCredentials(int $teamId): void
+    {
+        if (! app(AccessResolver::class)->allowsTeamWide(auth()->user(), AccessLevel::Write, $teamId)) {
+            throw new AuthorizationException('You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.');
+        }
+    }
+
     private function removeSensitiveData(GithubApp $githubApp, int $teamId)
     {
         if (request()->attributes->get('can_read_sensitive', false) === true && $githubApp->team_id === $teamId) {
@@ -219,8 +234,8 @@ class GithubController extends Controller
         $validator = customApiValidator($request->all(), [
             'name' => 'required|string|max:255',
             'organization' => ['nullable', 'string', 'max:255', 'regex:/\A[^\s\/?#]+\z/'],
-            'api_url' => ['nullable', 'string', 'url', new SafeExternalUrl],
-            'html_url' => ['required', 'string', 'url', new SafeExternalUrl],
+            'api_url' => ['nullable', 'string', 'url', SafeExternalUrl::forGitSource()],
+            'html_url' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
             'custom_user' => 'nullable|string|max:255',
             'custom_port' => 'nullable|integer|min:1|max:65535',
             'app_id' => 'required|integer',
@@ -245,6 +260,10 @@ class GithubController extends Controller
                 'message' => 'Validation failed.',
                 'errors' => $errors,
             ], 422);
+        }
+
+        if (! isCloud() && $request->boolean('is_system_wide')) {
+            $this->authorize('makeSystemWide', GithubApp::class);
         }
 
         try {
@@ -353,6 +372,7 @@ class GithubController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
+        $this->authorizeTeamCredentials((int) $teamId);
 
         try {
             $githubApp = GithubApp::where('id', $github_app_id)
@@ -394,7 +414,7 @@ class GithubController extends Controller
                 'repositories' => $repositories->sortBy('name')->values(),
             ]);
         } catch (ModelNotFoundException $e) {
-            return response()->json(['message' => 'GitHub app not found'], 404);
+            return response()->json(['message' => 'GitHub app not found.'], 404);
         } catch (\Throwable $e) {
             return handleError($e);
         }
@@ -470,6 +490,19 @@ class GithubController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
+        $this->authorizeTeamCredentials((int) $teamId);
+        $errors = [];
+        foreach (['owner' => $owner, 'repo' => $repo] as $field => $value) {
+            if (! preg_match('/^[A-Za-z0-9_.-]+$/', (string) $value) || in_array($value, ['.', '..'], true)) {
+                $errors[$field] = ["The {$field} is invalid."];
+            }
+        }
+        if ($errors) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => $errors,
+            ], 422);
+        }
 
         try {
             $githubApp = GithubApp::where('id', $github_app_id)
@@ -481,7 +514,7 @@ class GithubController extends Controller
             $response = Http::GitHub($githubApp->api_url, $token)
                 ->timeout(20)
                 ->retry(3, 200, throw: false)
-                ->get("/repos/{$owner}/{$repo}/branches");
+                ->get('/repos/'.rawurlencode($owner).'/'.rawurlencode($repo).'/branches');
 
             if ($response->status() !== 200) {
                 return response()->json([
@@ -496,7 +529,7 @@ class GithubController extends Controller
                 'branches' => $branches,
             ]);
         } catch (ModelNotFoundException $e) {
-            return response()->json(['message' => 'GitHub app not found'], 404);
+            return response()->json(['message' => 'GitHub app not found.'], 404);
         } catch (\Throwable $e) {
             return handleError($e);
         }
@@ -615,10 +648,10 @@ class GithubController extends Controller
                 $rules['organization'] = ['nullable', 'string', 'regex:/\A[^\s\/?#]+\z/'];
             }
             if (isset($payload['api_url'])) {
-                $rules['api_url'] = ['url', new SafeExternalUrl];
+                $rules['api_url'] = ['url', SafeExternalUrl::forGitSource()];
             }
             if (isset($payload['html_url'])) {
-                $rules['html_url'] = ['url', new SafeExternalUrl];
+                $rules['html_url'] = ['url', SafeExternalUrl::forGitSource()];
             }
             if (isset($payload['custom_user'])) {
                 $rules['custom_user'] = 'string';
@@ -663,6 +696,10 @@ class GithubController extends Controller
                 $payload['api_url'] = githubApiUrlFromHtmlUrl($payload['html_url']);
             }
 
+            if (! isCloud() && filter_var($payload['is_system_wide'] ?? false, FILTER_VALIDATE_BOOLEAN) && ! $githubApp->is_system_wide) {
+                $this->authorize('makeSystemWide', GithubApp::class);
+            }
+
             // Handle private_key_uuid -> private_key_id conversion
             if (isset($payload['private_key_uuid'])) {
                 $privateKey = PrivateKey::where('team_id', $teamId)
@@ -695,7 +732,7 @@ class GithubController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitHub app not found',
+                'message' => 'GitHub app not found.',
             ], 404);
         }
     }
@@ -789,7 +826,7 @@ class GithubController extends Controller
             ]);
         } catch (ModelNotFoundException $e) {
             return response()->json([
-                'message' => 'GitHub app not found',
+                'message' => 'GitHub app not found.',
             ], 404);
         }
     }

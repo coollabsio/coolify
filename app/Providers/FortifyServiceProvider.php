@@ -5,15 +5,22 @@ namespace App\Providers;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
-use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Http\Middleware\ForgetStaleTwoFactorChallenge;
 use App\Models\OauthSetting;
-use App\Models\TeamInvitation;
 use App\Models\User;
+use App\Support\PasskeyRelyingParty;
+use App\Support\RootSetupWindow;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\ValidationException;
+use Laravel\Fortify\Contracts\FailedPasswordResetResponse as FailedPasswordResetResponseContract;
 use Laravel\Fortify\Contracts\RegisterResponse;
+use Laravel\Fortify\Events\TwoFactorAuthenticationChallenged;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Responses\FailedPasswordResetResponse;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -27,13 +34,20 @@ class FortifyServiceProvider extends ServiceProvider
             public function toResponse($request)
             {
                 // First user (root) will be redirected to /settings instead of / on registration.
-                if ($request->user()->currentTeam->id === 0) {
+                if ($request->user()->currentTeam()?->id === 0) {
                     return redirect()->route('settings.index');
                 }
 
                 return redirect(RouteServiceProvider::HOME);
             }
         });
+
+        // The broker reports an unknown address and a wrong token separately. Answer both alike,
+        // so that the reset form does not reveal which addresses have an account.
+        $this->app->bind(
+            FailedPasswordResetResponseContract::class,
+            fn () => new FailedPasswordResetResponse(Password::INVALID_TOKEN)
+        );
     }
 
     /**
@@ -52,6 +66,9 @@ class FortifyServiceProvider extends ServiceProvider
 
             return view('auth.register', [
                 'isFirstUser' => $isFirstUser,
+                'isRootUserPredefined' => $isFirstUser && RootSetupWindow::isReservedForPredefinedRootUser(),
+                'isRootSetupWindowPending' => $isFirstUser && RootSetupWindow::isPending(),
+                'isRootSetupWindowClosed' => $isFirstUser && ! RootSetupWindow::isOpen(),
             ]);
         });
 
@@ -66,7 +83,11 @@ class FortifyServiceProvider extends ServiceProvider
 
             return view('auth.login', [
                 'is_registration_enabled' => $settings->isPasswordRegistrationAllowed(),
+                'can_register_with_oauth' => $enabled_oauth_providers->contains(
+                    fn (OauthSetting $oauthSetting) => $oauthSetting->couldBeEnabled() && $oauthSetting->allowsUserCreation()
+                ),
                 'enabled_oauth_providers' => $enabled_oauth_providers,
+                'passkeys_available' => PasskeyRelyingParty::isAvailable(),
             ]);
         });
 
@@ -80,24 +101,18 @@ class FortifyServiceProvider extends ServiceProvider
                 $user->updated_at = now();
                 $user->save();
 
-                // Check if user has a pending invitation they haven't accepted yet
-                $invitation = TeamInvitation::whereEmail($email)->first();
-                if ($invitation && $invitation->isValid()) {
-                    // User is logging in for the first time after being invited
-                    // Attach them to the invited team if not already attached
-                    if (! $user->teams()->where('team_id', $invitation->team->id)->exists()) {
-                        $user->teams()->attach($invitation->team->id, ['role' => $invitation->role]);
-                    }
-                    $user->currentTeam = $invitation->team;
-                    $invitation->delete();
-                } else {
-                    // Normal login - use personal team
-                    $user->currentTeam = $user->teams->firstWhere('personal_team', true);
-                    if (! $user->currentTeam) {
-                        $user->currentTeam = $user->recreate_personal_team();
-                    }
+                // Pending team invitations are not accepted here; the user accepts
+                // them explicitly on the invitation page (team.invitation.show).
+                // Restore the last active team; only fall back when unambiguous.
+                $team = $user->resolveStoredTeam();
+                if (! $team && $user->teams->isEmpty()) {
+                    $team = $user->recreate_personal_team();
                 }
-                session(['currentTeam' => $user->currentTeam]);
+                if ($team) {
+                    session(['currentTeam' => $team]);
+                }
+                // Otherwise (multiple teams, no stored choice) leave the session
+                // team unset so the user is sent to the team-selection screen.
 
                 return $user;
             }
@@ -110,15 +125,32 @@ class FortifyServiceProvider extends ServiceProvider
         });
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
 
-        Fortify::updateUserProfileInformationUsing(UpdateUserProfileInformation::class);
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
 
+        // The password confirmation shares the limit on wrong guesses with the other checks of the current password.
+        Fortify::confirmPasswordsUsing(function (User $user, ?string $password): bool {
+            if ($throttleMessage = currentUserPasswordThrottleMessage()) {
+                throw ValidationException::withMessages(['password' => $throttleMessage])->status(429);
+            }
+
+            return checkCurrentUserPassword($password);
+        });
+
         Fortify::confirmPasswordView(function () {
-            return view('auth.confirm-password');
+            return view('auth.confirm-password', [
+                'can_confirm_with_passkey' => PasskeyRelyingParty::isAvailable()
+                    && auth()->user()->hasPasskeysEnabled(),
+            ]);
         });
 
         Fortify::twoFactorChallengeView(function () {
             return view('auth.two-factor-challenge');
+        });
+
+        // Password and OAuth logins both dispatch this event when they open a challenge.
+        // ForgetStaleTwoFactorChallenge ends the challenge when the password changes.
+        Event::listen(TwoFactorAuthenticationChallenged::class, function (TwoFactorAuthenticationChallenged $event): void {
+            session()->put('login.password_hash', ForgetStaleTwoFactorChallenge::passwordHash($event->user));
         });
     }
 }

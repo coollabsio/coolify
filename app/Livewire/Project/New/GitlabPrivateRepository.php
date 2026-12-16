@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\GitlabApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Route;
@@ -63,6 +64,8 @@ class GitlabPrivateRepository extends Component
 
     private function getGitlabApp(): GitlabApp
     {
+        $this->authorize('useTeamCredentials');
+
         return GitlabApp::private()->where('id', $this->gitlab_app_id)->firstOrFail();
     }
 
@@ -143,7 +146,7 @@ class GitlabPrivateRepository extends Component
             $this->total_branches_count = count($branches);
             $this->branches = $this->branches->concat(collect($branches));
 
-            while ($this->total_branches_count === 100) {
+            while ($this->total_branches_count === 100 && $this->page < 50) {
                 $this->page++;
                 $branches = loadGitlabBranches($gitlab_app, $this->selected_project_id, $this->page);
                 $this->total_branches_count = count($branches);
@@ -161,16 +164,21 @@ class GitlabPrivateRepository extends Component
     public function submit()
     {
         try {
-            $this->authorize('create', Application::class);
+            $this->base_directory = ValidationPatterns::normalizeDirectoryPath($this->base_directory);
+            $this->publish_directory = filled($this->publish_directory) ? ValidationPatterns::normalizeDirectoryPath($this->publish_directory) : null;
 
             $validator = validator([
                 'selected_repository_path' => $this->selected_repository_path,
                 'selected_branch_name' => $this->selected_branch_name,
                 'docker_compose_location' => $this->docker_compose_location,
+                'base_directory' => $this->base_directory,
+                'publish_directory' => $this->publish_directory,
             ], [
                 'selected_repository_path' => 'required|string',
                 'selected_branch_name' => ['required', 'string', new ValidGitBranch],
                 'docker_compose_location' => ValidationPatterns::filePathRules(),
+                'base_directory' => ValidationPatterns::directoryPathRules(),
+                'publish_directory' => ValidationPatterns::directoryPathRules(),
             ]);
 
             if ($validator->fails()) {
@@ -178,7 +186,7 @@ class GitlabPrivateRepository extends Component
             }
 
             $destination_uuid = $this->query['destination'] ?? null;
-            $destination = find_destination_for_current_team($destination_uuid);
+            $destination = find_resource_destination_for_current_team($destination_uuid);
             if (! $destination) {
                 throw new \Exception('Destination not found.');
             }
@@ -186,6 +194,7 @@ class GitlabPrivateRepository extends Component
 
             $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
             $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
+            $this->authorize('create', [Application::class, $environment]);
 
             $gitlab_app = $this->getGitlabApp();
 
@@ -217,6 +226,7 @@ class GitlabPrivateRepository extends Component
             $application->fqdn = $fqdn;
             $application->name = generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid);
             $application->save();
+            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
 
             return redirect()->route('project.application.configuration', [
                 'application_uuid' => $application->uuid,

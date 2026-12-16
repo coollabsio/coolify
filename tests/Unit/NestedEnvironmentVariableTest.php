@@ -100,6 +100,23 @@ test('splitOnOperatorOutsideNested returns null for simple variable', function (
     assertNull($split);
 });
 
+test('splitOnOperatorOutsideNested splits on the alternative value operators', function (string $content, array $expected) {
+    expect(splitOnOperatorOutsideNested($content))->toBe($expected);
+})->with([
+    ':+' => ['VAR:+value', ['variable' => 'VAR', 'operator' => ':+', 'default' => 'value']],
+    '+' => ['VAR+value', ['variable' => 'VAR', 'operator' => '+', 'default' => 'value']],
+    ':+ with nested reference' => ['VAR:+${OTHER_VAR}', ['variable' => 'VAR', 'operator' => ':+', 'default' => '${OTHER_VAR}']],
+    ':+ with nested required reference' => ['VAR:+${OTHER_VAR:?Required variable}', ['variable' => 'VAR', 'operator' => ':+', 'default' => '${OTHER_VAR:?Required variable}']],
+    ':+ with two nested levels' => ['A:+${B:-${C:+c}}', ['variable' => 'A', 'operator' => ':+', 'default' => '${B:-${C:+c}}']],
+]);
+
+test('an alternative value is not used as the default of a bare reference', function () {
+    $dockerCompose = "services:\n  app:\n    environment:\n      - FLAG=\$FEATURE\n      - LABEL=\${FEATURE:+enabled}\n";
+
+    expect(dockerComposeBareReferenceDefault($dockerCompose, 'FEATURE'))->toBeNull()
+        ->and(dockerComposeBareReferenceDefault(str_replace(':+', ':-', $dockerCompose), 'FEATURE'))->toBe('enabled');
+});
+
 test('splitOnOperatorOutsideNested ignores operators inside nested braces', function () {
     $split = splitOnOperatorOutsideNested('A:-${B:-default}');
 

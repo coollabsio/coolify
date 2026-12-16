@@ -4,6 +4,7 @@ use App\Enums\ApplicationDeploymentStatus;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
+use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
@@ -14,6 +15,8 @@ use Illuminate\Support\Str;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
+
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
     $this->team->members()->attach($this->user->id, ['role' => 'owner']);
@@ -90,5 +93,38 @@ describe('GET /api/v1/deployments/{uuid}', function () {
         ])->getJson("/api/v1/deployments/{$deployment->deployment_uuid}");
 
         $response->assertNotFound();
+    });
+});
+
+describe('deployment responses', function () {
+    test('do not embed the application with its project, team, and server', function () {
+        $deployment = ApplicationDeploymentQueue::create([
+            'deployment_uuid' => 'embedded-check-uuid',
+            'application_id' => $this->application->id,
+            'server_id' => $this->server->id,
+            'status' => ApplicationDeploymentStatus::IN_PROGRESS->value,
+        ]);
+        $headers = ['Authorization' => 'Bearer '.$this->bearerToken];
+
+        $detail = $this->withHeaders($headers)->getJson("/api/v1/deployments/{$deployment->deployment_uuid}")->assertSuccessful();
+        expect($detail->json())->not->toHaveKey('application')
+            ->and($detail->json('application_id'))->toBe((string) $this->application->id);
+
+        $list = $this->withHeaders($headers)->getJson('/api/v1/deployments')->assertSuccessful();
+        expect($list->json())->toHaveCount(1)
+            ->and($list->json('0'))->not->toHaveKey('application');
+    });
+
+    test('of an unknown application answer with the same 404 message as the other application routes', function () {
+        $headers = ['Authorization' => 'Bearer '.$this->bearerToken];
+
+        foreach (['/api/v1/deployments/applications/unknown-uuid', '/api/v1/applications/unknown-uuid'] as $path) {
+            $this->withHeaders($headers)->getJson($path)
+                ->assertNotFound()
+                ->assertExactJson(['message' => 'Application not found.']);
+        }
+        $this->withHeaders($headers)->patchJson('/api/v1/applications/unknown-uuid', ['name' => 'renamed'])
+            ->assertNotFound()
+            ->assertExactJson(['message' => 'Application not found.']);
     });
 });

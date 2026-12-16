@@ -9,6 +9,11 @@ class SwitchTeam extends Component
 {
     public string $selectedTeamId = 'default';
 
+    protected $listeners = [
+        'team-avatar-updated' => '$refresh',
+        'team-updated' => '$refresh',
+    ];
+
     public function mount()
     {
         $this->selectedTeamId = auth()->user()->currentTeam()->id;
@@ -16,26 +21,21 @@ class SwitchTeam extends Component
 
     public function updatedSelectedTeamId()
     {
-        $this->switch_to($this->selectedTeamId);
-    }
-
-    public function switch_to($team_id, ?string $currentUrl = null)
-    {
-        if (! auth()->user()->teams->contains($team_id)) {
+        if (! is_numeric($this->selectedTeamId)) {
             return;
         }
-        $team_to_switch_to = Team::find($team_id);
-        if (! $team_to_switch_to) {
+
+        return $this->switch_to((int) $this->selectedTeamId);
+    }
+
+    public function switch_to(int $team_id)
+    {
+        $team_to_switch_to = auth()->user()->teams->firstWhere('id', $team_id);
+        if (! $team_to_switch_to instanceof Team) {
             return;
         }
         refreshSession($team_to_switch_to);
 
-        $parsedUrl = parse_url($currentUrl ?? '/dashboard');
-        $redirectUrl = data_get($parsedUrl, 'path', '/dashboard');
-        if ($query = data_get($parsedUrl, 'query')) {
-            $redirectUrl .= '?'.$query;
-        }
-
-        return redirect($redirectUrl);
+        return redirect()->route('dashboard');
     }
 }

@@ -3,42 +3,119 @@
 namespace App\Rules;
 
 use App\Models\InstanceSettings;
+use App\Services\Dns\DnsResolver;
 use Closure;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\UriComparator;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\Log;
-use PurplePixie\PhpDns\DNSQuery;
-use PurplePixie\PhpDns\DNSTypes;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\UriInterface;
 use Throwable;
 
 class SafeWebhookUrl implements ValidationRule
 {
+    private const DEFAULT_PORTS = ['https' => 443, 'http' => 80, 'sftp' => 22, 'ftps' => 21];
+
+    /**
+     * Cloud metadata and instance service endpoints outside the link-local ranges. They are in ranges
+     * that private networks use (CGNAT, unique local) or are public, so they are blocked by address,
+     * also when private networks are allowed or an instance admin allowlists the range.
+     */
+    private const CLOUD_METADATA_CIDRS = [
+        '100.100.100.200/32', // Alibaba Cloud
+        '168.63.129.16/32', // Azure WireServer
+        'fd00:ec2::/32', // AWS: metadata (::254), container credentials, DNS, time
+        'fd20:ce::254/128', // Google Cloud
+        'fd00:c1::a9fe:a9fe/128', // Oracle Cloud
+        'fd00:42::42/128', // Scaleway
+        'fd00:a9fe:a9fe::1/128', // Akamai (Linode)
+    ];
+
+    /** @var (Closure(string): array<int, string>)|null */
+    private static ?Closure $fakeResolver = null;
+
     /**
      * @param  (Closure(string): array<int, string>)|null  $resolver
-     */
-    /**
      * @param  array<int, string>  $trustedInternalHosts
+     * @param  bool  $allowPrivateNetworks  Allow private, CGNAT, and unique local addresses and internal hostnames.
+     *                                      Loopback, link-local, cloud metadata, and reserved targets stay blocked.
+     * @param  array<int, string>  $schemes  The URL schemes to accept, for example sftp for a backup storage.
+     * @param  bool  $preferSystemDns  Ask the system resolver before the custom DNS servers.
+     * @param  int  $customDnsTimeout  Seconds to wait for each custom DNS server query.
      */
-    public function __construct(private ?Closure $resolver = null, private array $trustedInternalHosts = []) {}
+    public function __construct(
+        private ?Closure $resolver = null,
+        private array $trustedInternalHosts = [],
+        private bool $allowPrivateNetworks = false,
+        private array $schemes = ['http', 'https'],
+        private bool $preferSystemDns = false,
+        private int $customDnsTimeout = 5,
+    ) {}
+
+    /**
+     * Git sources such as GitHub Enterprise or GitLab often run on a private network.
+     * Self-hosted instances allow them. Coolify Cloud keeps them blocked.
+     */
+    public static function forGitSource(): static
+    {
+        return new static(allowPrivateNetworks: self::gitSourcesMayUsePrivateNetworks());
+    }
+
+    /**
+     * SMTP hosts get the targets of git sources. They are often internal names (split-horizon DNS,
+     * Docker networks), so the system resolver answers first, and a send does not wait long for
+     * custom DNS servers.
+     */
+    public static function forSmtpHost(): static
+    {
+        return new static(
+            allowPrivateNetworks: self::gitSourcesMayUsePrivateNetworks(),
+            preferSystemDns: true,
+            customDnsTimeout: 2,
+        );
+    }
+
+    /**
+     * Resolve hosts with the given callback instead of DNS in every rule without its own
+     * resolver, so tests never send DNS queries. Pass null to reset.
+     *
+     * @param  (Closure(string): array<int, string>)|null  $resolver
+     */
+    public static function resolveHostsUsing(?Closure $resolver): void
+    {
+        self::$fakeResolver = $resolver;
+    }
+
+    public static function gitSourcesMayUsePrivateNetworks(): bool
+    {
+        return ! isCloud();
+    }
 
     /**
      * Run the validation rule.
      *
      * Validates that a webhook URL is safe for server-side requests.
-     * Blocks loopback addresses, cloud metadata endpoints (link-local),
+     * Blocks loopback addresses, link-local and cloud metadata endpoints,
      * private/reserved ranges, and dangerous hostnames unless the
      * instance operator explicitly allowlists the intranet target.
      */
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (! filter_var($value, FILTER_VALIDATE_URL)) {
+        // Braces are refused like in resolveUrlForRequest(): the HTTP client expands "{...}" as a URI template.
+        if (! filter_var($value, FILTER_VALIDATE_URL) || strpbrk($value, '{}') !== false) {
             $fail('The :attribute must be a valid URL.');
 
             return;
         }
 
         $scheme = strtolower(parse_url($value, PHP_URL_SCHEME) ?? '');
-        if (! in_array($scheme, ['https', 'http'])) {
-            $fail('The :attribute must use the http or https scheme.');
+        if (! in_array($scheme, $this->schemes, true)) {
+            $fail('The :attribute must use the '.implode(' or ', $this->schemes).' scheme.');
 
             return;
         }
@@ -59,6 +136,12 @@ class SafeWebhookUrl implements ValidationRule
         $host = strtolower($host);
         $hostForIpCheck = $this->normalizeHostForIpCheck($host);
         $hostForDns = rtrim($hostForIpCheck, '.');
+
+        if (! self::isValidHost($hostForDns)) {
+            $fail('The :attribute must contain a valid host.');
+
+            return;
+        }
 
         if ($this->isBlockedHostname($hostForDns) && ! $this->isAllowedHostname($hostForDns)) {
             $this->logBlockedHost($attribute, $host);
@@ -109,9 +192,10 @@ class SafeWebhookUrl implements ValidationRule
     /**
      * Build HTTP client options that pin the validated host to the resolved IPs.
      *
+     * @param  (Closure(string): array<int, string>)|null  $resolver
      * @return array<string, mixed>
      */
-    public static function httpClientOptions(string $url, array $trustedInternalHosts = []): array
+    public static function httpClientOptions(string $url, array $trustedInternalHosts = [], ?Closure $resolver = null, bool $allowPrivateNetworks = false): array
     {
         $options = ['allow_redirects' => false];
 
@@ -119,7 +203,7 @@ class SafeWebhookUrl implements ValidationRule
             throw new \RuntimeException('Webhook URL DNS pinning is unavailable.');
         }
 
-        $target = self::resolveUrlForRequest($url, $trustedInternalHosts);
+        $target = self::resolveUrlForRequest($url, $trustedInternalHosts, $resolver, $allowPrivateNetworks);
 
         if ($target['ips'] === [] || filter_var($target['host'], FILTER_VALIDATE_IP)) {
             return $options;
@@ -145,7 +229,72 @@ class SafeWebhookUrl implements ValidationRule
     }
 
     /**
-     * Build mc --resolve mappings that pin the endpoint host for S3 backups.
+     * Whether the instance admin or the caller trusts this host name. A trusted name may resolve to a private address.
+     *
+     * @param  array<int, string>  $trustedInternalHosts
+     */
+    public static function isTrustedHostname(string $host, array $trustedInternalHosts = []): bool
+    {
+        return (new self(trustedInternalHosts: $trustedInternalHosts))->isAllowedHostname(rtrim(strtolower($host), '.'));
+    }
+
+    /**
+     * Guzzle middleware that checks and pins the host of each request, for clients that build the request URL
+     * themselves, such as the AWS SDK. It turns off redirects.
+     *
+     * @param  array<int, string>  $trustedInternalHosts
+     * @return Closure(callable): Closure(RequestInterface, array<string, mixed>): PromiseInterface
+     */
+    public static function pinEachRequestMiddleware(array $trustedInternalHosts = []): Closure
+    {
+        return fn (callable $handler): Closure => function (RequestInterface $request, array $options) use ($handler, $trustedInternalHosts): PromiseInterface {
+            try {
+                $pin = self::httpClientOptions((string) $request->getUri(), $trustedInternalHosts);
+            } catch (\RuntimeException $exception) {
+                return Create::rejectionFor(new ConnectException(
+                    'Refused the request to '.self::redactedUrlForLog((string) $request->getUri()).': '.$exception->getMessage(),
+                    $request,
+                    $exception,
+                ));
+            }
+
+            $options['allow_redirects'] = false;
+            if (isset($pin['curl'])) {
+                $options['curl'] = array_replace($options['curl'] ?? [], $pin['curl']);
+            }
+
+            return $handler($request, $options);
+        };
+    }
+
+    /**
+     * Redirect options that follow up to five redirects on the same scheme, host and port.
+     * The DNS pin from httpClientOptions() covers only that host and port, so a redirect
+     * to another origin is refused. Git providers use such redirects for renamed repositories.
+     *
+     * @return array<string, mixed>
+     */
+    public static function sameOriginRedirectOptions(): array
+    {
+        return [
+            'max' => 5,
+            'strict' => true,
+            'referer' => false,
+            'protocols' => ['http', 'https'],
+            'on_redirect' => function (RequestInterface $request, ResponseInterface $response, UriInterface $target): void {
+                if (UriComparator::isCrossOrigin($request->getUri(), $target)) {
+                    throw new RequestException(
+                        "Refused a redirect to another host ({$target->getScheme()}://{$target->getAuthority()}).",
+                        $request,
+                        $response,
+                    );
+                }
+            },
+        ];
+    }
+
+    /**
+     * Build mc --resolve mappings, IPv4 first, that pin the endpoint host for S3 backups.
      *
      * @return array<int, string>
      */
@@ -157,17 +306,79 @@ class SafeWebhookUrl implements ValidationRule
             return [];
         }
 
-        // The MinIO client keeps one --resolve IP per host and parses it with Go's
-        // netip.ParseAddr, which rejects bracketed IPv6. Emit a single entry, preferring
-        // IPv4 for reachability, without brackets.
-        $preferredIps = array_values(array_filter(
-            $target['ips'],
-            fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false,
-        ));
+        // mc parses --resolve values with Go's netip.ParseAddr, which rejects bracketed IPv6.
+        // mc also keeps one IP per host, so S3Storage::minioClientResolveOptions() picks one entry.
+        $ips = $target['ips'];
+        usort($ips, fn (string $a, string $b): int => self::isIpv6($a) <=> self::isIpv6($b));
 
-        $ip = $preferredIps[0] ?? $target['ips'][0];
+        return array_map(fn (string $ip): string => sprintf('%s:%d=%s', $target['host'], $target['port'], $ip), $ips);
+    }
 
-        return [sprintf('%s:%d=%s', $target['host'], $target['port'], $ip)];
+    /**
+     * The address to connect to for an endpoint that is not HTTP (SFTP, FTPS): the validated IP of its host, so a
+     * DNS change after the check cannot send the connection to another address.
+     *
+     * @param  array<int, string>  $schemes
+     * @param  array<int, string>  $trustedInternalHosts
+     */
+    public static function pinnedAddress(string $url, array $schemes, array $trustedInternalHosts = []): string
+    {
+        $target = self::resolveUrlForRequest($url, $trustedInternalHosts, schemes: $schemes);
+
+        return $target['ips'] === [] ? $target['host'] : self::preferredIp($target['ips']);
+    }
+
+    /**
+     * @param  non-empty-array<int, string>  $ips
+     */
+    private static function preferredIp(array $ips): string
+    {
+        foreach ($ips as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+                return $ip;
+            }
+        }
+
+        return $ips[0];
+    }
+
+    private static function isIpv6(string $ip): bool
+    {
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+    }
+
+    /**
+     * Resolve and check a host for a connection that is not HTTP (for example SMTP).
+     * The caller checks the host syntax first. "ips" has the checked addresses, or is empty
+     * when the host is an IP address.
+     *
+     * @return array{status: 'allowed'|'blocked'|'link_local'|'unresolved', ips: array<int, string>}
+     */
+    public function checkConnectionHost(string $host): array
+    {
+        $host = rtrim($this->normalizeHostForIpCheck(strtolower($host)), '.');
+
+        if ($this->isBlockedHostname($host) && ! $this->isAllowedHostname($host)) {
+            $this->logBlockedHost('connection host', $host);
+
+            return ['status' => 'blocked', 'ips' => []];
+        }
+
+        $isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
+        $ips = $isIp ? [$host] : $this->resolveHost($host);
+        if ($ips === []) {
+            return ['status' => 'unresolved', 'ips' => []];
+        }
+
+        foreach ($ips as $ip) {
+            if (! $this->isAllowedIp($ip, $host)) {
+                $this->logBlockedIp('connection host', $host, $ip);
+
+                return ['status' => $this->isLinkLocalIp($ip) ? 'link_local' : 'blocked', 'ips' => []];
+            }
+        }
+
+        return ['status' => 'allowed', 'ips' => $isIp ? [] : $ips];
     }
 
     public static function redactedUrlForLog(string $url): string
@@ -186,9 +397,15 @@ class SafeWebhookUrl implements ValidationRule
     /**
      * @return array{host: string, port: int, ips: array<int, string>}
      */
-    private static function resolveUrlForRequest(string $url, array $trustedInternalHosts = []): array
+    private static function resolveUrlForRequest(string $url, array $trustedInternalHosts = [], ?Closure $resolver = null, bool $allowPrivateNetworks = false, array $schemes = ['http', 'https']): array
     {
-        $rule = new self(trustedInternalHosts: $trustedInternalHosts);
+        $rule = new self(resolver: $resolver, trustedInternalHosts: $trustedInternalHosts, allowPrivateNetworks: $allowPrivateNetworks, schemes: $schemes);
+        // Laravel's HTTP client expands "{...}" as a URI template before it sends the request,
+        // so the host and port that are sent could differ from the ones checked and pinned here.
+        if (! filter_var($url, FILTER_VALIDATE_URL) || strpbrk($url, '{}') !== false) {
+            throw new \RuntimeException('Webhook URL is invalid.');
+        }
+
         $host = parse_url($url, PHP_URL_HOST);
         if (! is_string($host) || $host === '') {
             throw new \RuntimeException('Webhook URL host could not be resolved.');
@@ -199,8 +416,15 @@ class SafeWebhookUrl implements ValidationRule
         }
 
         $scheme = strtolower(parse_url($url, PHP_URL_SCHEME) ?? '');
-        $port = parse_url($url, PHP_URL_PORT) ?: ($scheme === 'https' ? 443 : 80);
+        if (! in_array($scheme, $schemes, true)) {
+            throw new \RuntimeException('Webhook URL scheme is unsafe.');
+        }
+
+        $port = parse_url($url, PHP_URL_PORT) ?: self::DEFAULT_PORTS[$scheme];
         $hostForDns = rtrim($rule->normalizeHostForIpCheck(strtolower($host)), '.');
+        if (! self::isValidHost($hostForDns)) {
+            throw new \RuntimeException('Webhook URL host is invalid.');
+        }
 
         if (filter_var($hostForDns, FILTER_VALIDATE_IP)) {
             if (! $rule->isAllowedIp($hostForDns, $hostForDns)) {
@@ -221,7 +445,35 @@ class SafeWebhookUrl implements ValidationRule
             }
         }
 
+        if ($rule->isBlockedHostname($hostForDns) && ! $rule->isAllowedHostname($hostForDns)) {
+            throw new \RuntimeException('Webhook URL host is unsafe.');
+        }
+
         return ['host' => $hostForDns, 'port' => $port, 'ips' => $resolvedIps];
+    }
+
+    /**
+     * An IP address, or a host name whose labels have letters, digits, hyphens, and
+     * underscores (Docker service names such as mail_server). Clients decode other
+     * characters, such as percent-encoded ones, into a host that was not checked.
+     */
+    public static function isValidHost(string $host): bool
+    {
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+
+        if ($host === '' || strlen($host) > 253) {
+            return false;
+        }
+
+        foreach (explode('.', $host) as $label) {
+            if (preg_match('/\A[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\z/i', $label) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function normalizeHostForIpCheck(string $host): string
@@ -236,12 +488,22 @@ class SafeWebhookUrl implements ValidationRule
      */
     private function resolveHost(string $host): array
     {
-        if ($this->resolver instanceof Closure) {
-            return array_values(array_filter(($this->resolver)($host), fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP) !== false));
+        $resolver = $this->resolver ?? self::$fakeResolver;
+        if ($resolver instanceof Closure) {
+            return array_values(array_filter($resolver($host), fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP) !== false));
         }
 
         if ($host === 'localhost') {
             return ['127.0.0.1', '::1'];
+        }
+
+        if ($this->preferSystemDns) {
+            $systemResolvedIps = $this->resolveHostWithSystemDns($host);
+            $customDnsServers = $this->customDnsServers();
+
+            return $systemResolvedIps !== [] || $customDnsServers === []
+                ? $systemResolvedIps
+                : $this->resolveHostWithCustomDnsServers($host, $customDnsServers);
         }
 
         $customDnsServers = $this->customDnsServers();
@@ -298,12 +560,11 @@ class SafeWebhookUrl implements ValidationRule
         $ips = [];
 
         foreach ($dnsServers as $dnsServer) {
-            foreach ([DNSTypes::NAME_A, DNSTypes::NAME_AAAA] as $type) {
+            foreach ([DnsResolver::TYPE_A, DnsResolver::TYPE_AAAA] as $type) {
                 try {
-                    $query = new DNSQuery($dnsServer, 53, 5);
-                    $records = $query->query($host, $type);
+                    $records = queryDnsServer($dnsServer, $host, $type, $this->customDnsTimeout);
 
-                    if ($records === false || $query->hasError()) {
+                    if ($records === false) {
                         continue;
                     }
 
@@ -333,7 +594,7 @@ class SafeWebhookUrl implements ValidationRule
         }
 
         return array_values(array_filter(array_map(
-            fn (string $server): string => trim($server),
+            fn (string $server): string => normalizeIpAddress($server),
             explode(',', $servers),
         ), fn (string $server): bool => filter_var($server, FILTER_VALIDATE_IP) !== false));
     }
@@ -345,7 +606,7 @@ class SafeWebhookUrl implements ValidationRule
             $ip = $embeddedIpv4;
         }
 
-        if ($this->isLinkLocalIp($ip)) {
+        if ($this->isLinkLocalIp($ip) || $this->isCloudMetadataIp($ip)) {
             return false;
         }
 
@@ -359,7 +620,11 @@ class SafeWebhookUrl implements ValidationRule
         }
 
         if ($this->isPrivateIp($ip)) {
-            return $this->isAllowedHostname($host) || $this->isAllowlistedIp($ip);
+            return $this->allowPrivateNetworks || $this->isAllowedHostname($host) || $this->isAllowlistedIp($ip);
+        }
+
+        if ($this->allowPrivateNetworks && $this->ipv4InCidr($ip, '100.64.0.0/10')) {
+            return true;
         }
 
         return $this->isAllowlistedIp($ip);
@@ -372,6 +637,17 @@ class SafeWebhookUrl implements ValidationRule
         }
 
         return $this->ipInCidr($ip, 'fe80::/10');
+    }
+
+    private function isCloudMetadataIp(string $ip): bool
+    {
+        foreach (self::CLOUD_METADATA_CIDRS as $cidr) {
+            if ($this->ipInCidr($ip, $cidr)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function isPublicIp(string $ip): bool
@@ -456,6 +732,7 @@ class SafeWebhookUrl implements ValidationRule
             '::1/128',
             '::ffff:0:0/96',
             '64:ff9b::/96',
+            '64:ff9b:1::/48',
             '100::/64',
             '2001::/23',
             '2001:2::/48',
@@ -477,8 +754,16 @@ class SafeWebhookUrl implements ValidationRule
 
     private function isBlockedHostname(string $host): bool
     {
-        return in_array($host, ['localhost'], true)
-            || str_ends_with($host, '.local')
+        if ($host === 'localhost') {
+            return true;
+        }
+
+        // The resolved addresses of internal hostnames are still checked.
+        if ($this->allowPrivateNetworks) {
+            return false;
+        }
+
+        return str_ends_with($host, '.local')
             || str_ends_with($host, '.internal')
             || str_ends_with($host, '.cluster.local');
     }
@@ -555,7 +840,7 @@ class SafeWebhookUrl implements ValidationRule
     private function ipInCidr(string $ip, string $cidr): bool
     {
         [$network, $prefix] = array_pad(explode('/', $cidr, 2), 2, null);
-        if ($network === null || $prefix === null || ! is_numeric($prefix)) {
+        if ($network === null || $prefix === null || ! ctype_digit($prefix)) {
             return false;
         }
 
@@ -584,7 +869,7 @@ class SafeWebhookUrl implements ValidationRule
     private function ipv4InCidr(string $ip, string $cidr): bool
     {
         [$network, $prefix] = array_pad(explode('/', $cidr, 2), 2, null);
-        if ($network === null || $prefix === null || ! is_numeric($prefix)) {
+        if ($network === null || $prefix === null || ! ctype_digit($prefix)) {
             return false;
         }
 
@@ -647,7 +932,7 @@ class SafeWebhookUrl implements ValidationRule
         Log::warning('Webhook URL points to blocked host', [
             'attribute' => $attribute,
             'host' => $host,
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'user_id' => auth()->id(),
         ]);
     }
@@ -658,7 +943,7 @@ class SafeWebhookUrl implements ValidationRule
             'attribute' => $attribute,
             'host' => $host,
             'resolved_ip' => $blockedIp,
-            'ip' => request()->ip(),
+            'ip' => client_ip(request()),
             'user_id' => auth()->id(),
         ]);
     }

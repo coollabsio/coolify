@@ -8,7 +8,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
 
-it('renders the changelog modal above the desktop sidebar toggle', function () {
+it('opens the changelog modal with its entries from the sidebar trigger', function () {
     $user = new User(['email' => 'test@example.com']);
     $user->id = 1;
 
@@ -36,54 +36,52 @@ it('renders the changelog modal above the desktop sidebar toggle', function () {
         }
     });
 
-    $component = Livewire::test(SettingsDropdown::class, ['trigger' => 'changelog-sidebar'])
+    Livewire::test(SettingsDropdown::class, ['trigger' => 'changelog-sidebar'])
         ->call('openWhatsNewModal')
         ->assertNotDispatched('whats-new-opened')
-        ->assertSee("What's new", false)
-        ->assertSee('Test Release')
-        ->assertSee('Mark read')
-        ->assertSeeHtml('z-[99]')
-        ->assertSeeHtml('closeWhatsNewModal');
-
-    // Single-release layout: no nested card chrome / unread left accent bar
-    expect($component->html())
-        ->not->toContain('dark:bg-raised')
-        ->not->toContain('w-0.5 bg-accent')
-        ->toContain('absolute right-2 top-2');
+        ->assertSee('Test Release');
 });
 
-it('keeps the account menu mounted while the changelog modal opens', function () {
-    $dropdownView = file_get_contents(resource_path('views/livewire/settings-dropdown.blade.php'));
-    $accountMenuView = file_get_contents(resource_path('views/components/top-user-menu.blade.php'));
-
-    expect($dropdownView)
-        ->not->toContain('wire:click="openWhatsNewModal" @click="open = false"')
-        ->and($accountMenuView)
-        ->not->toContain('@whats-new-opened.window="open = false"');
-});
-
-it('opens the changelog modal when there are no entries', function () {
+it('does not load or render the changelog until the modal opens', function () {
     $user = new User(['email' => 'test@example.com']);
     $user->id = 1;
 
     Auth::setUser($user);
 
-    app()->instance(ChangelogService::class, new class extends ChangelogService
+    $service = new class extends ChangelogService
     {
+        public int $entryLoads = 0;
+
         public function getEntriesForUser(User $user): Collection
         {
-            return collect();
+            $this->entryLoads++;
+
+            return collect([
+                (object) [
+                    'tag_name' => 'v1.0.0',
+                    'title' => 'Test Release',
+                    'content' => 'Release notes',
+                    'content_html' => '<p>Release notes</p>',
+                    'published_at' => Carbon::parse('2026-05-01'),
+                    'is_read' => false,
+                ],
+            ]);
         }
 
         public function getUnreadCountForUser(User $user): int
         {
-            return 0;
+            return 1;
         }
-    });
+    };
+    app()->instance(ChangelogService::class, $service);
 
-    Livewire::test(SettingsDropdown::class, ['trigger' => 'account-menu'])
-        ->call('openWhatsNewModal')
-        ->assertSet('showWhatsNewModal', true)
-        ->assertSee("What's new", false)
-        ->assertSee('No updates found');
+    $component = Livewire::test(SettingsDropdown::class, ['trigger' => 'account-menu'])
+        ->assertDontSee('Test Release')
+        ->assertDontSee('Release notes');
+
+    expect($service->entryLoads)->toBe(0);
+
+    $component->call('openWhatsNewModal')->assertSee('Test Release');
+
+    expect($service->entryLoads)->toBe(1);
 });

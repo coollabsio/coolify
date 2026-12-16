@@ -4,6 +4,7 @@ use App\Livewire\Source\Gitlab\Change as GitlabSource;
 use App\Models\GitlabApp;
 use App\Models\Team;
 use App\Models\User;
+use App\Rules\SafeExternalUrl;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -11,6 +12,11 @@ use Illuminate\Support\Facades\Http;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Http::macro('GitSource', fn (string $url) => Http::withOptions(SafeExternalUrl::httpClientOptions(
+        $url,
+        resolver: fn (string $host): array => ['93.184.216.34'],
+    )));
+
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
     $this->team->members()->attach($this->user->id, ['role' => 'owner']);
@@ -59,6 +65,25 @@ describe('GitLab OAuth callback state validation', function () {
         Cache::put(GitlabSource::oauthStateCacheKey($state), [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $otherTeam->id,
+            'user_id' => auth()->id(),
+        ], now()->addMinutes(60));
+
+        $response = $this->get('/webhooks/source/gitlab/redirect?code=any&state='.$state);
+
+        $response->assertRedirect(route('source.all'));
+        Http::assertNothingSent();
+        expect($this->gitlabApp->refresh()->access_token)->toBeNull();
+    });
+
+    test('rejects a state issued to another user of the team', function () {
+        Http::fake();
+        $member = User::factory()->create();
+        $this->team->members()->attach($member->id, ['role' => 'member']);
+        $state = 'state-of-another-user';
+        Cache::put(GitlabSource::oauthStateCacheKey($state), [
+            'gitlab_app_id' => $this->gitlabApp->id,
+            'team_id' => $this->team->id,
+            'user_id' => $member->id,
         ], now()->addMinutes(60));
 
         $response = $this->get('/webhooks/source/gitlab/redirect?code=any&state='.$state);
@@ -82,6 +107,7 @@ describe('GitLab OAuth callback state validation', function () {
         Cache::put($key, [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $this->team->id,
+            'user_id' => auth()->id(),
         ], now()->addMinutes(60));
 
         $response = $this->get('/webhooks/source/gitlab/redirect?code=valid-code&state='.$state);
@@ -118,6 +144,7 @@ describe('GitLab OAuth callback state validation', function () {
         Cache::put(GitlabSource::oauthStateCacheKey($state), [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $this->team->id,
+            'user_id' => auth()->id(),
         ], now()->addMinutes(60));
 
         $response = $this->get('/webhooks/source/gitlab/redirect?code=any&state='.$state);
