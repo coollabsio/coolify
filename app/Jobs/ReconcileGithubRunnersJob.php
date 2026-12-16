@@ -126,7 +126,7 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
         if ($output === null) {
             return;
         }
-        $containers = $this->parseContainers($output);
+        [$containers, $otherServerUuids] = $this->parseContainers($output, $server->uuid);
 
         $executions = GithubRunnerExecution::query()
             ->where('server_id', $server->id)
@@ -144,7 +144,7 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
 
         // The removals share one deadline, so the number of orphaned runners does not change how long the job can take.
         $deadline = now()->getTimestamp() + self::CLEANUP_DEADLINE_SECONDS;
-        foreach ($this->orphanUuids($containers->keys()->diff($executions->pluck('uuid'))) as $uuid) {
+        foreach ($this->orphanUuids($containers->keys()->diff($executions->pluck('uuid'))->diff($otherServerUuids)) as $uuid) {
             $remaining = $deadline - now()->getTimestamp();
             if ($remaining < 1) {
                 break;
@@ -206,21 +206,29 @@ class ReconcileGithubRunnersJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * @return Collection<string, array<string, string>> execution uuid => [container name => state]
+     * Also returns the execution uuids of runners that another server started. Another Coolify
+     * instance that uses the same host has its own server uuid and its own database, so only that
+     * server may remove them. Runners without a server label are older than the label.
+     *
+     * @return array{0: Collection<string, array<string, string>>, 1: Collection<int, string>} [execution uuid => [container name => state], execution uuids of other servers]
      */
-    private function parseContainers(string $output): Collection
+    private function parseContainers(string $output, string $serverUuid): array
     {
         $containers = collect();
+        $otherServerUuids = collect();
         foreach (preg_split('/\R/', trim($output)) as $line) {
             $parts = preg_split('/\s+/', trim($line));
-            if (count($parts) !== 3 || ! preg_match('/\A[a-z0-9]+\z/', $parts[0])) {
+            if (! in_array(count($parts), [3, 4], true) || ! preg_match('/\A[a-z0-9]+\z/', $parts[0])) {
                 continue;
             }
             [$uuid, $name, $state] = $parts;
             $containers->put($uuid, [...$containers->get($uuid, []), $name => $state]);
+            if (isset($parts[3]) && $parts[3] !== $serverUuid) {
+                $otherServerUuids->push($uuid);
+            }
         }
 
-        return $containers;
+        return [$containers, $otherServerUuids->unique()->values()];
     }
 
     private function reconcileQueued(): void

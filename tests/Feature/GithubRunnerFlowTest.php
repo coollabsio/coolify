@@ -939,6 +939,26 @@ describe('cleanup and reconciliation', function () {
         'running' => [GithubRunnerStatus::Running],
     ]);
 
+    it('keeps the runners that another Coolify instance started on a shared host', function () {
+        Queue::fake();
+        $otherInstanceServerUuid = 'serverofanotherinstance';
+
+        Process::fake(['*' => Process::result(output: implode("\n", [
+            "otherrunning coolify-runner-otherrunning running {$otherInstanceServerUuid}",
+            "otherrunning coolify-runner-otherrunning-dind running {$otherInstanceServerUuid}",
+            "otherexited coolify-runner-otherexited exited {$otherInstanceServerUuid}",
+            "ownorphan coolify-runner-ownorphan running {$this->server->uuid}",
+            'legacyorphan coolify-runner-legacyorphan exited',
+        ]))]);
+
+        (new ReconcileGithubRunnersJob($this->server->id))->handle();
+
+        Process::assertDidntRun(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'coolify-runner-otherrunning'));
+        Process::assertDidntRun(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'coolify-runner-otherexited'));
+        Process::assertRan(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'docker rm -f -v coolify-runner-ownorphan'));
+        Process::assertRan(fn (PendingProcess $process) => str_contains(remoteProcessScript($process), 'docker rm -f -v coolify-runner-legacyorphan'));
+    });
+
     it('lets a late completed webhook replace a failure guessed from a stopped container', function () {
         Queue::fake();
         $execution = runnerTestExecution($this->githubApp, [
