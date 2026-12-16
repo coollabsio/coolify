@@ -905,6 +905,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -1620,6 +1625,11 @@
                                     "custom_docker_run_options": {
                                         "type": "string",
                                         "description": "Custom docker run options."
+                                    },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                                     },
                                     "post_deployment_command": {
                                         "type": "string",
@@ -2340,6 +2350,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -3052,6 +3067,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -3706,6 +3726,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -4291,6 +4316,11 @@
                                     "custom_docker_run_options": {
                                         "type": "string",
                                         "description": "Custom docker run options."
+                                    },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                                     },
                                     "post_deployment_command": {
                                         "type": "string",
@@ -5192,6 +5222,11 @@
                                     "custom_docker_run_options": {
                                         "type": "string",
                                         "description": "Custom docker run options."
+                                    },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                                     },
                                     "post_deployment_command": {
                                         "type": "string",
@@ -33409,6 +33444,11 @@
                         "type": "string",
                         "nullable": true,
                         "description": "Custom docker run options."
+                    },
+                    "custom_docker_build_options": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                     },
                     "post_deployment_command": {
                         "type": "string",
