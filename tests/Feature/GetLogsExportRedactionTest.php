@@ -77,6 +77,42 @@ it('redacts the resource environment values when copying or downloading logs', f
         ->assertReturned('2026-09-28T10:00:01Z booted with '.REDACTED);
 })->with(['application', 'service'])->with(['copyLogs', 'downloadAllLogs']);
 
+it('exports the raw live-view output when an owner turns off hiding secrets', function (string $resource, string $action) {
+    $parameters = $resource === 'application'
+        ? ['resource' => $this->application]
+        : ['resource' => $this->service, 'servicesubtype' => $this->serviceApplication];
+
+    Livewire::test(GetLogs::class, ['server' => $this->server, 'container' => 'test-container', ...$parameters])
+        ->call($action, false)
+        ->assertReturned('2026-09-28T10:00:01Z booted with '.GET_LOGS_EXPORT_CANARY);
+})->with(['application', 'service'])->with(['copyLogs', 'downloadAllLogs']);
+
+it('keeps redaction for a member with write access who is not an admin', function (string $action) {
+    $member = User::factory()->create();
+    $member->teams()->attach($this->server->team_id, ['role' => 'member', 'access' => json_encode([
+        ['scope' => 'resource', 'uuid' => $this->application->uuid, 'levels' => ['read', 'write']],
+    ])]);
+    $this->actingAs($member);
+
+    Livewire::test(GetLogs::class, ['server' => $this->server, 'container' => 'test-container', 'resource' => $this->application])
+        ->call($action, false)
+        ->assertReturned('2026-09-28T10:00:01Z booted with '.REDACTED);
+})->with(['copyLogs', 'downloadAllLogs']);
+
+it('does not export raw logs of another team', function (string $action) {
+    InstanceSettings::forceCreate(['id' => 0]);
+    $component = Livewire::test(GetLogs::class, ['server' => $this->server, 'container' => 'test-container', 'resource' => $this->application]);
+
+    $outsider = User::factory()->create();
+    $otherTeam = Team::factory()->create();
+    $outsider->teams()->attach($otherTeam, ['role' => 'owner']);
+    $this->actingAs($outsider);
+    session(['currentTeam' => $otherTeam]);
+
+    $component->call($action, false)->assertReturned('');
+    Process::assertNothingRan();
+})->with(['copyLogs', 'downloadAllLogs']);
+
 it('redacts stored and effective database passwords in exported logs', function (string $path, bool $remote) {
     $database = StandalonePostgresql::query()->create([
         'name' => 'log-redaction-database',

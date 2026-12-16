@@ -59,6 +59,7 @@ use App\Livewire\Node\Show as NodeShow;
 use App\Livewire\NodeCluster\Show as NodeClusterShow;
 use App\Livewire\Notifications\Discord as NotificationDiscord;
 use App\Livewire\Notifications\Email as NotificationEmail;
+use App\Livewire\Notifications\Gotify as NotificationGotify;
 use App\Livewire\Notifications\Ntfy as NotificationNtfy;
 use App\Livewire\Notifications\Pushover as NotificationPushover;
 use App\Livewire\Notifications\Slack as NotificationSlack;
@@ -359,6 +360,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/pushover', NotificationPushover::class)->name('notifications.pushover');
         Route::get('/webhook', NotificationWebhook::class)->name('notifications.webhook');
         Route::get('/ntfy', NotificationNtfy::class)->name('notifications.ntfy');
+        Route::get('/gotify', NotificationGotify::class)->name('notifications.gotify');
     });
 
     Route::prefix('storages')->middleware('access.team-wide')->group(function () {

@@ -2,6 +2,7 @@
 
 use App\Livewire\Notifications\Discord;
 use App\Livewire\Notifications\Email;
+use App\Livewire\Notifications\Gotify;
 use App\Livewire\Notifications\Ntfy;
 use App\Livewire\Notifications\Pushover;
 use App\Livewire\Notifications\Slack;
@@ -91,6 +92,7 @@ it('keeps notification providers disabled when enable validation fails', functio
     'slack' => [Slack::class, 'toggleSlackEnabled', 'slackEnabled', 'slackWebhookUrl', 'slackNotificationSettings', 'slack_enabled'],
     'telegram' => [Telegram::class, 'toggleTelegramEnabled', 'telegramEnabled', 'telegramToken', 'telegramNotificationSettings', 'telegram_enabled'],
     'pushover' => [Pushover::class, 'togglePushoverEnabled', 'pushoverEnabled', 'pushoverUserKey', 'pushoverNotificationSettings', 'pushover_enabled'],
+    'gotify' => [Gotify::class, 'toggleGotifyEnabled', 'gotifyEnabled', 'gotifyUrl', 'gotifyNotificationSettings', 'gotify_enabled'],
     'ntfy' => [Ntfy::class, 'toggleNtfyEnabled', 'ntfyEnabled', 'ntfyUrl', 'ntfyNotificationSettings', 'ntfy_enabled'],
     'webhook' => [Webhook::class, 'toggleWebhookEnabled', 'webhookEnabled', 'webhookUrl', 'webhookNotificationSettings', 'webhook_enabled'],
 ]);
@@ -119,6 +121,7 @@ it('reverts a notification provider toggle to the saved value when enabling fail
     'slack' => [Slack::class, 'instantSaveSlackEnabled', 'slackEnabled', 'slackNotificationSettings', 'slack_enabled'],
     'telegram' => [Telegram::class, 'instantSaveTelegramEnabled', 'telegramEnabled', 'telegramNotificationSettings', 'telegram_enabled'],
     'pushover' => [Pushover::class, 'instantSavePushoverEnabled', 'pushoverEnabled', 'pushoverNotificationSettings', 'pushover_enabled'],
+    'gotify' => [Gotify::class, 'instantSaveGotifyEnabled', 'gotifyEnabled', 'gotifyNotificationSettings', 'gotify_enabled'],
     'ntfy' => [Ntfy::class, 'instantSaveNtfyEnabled', 'ntfyEnabled', 'ntfyNotificationSettings', 'ntfy_enabled'],
     'webhook' => [Webhook::class, 'instantSaveWebhookEnabled', 'webhookEnabled', 'webhookNotificationSettings', 'webhook_enabled'],
 ]);
@@ -141,6 +144,7 @@ it('reverts a notification provider toggle to the saved value when disabling fai
     'slack' => [Slack::class, 'instantSaveSlackEnabled', 'slackEnabled', 'slackWebhookUrl', 'slackNotificationSettings', ['slack_enabled' => true, 'slack_webhook_url' => 'https://hooks.slack.com/services/T/B/C']],
     'telegram' => [Telegram::class, 'instantSaveTelegramEnabled', 'telegramEnabled', 'telegramToken', 'telegramNotificationSettings', ['telegram_enabled' => true, 'telegram_token' => '123:abc', 'telegram_chat_id' => '42']],
     'pushover' => [Pushover::class, 'instantSavePushoverEnabled', 'pushoverEnabled', 'pushoverUserKey', 'pushoverNotificationSettings', ['pushover_enabled' => true, 'pushover_user_key' => 'user', 'pushover_api_token' => 'token']],
+    'gotify' => [Gotify::class, 'instantSaveGotifyEnabled', 'gotifyEnabled', 'gotifyUrl', 'gotifyNotificationSettings', ['gotify_enabled' => true, 'gotify_url' => 'https://gotify.example.com', 'gotify_token' => 'token']],
     'ntfy' => [Ntfy::class, 'instantSaveNtfyEnabled', 'ntfyEnabled', 'ntfyUrl', 'ntfyNotificationSettings', ['ntfy_enabled' => true, 'ntfy_url' => 'https://ntfy.sh', 'ntfy_topic' => 'coolify-alerts']],
     'webhook' => [Webhook::class, 'instantSaveWebhookEnabled', 'webhookEnabled', 'webhookUrl', 'webhookNotificationSettings', ['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/coolify']],
 ]);
@@ -159,6 +163,7 @@ it('reverts a notification event toggle to the saved value when saving fails', f
     'discord' => [Discord::class, 'discordWebhookUrl', 'deploymentSuccessDiscordNotifications', 'discordNotificationSettings', 'deployment_success_discord_notifications'],
     'slack' => [Slack::class, 'slackWebhookUrl', 'deploymentSuccessSlackNotifications', 'slackNotificationSettings', 'deployment_success_slack_notifications'],
     'ntfy' => [Ntfy::class, 'ntfyUrl', 'deploymentSuccessNtfyNotifications', 'ntfyNotificationSettings', 'deployment_success_ntfy_notifications'],
+    'gotify' => [Gotify::class, 'gotifyUrl', 'deploymentSuccessGotifyNotifications', 'gotifyNotificationSettings', 'deployment_success_gotify_notifications'],
 ]);
 
 it('turns the automatic security updates event off and on for every channel', function (string $component, string $channel) {
@@ -179,6 +184,7 @@ it('turns the automatic security updates event off and on for every channel', fu
     'slack' => [Slack::class, 'slack'],
     'telegram' => [Telegram::class, 'telegram'],
     'pushover' => [Pushover::class, 'pushover'],
+    'gotify' => [Gotify::class, 'gotify'],
     'webhook' => [Webhook::class, 'webhook'],
 ]);
 
@@ -216,6 +222,7 @@ it('saves cleared notification provider fields while the provider is disabled', 
     'slack' => [Slack::class, 'slackNotificationSettings', ['slack_webhook_url' => 'https://hooks.slack.com/services/T/B/C'], ['slackWebhookUrl']],
     'telegram' => [Telegram::class, 'telegramNotificationSettings', ['telegram_token' => '123:abc', 'telegram_chat_id' => '42'], ['telegramToken', 'telegramChatId']],
     'pushover' => [Pushover::class, 'pushoverNotificationSettings', ['pushover_user_key' => 'user', 'pushover_api_token' => 'token'], ['pushoverUserKey', 'pushoverApiToken']],
+    'gotify' => [Gotify::class, 'gotifyNotificationSettings', ['gotify_url' => 'https://gotify.example.com', 'gotify_token' => 'token'], ['gotifyUrl', 'gotifyToken']],
     'webhook' => [Webhook::class, 'webhookNotificationSettings', ['webhook_url' => 'https://hooks.example.com/coolify'], ['webhookUrl']],
 ]);
 
@@ -235,5 +242,6 @@ it('rejects cleared notification provider fields while the provider is enabled',
     'slack' => [Slack::class, 'slackNotificationSettings', ['slack_enabled' => true, 'slack_webhook_url' => 'https://hooks.slack.com/services/T/B/C'], 'slackWebhookUrl'],
     'telegram' => [Telegram::class, 'telegramNotificationSettings', ['telegram_enabled' => true, 'telegram_token' => '123:abc', 'telegram_chat_id' => '42'], 'telegramToken'],
     'pushover' => [Pushover::class, 'pushoverNotificationSettings', ['pushover_enabled' => true, 'pushover_user_key' => 'user', 'pushover_api_token' => 'token'], 'pushoverUserKey'],
+    'gotify' => [Gotify::class, 'gotifyNotificationSettings', ['gotify_enabled' => true, 'gotify_url' => 'https://gotify.example.com', 'gotify_token' => 'token'], 'gotifyUrl'],
     'webhook' => [Webhook::class, 'webhookNotificationSettings', ['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/coolify'], 'webhookUrl'],
 ]);

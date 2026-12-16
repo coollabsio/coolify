@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
 use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
@@ -110,6 +111,18 @@ class PreviewApprovalRequired extends CustomEmailNotification
     public function toNtfy(): NtfyMessage
     {
         return new NtfyMessage(
+            title: "Pull request #{$this->preview->pull_request_id} waits for approval",
+            level: 'warning',
+            message: "A fork pull request of {$this->application_name} waits for an admin approval of commit {$this->commit}.",
+            buttons: [
+                ['text' => 'Approve', 'url' => $this->previews_url],
+            ],
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
             title: "Pull request #{$this->preview->pull_request_id} waits for approval",
             level: 'warning',
             message: "A fork pull request of {$this->application_name} waits for an admin approval of commit {$this->commit}.",

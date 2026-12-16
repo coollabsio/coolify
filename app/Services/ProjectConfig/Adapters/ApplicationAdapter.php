@@ -3,6 +3,7 @@
 namespace App\Services\ProjectConfig\Adapters;
 
 use App\Actions\Application\LookupGitAppRepository;
+use App\Enums\BuildPackTypes;
 use App\Jobs\DeleteResourceJob;
 use App\Models\Application;
 use App\Models\ApplicationSetting;
@@ -33,6 +34,7 @@ use App\Services\ProjectConfig\NamedCredentials;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use LogicException;
 
 class ApplicationAdapter implements ResourceAdapter
@@ -445,6 +447,8 @@ class ApplicationAdapter implements ResourceAdapter
 
         if (! isset($desired['build']['pack'])) {
             $errors[] = new ConfigError("{$base}.build.pack", 'Add the build pack.');
+        } elseif ($desired['build']['pack'] === 'dockerimage' && blank($desired['image']['name'] ?? null)) {
+            $errors[] = new ConfigError("{$base}.image.name", 'Add the image name of the Docker image application.');
         }
 
         $server = $this->server($desired, $ctx);
@@ -464,6 +468,10 @@ class ApplicationAdapter implements ResourceAdapter
             $values['domains'] = implode(',', $domains);
         }
         $rules = array_intersect_key(sharedDataApplications(), array_filter($values, fn ($value) => $value !== null));
+        if (isset($rules['build_pack'])) {
+            // The API creates Docker image applications through their own endpoint, so its build pack rule omits them.
+            $rules['build_pack'] = Rule::in([...array_column(BuildPackTypes::cases(), 'value'), 'dockerimage']);
+        }
         unset($rules['manual_webhook_secret_github'], $rules['manual_webhook_secret_gitlab'], $rules['manual_webhook_secret_bitbucket'], $rules['manual_webhook_secret_gitea']);
         $validator = Validator::make($values, $rules);
         foreach ($validator->errors()->messages() as $column => $messages) {

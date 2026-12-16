@@ -211,13 +211,13 @@ class GetLogs extends Component
         return $this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB');
     }
 
-    public function copyLogs(): string
+    /**
+     * @param  bool  $hideSecrets  False returns the same raw output as the live view.
+     */
+    public function copyLogs(bool $hideSecrets = true): string
     {
         if ($this->sources !== []) {
-            return sanitizeLogsForExport(
-                $this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps),
-                $this->logRedactionSecrets(),
-            );
+            return $this->exportText($this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps), $hideSecrets);
         }
         if ($this->server instanceof Node) {
             return $this->canReadLogs() ? sanitizeLogsForExport($this->exportClusterLogs($this->clusterLogTail(), self::MAX_DISPLAY_SIZE_BYTES), $this->logRedactionSecrets()) : '';
@@ -228,13 +228,16 @@ class GetLogs extends Component
 
         $options = "-n {$this->resolveLogTail()}".($this->showTimeStamps ? ' -t' : '');
 
-        return sanitizeLogsForExport($this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB', $this->showTimeStamps), $this->logRedactionSecrets());
+        return $this->exportText($this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB', $this->showTimeStamps), $hideSecrets);
     }
 
-    public function downloadAllLogs(): string
+    /**
+     * @param  bool  $hideSecrets  False returns the same raw output as the live view.
+     */
+    public function downloadAllLogs(bool $hideSecrets = true): string
     {
         if ($this->sources !== []) {
-            return sanitizeLogsForExport($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $this->logRedactionSecrets());
+            return $this->exportText($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $hideSecrets);
         }
         if ($this->server instanceof Node) {
             return $this->canReadLogs() ? sanitizeLogsForExport($this->exportClusterLogs(FetchContainerLogs::MAX_LINES, self::MAX_DOWNLOAD_SIZE_BYTES), $this->logRedactionSecrets()) : '';
@@ -245,7 +248,28 @@ class GetLogs extends Component
 
         $command = $this->logCommand($this->showTimeStamps ? '-t' : '');
 
-        return sanitizeLogsForExport($this->runLogCommand($command, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $this->showTimeStamps), $this->logRedactionSecrets());
+        return $this->exportText($this->runLogCommand($command, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $this->showTimeStamps), $hideSecrets);
+    }
+
+    /**
+     * Exported logs are often shared, so only team admins and owners can turn off redaction.
+     * Other users always get the redacted copy.
+     */
+    private function exportText(string $logs, bool $hideSecrets): string
+    {
+        if (! $hideSecrets && $this->canExportRawLogs()) {
+            return $logs;
+        }
+
+        return sanitizeLogsForExport($logs, $this->logRedactionSecrets());
+    }
+
+    private function canExportRawLogs(): bool
+    {
+        $resource = $this->resource ?? $this->servicesubtype?->service;
+        $teamId = $resource ? $resource->team()?->id : $this->server->team_id;
+
+        return $teamId !== null && (auth()->user()?->isAdminOfTeam($teamId) ?? false);
     }
 
     /**
@@ -678,6 +702,7 @@ class GetLogs extends Component
     {
         return view('livewire.project.shared.get-logs', [
             'canReadLogs' => $this->canReadLogs(),
+            'canExportRawLogs' => $this->canExportRawLogs(),
         ]);
     }
 }

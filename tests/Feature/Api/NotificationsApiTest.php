@@ -2,6 +2,7 @@
 
 use App\Models\DiscordNotificationSettings;
 use App\Models\EmailNotificationSettings;
+use App\Models\GotifyNotificationSettings;
 use App\Models\InstanceSettings;
 use App\Models\NtfyNotificationSettings;
 use App\Models\PushoverNotificationSettings;
@@ -87,6 +88,7 @@ describe('GET /api/v1/notifications/*', function () {
         'telegram',
         'pushover',
         'ntfy',
+        'gotify',
         'webhook',
     ]);
 
@@ -273,7 +275,7 @@ describe('PATCH /api/v1/notifications/*', function () {
             ->and($settings->deployment_success_discord_notifications)->toBeTrue();
     });
 
-    test('updates slack, telegram, pushover, ntfy, and webhook channels', function (string $channel, array $payload, string $modelClass, string $enabledField) {
+    test('updates slack, telegram, pushover, ntfy, gotify, and webhook channels', function (string $channel, array $payload, string $modelClass, string $enabledField) {
         $response = $this->withHeaders(authHeaders($this->bearerToken))
             ->patchJson("/api/v1/notifications/{$channel}", $payload);
 
@@ -328,6 +330,17 @@ describe('PATCH /api/v1/notifications/*', function () {
             ],
             NtfyNotificationSettings::class,
             'ntfy_enabled',
+        ],
+        'gotify' => [
+            'gotify',
+            [
+                'gotify_enabled' => true,
+                'gotify_url' => 'https://1.1.1.1',
+                'gotify_token' => 'app-token',
+                'deployment_failure_gotify_notifications' => true,
+            ],
+            GotifyNotificationSettings::class,
+            'gotify_enabled',
         ],
         'webhook' => [
             'webhook',
@@ -411,6 +424,28 @@ describe('PATCH /api/v1/notifications/*', function () {
             ->assertSuccessful();
 
         expect($this->team->ntfyNotificationSettings->fresh()->ntfy_token)->toBe('tk_stored');
+    });
+
+    test('clears the stored gotify token when the server URL changes without a new one', function () {
+        $this->team->gotifyNotificationSettings->update([
+            'gotify_url' => 'https://gotify.example.com',
+            'gotify_token' => 'stored-token',
+        ]);
+
+        $this->withHeaders(authHeaders($this->bearerToken))
+            ->patchJson('/api/v1/notifications/gotify', ['gotify_url' => 'https://1.1.1.1'])
+            ->assertOk();
+
+        $settings = $this->team->gotifyNotificationSettings->fresh();
+        expect($settings->gotify_url)->toBe('https://1.1.1.1')
+            ->and($settings->gotify_token)->toBeNull();
+    });
+
+    test('rejects a gotify token with a newline', function () {
+        $this->withHeaders(authHeaders($this->bearerToken))
+            ->patchJson('/api/v1/notifications/gotify', ['gotify_token' => "token\nX-Injected: 1"])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('gotify_token');
     });
 
     test('rejects invalid ntfy settings with 422', function (array $payload, string $field) {

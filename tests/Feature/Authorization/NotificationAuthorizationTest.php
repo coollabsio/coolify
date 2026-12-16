@@ -2,6 +2,7 @@
 
 use App\Livewire\Notifications\Discord as DiscordNotification;
 use App\Livewire\Notifications\Email as EmailNotification;
+use App\Livewire\Notifications\Gotify as GotifyNotification;
 use App\Livewire\Notifications\Ntfy as NtfyNotification;
 use App\Livewire\Notifications\Pushover as PushoverNotification;
 use App\Livewire\Notifications\Slack as SlackNotification;
@@ -262,6 +263,44 @@ test('member cannot send test notification on pushover', function () {
         ->assertDispatched('error');
 });
 
+// --- Gotify ---
+
+test('member cannot send test notification on gotify', function () {
+    $this->actingAs($this->member);
+    session(['currentTeam' => $this->team]);
+
+    $this->team->gotifyNotificationSettings->update([
+        'gotify_enabled' => true,
+        'gotify_url' => 'https://gotify.example.com',
+        'gotify_token' => 'test-token',
+    ]);
+
+    Livewire::test(GotifyNotification::class)
+        ->call('sendTestNotification')
+        ->assertDispatched('error');
+});
+
+test('a member who owns another team cannot save gotify settings after switching teams', function () {
+    $ownTeam = Team::factory()->create();
+    $this->member->teams()->attach($ownTeam, ['role' => 'owner']);
+
+    $this->actingAs($this->member);
+    session(['currentTeam' => $this->team]);
+
+    $component = Livewire::test(GotifyNotification::class);
+
+    session(['currentTeam' => $ownTeam]);
+
+    $component
+        ->set('gotifyUrl', 'https://1.1.1.1')
+        ->set('gotifyToken', 'stolen-token')
+        ->call('submit')
+        ->assertDispatched('error');
+
+    expect($this->team->gotifyNotificationSettings->fresh()->gotify_token)->toBeNull()
+        ->and($ownTeam->gotifyNotificationSettings->fresh()->gotify_token)->toBeNull();
+});
+
 // --- Ntfy ---
 
 test('member cannot send test notification on ntfy', function () {
@@ -372,6 +411,7 @@ test('admin can send test on all notification channels', function () {
     expect($this->admin->can('sendTest', $this->team->emailNotificationSettings))->toBeTrue();
     expect($this->admin->can('sendTest', $this->team->pushoverNotificationSettings))->toBeTrue();
     expect($this->admin->can('sendTest', $this->team->ntfyNotificationSettings))->toBeTrue();
+    expect($this->admin->can('sendTest', $this->team->gotifyNotificationSettings))->toBeTrue();
     expect($this->admin->can('sendTest', $this->team->webhookNotificationSettings))->toBeTrue();
 });
 
@@ -385,6 +425,7 @@ test('member cannot send test on any notification channel', function () {
     expect($this->member->can('sendTest', $this->team->emailNotificationSettings))->toBeFalse();
     expect($this->member->can('sendTest', $this->team->pushoverNotificationSettings))->toBeFalse();
     expect($this->member->can('sendTest', $this->team->ntfyNotificationSettings))->toBeFalse();
+    expect($this->member->can('sendTest', $this->team->gotifyNotificationSettings))->toBeFalse();
     expect($this->member->can('sendTest', $this->team->webhookNotificationSettings))->toBeFalse();
 });
 
@@ -420,6 +461,10 @@ test('member cannot view notification secrets', function (string $component, str
     'pushover credentials' => [PushoverNotification::class, 'pushoverNotificationSettings', [
         'pushover_user_key' => 'pushover-secret-user',
         'pushover_api_token' => 'pushover-secret-token',
+    ]],
+    'gotify server and token' => [GotifyNotification::class, 'gotifyNotificationSettings', [
+        'gotify_url' => 'https://gotify-secret-member.example.com',
+        'gotify_token' => 'gotify-secret-token',
     ]],
     'ntfy server, topic and credentials' => [NtfyNotification::class, 'ntfyNotificationSettings', [
         'ntfy_url' => 'https://ntfy.example.com/secret-member',
@@ -465,6 +510,10 @@ test('admin can view notification secrets', function (string $component, string 
     'pushover credentials' => [PushoverNotification::class, 'pushoverNotificationSettings', [
         'pushover_user_key' => 'pushover-admin-user',
         'pushover_api_token' => 'pushover-admin-token',
+    ]],
+    'gotify server and token' => [GotifyNotification::class, 'gotifyNotificationSettings', [
+        'gotify_url' => 'https://gotify-admin.example.com',
+        'gotify_token' => 'gotify-admin-token',
     ]],
     'ntfy server, topic and credentials' => [NtfyNotification::class, 'ntfyNotificationSettings', [
         'ntfy_url' => 'https://ntfy.example.com/admin',

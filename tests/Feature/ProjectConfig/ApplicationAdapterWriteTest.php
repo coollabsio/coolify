@@ -178,3 +178,27 @@ it('rejects storages and files on a Docker Compose application', function () {
 
     expect(array_map(fn ($error) => $error->path, $plan->errors))->toContain('resources.api.storages', 'resources.api.files');
 });
+
+it('applies a Docker image application', function () {
+    $desired = [
+        'type' => 'application',
+        'server' => 'prod-1',
+        'build' => ['pack' => 'dockerimage'],
+        'image' => ['name' => 'ghcr.io/acme/api', 'tag' => 'latest'],
+        'ports' => ['exposes' => '3000'],
+    ];
+
+    expect($this->adapter->validate('api', $desired, $this->ctx))->toBe([]);
+
+    $app = $this->adapter->create('api', $desired, $this->ctx);
+
+    expect($app->fresh()->build_pack)->toBe('dockerimage')
+        ->and($app->fresh()->docker_registry_image_name)->toBe('ghcr.io/acme/api')
+        ->and(writeTestPlanIsEmpty($desired))->toBeTrue();
+});
+
+it('requires the image name of a Docker image application', function () {
+    $errors = $this->adapter->validate('api', ['type' => 'application', 'server' => 'prod-1', 'build' => ['pack' => 'dockerimage']], $this->ctx);
+
+    expect(array_map(fn ($e) => $e->path, $errors))->toContain('resources.api.image.name');
+});
