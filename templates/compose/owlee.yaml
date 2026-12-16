@@ -1,0 +1,33 @@
+# documentation: https://github.com/coollabsio/owlee/blob/main/docs/install.md
+# slogan: Self-hosted monitoring with uptime checks, status pages, incidents, error tracking, and web analytics in one app.
+# category: monitoring
+# tags: monitoring,uptime,status page,incidents,error tracking,analytics,opentelemetry
+# logo: svgs/owlee.svg
+# port: 8080
+
+services:
+  owlee:
+    image: ghcr.io/coollabsio/owlee:0.1.0
+    stop_grace_period: 30s
+    environment:
+      - SERVICE_URL_OWLEE_8080
+      - OWLEE_ENV=production
+      - OWLEE_BIND=0.0.0.0
+      - OWLEE_PORT=8080
+      - OWLEE_PUBLIC_ORIGIN=${SERVICE_URL_OWLEE}
+      - OWLEE_APP_KEY=${SERVICE_REALBASE64_32_OWLEE}
+      - OWLEE_PROXY_HOPS=${OWLEE_PROXY_HOPS:-1}
+      - OWLEE_DATABASE_PATH=/var/lib/owlee/owlee.sqlite
+      - OWLEE_SMTP_HOST=${OWLEE_SMTP_HOST}
+      - OWLEE_SMTP_PORT=${OWLEE_SMTP_PORT:-587}
+      - OWLEE_SMTP_USERNAME=${OWLEE_SMTP_USERNAME}
+      - OWLEE_SMTP_PASSWORD=${OWLEE_SMTP_PASSWORD}
+      - OWLEE_SMTP_FROM=${OWLEE_SMTP_FROM}
+    volumes:
+      - owlee-data:/var/lib/owlee
+    healthcheck:
+      test: ["CMD", "/owlee", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
