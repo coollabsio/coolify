@@ -237,8 +237,11 @@ get a 404 from the v4 proxy.
   servers of the instance settings. A scheduled check every 10 minutes ends
   forwards, and starts the forward of each completed move that has none (also
   of moves from before this amendment, while their v4 resource exists). The
-  DNS end never comes earlier than 30 minutes after the move, the longest
-  negative DNS TTL. The move records the start and the end
+  DNS end never comes earlier than 24 hours after the move, because some
+  clients keep DNS answers much longer than the TTL. **Stop forwarding** on
+  the move ends it earlier, for example to shut down the v4 server. While a
+  forward is active, the confirmation of **Stop Proxy** and of the delete of
+  the v4 server lists the forwarded domains. The move records the start and the end
   (`forward_started_at`, `forward_ended_at`) and writes both to the move log.
   A domain behind the Cloudflare proxy never resolves to the ingress Nodes, so
   its forward stays until the v4 resource is deleted.

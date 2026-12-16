@@ -52,6 +52,17 @@
                     </p>
                 @endif
 
+                @if ($move->hasActiveForward())
+                    <x-callout type="info" title="The v4 proxy forwards the domains">
+                        Clients with an old DNS answer still reach the cluster through the proxy of the v4 server. The forward ends when every domain points only to the cluster, at the earliest {{ \App\Services\ClusterMove\ClusterMoveForward::MINIMUM_HOURS }} hours after the move, or when the v4 resource is deleted.
+                    </x-callout>
+                    <div class="flex justify-end">
+                        <x-modal-confirmation title="Stop forwarding?" buttonTitle="Stop forwarding" submitAction="stopForwarding"
+                            :actions="['The proxy of the v4 server no longer sends the domains to the cluster.', 'Clients that still use the address of the v4 server get an error until their DNS answer expires.']"
+                            :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Stop forwarding" />
+                    </div>
+                @endif
+
                 <pre class="max-h-60 overflow-auto rounded bg-neutral-100 p-2 text-xs dark:bg-white/[0.04]">{{ $move->log }}</pre>
 
                 @if ($move->canMoveBack())

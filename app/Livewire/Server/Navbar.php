@@ -8,6 +8,7 @@ use App\Actions\Proxy\StopProxy;
 use App\Enums\ProxyTypes;
 use App\Jobs\RestartProxyJob;
 use App\Models\Server;
+use App\Services\ClusterMove\ClusterMoveForward;
 use App\Services\ProxyDashboardCacheService;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -326,6 +327,8 @@ class Navbar extends Component
 
     public function render()
     {
-        return view('livewire.server.navbar');
+        return view('livewire.server.navbar', [
+            'forwardedHosts' => ClusterMoveForward::forwardedHostsOn($this->server),
+        ]);
     }
 }

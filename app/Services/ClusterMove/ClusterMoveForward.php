@@ -25,8 +25,11 @@ use Throwable;
  */
 class ClusterMoveForward
 {
-    /** Cached negative DNS answers live up to 1800 s, so no forward ends earlier after the move. */
-    public const MINIMUM_MINUTES = 30;
+    /**
+     * The DNS end waits this long after the move: some clients keep DNS answers much longer than
+     * the TTL (long-lived processes, mobile apps, resolvers that ignore the TTL).
+     */
+    public const MINIMUM_HOURS = 24;
 
     /** Below the ACME challenge router of Traefik (math.MaxInt) and above every label router. */
     public const TRAEFIK_PRIORITY = 1000000;
@@ -97,7 +100,7 @@ class ClusterMoveForward
     /**
      * The scheduled check: starts the forward of completed moves that have none, and ends each
      * forward whose move went back, whose v4 resource is gone, or whose domains resolve only to
-     * ingress Nodes, at least MINIMUM_MINUTES after the move.
+     * ingress Nodes, at least MINIMUM_HOURS after the move.
      */
     public static function check(): void
     {
@@ -131,10 +134,30 @@ class ClusterMoveForward
             });
     }
 
+    /**
+     * The domains that the proxy of the server forwards to a cluster now, for the warnings before the
+     * proxy stops or the server is deleted.
+     *
+     * @return list<string>
+     */
+    public static function forwardedHostsOn(Server $server): array
+    {
+        return ClusterMove::query()
+            ->where('team_id', $server->team_id)
+            ->whereNotNull('forward_started_at')
+            ->whereNull('forward_ended_at')
+            ->get()
+            ->filter(fn (ClusterMove $move): bool => $move->source?->destination?->server?->is($server) === true)
+            ->flatMap(fn (ClusterMove $move): array => collect(self::routes($move))->pluck('host')->all())
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     /** Why the forward can end because of DNS, or null while a client can still reach the v4 server. */
     public static function dnsMovedReason(ClusterMove $move): ?string
     {
-        if ($move->completed_at === null || $move->completed_at->gt(now()->subMinutes(self::MINIMUM_MINUTES))) {
+        if ($move->completed_at === null || $move->completed_at->gt(now()->subHours(self::MINIMUM_HOURS))) {
             return null;
         }
         $cluster = $move->cluster;

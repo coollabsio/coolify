@@ -9,6 +9,7 @@ use App\Models\Environment;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
+use App\Services\ClusterMove\ClusterMoveForward;
 use App\Services\ClusterMove\ClusterMoveMapper;
 use App\Services\Dns\NodeWorkloadDnsRecords;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -101,6 +102,22 @@ class MoveToCluster extends Component
             $move = $this->latestMove() ?? throw new RuntimeException('This resource has no move.');
             MoveV4ResourceToCluster::moveBack($move, auth()->user());
             $this->dispatch('success', 'The v4 resource starts again.');
+        } catch (Throwable $exception) {
+            handleError($exception, $this);
+        }
+    }
+
+    /** Ends the forward from the v4 proxy before DNS or the 24-hour minimum ends it. */
+    public function stopForwarding(): void
+    {
+        try {
+            $this->authorize('update', $this->resource);
+            $move = $this->latestMove();
+            if ($move === null || ! $move->hasActiveForward()) {
+                throw new RuntimeException('The v4 proxy does not forward the domains of this resource.');
+            }
+            ClusterMoveForward::end($move, 'stopped by '.auth()->user()->name.'.');
+            $this->dispatch('success', 'The v4 proxy no longer forwards the domains.');
         } catch (Throwable $exception) {
             handleError($exception, $this);
         }
