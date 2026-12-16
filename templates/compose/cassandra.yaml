@@ -1,0 +1,65 @@
+# documentation: https://cassandra.apache.org/doc/latest/
+# slogan: Apache Cassandra is a distributed wide-column NoSQL database for large amounts of data.
+# category: databases
+# tags: cassandra,nosql,database,wide-column,distributed,cql
+# logo: svgs/cassandra.svg
+# port: 9042
+
+services:
+  cassandra:
+    image: cassandra:5.0
+    entrypoint: ["bash", "/usr/local/bin/coolify-entrypoint.sh"]
+    command: ["cassandra", "-f"]
+    environment:
+      - CASSANDRA_USER=$SERVICE_USER_CASSANDRA
+      - CASSANDRA_PASSWORD=$SERVICE_PASSWORD_CASSANDRA
+      - 'CASSANDRA_CLUSTER_NAME=${CASSANDRA_CLUSTER_NAME:-Coolify Cluster}'
+      - MAX_HEAP_SIZE=${MAX_HEAP_SIZE:-512M}
+      - HEAP_NEWSIZE=${HEAP_NEWSIZE:-128M}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+      - type: bind
+        source: ./coolify-entrypoint.sh
+        target: /usr/local/bin/coolify-entrypoint.sh
+        content: |
+          #!/bin/bash
+          # Turns on password authentication and sets up the admin role from CASSANDRA_USER and CASSANDRA_PASSWORD.
+          set -e
+          conf="${CASSANDRA_CONF:-/etc/cassandra}/cassandra.yaml"
+          sed -i -E 's/^authenticator:.*/authenticator: PasswordAuthenticator/; s/^authorizer:.*/authorizer: CassandraAuthorizer/' "$conf"
+          coolify_cql() { cqlsh -u "$1" -p "$2" -e "$3" > /dev/null 2>&1; }
+          coolify_setup_admin() {
+            local user="$CASSANDRA_USER" password="$CASSANDRA_PASSWORD" cql_user cql_password
+            cql_user=$(printf '%s' "$user" | sed 's/"/""/g')
+            cql_password=$(printf '%s' "$password" | sed "s/'/''/g")
+            for _ in $(seq 1 120); do
+              sleep 5
+              if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                return 0
+              fi
+              if coolify_cql cassandra cassandra 'SELECT release_version FROM system.local'; then
+                if [ "$user" = cassandra ]; then
+                  coolify_cql cassandra cassandra "ALTER ROLE cassandra WITH PASSWORD = '$cql_password'"
+                else
+                  coolify_cql cassandra cassandra "CREATE ROLE IF NOT EXISTS \"$cql_user\" WITH PASSWORD = '$cql_password' AND SUPERUSER = true AND LOGIN = true" && coolify_cql "$user" "$password" 'DROP ROLE cassandra'
+                fi
+                if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                  echo 'Coolify: the admin role is ready.'
+                  return 0
+                fi
+              fi
+            done
+            echo 'Coolify: could not log in with the admin user or create it.' >&2
+          }
+          coolify_setup_admin &
+          exec docker-entrypoint.sh "$@"
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -u \"$${CASSANDRA_USER}\" -p \"$${CASSANDRA_PASSWORD}\" -e 'SELECT release_version FROM system.local' > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 120s

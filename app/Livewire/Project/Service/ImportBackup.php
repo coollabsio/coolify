@@ -40,7 +40,7 @@ class ImportBackup extends Component
     public function databases(): Collection
     {
         return $this->service->databases
-            ->filter(fn (ServiceDatabase $database): bool => str($database->databaseType())->contains(['mysql', 'mariadb', 'postgres', 'mongo']))
+            ->filter(fn (ServiceDatabase $database): bool => str($database->databaseType())->contains(['mysql', 'mariadb', 'postgres', 'mongo', 'cassandra']))
             ->values();
     }
 

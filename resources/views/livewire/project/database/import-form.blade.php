@@ -133,7 +133,12 @@
                             Coolify restores the backup into a temporary bucket first. When that succeeds, it deletes the configured bucket and renames the temporary bucket to its name. If the restore fails, the current bucket stays unchanged.
                         </x-callout>
                     @endif
-                    @if (! in_array($resourceDbType, ['standalone-sqlite', 'standalone-influxdb'], true))
+                    @if ($resourceDbType === 'standalone-cassandra')
+                        <x-callout type="warning" title="The restore replaces the keyspaces of the backup">
+                            Coolify drops each keyspace that the backup contains, creates its schema again, and imports the data with nodetool. Other keyspaces stay unchanged. Cassandra keeps an automatic snapshot of each dropped keyspace in its data directory.
+                        </x-callout>
+                    @endif
+                    @if (! in_array($resourceDbType, ['standalone-sqlite', 'standalone-influxdb', 'standalone-cassandra'], true))
                     <div class="max-w-sm">
                         <x-forms.listbox id="dumpAll" label="Backup contents" live :options="[
                             ['value' => true, 'label' => 'Backup contains all databases'],
