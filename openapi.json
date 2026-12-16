@@ -905,6 +905,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -1620,6 +1625,11 @@
                                     "custom_docker_run_options": {
                                         "type": "string",
                                         "description": "Custom docker run options."
+                                    },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                                     },
                                     "post_deployment_command": {
                                         "type": "string",
@@ -2340,6 +2350,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -3052,6 +3067,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -3706,6 +3726,11 @@
                                         "type": "string",
                                         "description": "Custom docker run options."
                                     },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
+                                    },
                                     "post_deployment_command": {
                                         "type": "string",
                                         "description": "Post deployment command."
@@ -4291,6 +4316,11 @@
                                     "custom_docker_run_options": {
                                         "type": "string",
                                         "description": "Custom docker run options."
+                                    },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                                     },
                                     "post_deployment_command": {
                                         "type": "string",
@@ -5192,6 +5222,11 @@
                                     "custom_docker_run_options": {
                                         "type": "string",
                                         "description": "Custom docker run options."
+                                    },
+                                    "custom_docker_build_options": {
+                                        "type": "string",
+                                        "nullable": true,
+                                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                                     },
                                     "post_deployment_command": {
                                         "type": "string",
@@ -13331,7 +13366,7 @@
                     "DNS"
                 ],
                 "summary": "List DNS Zones",
-                "description": "List the DNS zones that the Cloudflare tokens of the team can access. Requires admin or owner.",
+                "description": "List the DNS zones that the DNS provider tokens of the team can access. Requires admin or owner.",
                 "operationId": "list-dns-zones",
                 "responses": {
                     "200": {
@@ -13432,7 +13467,7 @@
                     "DNS"
                 ],
                 "summary": "Create Application DNS Record",
-                "description": "Create a DNS record at Cloudflare that points a domain of the application to its server. An existing record with the same address is adopted.",
+                "description": "Create a DNS record at the DNS provider that points a domain of the application to its server. An existing record with the same address is adopted.",
                 "operationId": "create-application-dns-record",
                 "parameters": [
                     {
@@ -13472,7 +13507,7 @@
                         }
                     },
                     "400": {
-                        "description": "Cloudflare rejected the change."
+                        "description": "The DNS provider rejected the change."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -13558,7 +13593,7 @@
                     "DNS"
                 ],
                 "summary": "Create Service DNS Record",
-                "description": "Create a DNS record at Cloudflare that points a domain of the service to its server. An existing record with the same address is adopted.",
+                "description": "Create a DNS record at the DNS provider that points a domain of the service to its server. An existing record with the same address is adopted.",
                 "operationId": "create-service-dns-record",
                 "parameters": [
                     {
@@ -13598,7 +13633,7 @@
                         }
                     },
                     "400": {
-                        "description": "Cloudflare rejected the change."
+                        "description": "The DNS provider rejected the change."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -13679,7 +13714,7 @@
                         }
                     },
                     "400": {
-                        "description": "Cloudflare rejected the change, or the record changed since the conflict."
+                        "description": "The DNS provider rejected the change, or the record changed since the conflict."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -13750,7 +13785,7 @@
                         }
                     },
                     "400": {
-                        "description": "Cloudflare rejected the change, or the record changed since the conflict."
+                        "description": "The DNS provider rejected the change, or the record changed since the conflict."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -13781,7 +13816,7 @@
                     "DNS"
                 ],
                 "summary": "Release Application DNS Record",
-                "description": "Release the managed DNS record of a hostname that the application no longer uses. Coolify deletes the record at Cloudflare only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.",
+                "description": "Release the managed DNS record of a hostname that the application no longer uses. Coolify deletes the record at the DNS provider only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.",
                 "operationId": "release-application-dns-record",
                 "parameters": [
                     {
@@ -13805,7 +13840,7 @@
                     {
                         "name": "delete_record",
                         "in": "query",
-                        "description": "Delete the record at Cloudflare. Default: true.",
+                        "description": "Delete the record at the DNS provider. Default: true.",
                         "required": false,
                         "schema": {
                             "type": "boolean"
@@ -13854,7 +13889,7 @@
                         "description": "Another DNS change for the hostname is in progress. Try again."
                     },
                     "502": {
-                        "description": "Cloudflare did not respond. Try again."
+                        "description": "The DNS provider did not respond. Try again."
                     }
                 },
                 "security": [
@@ -13870,7 +13905,7 @@
                     "DNS"
                 ],
                 "summary": "Release Service DNS Record",
-                "description": "Release the managed DNS record of a hostname that the service no longer uses. Coolify deletes the record at Cloudflare only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.",
+                "description": "Release the managed DNS record of a hostname that the service no longer uses. Coolify deletes the record at the DNS provider only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.",
                 "operationId": "release-service-dns-record",
                 "parameters": [
                     {
@@ -13894,7 +13929,7 @@
                     {
                         "name": "delete_record",
                         "in": "query",
-                        "description": "Delete the record at Cloudflare. Default: true.",
+                        "description": "Delete the record at the DNS provider. Default: true.",
                         "required": false,
                         "schema": {
                             "type": "boolean"
@@ -13943,7 +13978,7 @@
                         "description": "Another DNS change for the hostname is in progress. Try again."
                     },
                     "502": {
-                        "description": "Cloudflare did not respond. Try again."
+                        "description": "The DNS provider did not respond. Try again."
                     }
                 },
                 "security": [
@@ -15905,7 +15940,7 @@
                     "Integration Tokens"
                 ],
                 "summary": "List Integration Tokens",
-                "description": "List the integration tokens (Cloudflare, Doppler, Infisical, Vault) of the team. Requires admin or owner.",
+                "description": "List the integration tokens (DNS providers and secret managers) of the team. Requires admin or owner.",
                 "operationId": "list-integration-tokens",
                 "responses": {
                     "200": {
@@ -15939,7 +15974,7 @@
                     "Integration Tokens"
                 ],
                 "summary": "Create Integration Token",
-                "description": "Create and validate a Cloudflare, Doppler, Infisical, or Vault integration token. A Cloudflare token also gets its DNS zones; it is not stored when the zones cannot be read. Requires admin or owner.",
+                "description": "Create and validate an integration token for a DNS provider or a secret manager. A DNS provider token also gets its DNS zones; it is not stored when the zones cannot be read. Requires admin or owner.",
                 "operationId": "create-secret-manager-integration-token",
                 "requestBody": {
                     "required": true,
@@ -15956,6 +15991,8 @@
                                         "type": "string",
                                         "enum": [
                                             "cloudflare",
+                                            "hetzner",
+                                            "digitalocean",
                                             "doppler",
                                             "infisical",
                                             "vault"
@@ -15968,7 +16005,7 @@
                                         "type": "string"
                                     },
                                     "capabilities": {
-                                        "description": "Cloudflare: dns, tunnel (tunnel needs dns). Default: dns. Secret managers: secrets.",
+                                        "description": "Cloudflare: dns, tunnel (tunnel needs dns). Other DNS providers: dns. Default: dns. Secret managers: secrets.",
                                         "type": "array",
                                         "items": {
                                             "type": "string",
@@ -15980,7 +16017,7 @@
                                         }
                                     },
                                     "automatic_dns": {
-                                        "description": "Cloudflare only. Create DNS records when a domain is added. Default: true.",
+                                        "description": "DNS providers only. Create DNS records when a domain is added. Default: true.",
                                         "type": "boolean"
                                     },
                                     "proxied_dns": {
@@ -16014,7 +16051,7 @@
                         }
                     },
                     "400": {
-                        "description": "The provider rejected the token, or the Cloudflare zones could not be read."
+                        "description": "The provider rejected the token, or the DNS zones could not be read."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -16178,7 +16215,7 @@
                                         }
                                     },
                                     "automatic_dns": {
-                                        "description": "Cloudflare only.",
+                                        "description": "DNS providers only.",
                                         "type": "boolean"
                                     },
                                     "proxied_dns": {
@@ -16207,7 +16244,7 @@
                         }
                     },
                     "400": {
-                        "description": "The provider rejected the token, or the Cloudflare zones could not be read."
+                        "description": "The provider rejected the token, or the DNS zones could not be read."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -16237,8 +16274,8 @@
                 "tags": [
                     "Integration Tokens"
                 ],
-                "summary": "Sync Cloudflare Zones",
-                "description": "Read the DNS zones that a Cloudflare token can access again. Requires admin or owner.",
+                "summary": "Sync DNS Zones",
+                "description": "Read the DNS zones that a DNS provider token can access again. Requires admin or owner.",
                 "operationId": "sync-integration-token-zones",
                 "parameters": [
                     {
@@ -16268,7 +16305,7 @@
                         }
                     },
                     "400": {
-                        "description": "Cloudflare did not return the zones."
+                        "description": "The DNS provider did not return the zones."
                     },
                     "401": {
                         "$ref": "#\/components\/responses\/401"
@@ -16280,10 +16317,10 @@
                         "$ref": "#\/components\/responses\/404"
                     },
                     "422": {
-                        "description": "The token is not a Cloudflare token."
+                        "description": "The token is not a DNS provider token."
                     },
                     "502": {
-                        "description": "Coolify could not connect to the Cloudflare API."
+                        "description": "Coolify could not connect to the DNS provider API."
                     }
                 },
                 "security": [
@@ -32238,7 +32275,7 @@
                         "type": "string"
                     },
                     "integration_token_uuid": {
-                        "description": "Cloudflare token to use. Required when several tokens manage the zone of the hostname.",
+                        "description": "DNS provider token to use. Required when several tokens manage the zone of the hostname.",
                         "type": "string"
                     },
                     "address": {
@@ -32260,7 +32297,7 @@
                         "type": "string"
                     },
                     "integration_token_uuid": {
-                        "description": "Cloudflare token to use. Required when several tokens manage the zone of the hostname.",
+                        "description": "DNS provider token to use. Required when several tokens manage the zone of the hostname.",
                         "type": "string"
                     },
                     "record_id": {
@@ -32313,6 +32350,8 @@
                         "type": "string",
                         "enum": [
                             "cloudflare",
+                            "hetzner",
+                            "digitalocean",
                             "doppler",
                             "infisical",
                             "vault"
@@ -32330,7 +32369,7 @@
                         }
                     },
                     "automatic_dns": {
-                        "description": "Cloudflare only. Create DNS records when a domain is added.",
+                        "description": "DNS providers only. Create DNS records when a domain is added.",
                         "type": "boolean"
                     },
                     "proxied_dns": {
@@ -32338,11 +32377,11 @@
                         "type": "boolean"
                     },
                     "dns_zones_count": {
-                        "description": "Cloudflare only.",
+                        "description": "DNS providers only.",
                         "type": "integer"
                     },
                     "zones_synced_at": {
-                        "description": "Cloudflare only.",
+                        "description": "DNS providers only.",
                         "type": [
                             "string",
                             "null"
@@ -33405,6 +33444,11 @@
                         "type": "string",
                         "nullable": true,
                         "description": "Custom docker run options."
+                    },
+                    "custom_docker_build_options": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Custom docker build options, for example --cache-from and --cache-to. Supports the {{COOLIFY_BRANCH}}, {{COOLIFY_RESOURCE_UUID}}, and {{SOURCE_COMMIT}} placeholders."
                     },
                     "post_deployment_command": {
                         "type": "string",

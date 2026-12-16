@@ -4,7 +4,7 @@ namespace App\Livewire\Security;
 
 use App\Actions\IntegrationToken\UpdateIntegrationToken;
 use App\Models\IntegrationToken;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Client\ConnectionException;
@@ -148,14 +148,14 @@ class IntegrationTokenEditor extends Component
         $this->dispatch('success', 'Integration token deleted successfully.');
     }
 
-    public function refreshZones(CloudflareDnsProvider $cloudflare): void
+    public function refreshZones(DnsRecordManager $dnsRecords): void
     {
         $this->authorize('update', $this->integrationToken);
         try {
-            $cloudflare->syncZones($this->integrationToken);
+            $dnsRecords->syncZones($this->integrationToken);
             $this->integrationToken->refresh();
             $this->loadZones();
-            $this->dispatch('success', "Cloudflare zones refreshed. {$this->zoneCount} accessible zones found.");
+            $this->dispatch('success', "{$this->integrationToken->providerName()} zones refreshed. {$this->zoneCount} accessible zones found.");
         } catch (\Throwable $e) {
             handleError($e, $this);
         }

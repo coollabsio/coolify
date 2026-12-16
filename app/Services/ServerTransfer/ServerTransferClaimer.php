@@ -9,7 +9,7 @@ use App\Models\ManagedDnsRecord;
 use App\Models\Server;
 use App\Models\Team;
 use App\Notifications\Internal\GeneralNotification;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -212,7 +212,7 @@ class ServerTransferClaimer
      */
     public function restoreAfterTakeBack(Server $server): array
     {
-        $dns = app(CloudflareDnsProvider::class);
+        $dns = app(DnsRecordManager::class);
         $parkedIds = (array) data_get($server->server_metadata, 'transfer.parked_dns_record_ids', []);
         foreach (ManagedDnsRecord::query()->whereIn('id', $parkedIds)->get() as $record) {
             if ($dns->reclaimRecord($record)) {

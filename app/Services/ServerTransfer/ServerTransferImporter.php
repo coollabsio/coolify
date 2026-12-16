@@ -54,7 +54,7 @@ use App\Models\Team;
 use App\Notifications\Internal\GeneralNotification;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidServerIp;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\LogDrain\LegacyLogDrainFields;
 use App\Services\ProjectIconStorageService;
 use App\Support\RemoteSecretReferences;
@@ -2356,7 +2356,7 @@ class ServerTransferImporter
             }
 
             try {
-                $adopted = app(CloudflareDnsProvider::class)->adoptRecord($record, $adoption['previous_comment']);
+                $adopted = app(DnsRecordManager::class)->adoptRecord($record, $adoption['previous_comment']);
             } catch (Throwable) {
                 $adopted = false;
             }

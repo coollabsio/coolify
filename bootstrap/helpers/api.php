@@ -15,6 +15,7 @@ use App\Models\Service;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Rules\ManualWebhookSecret;
+use App\Rules\ValidDockerBuildOptions;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidIpAllowlist;
 use App\Support\ValidationPatterns;
@@ -457,6 +458,7 @@ function sharedDataApplications(?Application $application = null): array
         'limits_cpu_shares' => 'numeric',
         'custom_labels' => 'string|nullable',
         'custom_docker_run_options' => ValidationPatterns::shellSafeCommandRules(2000),
+        'custom_docker_build_options' => ['nullable', 'string', new ValidDockerBuildOptions],
         // Security: deployment commands are intentionally arbitrary shell (e.g. "php artisan migrate").
         // Access is gated by API token authentication. Commands run inside the app container, not the host.
         'post_deployment_command' => 'string|nullable',

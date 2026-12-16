@@ -15,7 +15,7 @@ use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -175,7 +175,7 @@ test('a member with an access grant cannot replace a dns record that coolify did
             'record_id' => 'record-www', 'current' => '198.51.100.50', 'proposed' => '203.0.113.10',
         ]])
         ->call('replaceManagedDnsRecord', 'www.company.example.com', $zone->id)
-        ->assertDispatched('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+        ->assertDispatched('error', DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
 
     Http::assertNotSent(fn ($request): bool => $request->method() === 'PATCH');
 });
