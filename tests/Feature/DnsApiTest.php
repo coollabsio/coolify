@@ -15,7 +15,7 @@ use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsHostnameLock;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
@@ -456,7 +456,7 @@ describe('resource dns', function () {
 
     test('the record of a domain that the application still uses is not released', function () {
         dnsApiFakeCloudflare();
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $this->application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $this->application);
 
         $this->withToken(dnsApiToken($this->user, $this->team))
             ->deleteJson("/api/v1/applications/{$this->application->uuid}/dns/app.example.com")
@@ -492,7 +492,7 @@ describe('dns changes of a member with access grants', function () {
             ->json('conflict');
         $this->withToken($this->memberBearer)->postJson("/api/v1/applications/{$this->application->uuid}/dns/replace", [
             'hostname' => 'app.example.com', 'record_id' => $conflict['record_id'], 'current' => $conflict['current'],
-        ])->assertForbidden()->assertJson(['message' => CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE]);
+        ])->assertForbidden()->assertJson(['message' => DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE]);
 
         Http::assertNotSent(fn (HttpRequest $request): bool => $request->method() === 'PATCH');
     });

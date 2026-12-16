@@ -57,7 +57,7 @@ use RuntimeException;
     required: ['hostname'],
     properties: [
         new OA\Property(property: 'hostname', type: 'string', description: 'A saved domain of the resource.'),
-        new OA\Property(property: 'integration_token_uuid', type: 'string', description: 'Cloudflare token to use. Required when several tokens manage the zone of the hostname.'),
+        new OA\Property(property: 'integration_token_uuid', type: 'string', description: 'DNS provider token to use. Required when several tokens manage the zone of the hostname.'),
         new OA\Property(property: 'address', type: 'string', description: 'A public address of the server. Default: default_address of the DNS status.'),
     ],
 )]
@@ -67,7 +67,7 @@ use RuntimeException;
     required: ['hostname', 'record_id', 'current'],
     properties: [
         new OA\Property(property: 'hostname', type: 'string', description: 'A saved domain of the resource.'),
-        new OA\Property(property: 'integration_token_uuid', type: 'string', description: 'Cloudflare token to use. Required when several tokens manage the zone of the hostname.'),
+        new OA\Property(property: 'integration_token_uuid', type: 'string', description: 'DNS provider token to use. Required when several tokens manage the zone of the hostname.'),
         new OA\Property(property: 'record_id', type: 'string', description: 'conflict.record_id from the 409 response of the create request.'),
         new OA\Property(property: 'current', type: 'string', description: 'conflict.current from the 409 response. The record is replaced only when it still has this value.'),
         new OA\Property(property: 'address', type: 'string', description: 'A public address of the server. Default: default_address of the DNS status.'),
@@ -91,7 +91,7 @@ class DnsController extends Controller
 
     #[OA\Get(
         summary: 'List DNS Zones',
-        description: 'List the DNS zones that the Cloudflare tokens of the team can access. Requires admin or owner.',
+        description: 'List the DNS zones that the DNS provider tokens of the team can access. Requires admin or owner.',
         path: '/dns/zones',
         operationId: 'list-dns-zones',
         security: [['bearerAuth' => []]],
@@ -118,7 +118,7 @@ class DnsController extends Controller
         $this->authorize('viewAny', IntegrationToken::class);
 
         $zones = DnsProviderZone::query()
-            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $teamId)->where('provider', 'cloudflare'))
+            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $teamId)->whereIn('provider', IntegrationToken::DNS_PROVIDERS))
             ->with('integrationToken')->withCount('managedRecords')->orderBy('name')->get();
 
         return response()->json($zones->map(fn (DnsProviderZone $zone): array => [
@@ -172,7 +172,7 @@ class DnsController extends Controller
 
     #[OA\Post(
         summary: 'Create Application DNS Record',
-        description: 'Create a DNS record at Cloudflare that points a domain of the application to its server. An existing record with the same address is adopted.',
+        description: 'Create a DNS record at the DNS provider that points a domain of the application to its server. An existing record with the same address is adopted.',
         path: '/applications/{uuid}/dns',
         operationId: 'create-application-dns-record',
         security: [['bearerAuth' => []]],
@@ -181,7 +181,7 @@ class DnsController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/CreateDnsRecordRequest')),
         responses: [
             new OA\Response(response: 201, description: 'DNS record created.', content: new OA\JsonContent(properties: [new OA\Property(property: 'record', ref: '#/components/schemas/ManagedDnsRecord')])),
-            new OA\Response(response: 400, description: 'Cloudflare rejected the change.'),
+            new OA\Response(response: 400, description: 'The DNS provider rejected the change.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'No write access to the application, or other resources use the hostname and the token has no write access on the whole team.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -197,7 +197,7 @@ class DnsController extends Controller
 
     #[OA\Post(
         summary: 'Create Service DNS Record',
-        description: 'Create a DNS record at Cloudflare that points a domain of the service to its server. An existing record with the same address is adopted.',
+        description: 'Create a DNS record at the DNS provider that points a domain of the service to its server. An existing record with the same address is adopted.',
         path: '/services/{uuid}/dns',
         operationId: 'create-service-dns-record',
         security: [['bearerAuth' => []]],
@@ -206,7 +206,7 @@ class DnsController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/CreateDnsRecordRequest')),
         responses: [
             new OA\Response(response: 201, description: 'DNS record created.', content: new OA\JsonContent(properties: [new OA\Property(property: 'record', ref: '#/components/schemas/ManagedDnsRecord')])),
-            new OA\Response(response: 400, description: 'Cloudflare rejected the change.'),
+            new OA\Response(response: 400, description: 'The DNS provider rejected the change.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'No write access to the service, or other resources use the hostname and the token has no write access on the whole team.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -231,7 +231,7 @@ class DnsController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ReplaceDnsRecordRequest')),
         responses: [
             new OA\Response(response: 200, description: 'DNS record replaced.', content: new OA\JsonContent(properties: [new OA\Property(property: 'record', ref: '#/components/schemas/ManagedDnsRecord')])),
-            new OA\Response(response: 400, description: 'Cloudflare rejected the change, or the record changed since the conflict.'),
+            new OA\Response(response: 400, description: 'The DNS provider rejected the change, or the record changed since the conflict.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'No write access to the application. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -255,7 +255,7 @@ class DnsController extends Controller
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ReplaceDnsRecordRequest')),
         responses: [
             new OA\Response(response: 200, description: 'DNS record replaced.', content: new OA\JsonContent(properties: [new OA\Property(property: 'record', ref: '#/components/schemas/ManagedDnsRecord')])),
-            new OA\Response(response: 400, description: 'Cloudflare rejected the change, or the record changed since the conflict.'),
+            new OA\Response(response: 400, description: 'The DNS provider rejected the change, or the record changed since the conflict.'),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
             new OA\Response(response: 403, description: 'No write access to the service. Without write access on the whole team, only a record that Coolify created and that no other resource uses can be replaced.'),
             new OA\Response(response: 404, ref: '#/components/responses/404'),
@@ -270,7 +270,7 @@ class DnsController extends Controller
 
     #[OA\Delete(
         summary: 'Release Application DNS Record',
-        description: 'Release the managed DNS record of a hostname that the application no longer uses. Coolify deletes the record at Cloudflare only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.',
+        description: 'Release the managed DNS record of a hostname that the application no longer uses. Coolify deletes the record at the DNS provider only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.',
         path: '/applications/{uuid}/dns/{hostname}',
         operationId: 'release-application-dns-record',
         security: [['bearerAuth' => []]],
@@ -278,7 +278,7 @@ class DnsController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'Application UUID.', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'hostname', in: 'path', required: true, description: 'Hostname of the record.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'delete_record', in: 'query', required: false, description: 'Delete the record at Cloudflare. Default: true.', schema: new OA\Schema(type: 'boolean')),
+            new OA\Parameter(name: 'delete_record', in: 'query', required: false, description: 'Delete the record at the DNS provider. Default: true.', schema: new OA\Schema(type: 'boolean')),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Record released.', content: new OA\JsonContent(properties: [
@@ -290,7 +290,7 @@ class DnsController extends Controller
             new OA\Response(response: 404, description: 'No managed record of the application for the hostname.'),
             new OA\Response(response: 422, description: 'The application still uses the hostname.'),
             new OA\Response(response: 423, description: 'Another DNS change for the hostname is in progress. Try again.'),
-            new OA\Response(response: 502, description: 'Cloudflare did not respond. Try again.'),
+            new OA\Response(response: 502, description: 'The DNS provider did not respond. Try again.'),
         ],
     )]
     public function releaseApplicationRecord(Request $request): JsonResponse
@@ -300,7 +300,7 @@ class DnsController extends Controller
 
     #[OA\Delete(
         summary: 'Release Service DNS Record',
-        description: 'Release the managed DNS record of a hostname that the service no longer uses. Coolify deletes the record at Cloudflare only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.',
+        description: 'Release the managed DNS record of a hostname that the service no longer uses. Coolify deletes the record at the DNS provider only when it created the record, the record did not change, and no other resource uses the hostname. Removing a domain through the API already queues this release; use this endpoint to retry it or to keep the record.',
         path: '/services/{uuid}/dns/{hostname}',
         operationId: 'release-service-dns-record',
         security: [['bearerAuth' => []]],
@@ -308,7 +308,7 @@ class DnsController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'Service UUID.', schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'hostname', in: 'path', required: true, description: 'Hostname of the record.', schema: new OA\Schema(type: 'string')),
-            new OA\Parameter(name: 'delete_record', in: 'query', required: false, description: 'Delete the record at Cloudflare. Default: true.', schema: new OA\Schema(type: 'boolean')),
+            new OA\Parameter(name: 'delete_record', in: 'query', required: false, description: 'Delete the record at the DNS provider. Default: true.', schema: new OA\Schema(type: 'boolean')),
         ],
         responses: [
             new OA\Response(response: 200, description: 'Record released.', content: new OA\JsonContent(properties: [
@@ -320,7 +320,7 @@ class DnsController extends Controller
             new OA\Response(response: 404, description: 'No managed record of the service for the hostname.'),
             new OA\Response(response: 422, description: 'The service still uses the hostname.'),
             new OA\Response(response: 423, description: 'Another DNS change for the hostname is in progress. Try again.'),
-            new OA\Response(response: 502, description: 'Cloudflare did not respond. Try again.'),
+            new OA\Response(response: 502, description: 'The DNS provider did not respond. Try again.'),
         ],
     )]
     public function releaseServiceRecord(Request $request): JsonResponse
@@ -432,7 +432,7 @@ class DnsController extends Controller
 
         return match ($result) {
             ManagedDnsDeletionResult::Busy => response()->json(['message' => $this->busyMessage($hostname)], 423),
-            ManagedDnsDeletionResult::Failed => response()->json(['message' => 'Cloudflare did not respond. The record was left untouched; try again.'], 502),
+            ManagedDnsDeletionResult::Failed => response()->json(['message' => 'The DNS provider did not respond. The record was left untouched; try again.'], 502),
             default => response()->json([
                 'result' => $result?->value ?? 'kept',
                 'message' => match ($result) {

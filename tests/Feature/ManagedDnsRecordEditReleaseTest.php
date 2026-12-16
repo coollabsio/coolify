@@ -24,7 +24,7 @@ use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsHostnameLock;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -132,7 +132,7 @@ describe('UI application domain edit', function () {
     test('an edited hostname releases and deletes its owned record', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
         Livewire::test(Domains::class, ['application' => $application])
             ->call('startEdit', 0)
@@ -150,7 +150,7 @@ describe('UI application domain edit', function () {
     test('an edit that keeps the hostname keeps the record', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
         Livewire::test(Domains::class, ['application' => $application])
             ->call('startEdit', 0)
@@ -168,7 +168,7 @@ describe('UI application domain edit', function () {
     test('a hostname still used by another application of the team keeps the record', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $other = createDnsTestApplication($this, 'https://app.example.com/other');
 
         editApplicationDomain($application, 'new.example.com');
@@ -202,7 +202,7 @@ describe('UI application domain edit', function () {
     test('a member without update permission cannot release a record by editing', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
         $this->actingAs($this->user->fresh());
 
@@ -223,7 +223,7 @@ describe('UI application domain edit', function () {
             'id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '203.0.113.10', 'comment' => 'hand made',
         ]]);
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
         Livewire::test(Domains::class, ['application' => $application])
             ->call('startEdit', 0)
@@ -241,7 +241,7 @@ describe('UI application domain edit', function () {
     test('a record changed outside Coolify stays and a warning is shown', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $records = $cloudflare['records'];
         $records[$record->provider_record_id]['comment'] = 'production record';
         $cloudflare['records'] = $records;
@@ -260,14 +260,14 @@ describe('UI application domain edit', function () {
     test('an unreachable provider keeps the record and shows a warning', function () {
         fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         Http::fake(fn () => throw new ConnectionException('Cloudflare is unreachable.'));
 
         Livewire::test(Domains::class, ['application' => $application])
             ->call('startEdit', 0)
             ->set('editingDomainParts.host', 'new.example.com')
             ->call('updateDomain')
-            ->assertDispatched('warning', 'The domain was updated, but its DNS record could not be deleted because Cloudflare did not respond. It was left untouched.');
+            ->assertDispatched('warning', 'The domain was updated, but its DNS record could not be deleted because the DNS provider did not respond. It was left untouched.');
 
         expect($application->fresh()->fqdn)->toBe('https://new.example.com')
             ->and($record->fresh())->not->toBeNull()
@@ -279,7 +279,7 @@ describe('UI service domain edit', function () {
     test('an edited hostname releases and deletes its owned record', function () {
         $cloudflare = fakeCloudflareDns();
         $serviceApplication = editReleaseService($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
 
         Livewire::test(ServiceDomains::class, ['service' => $serviceApplication->service->fresh(['applications', 'server'])])
             ->call('startEdit', 0)
@@ -297,7 +297,7 @@ describe('UI service domain edit', function () {
     test('a member without update permission cannot release a record by editing', function () {
         $cloudflare = fakeCloudflareDns();
         $serviceApplication = editReleaseService($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
         $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
         $this->actingAs($this->user->fresh());
 
@@ -319,7 +319,7 @@ describe('API domain edit', function () {
     test('an application domain update releases the removed hostname', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com,https://keep.example.com');
-        $provider = app(CloudflareDnsProvider::class);
+        $provider = app(DnsRecordManager::class);
         $removed = $provider->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $kept = $provider->createRecord($this->zone, 'keep.example.com', '203.0.113.10', $application);
 
@@ -346,7 +346,7 @@ describe('API domain edit', function () {
                 'api' => ['domain' => 'https://api.example.com'],
             ]),
         ]);
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'api.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'api.example.com', '203.0.113.10', $application);
 
         $this->withToken(editReleaseApiToken($this->user, $this->team))
             ->patchJson("/api/v1/applications/{$application->uuid}", ['docker_compose_domains' => [
@@ -363,7 +363,7 @@ describe('API domain edit', function () {
     test('a service domain update releases the removed hostname', function (string $endpoint) {
         $cloudflare = fakeCloudflareDns();
         $serviceApplication = editReleaseService($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
         $service = $serviceApplication->service;
         [$path, $payload] = $endpoint === 'service'
             ? ["/api/v1/services/{$service->uuid}", ['urls' => [['name' => 'web', 'url' => 'https://new.example.com']]]]
@@ -384,7 +384,7 @@ describe('API domain edit', function () {
             'application_id' => $application->id, 'pull_request_id' => 5, 'pull_request_html_url' => 'https://github.com/x/y/pull/5',
             'fqdn' => 'https://pr-5.example.com',
         ]);
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'pr-5.example.com', '203.0.113.10', $preview);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'pr-5.example.com', '203.0.113.10', $preview);
 
         $this->withToken(editReleaseApiToken($this->user, $this->team))
             ->patchJson("/api/v1/applications/{$application->uuid}/previews/5", ['domains' => 'https://pr-5-new.example.com'])
@@ -398,7 +398,7 @@ describe('API domain edit', function () {
     test('a member token cannot release a record by editing', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
 
         $this->withToken(editReleaseApiToken($this->user->fresh(), $this->team))
@@ -414,7 +414,7 @@ describe('API domain edit', function () {
     test('a token of another team cannot release a record by editing', function () {
         $cloudflare = fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $otherTeam = Team::factory()->create();
         $otherUser = User::factory()->create();
         $otherTeam->members()->attach($otherUser->id, ['role' => 'owner']);
@@ -443,7 +443,7 @@ describe('API domain edit', function () {
     test('the queued release retries while cloudflare is unreachable', function () {
         fakeCloudflareDns();
         $application = createDnsTestApplication($this, 'https://new.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         Http::fake(fn () => throw new ConnectionException('Cloudflare is unreachable.'));
 
         $job = (new ReleaseRemovedDnsHostnamesJob($application->getMorphClass(), $application->id, $this->team->id, ['app.example.com']))
@@ -460,7 +460,7 @@ describe('hostname lock', function () {
         $cloudflare = fakeCloudflareDns();
         app()->instance(ManagedDnsHostnameLock::class, new ManagedDnsHostnameLock(waitSeconds: 0));
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $heldLock = Cache::lock(ManagedDnsHostnameLock::key($this->team->id, 'app.example.com'), 60);
         expect($heldLock->get())->toBeTrue();
 
@@ -481,7 +481,7 @@ describe('hostname lock', function () {
         $cloudflare = fakeCloudflareDns();
         app()->instance(ManagedDnsHostnameLock::class, new ManagedDnsHostnameLock(waitSeconds: 0));
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         Application::withoutEvents(fn () => $application->delete());
         $heldLock = Cache::lock(ManagedDnsHostnameLock::key($this->team->id, 'app.example.com'), 60);
         $heldLock->get();
@@ -511,7 +511,7 @@ describe('hostname lock', function () {
 
         $job = (new ConfigureDnsRecordJob($this->team->id, $this->zone->id, $application->getMorphClass(), $application->id, 'app.example.com', '203.0.113.10'))
             ->withFakeQueueInteractions();
-        $job->handle(app(CloudflareDnsProvider::class));
+        $job->handle(app(DnsRecordManager::class));
 
         $job->assertReleased(10);
         expect(sentDnsRequests('POST'))->toBe(0)->and(ManagedDnsRecord::query()->count())->toBe(0);
@@ -519,7 +519,7 @@ describe('hostname lock', function () {
         $heldLock->release();
         $retry = (new ConfigureDnsRecordJob($this->team->id, $this->zone->id, $application->getMorphClass(), $application->id, 'app.example.com', '203.0.113.10'))
             ->withFakeQueueInteractions();
-        $retry->handle(app(CloudflareDnsProvider::class));
+        $retry->handle(app(DnsRecordManager::class));
 
         $retry->assertNotReleased();
         $record = ManagedDnsRecord::query()->sole();
@@ -548,7 +548,7 @@ describe('hostname lock', function () {
         $lock = new InterleavingManagedDnsHostnameLock;
         app()->instance(ManagedDnsHostnameLock::class, $lock);
         $oldApplication = createDnsTestApplication($this, 'https://app.example.com');
-        $oldRecord = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $oldApplication);
+        $oldRecord = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $oldApplication);
         $oldApplication->update(['fqdn' => 'https://moved.example.com']);
         $newApplication = createDnsTestApplication($this, 'https://unrelated.example.org');
 
@@ -557,7 +557,7 @@ describe('hostname lock', function () {
             app(ManagedDnsRecordCleanup::class)->releaseHostname($oldApplication, 'app.example.com', $this->team->id);
             $newApplication->update(['fqdn' => 'https://app.example.com']);
         };
-        $newRecord = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $newApplication);
+        $newRecord = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $newApplication);
 
         expect(sentDnsRequests('DELETE'))->toBe(1)
             ->and(sentDnsRequests('POST'))->toBe(2)
@@ -574,7 +574,7 @@ describe('hostname lock', function () {
         $lock = new InterleavingManagedDnsHostnameLock;
         app()->instance(ManagedDnsHostnameLock::class, $lock);
         $application = createDnsTestApplication($this, 'https://moved.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $other = createDnsTestApplication($this, 'https://unrelated.example.org');
 
         $lock->beforeNextRun = fn () => $record->addReference($other);
@@ -591,7 +591,7 @@ describe('hostname lock', function () {
         $lock = new InterleavingManagedDnsHostnameLock;
         app()->instance(ManagedDnsHostnameLock::class, $lock);
         $application = createDnsTestApplication($this, 'https://moved.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
         $lock->beforeNextRun = fn () => $application->update(['fqdn' => 'https://app.example.com']);
         $result = app(ManagedDnsRecordCleanup::class)->releaseHostname($application, 'app.example.com', $this->team->id);
@@ -606,7 +606,7 @@ describe('hostname lock', function () {
         fakeCloudflareDns();
         app()->instance(ManagedDnsHostnameLock::class, new ManagedDnsHostnameLock(waitSeconds: 0));
         $application = createDnsTestApplication($this, 'https://moved.example.com');
-        $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
         $heldLock = Cache::lock(ManagedDnsHostnameLock::key($this->team->id, 'app.example.com'), 60);
         $heldLock->get();
 
@@ -638,7 +638,7 @@ describe('domain edits after the session team changes', function () {
 
     test('the application general form queues the release for the resource team', function () {
         $application = createDnsTestApplication($this, 'https://app.example.com');
-        app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+        app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
         $component = Livewire::test(General::class, ['application' => $application]);
         session(['currentTeam' => $this->sessionTeam]);
@@ -654,7 +654,7 @@ describe('domain edits after the session team changes', function () {
             'application_id' => $application->id, 'pull_request_id' => 7,
             'pull_request_html_url' => 'https://github.com/coollabsio/coolify/pull/7', 'fqdn' => 'https://app.example.com',
         ]);
-        app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $preview);
+        app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $preview);
 
         $component = Livewire::test(PreviewDomains::class, ['preview' => $preview]);
         session(['currentTeam' => $this->sessionTeam]);
@@ -669,7 +669,7 @@ describe('domain edits after the session team changes', function () {
 
     test('the service application form queues the release for the resource team', function () {
         $serviceApplication = editReleaseService($this, 'https://app.example.com');
-        app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
+        app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $serviceApplication);
 
         $component = Livewire::test(ServiceIndex::class, ['serviceApplication' => $serviceApplication->fresh()]);
         session(['currentTeam' => $this->sessionTeam]);
@@ -694,7 +694,7 @@ describe('release by a member with limited access', function () {
             'build_pack' => 'nixpacks',
         ]);
 
-        $this->record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'shared.example.com', '203.0.113.10', $this->ownApplication);
+        $this->record = app(DnsRecordManager::class)->createRecord($this->zone, 'shared.example.com', '203.0.113.10', $this->ownApplication);
 
         $member = User::factory()->create();
         $member->teams()->attach($this->team->id, ['role' => 'member', 'access' => json_encode([

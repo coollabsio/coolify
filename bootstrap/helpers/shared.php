@@ -40,8 +40,8 @@ use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
 use App\Services\Dns\DnsRecord;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\DnsResolver;
 use App\Services\Dns\ServerDnsAddresses;
 use App\Services\Security\SensitiveDataRedactor;
@@ -2787,7 +2787,7 @@ function validateDNSEntry(string $fqdn, Server $server)
                             break 2;
                         }
                         if (isCloudflareIp($result->getData())) {
-                            $found_matching_ip = ! app(CloudflareDnsProvider::class)->sendsHostnameToAnotherServer($server, $host, $ip);
+                            $found_matching_ip = ! app(DnsRecordManager::class)->sendsHostnameToAnotherServer($server, $host, $ip);
                             break 2;
                         }
                     }

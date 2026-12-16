@@ -15,7 +15,7 @@ use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\ServiceApplication;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -366,10 +366,25 @@ class TransferFinishChecklist
         match ($item['type']) {
             'github_app_webhook' => $this->githubAppRequest(GithubApp::where('uuid', $item['subject'])->firstOrFail(), 'patch', '/app/hook/config', ['url' => $this->githubWebhookUrl()]),
             'sentinel' => $server->restartSentinel(),
-            'dns_record' => app(CloudflareDnsProvider::class)->reclaimRecord(ManagedDnsRecord::where('uuid', $item['subject'])->firstOrFail())
-                ? ManagedDnsRecord::where('uuid', $item['subject'])->update(['owned' => true])
-                : throw new RuntimeException('Coolify could not take ownership: the record changed at Cloudflare, or Cloudflare cannot be reached.'),
+            'dns_record' => $this->reclaimDnsRecord($item['subject']),
         };
+    }
+
+    private function reclaimDnsRecord(string $uuid): void
+    {
+        $record = ManagedDnsRecord::where('uuid', $uuid)->firstOrFail();
+        if (! app(DnsRecordManager::class)->reclaimRecord($record)) {
+            $provider = $this->dnsProviderName($record);
+
+            throw new RuntimeException("Coolify could not take ownership: the record changed at {$provider}, or {$provider} cannot be reached.");
+        }
+
+        ManagedDnsRecord::where('uuid', $uuid)->update(['owned' => true]);
+    }
+
+    private function dnsProviderName(ManagedDnsRecord $record): string
+    {
+        return $record->integrationToken?->providerName() ?? 'the DNS provider';
     }
 
     /**
@@ -418,12 +433,13 @@ class TransferFinishChecklist
         if (! $record) {
             return ['unchecked', 'This instance does not track this record anymore.', null];
         }
-        if ($record->owned && app(CloudflareDnsProvider::class)->reclaimRecord($record)) {
-            return ['ok', 'This instance manages the record at Cloudflare.', null];
+        $provider = $this->dnsProviderName($record);
+        if ($record->owned && app(DnsRecordManager::class)->reclaimRecord($record)) {
+            return ['ok', "This instance manages the record at {$provider}.", null];
         }
 
         return $record->owned
-            ? ['action', 'Cloudflare does not confirm the record.', 'The record changed at Cloudflare, or Cloudflare cannot be reached with the token.']
+            ? ['action', ucfirst($provider).' does not confirm the record.', "The record changed at {$provider}, or {$provider} cannot be reached with the token."]
             : ['action', 'This instance does not own the record yet.', 'Until it owns the record, this instance does not change or delete it.'];
     }
 
