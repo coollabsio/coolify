@@ -74,6 +74,7 @@ class BitbucketDataCenterWebhookVariant implements BitbucketWebhookVariant
                 }
                 $pushedBranches[$branch] = [
                     'commit' => $this->webhookCommitSha($payload, "changes.{$index}.toHash"),
+                    'before' => $this->webhookCommitSha($payload, "changes.{$index}.fromHash"),
                     'skip_deploy' => $skipDeploy,
                 ];
             }

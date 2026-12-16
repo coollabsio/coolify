@@ -6,7 +6,7 @@ class BitbucketWebhookContext
 {
     /**
      * @param  array<int, string>  $repositoryIdentifiers
-     * @param  array<string, array{commit: ?string, skip_deploy: bool}>  $pushedBranches  Every branch that a push creates or updates, keyed by branch name.
+     * @param  array<string, array{commit: ?string, before?: ?string, skip_deploy: bool}>  $pushedBranches  Every branch that a push creates or updates, keyed by branch name.
      * @param  mixed  $sourceRepository  Raw id of the pull request source repository, for the fork check.
      * @param  mixed  $targetRepository  Raw id of the pull request target repository, for the fork check.
      * @param  mixed  $webhookRepository  Raw id of the repository that sent the webhook, for the fork check.
@@ -30,7 +30,7 @@ class BitbucketWebhookContext
      * The context of a push. The first pushed branch is the branch of the context.
      *
      * @param  array<int, string>  $repositoryIdentifiers
-     * @param  array<string, array{commit: ?string, skip_deploy: bool}>  $pushedBranches
+     * @param  array<string, array{commit: ?string, before?: ?string, skip_deploy: bool}>  $pushedBranches
      */
     public static function push(string $rawEvent, array $repositoryIdentifiers, array $pushedBranches): ?self
     {

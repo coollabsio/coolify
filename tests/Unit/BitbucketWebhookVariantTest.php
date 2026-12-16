@@ -129,16 +129,16 @@ describe('BitbucketDataCenterWebhookVariant pushes', function () {
     test('reads every created or updated branch change', function () {
         $context = (new BitbucketDataCenterWebhookVariant)->parse(dataCenterPushRequest([
             ['ref' => ['displayId' => 'v1.0', 'type' => 'TAG'], 'toHash' => str_repeat('a', 40), 'type' => 'ADD'],
-            ['ref' => ['displayId' => 'main', 'type' => 'BRANCH'], 'toHash' => str_repeat('b', 40), 'type' => 'ADD'],
+            ['ref' => ['displayId' => 'main', 'type' => 'BRANCH'], 'fromHash' => str_repeat('0', 40), 'toHash' => str_repeat('b', 40), 'type' => 'ADD'],
             ['ref' => ['displayId' => 'old', 'type' => 'BRANCH'], 'toHash' => str_repeat('0', 40), 'type' => 'DELETE'],
-            ['ref' => ['displayId' => 'develop', 'type' => 'BRANCH'], 'toHash' => str_repeat('c', 40), 'type' => 'UPDATE'],
+            ['ref' => ['displayId' => 'develop', 'type' => 'BRANCH'], 'fromHash' => str_repeat('d', 40), 'toHash' => str_repeat('c', 40), 'type' => 'UPDATE'],
         ]));
 
         expect($context->branch)->toBe('main')
             ->and($context->commit)->toBe(str_repeat('b', 40))
             ->and($context->pushedBranches)->toBe([
-                'main' => ['commit' => str_repeat('b', 40), 'skip_deploy' => false],
-                'develop' => ['commit' => str_repeat('c', 40), 'skip_deploy' => false],
+                'main' => ['commit' => str_repeat('b', 40), 'before' => str_repeat('0', 40), 'skip_deploy' => false],
+                'develop' => ['commit' => str_repeat('c', 40), 'before' => str_repeat('d', 40), 'skip_deploy' => false],
             ]);
     });
 

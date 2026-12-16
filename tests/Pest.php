@@ -37,6 +37,7 @@ require_once __DIR__.'/Support/ManagedDnsTestHelpers.php';
 require_once __DIR__.'/Support/StripeTestHelpers.php';
 require_once __DIR__.'/Support/RemoteProcessTestHelpers.php';
 require_once __DIR__.'/Support/ProjectConfigTestHelpers.php';
+require_once __DIR__.'/Support/DeployTriggerTestHelpers.php';
 
 /**
  * Trigger the deferred mount of a #[Lazy] Livewire component the way the browser would

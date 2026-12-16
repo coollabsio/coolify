@@ -1,7 +1,11 @@
 <?php
 
 use App\Actions\Database\StopDatabase;
+use App\Enums\ApplicationDeploymentStatus;
+use App\Jobs\EvaluatePush;
 use App\Livewire\Help;
+use App\Livewire\Project\Application\Deployment\Show as DeploymentShow;
+use App\Livewire\Project\Application\DeployTriggers;
 use App\Livewire\Project\Database\Heading as DatabaseHeading;
 use App\Livewire\Upgrade;
 use App\Models\Application;
@@ -34,6 +38,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Lorisleiva\Actions\Decorators\JobDecorator;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -412,6 +417,28 @@ function authzMatrixRunUiAction(string $key, array $actor, array $world): string
             fn () => Livewire::test(DatabaseHeading::class, ['database' => $world['database']])->call('stop'),
             fn (): bool => Bus::dispatched(JobDecorator::class, fn (JobDecorator $job): bool => $job->getAction() instanceof StopDatabase)->isNotEmpty(),
         ],
+        'application.deploy-triggers.set-mode' => [
+            fn () => authzMatrixLivewireCall(Livewire::test(DeployTriggers::class, ['application' => $world['application']]), 'setTriggerMode', ['triggerMode' => 'all']),
+            fn (): bool => $world['application']->settings->refresh()->is_smart_triggers_enabled === false,
+        ],
+        'application.deploy-triggers.save-watch-paths' => [
+            fn () => authzMatrixLivewireCall(Livewire::test(DeployTriggers::class, ['application' => $world['application']]), 'saveWatchPaths', ['watchPaths' => 'src/**']),
+            fn (): bool => $world['application']->refresh()->watch_paths === 'src/**',
+        ],
+        'application.deploy-triggers.evaluate-now' => [
+            fn () => authzMatrixLivewireCall(Livewire::test(DeployTriggers::class, ['application' => tap($world['application'])->update(['base_directory' => '/apps/web'])]), 'evaluateNow'),
+            fn (): bool => Bus::dispatched(EvaluatePush::class)->isNotEmpty(),
+        ],
+        'application.deployment.deploy-skipped-push' => [
+            fn () => authzMatrixLivewireCall(Livewire::test(DeploymentShow::class, [
+                'project_uuid' => $world['project']->uuid,
+                'environment_uuid' => $world['production']->uuid,
+                'application_uuid' => $world['application']->uuid,
+                'deployment_uuid' => authzMatrixSkippedPush($world['application'])->deployment_uuid,
+            ]), 'deploySkippedPush'),
+            fn (): bool => ApplicationDeploymentQueue::query()->where('application_id', $world['application']->id)
+                ->where('commit', str_repeat('b', 40))->where('status', '!=', ApplicationDeploymentStatus::SKIPPED->value)->exists(),
+        ],
     };
 
     test()->actingAs($actor['user']);
@@ -428,4 +455,45 @@ function authzMatrixRunUiAction(string $key, array $actor, array $world): string
     }
 
     return $effectHappened() ? 'allow' : '403';
+}
+
+/**
+ * A push of the application that deploy triggers skipped, newer than its last deployment.
+ */
+function authzMatrixSkippedPush(Application $application): ApplicationDeploymentQueue
+{
+    return ApplicationDeploymentQueue::create([
+        'application_id' => $application->id,
+        'deployment_uuid' => 'mxskippedpush000000000001',
+        'pull_request_id' => 0,
+        'status' => ApplicationDeploymentStatus::SKIPPED->value,
+        'commit' => str_repeat('b', 40),
+        'server_id' => $application->destination->server_id,
+        'trigger_reason' => ['reason_code' => 'no_match', 'reason' => 'No changed file affects this application.', 'matches' => []],
+    ]);
+}
+
+/**
+ * Sets the properties and calls the action in one request, as the browser sends them. A component that sent
+ * the user to the dashboard, or a refused request (the record is not found for the user), throws its status.
+ *
+ * @param  array<string, mixed>  $updates
+ */
+function authzMatrixLivewireCall(Testable $component, string $method, array $updates = []): Testable
+{
+    // The page sent the user to the dashboard, or refused the record, instead of showing the component.
+    $mounted = \Livewire\invade($component)->lastState->getResponse();
+    if ($mounted->isRedirect() && (parse_url((string) $mounted->headers->get('Location'), PHP_URL_PATH) ?? '/') === '/') {
+        throw new HttpException(403);
+    }
+    if ($mounted->getStatusCode() >= 400) {
+        throw new HttpException($mounted->getStatusCode());
+    }
+    $component->update(calls: [['method' => $method, 'params' => [], 'path' => '']], updates: $updates);
+    $status = \Livewire\invade($component)->lastState->getResponse()->getStatusCode();
+    if ($status >= 400) {
+        throw new HttpException($status);
+    }
+
+    return $component;
 }
