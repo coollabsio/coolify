@@ -190,7 +190,11 @@ get a 404 from the v4 proxy.
     certificate that it already has, and a priority above every label router
     and below the ACME challenge router. Its service sends the request to
     `https://<ip>` of each ingress Node with the original `Host`, a servers
-    transport with the domain as SNI, and a passive health check. HTTP/1.1,
+    transport with the domain as SNI and a dial timeout of 3 s, a passive
+    health check that skips a failed Node for 60 s, and a retry middleware
+    that sends a request once more to the other Node when the connection
+    fails. A powered-off Node drops packets, so without the dial timeout and
+    the retry a request waits 30 s and gets 504 (tested 2026-12-16). HTTP/1.1,
     HTTP/2, and HTTP/3 of the client end at Traefik, so all three work. A
     router on `http` redirects to HTTPS, as before the move.
   - HTTP: a router on `http` to `http://<ip>` of each ingress Node.

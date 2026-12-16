@@ -293,6 +293,8 @@ class ClusterMoveForward
     {
         $prefix = "coolify-move-{$move->uuid}";
         $redirect = "{$prefix}-redirect-to-https";
+        // A Node that is down drops packets: dial it for 3 s only, then send the request once more, to the other Node.
+        $retry = "{$prefix}-retry";
         $config = ['http' => ['routers' => [], 'services' => [], 'middlewares' => [], 'serversTransports' => []]];
         foreach ($routes as $index => $route) {
             $name = "{$prefix}-{$index}";
@@ -301,16 +303,20 @@ class ClusterMoveForward
             $config['http']['services'][$name] = ['loadBalancer' => [
                 'servers' => array_map(fn (string $ip): array => ['url' => ($https ? 'https://' : 'http://').formatHostForUrl($ip)], $nodes),
                 'passHostHeader' => true,
-                'passiveHealthCheck' => ['failureWindow' => '10s', 'maxFailedAttempts' => 1],
-                ...($https ? ['serversTransport' => $name] : []),
+                'passiveHealthCheck' => ['failureWindow' => '60s', 'maxFailedAttempts' => 1],
+                'serversTransport' => $name,
             ]];
+            $config['http']['serversTransports'][$name] = [
+                ...($https ? ['serverName' => $route['host']] : []),
+                'forwardingTimeouts' => ['dialTimeout' => '3s'],
+            ];
+            $config['http']['middlewares'][$retry] = ['retry' => ['attempts' => 2]];
             if ($https) {
-                $config['http']['serversTransports'][$name] = ['serverName' => $route['host']];
-                $config['http']['routers'][$name] = ['entryPoints' => ['https'], 'rule' => $rule, 'priority' => self::TRAEFIK_PRIORITY, 'service' => $name, 'tls' => ['certResolver' => 'letsencrypt']];
+                $config['http']['routers'][$name] = ['entryPoints' => ['https'], 'rule' => $rule, 'priority' => self::TRAEFIK_PRIORITY, 'service' => $name, 'middlewares' => [$retry], 'tls' => ['certResolver' => 'letsencrypt']];
                 $config['http']['routers']["{$name}-http"] = ['entryPoints' => ['http'], 'rule' => $rule, 'priority' => self::TRAEFIK_PRIORITY, 'service' => $name, 'middlewares' => [$redirect]];
                 $config['http']['middlewares'][$redirect] = ['redirectScheme' => ['scheme' => 'https']];
             } else {
-                $config['http']['routers']["{$name}-http"] = ['entryPoints' => ['http'], 'rule' => $rule, 'priority' => self::TRAEFIK_PRIORITY, 'service' => $name];
+                $config['http']['routers']["{$name}-http"] = ['entryPoints' => ['http'], 'rule' => $rule, 'priority' => self::TRAEFIK_PRIORITY, 'service' => $name, 'middlewares' => [$retry]];
             }
         }
         $config['http'] = array_filter($config['http']);
