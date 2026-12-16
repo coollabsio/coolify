@@ -11,10 +11,8 @@ use RuntimeException;
 
 /**
  * DigitalOcean DNS (https://docs.digitalocean.com/reference/api/reference/domain-records/). A record has a numeric
- * id and no comment field, so the ownership comment is stored in a TXT record next to it: `_coolify-<type>-<label>`
- * in front of the first label of the hostname (`_coolify-a-app.example.com` for the A record of `app.example.com`,
- * `_coolify-a.example.com` for the zone apex). The prefix goes into the first label, so the TXT record never adds
- * a name level that could hide a wildcard record. The TXT value is `<comment> id=<record id>`, so the comment belongs
+ * id and no comment field, so the ownership comment is stored in a TXT record next to it (see OwnershipTxtRecord).
+ * The TXT value is `<comment> id=<record id>`, so the comment belongs
  * only to that record: a mark left after the record was deleted elsewhere, or another record with the same name and
  * type, has no comment.
  */
@@ -145,7 +143,7 @@ class DigitalOceanDnsApi implements DnsProviderApi
     /** @return array<string, mixed>|null */
     private function ownershipRecord(DnsProviderZone $zone, string $hostname, string $type): ?array
     {
-        return $this->recordsNamed($zone, $this->ownershipName($zone, $hostname, $type), 'TXT')[0] ?? null;
+        return $this->recordsNamed($zone, OwnershipTxtRecord::name($zone, $hostname, $type), 'TXT')[0] ?? null;
     }
 
     private function writeOwnershipRecord(DnsProviderZone $zone, string $hostname, string $type, string $recordId, string $comment): void
@@ -154,7 +152,7 @@ class DigitalOceanDnsApi implements DnsProviderApi
         $data = "{$comment} id={$recordId}";
         $response = $existing === null
             ? $this->client($zone->integrationToken)->post($this->recordsUrl($zone), [
-                'type' => 'TXT', 'name' => $this->relativeName($zone, $this->ownershipName($zone, $hostname, $type)), 'data' => $data, 'ttl' => self::TTL,
+                'type' => 'TXT', 'name' => $this->relativeName($zone, OwnershipTxtRecord::name($zone, $hostname, $type)), 'data' => $data, 'ttl' => self::TTL,
             ])
             : $this->client($zone->integrationToken)->patch($this->recordsUrl($zone, (string) $existing['id']), ['data' => $data]);
         $this->throwUnlessSuccessful($response, 'DigitalOcean could not write the ownership TXT record.');
@@ -166,19 +164,6 @@ class DigitalOceanDnsApi implements DnsProviderApi
         if ($existing !== null) {
             $this->client($zone->integrationToken)->delete($this->recordsUrl($zone, (string) $existing['id']));
         }
-    }
-
-    /** `_coolify-a-app.example.com` for the A record of `app.example.com`, `_coolify-a.example.com` for the apex. */
-    private function ownershipName(DnsProviderZone $zone, string $hostname, string $type): string
-    {
-        $prefix = '_coolify-'.strtolower($type);
-        $relative = $this->relativeName($zone, $hostname);
-        $name = $relative === '@' ? $prefix : $prefix.'-'.$relative;
-        if (strlen(explode('.', $name)[0]) > 63) {
-            throw new RuntimeException("The first label of {$hostname} is too long for the ownership TXT record of Coolify.");
-        }
-
-        return $name.'.'.$zone->name;
     }
 
     /**
