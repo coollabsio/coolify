@@ -107,7 +107,7 @@ class ClusterMoveDnsPending extends CustomEmailNotification
         $deletesAt = $this->move->deletesAt()?->toDateString();
 
         return match ($this->kind) {
-            self::DELETE_POSTPONED => "The domains {$domains} of '{$this->resourceName()}' still reach the cluster only through the proxy of the v4 server, so Coolify keeps the stopped v4 resource until DNS changes, at the latest until {$deletesAt}.",
+            self::DELETE_POSTPONED => "The domains {$domains} of '{$this->resourceName()}' do not all point to the cluster in DNS yet, and the proxy of the v4 server forwards them. Coolify keeps the stopped v4 resource until DNS changes, at the latest until {$deletesAt}.",
             self::DELETE_SOON => "Coolify deletes the stopped v4 resource '{$this->resourceName()}' on {$deletesAt}. Its domains {$domains} still point to the v4 server, and stop working then.",
             default => "The certificates of {$domains} on the cluster expire on {$this->move->certificates_expire_at?->toDateString()}. The cluster cannot renew them while DNS points to the v4 server.",
         };
@@ -127,6 +127,6 @@ class ClusterMoveDnsPending extends CustomEmailNotification
     {
         $link = $this->move->source?->link();
 
-        return $link === null ? base_url() : rtrim($link, '/').'/resource-operations';
+        return base_url().($link === null ? '' : rtrim((string) parse_url($link, PHP_URL_PATH), '/').'/resource-operations');
     }
 }
