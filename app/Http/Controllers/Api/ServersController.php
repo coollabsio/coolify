@@ -904,7 +904,8 @@ class ServersController extends Controller
 
         $server->update($updateFields);
         if ($serverRole !== null) {
-            $server->settings()->update([
+            // Update through the model: its events turn Sentinel off on a build server.
+            $server->settings->update([
                 'server_role' => $serverRole,
                 'is_build_server' => $serverRole === ServerRole::BUILD,
             ]);
