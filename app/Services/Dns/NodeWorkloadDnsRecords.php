@@ -26,7 +26,7 @@ class NodeWorkloadDnsRecords
     public const PROBLEMS_TTL_SECONDS = 7 * 24 * 3600;
 
     public function __construct(
-        private CloudflareDnsProvider $provider,
+        private DnsRecordManager $provider,
         private ManagedDnsRecordCleanup $cleanup,
     ) {}
 

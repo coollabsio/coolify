@@ -3,7 +3,7 @@
 namespace App\Actions\Shared;
 
 use App\Models\Server;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\DnsResolver;
 use App\Support\DnsRecordHints;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -124,7 +124,7 @@ class CheckDomainDns
         $matches = collect($addresses)->contains(fn (string $address): bool => $expectedIp && DnsRecordHints::sameAddress($address, $expectedIp));
         if (! $matches && collect($addresses)->contains(fn (string $address): bool => isCloudflareIp($address))) {
             $timeoutSeconds = max(1, intdiv($deadline - hrtime(true), 1_000_000_000));
-            if (app(CloudflareDnsProvider::class)->sendsHostnameToAnotherServer($server, $host, $expectedIp, $timeoutSeconds)) {
+            if (app(DnsRecordManager::class)->sendsHostnameToAnotherServer($server, $host, $expectedIp, $timeoutSeconds)) {
                 return $this->result('failed', "Cloudflare sends {$host} to another server. ".dnsMismatchGuidanceMessage($expectedIp, $expectedIp), $expectedIp);
             }
             $matches = true;

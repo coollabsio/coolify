@@ -7,6 +7,7 @@ use App\Jobs\ApplicationDeploymentJob;
 use App\Livewire\Project\Service\Storage;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
+use App\Rules\ValidDockerBuildOptions;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
 use App\Services\Dns\ManagedDnsRecordCleanup;
@@ -88,6 +89,8 @@ class General extends Component
     public ?string $dockerComposeCustomBuildCommand = null;
 
     public ?string $customDockerRunOptions = null;
+
+    public ?string $customDockerBuildOptions = null;
 
     // Security: pre/post deployment commands are intentionally arbitrary shell — users need full
     // flexibility (e.g. "php artisan migrate"). Access is gated by team authentication/authorization.
@@ -193,6 +196,7 @@ class General extends Component
             'dockerComposeCustomBuildCommand' => ValidationPatterns::shellSafeCommandRules(),
             'customLabels' => 'nullable',
             'customDockerRunOptions' => ValidationPatterns::shellSafeCommandRules(2000),
+            'customDockerBuildOptions' => ['nullable', 'string', new ValidDockerBuildOptions],
             'preDeploymentCommand' => 'nullable',
             'preDeploymentCommandContainer' => ['nullable', ...ValidationPatterns::containerNameRules()],
             'postDeploymentCommand' => 'nullable',
@@ -292,6 +296,7 @@ class General extends Component
         'customLabels' => 'Custom labels',
         'dockerfileTargetBuild' => 'Dockerfile target build',
         'customDockerRunOptions' => 'Custom docker run commands',
+        'customDockerBuildOptions' => 'Custom Docker build options',
         'customNetworkAliases' => 'Custom docker network aliases',
         'dockerComposeCustomStartCommand' => 'Docker compose custom start command',
         'dockerComposeCustomBuildCommand' => 'Docker compose custom build command',
@@ -429,6 +434,7 @@ class General extends Component
                 ? null
                 : base64_encode($this->customLabels);
             $this->application->custom_docker_run_options = $this->customDockerRunOptions;
+            $this->application->custom_docker_build_options = filled($this->customDockerBuildOptions) ? trim($this->customDockerBuildOptions) : null;
             $this->application->pre_deployment_command = $this->preDeploymentCommand;
             $this->application->pre_deployment_command_container = $this->preDeploymentCommandContainer;
             $this->application->post_deployment_command = $this->postDeploymentCommand;
@@ -481,6 +487,7 @@ class General extends Component
             $this->dockerComposeCustomBuildCommand = $canViewSecrets ? $this->application->docker_compose_custom_build_command : null;
             $this->customLabels = $canViewSecrets ? $this->application->parseContainerLabels() : null;
             $this->customDockerRunOptions = $canViewSecrets ? $this->application->custom_docker_run_options : null;
+            $this->customDockerBuildOptions = $canViewSecrets ? $this->application->custom_docker_build_options : null;
             $this->preDeploymentCommand = $canViewSecrets ? $this->application->pre_deployment_command : null;
             $this->preDeploymentCommandContainer = $this->application->pre_deployment_command_container;
             $this->postDeploymentCommand = $canViewSecrets ? $this->application->post_deployment_command : null;

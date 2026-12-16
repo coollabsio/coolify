@@ -18,7 +18,7 @@ use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
@@ -62,7 +62,7 @@ test('a created record carries the ownership comment and is owned', function () 
     fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
 
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     expect($record->owned)->toBeTrue()
         ->and($record->ownershipComment())->toBe("managed-by: coolify test-instance/{$record->uuid}")
@@ -79,7 +79,7 @@ test('an adopted hand-made record is never deleted when the domain is removed', 
     ]]);
     $application = createDnsTestApplication($this, 'https://app.example.com');
 
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     expect($record->owned)->toBeFalse()->and($record->references()->count())->toBe(1);
 
@@ -94,6 +94,29 @@ test('an adopted hand-made record is never deleted when the domain is removed', 
         ->and(ManagedDnsRecord::query()->find($record->id))->toBeNull();
 });
 
+test('a record that Coolify created before its worker stopped is adopted as owned and deleted with the domain', function (string $comment, bool $owned) {
+    fakeCloudflareDns([[
+        'id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '203.0.113.10',
+        'proxied' => false, 'ttl' => 1, 'comment' => $comment,
+    ]]);
+    ManagedDnsRecord::factory()->create(['uuid' => 'takenuuid', 'team_id' => $this->team->id, 'integration_token_id' => $this->token->id, 'dns_provider_zone_id' => $this->zone->id, 'provider_record_id' => 'record-9']);
+    $application = createDnsTestApplication($this, 'https://app.example.com');
+
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+
+    expect($record->owned)->toBe($owned);
+
+    Livewire::test(Domains::class, ['application' => $application])
+        ->call('removeDomain', 0, '', ['deleteManagedDns'])
+        ->assertDispatched('success');
+
+    expect(sentDnsRequests('DELETE'))->toBe($owned ? 1 : 0);
+})->with([
+    'own comment, unused uuid' => ['managed-by: coolify test-instance/lostuuid', true],
+    'own comment, uuid of another row' => ['managed-by: coolify test-instance/takenuuid', false],
+    'comment of another instance' => ['managed-by: coolify other-instance/lostuuid', false],
+]);
+
 test('replacing a hand-made record keeps proxied, ttl and comment and never deletes it later', function () {
     $cloudflare = fakeCloudflareDns([[
         'id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.50',
@@ -101,7 +124,7 @@ test('replacing a hand-made record keeps proxied, ttl and comment and never dele
     ]]);
     $application = createDnsTestApplication($this, 'https://app.example.com');
 
-    $record = app(CloudflareDnsProvider::class)->replaceRecord(
+    $record = app(DnsRecordManager::class)->replaceRecord(
         $this->zone, 'record-1', 'app.example.com', '203.0.113.10', $application, expectedCurrent: '198.51.100.50',
     );
 
@@ -125,7 +148,7 @@ test('an owned record is kept while another resource references it and deleted a
     $cloudflare = fakeCloudflareDns();
     $first = createDnsTestApplication($this, 'https://app.example.com');
     $second = createDnsTestApplication($this, 'https://app.example.com/api');
-    $provider = app(CloudflareDnsProvider::class);
+    $provider = app(DnsRecordManager::class);
 
     $record = $provider->createRecord($this->zone, 'app.example.com', '203.0.113.10', $first);
     $adopted = $provider->createRecord($this->zone, 'app.example.com', '203.0.113.10', $second);
@@ -155,7 +178,7 @@ test('an owned record is kept while another resource references it and deleted a
 test('another application of the same team still using the hostname prevents deletion and takes over the reference', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
     $otherApplication = createDnsTestApplication($this, 'http://other.example.org,https://APP.example.com:8443');
 
     Livewire::test(Domains::class, ['application' => $application])
@@ -177,7 +200,7 @@ test('another application of the same team still using the hostname prevents del
 test('an application of another team using the hostname prevents deletion', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     $otherTeam = Team::factory()->create();
     $otherProject = Project::factory()->create(['team_id' => $otherTeam->id]);
@@ -202,7 +225,7 @@ test('an application of another team using the hostname prevents deletion', func
 test('a hostname still used by a compose application or preview prevents deletion', function (string $usage) {
     fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     $other = createDnsTestApplication($this, 'https://unrelated.example.org');
     if ($usage === 'compose') {
@@ -224,7 +247,7 @@ test('a hostname still used by a compose application or preview prevents deletio
 test('an owned record whose remote comment was changed or removed is not deleted', function (?string $comment) {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     $records = $cloudflare['records'];
     $records[$record->provider_record_id]['comment'] = $comment;
@@ -246,7 +269,7 @@ test('an owned record whose remote comment was changed or removed is not deleted
 test('removing a domain without deleting dns forgets the reference and keeps the remote record', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     Livewire::test(Domains::class, ['application' => $application])
         ->call('removeDomain', 0, '', [])
@@ -260,7 +283,7 @@ test('removing a domain without deleting dns forgets the reference and keeps the
 test('removing one of two urls with the same hostname keeps the reference', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com,http://app.example.com:8080');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     Livewire::test(Domains::class, ['application' => $application])
         ->call('removeDomain', 0, '', ['deleteManagedDns'])
@@ -278,7 +301,7 @@ test('an existing round-robin record with the wanted content satisfies the reque
     ]);
     $application = createDnsTestApplication($this, 'https://app.example.com');
 
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     expect($record->provider_record_id)->toBe('record-2')->and($record->owned)->toBeFalse();
     expect(sentDnsRequests('POST'))->toBe(0);
@@ -289,7 +312,7 @@ test('several round-robin records without the wanted content are not replaced', 
         ['id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.50'],
         ['id' => 'record-2', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.51'],
     ]);
-    $provider = app(CloudflareDnsProvider::class);
+    $provider = app(DnsRecordManager::class);
 
     expect(fn () => $provider->createRecord($this->zone, 'app.example.com', '203.0.113.10'))
         ->toThrow(RuntimeException::class, 'Several DNS records already exist for app.example.com');
@@ -302,7 +325,7 @@ test('several round-robin records without the wanted content are not replaced', 
 test('deleting an application removes its owned dns records', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     $application->delete();
 
@@ -331,7 +354,7 @@ test('deleting a service application or preview removes its owned dns records', 
             'fqdn' => 'https://app.example.com',
         ]);
     }
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $resource);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $resource);
 
     $resource->delete();
 
@@ -347,7 +370,7 @@ test('deleting an application also releases the references of its previews', fun
         'application_id' => $application->id, 'pull_request_id' => 4, 'pull_request_html_url' => 'https://github.com/x/y/pull/4',
         'fqdn' => 'https://pr-4.example.com',
     ]);
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'pr-4.example.com', '203.0.113.10', $preview);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'pr-4.example.com', '203.0.113.10', $preview);
 
     $application->forceDelete();
 
@@ -357,7 +380,7 @@ test('deleting an application also releases the references of its previews', fun
 test('resource deletion succeeds and keeps the record when cloudflare is unreachable', function () {
     fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
 
     Http::fake(fn () => throw new ConnectionException('Cloudflare is unreachable.'));
 
@@ -373,7 +396,7 @@ test('deleting a resource dispatches the release job only when it references dns
     fakeCloudflareDns();
     $withRecord = createDnsTestApplication($this, 'https://app.example.com');
     $withoutRecord = createDnsTestApplication($this, 'https://plain.example.com');
-    app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $withRecord);
+    app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $withRecord);
 
     $withoutRecord->delete();
     Queue::assertNotPushed(ReleaseManagedDnsRecordsJob::class);
@@ -400,7 +423,7 @@ test('service domain removal releases only the removed service application refer
         'uuid' => (string) Str::uuid(), 'service_id' => $service->id, 'name' => 'api', 'image' => 'nginx:alpine',
         'fqdn' => 'https://app.example.com/api',
     ]);
-    $provider = app(CloudflareDnsProvider::class);
+    $provider = app(DnsRecordManager::class);
     $record = $provider->createRecord($this->zone, 'app.example.com', '203.0.113.10', $web);
     $provider->createRecord($this->zone, 'app.example.com', '203.0.113.10', $api);
 
@@ -443,7 +466,7 @@ test('an existing AAAA record written in another IPv6 notation satisfies the req
     ]);
     $application = createDnsTestApplication($this, 'https://app.example.com');
 
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '2001:0DB8:0:0::1', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '2001:0DB8:0:0::1', $application);
 
     expect($record->provider_record_id)->toBe('record-1')->and($record->owned)->toBeFalse();
     expect(sentDnsRequests('POST'))->toBe(0);
@@ -452,13 +475,13 @@ test('an existing AAAA record written in another IPv6 notation satisfies the req
 test('an owned AAAA record is deleted when the provider returns it in canonical IPv6 notation', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '2001:0db8:0000:0000:0000:0000:0000:0001', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '2001:0db8:0000:0000:0000:0000:0000:0001', $application);
 
     $records = $cloudflare['records'];
     $records[$record->provider_record_id]['content'] = '2001:db8::1';
     $cloudflare['records'] = $records;
 
-    $result = app(CloudflareDnsProvider::class)->deleteRecord($record->fresh(), $application);
+    $result = app(DnsRecordManager::class)->deleteRecord($record->fresh(), $application);
 
     expect($result)->toBe(ManagedDnsDeletionResult::Deleted)
         ->and($cloudflare['records'])->not->toHaveKey($record->provider_record_id);

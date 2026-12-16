@@ -7,7 +7,7 @@
 }">
     <form wire:submit='submit' class="application-settings-form flex flex-col">
         <x-unsaved-bar action="submit"
-            targets="name,description,buildPack,staticImage,baseDirectory,dockerComposeLocation,dockerComposeCustomBuildCommand,dockerComposeCustomStartCommand,watchPaths,dockerfileLocation,dockerfileTargetBuild,publishDirectory,installCommand,buildCommand,startCommand,customNginxConfiguration,dockerfile,dockerRegistryImageName,dockerRegistryImageTag,portsExposes,portsMappings,customNetworkAliases,customDockerRunOptions,preDeploymentCommand,preDeploymentCommandContainer,postDeploymentCommand,postDeploymentCommandContainer,isContainerLabelReadonlyEnabled,isContainerLabelEscapeEnabled,customLabels" />
+            targets="name,description,buildPack,staticImage,baseDirectory,dockerComposeLocation,dockerComposeCustomBuildCommand,dockerComposeCustomStartCommand,watchPaths,dockerfileLocation,dockerfileTargetBuild,publishDirectory,installCommand,buildCommand,startCommand,customNginxConfiguration,dockerfile,dockerRegistryImageName,dockerRegistryImageTag,portsExposes,portsMappings,customNetworkAliases,customDockerRunOptions,customDockerBuildOptions,preDeploymentCommand,preDeploymentCommandContainer,postDeploymentCommand,postDeploymentCommandContainer,isContainerLabelReadonlyEnabled,isContainerLabelEscapeEnabled,customLabels" />
         <div class="application-settings-grid flex flex-col gap-6">
             <x-project-config.readonly-notice :resource="$application" />
             @if (app(\App\Services\ProjectConfig\UnlinkedConfigFileHint::class)->shows($application))
@@ -277,6 +277,12 @@
                                     @if ($buildPack === 'dockerfile')
                                         <x-forms.input id="dockerfileTargetBuild" label="Docker build stage target"
                                             helper="Useful if you have multi-staged dockerfile."
+                                            x-bind:disabled="!canUpdate" />
+                                    @endif
+                                    @if (in_array($buildPack, ['dockerfile', 'nixpacks', 'railpack'], true))
+                                        <x-forms.input id="customDockerBuildOptions" label="Custom Docker build options"
+                                            placeholder="--cache-from type=registry,ref=registry.example.com/app:cache --cache-to type=inline"
+                                            helper="Options that Coolify adds to the <code>docker build</code> command of the application.<br><br>Supported options: {{ implode(', ', array_keys(\App\Support\DockerBuildOptions::OPTIONS)) }}.<br><br>Placeholders: {{ \App\Support\DockerBuildOptions::placeholderList() }}. They get the values of the Coolify variables with the same name."
                                             x-bind:disabled="!canUpdate" />
                                     @endif
                                     <x-forms.listbox id="isBuildServerEnabled" label="Builder selection"

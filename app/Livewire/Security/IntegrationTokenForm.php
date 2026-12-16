@@ -38,7 +38,7 @@ class IntegrationTokenForm extends Component
 
     public function updatedProvider(): void
     {
-        if ($this->provider === 'cloudflare') {
+        if (in_array($this->provider, IntegrationToken::DNS_PROVIDERS, true)) {
             $this->capabilities = ['dns'];
             $this->metadata = [];
             $this->automaticDns = true;

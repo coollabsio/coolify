@@ -29,7 +29,7 @@ use RuntimeException;
 class ResourceDnsRecords
 {
     public function __construct(
-        private CloudflareDnsProvider $provider,
+        private DnsRecordManager $provider,
         private ManagedDnsRecordCleanup $cleanup,
     ) {}
 
@@ -91,7 +91,7 @@ class ResourceDnsRecords
      * @throws AuthorizationException when other resources use the hostname and the actor has no write access on the whole team
      * @throws DnsRecordConflictException when another record already uses the hostname
      * @throws LockTimeoutException when another DNS change for the hostname is in progress
-     * @throws RuntimeException when Cloudflare rejects the change
+     * @throws RuntimeException when the DNS provider rejects the change
      */
     public function create(Application|Service $resource, string $hostname, ?string $integrationTokenUuid, ?string $content): ManagedDnsRecord
     {
@@ -245,7 +245,7 @@ class ResourceDnsRecords
             throw ValidationException::withMessages(['hostname' => "{$hostname} is not a domain of this resource."]);
         }
         if (! $this->mayClaimHostname($resource, $hostname)) {
-            throw new AuthorizationException(CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+            throw new AuthorizationException(DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
         }
 
         $addresses = $this->addresses($resource);
