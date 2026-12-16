@@ -43,7 +43,7 @@ class DigitalOceanDnsApi implements DnsProviderApi
         $records = $this->recordsNamed($zone, $hostname, $type, $timeoutSeconds);
         $marks = [];
         foreach (array_unique(array_column($records, 'type')) as $recordType) {
-            $marks[$recordType] = $this->ownershipRecord($zone, $hostname, $recordType);
+            $marks[$recordType] = $this->ownershipRecord($zone, $hostname, $recordType, $timeoutSeconds);
         }
 
         return array_map(fn (array $record): array => $this->toRemote($zone, $record, $marks[$record['type']] ?? null), $records);
@@ -141,9 +141,9 @@ class DigitalOceanDnsApi implements DnsProviderApi
     }
 
     /** @return array<string, mixed>|null */
-    private function ownershipRecord(DnsProviderZone $zone, string $hostname, string $type): ?array
+    private function ownershipRecord(DnsProviderZone $zone, string $hostname, string $type, int $timeoutSeconds = 30): ?array
     {
-        return $this->recordsNamed($zone, OwnershipTxtRecord::name($zone, $hostname, $type), 'TXT')[0] ?? null;
+        return $this->recordsNamed($zone, OwnershipTxtRecord::name($zone, $hostname, $type), 'TXT', $timeoutSeconds)[0] ?? null;
     }
 
     private function writeOwnershipRecord(DnsProviderZone $zone, string $hostname, string $type, string $recordId, string $comment): void
