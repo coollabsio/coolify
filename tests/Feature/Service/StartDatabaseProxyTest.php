@@ -182,3 +182,34 @@ test('database proxy refuses a service database whose name is not a container na
 
     Process::assertNothingRan();
 });
+
+test('database proxy forwards to the internal port of the database type', function (string $createHelper, int $internalPort) {
+    Server::flushIdentityMap();
+    InstanceSettings::forceCreate(['id' => 0]);
+    config(['constants.ssh.mux_enabled' => false]);
+
+    $commands = [];
+    Process::fake(function ($process) use (&$commands) {
+        $commands[] = is_array(remoteProcessScript($process)) ? implode(' ', remoteProcessScript($process)) : remoteProcessScript($process);
+
+        return Process::result(output: '');
+    });
+
+    $team = Team::factory()->create();
+    $privateKey = PrivateKey::factory()->create(['team_id' => $team->id]);
+    $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => $privateKey->id]);
+    $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $environment = Environment::factory()->create(['project_id' => $project->id]);
+    $database = $createHelper($environment->id, $destination);
+    $database->update(['is_public' => true, 'public_port' => 19999]);
+
+    StartDatabaseProxy::run($database->fresh());
+
+    preg_match("/echo '([A-Za-z0-9+\\/=]+)' \\| base64 -d \\| tee [^ ]+nginx\\.conf/", implode("\n", $commands), $matches);
+    expect(base64_decode($matches[1]))->toContain("set \$upstream {$database->uuid}:{$internalPort};");
+})->with([
+    'clickhouse' => ['create_standalone_clickhouse', 9000],
+    'influxdb' => ['create_standalone_influxdb', 8086],
+    'cassandra' => ['create_standalone_cassandra', 9042],
+]);

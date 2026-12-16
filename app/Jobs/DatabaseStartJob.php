@@ -138,6 +138,11 @@ class DatabaseStartJob implements ShouldBeEncrypted, ShouldQueue
             throw DatabaseStartException::startCommandsDidNotRun();
         }
 
+        // The container got its initial credentials now, so they are locked from here on, for every way to start.
+        if (! $database->started_at) {
+            $database->forceFill(['started_at' => now()])->save();
+        }
+
         // Store the new status now; the regular status check can wait behind other jobs.
         try {
             app(ResourceStatusRefresher::class)->refreshDatabase($database);

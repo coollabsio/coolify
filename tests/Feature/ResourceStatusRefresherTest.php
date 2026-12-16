@@ -154,6 +154,56 @@ test('the database start job stores the running status before it broadcasts', fu
     Event::assertDispatched(DatabaseStatusChanged::class);
 });
 
+/**
+ * Runs the database start job with a start action that ends with the given activity status.
+ */
+function runDatabaseStartJob(StandalonePostgresql $database, Team $team, string $finalStatus): void
+{
+    $activity = activity()->withProperties([
+        'status' => ProcessStatus::QUEUED->value,
+        'type_uuid' => $database->uuid,
+        'operation' => ResourceStartActivity::DATABASE_START_OPERATION,
+    ])->log('[]');
+    StartPostgresql::shouldRun()->andReturnUsing(function ($database, $activity) use ($finalStatus) {
+        $activity->properties = $activity->properties->merge(['status' => $finalStatus]);
+        $activity->save();
+
+        return $activity;
+    });
+
+    (new DatabaseStartJob($database->getMorphClass(), $database->id, $team->id, $activity->id, null))->handle();
+}
+
+test('the first finished database start records when the database started', function () {
+    Event::fake([DatabaseStatusChanged::class]);
+    fakeInspectOutputs([inspectedContainer($this->database->uuid, 'running', 'healthy')]);
+    $this->travelTo('2026-03-01 10:00:00');
+
+    runDatabaseStartJob($this->database, $this->team, ProcessStatus::FINISHED->value);
+
+    expect((string) $this->database->fresh()->getRawOriginal('started_at'))->toBe('2026-03-01 10:00:00');
+});
+
+test('a later database start keeps the first start time', function () {
+    Event::fake([DatabaseStatusChanged::class]);
+    fakeInspectOutputs([inspectedContainer($this->database->uuid, 'running', 'healthy')]);
+    $this->database->forceFill(['started_at' => '2026-01-01 08:00:00'])->save();
+    $this->travelTo('2026-03-01 10:00:00');
+
+    runDatabaseStartJob($this->database, $this->team, ProcessStatus::FINISHED->value);
+
+    expect((string) $this->database->fresh()->getRawOriginal('started_at'))->toBe('2026-01-01 08:00:00');
+});
+
+test('a failed database start does not record a start time', function () {
+    Event::fake([DatabaseStatusChanged::class]);
+    fakeInspectOutputs([inspectedContainer($this->database->uuid, 'exited')]);
+
+    expect(fn () => runDatabaseStartJob($this->database, $this->team, ProcessStatus::ERROR->value))->toThrow(Exception::class);
+
+    expect($this->database->fresh()->started_at)->toBeNull();
+});
+
 test('a finished service start stores the status of each service part and broadcasts it', function () {
     Event::fake([ServiceStatusChanged::class]);
     $service = Service::factory()->create([

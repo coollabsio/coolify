@@ -101,7 +101,8 @@ class Import extends Component
             return str_contains($dbType, 'redis') ||
                 str_contains($dbType, 'keydb') ||
                 str_contains($dbType, 'dragonfly') ||
-                str_contains($dbType, 'clickhouse');
+                str_contains($dbType, 'clickhouse') ||
+                str_contains($dbType, 'cassandra');
         }
 
         return false;

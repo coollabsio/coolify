@@ -82,6 +82,7 @@ class StartDatabaseProxy
             'standalone-redis', 'standalone-keydb', 'standalone-dragonfly' => 6379,
             'standalone-clickhouse' => 9000,
             'standalone-influxdb' => 8086,
+            'standalone-cassandra' => 9042,
             'standalone-mongodb' => 27017,
             default => throw new \Exception("Unsupported database type: $databaseType"),
         };
