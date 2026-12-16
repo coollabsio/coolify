@@ -1,13 +1,15 @@
+# ignore: true
 # documentation: https://cal.com/docs/developing/introduction
 # slogan: Scheduling infrastructure for everyone.
 # category: productivity
 # tags: calcom,calendso,scheduling,open,source
 # logo: svgs/calcom.svg
 # port: 3000
+# amd_only: true
 
 services:
   calcom:
-    image: calcom.docker.scarf.sh/calcom/cal.com
+    image: calcom.docker.scarf.sh/calcom/cal.com:v6.2.0
     platform: linux/amd64
     environment:
       # Some variables still uses Calcom previous name, Calendso

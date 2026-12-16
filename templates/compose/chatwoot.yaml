@@ -1,13 +1,13 @@
 # documentation: https://www.chatwoot.com/docs/self-hosted/
 # slogan: Delightful customer relationships at scale.
-# category: cms
+# category: helpdesk
 # tags: chatwoot,chat,api,open,source,rails,redis,postgresql,sidekiq
 # logo: svgs/chatwoot.svg
 # port: 3000
 
 services:
   chatwoot:
-    image: chatwoot/chatwoot:latest
+    image: chatwoot/chatwoot:v4.19.1
     depends_on:
       - postgres
       - redis
@@ -38,6 +38,7 @@ services:
       - SMTP_USERNAME=${CHATWOOT_SMTP_USERNAME}
       - SMTP_PASSWORD=${CHATWOOT_SMTP_PASSWORD}
       - ACTIVE_STORAGE_SERVICE=${ACTIVE_STORAGE_SERVICE:-local}
+      - SAFE_FETCH_ALLOW_PRIVATE_NETWORK=${SAFE_FETCH_ALLOW_PRIVATE_NETWORK:-false}
     entrypoint: docker/entrypoints/rails.sh
     command: sh -c "bundle exec rails db:chatwoot_prepare && bundle exec rails s -p 3000 -b 0.0.0.0"
     volumes:
@@ -49,10 +50,10 @@ services:
       retries: 10
 
   sidekiq:
-    image: chatwoot/chatwoot:latest
+    image: chatwoot/chatwoot:v4.19.1
     depends_on:
-      - postgres
-      - redis
+      chatwoot:
+        condition: service_healthy
     environment:
       - SECRET_KEY_BASE=$SERVICE_PASSWORD_CHATWOOT
       - FRONTEND_URL=${SERVICE_URL_CHATWOOT}
@@ -83,13 +84,13 @@ services:
     volumes:
       - rails-data:/app/storage
     healthcheck:
-      test: ["CMD-SHELL", "bundle exec rails runner 'puts Sidekiq.redis(&:info)' > /dev/null 2>&1"]
+      test: ["CMD-SHELL", "REDIS_URL=redis://default:$${REDIS_PASSWORD}@redis:6379 bundle exec sidekiqmon processes | grep -q 'sidekiq'"]
       interval: 30s
       timeout: 10s
       retries: 3
 
   postgres:
-    image: pgvector/pgvector:pg12
+    image: pgvector/pgvector:0.8.7-pg16
     restart: always
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -104,7 +105,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:alpine
+    image: redis:8.10.3-alpine
     restart: always
     command: ["sh", "-c", "redis-server --requirepass \"$SERVICE_PASSWORD_REDIS\""]
     volumes:

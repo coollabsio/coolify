@@ -34,12 +34,12 @@ trait SshRetryable
             'Timeout, server not responding',
             'Cannot assign requested address',
             'Network is down',
-            'Host key verification failed',
             'Operation timed out',
             'Connection closed unexpectedly',
             'Remote host closed connection',
             'Authentication failed',
             'Too many authentication failures',
+            'SSH command failed with exit code: 255',
         ];
 
         $lowerErrorOutput = strtolower($errorOutput);
@@ -50,6 +50,39 @@ trait SshRetryable
         }
 
         return false;
+    }
+
+    /**
+     * Check if a failure came from the SSH connection and not from the remote command.
+     *
+     * SSH exits with 255 for its own errors. Any other non-zero exit code comes from the
+     * remote command, whose output can contain words such as "Connection refused" (for
+     * example a failed S3 upload). Retrying would replay commands that already ran.
+     */
+    protected function isRetryableSshFailure(\Throwable $exception): bool
+    {
+        $exitCode = $exception->getCode();
+        if (is_int($exitCode) && $exitCode > 0 && $exitCode !== 255) {
+            return false;
+        }
+
+        return $this->isRetryableSshError($exception->getMessage());
+    }
+
+    /**
+     * sshd closes a new connection before the key exchange when it has too many unauthenticated
+     * connections (MaxStartups, often bots on a public port 22) or when it blocks the source address
+     * for a time (PerSourcePenalties). This can last longer than the normal retries. No session
+     * existed, so the remote command did not run and a retry cannot run it two times.
+     */
+    protected function sshAttemptLimit(\Throwable $exception, int $maxAttempts): int
+    {
+        $message = $exception->getMessage();
+        if (! str_contains($message, 'kex_exchange_identification') && ! str_contains($message, 'ssh_exchange_identification')) {
+            return $maxAttempts;
+        }
+
+        return max($maxAttempts, (int) config('constants.ssh.handshake_max_retries'));
     }
 
     /**
@@ -72,35 +105,33 @@ trait SshRetryable
      * @param  callable  $callback  The operation to execute
      * @param  array  $context  Context for logging (server, command, etc.)
      * @param  bool  $throwError  Whether to throw error on final failure
+     * @param  int|null  $maxAttempts  Attempts in total, defaults to constants.ssh.max_retries (constants.ssh.handshake_max_retries when sshd refused the handshake)
      * @return mixed The result from the callback
      */
-    protected function executeWithSshRetry(callable $callback, array $context = [], bool $throwError = true)
+    protected function executeWithSshRetry(callable $callback, array $context = [], bool $throwError = true, ?int $maxAttempts = null)
     {
-        $maxRetries = config('constants.ssh.max_retries');
+        $maxRetries = $maxAttempts ?? config('constants.ssh.max_retries');
         $lastError = null;
         $lastErrorMessage = '';
         // Randomly fail the command with a key exchange error for testing
         // if (random_int(1, 10) === 1) { // 10% chance to fail
-        //     ray('SSH key exchange failed: kex_exchange_identification: read: Connection reset by peer');
         //     throw new \RuntimeException('SSH key exchange failed: kex_exchange_identification: read: Connection reset by peer');
         // }
-        for ($attempt = 0; $attempt < $maxRetries; $attempt++) {
+        for ($attempt = 0; ; $attempt++) {
             try {
                 return $callback();
             } catch (\Throwable $e) {
                 $lastError = $e;
                 $lastErrorMessage = $e->getMessage();
+                $attemptLimit = $maxAttempts ?? $this->sshAttemptLimit($e, $maxRetries);
 
                 // Check if it's retryable and not the last attempt
-                if ($this->isRetryableSshError($lastErrorMessage) && $attempt < $maxRetries - 1) {
+                if ($this->isRetryableSshFailure($e) && $attempt < $attemptLimit - 1) {
                     $delay = $this->calculateRetryDelay($attempt);
-
-                    // Track SSH retry event in Sentry
-                    $this->trackSshRetryEvent($attempt + 1, $maxRetries, $delay, $lastErrorMessage, $context);
 
                     // Add deployment log if available (for ExecuteRemoteCommand trait)
                     if (isset($this->application_deployment_queue) && method_exists($this, 'addRetryLogEntry')) {
-                        $this->addRetryLogEntry($attempt + 1, $maxRetries, $delay, $lastErrorMessage);
+                        $this->addRetryLogEntry($attempt + 1, $attemptLimit, $delay, $lastErrorMessage);
                     }
 
                     sleep($delay);
@@ -114,9 +145,9 @@ trait SshRetryable
         }
 
         // All retries exhausted
-        if ($attempt >= $maxRetries) {
+        if ($attempt > 0) {
             Log::error('SSH operation failed after all retries', array_merge($context, [
-                'attempts' => $attempt,
+                'attempts' => $attempt + 1,
                 'error' => $lastErrorMessage,
             ]));
         }
@@ -125,50 +156,12 @@ trait SshRetryable
             // If the error message is empty, provide a more meaningful one
             if (empty($lastErrorMessage) || trim($lastErrorMessage) === '') {
                 $contextInfo = isset($context['server']) ? " to server {$context['server']}" : '';
-                $attemptInfo = $attempt > 1 ? " after {$attempt} attempts" : '';
+                $attemptInfo = $attempt > 0 ? ' after '.($attempt + 1).' attempts' : '';
                 throw new \RuntimeException("SSH connection failed{$contextInfo}{$attemptInfo}", $lastError->getCode());
             }
             throw $lastError;
         }
 
         return null;
-    }
-
-    /**
-     * Track SSH retry event in Sentry
-     */
-    protected function trackSshRetryEvent(int $attempt, int $maxRetries, int $delay, string $errorMessage, array $context = []): void
-    {
-        // Only track in production/cloud instances
-        if (isDev() || ! config('constants.sentry.sentry_dsn')) {
-            return;
-        }
-
-        try {
-            app('sentry')->captureMessage(
-                'SSH connection retry triggered',
-                \Sentry\Severity::warning(),
-                [
-                    'extra' => [
-                        'attempt' => $attempt,
-                        'max_retries' => $maxRetries,
-                        'delay_seconds' => $delay,
-                        'error_message' => $errorMessage,
-                        'context' => $context,
-                        'retryable_error' => true,
-                    ],
-                    'tags' => [
-                        'component' => 'ssh_retry',
-                        'error_type' => 'connection_retry',
-                    ],
-                ]
-            );
-        } catch (\Throwable $e) {
-            // Don't let Sentry tracking errors break the SSH retry flow
-            Log::warning('Failed to track SSH retry event in Sentry', [
-                'error' => $e->getMessage(),
-                'original_attempt' => $attempt,
-            ]);
-        }
     }
 }

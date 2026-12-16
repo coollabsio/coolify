@@ -11,6 +11,8 @@ class SettingsDropdown extends Component
 {
     public $showWhatsNewModal = false;
 
+    public string $trigger = 'preferences';
+
     public function getUnreadCountProperty()
     {
         return Auth::user()->getUnreadChangelogCount();
@@ -65,7 +67,9 @@ class SettingsDropdown extends Component
     public function render()
     {
         return view('livewire.settings-dropdown', [
-            'entries' => $this->entries,
+            // The layout renders this component several times on every page, so load and
+            // send the changelog only while the What's New modal is open.
+            'entries' => $this->showWhatsNewModal ? $this->entries : collect(),
             'unreadCount' => $this->unreadCount,
             'currentVersion' => $this->currentVersion,
         ]);

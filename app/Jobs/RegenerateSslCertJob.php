@@ -2,18 +2,19 @@
 
 namespace App\Jobs;
 
-use App\Helpers\SSLHelper;
+use App\Helpers\SslHelper;
 use App\Models\SslCertificate;
 use App\Models\Team;
 use App\Notifications\SslExpirationNotification;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
-class RegenerateSslCertJob implements ShouldQueue
+class RegenerateSslCertJob implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -45,7 +46,7 @@ class RegenerateSslCertJob implements ShouldQueue
 
         $query->cursor()->each(function ($certificate) use ($regenerated) {
             try {
-                $caCert = $certificate->server->sslCertificates()
+                $caCert = $certificate->server?->sslCertificates()
                     ->where('is_ca_certificate', true)
                     ->first();
 
@@ -54,9 +55,9 @@ class RegenerateSslCertJob implements ShouldQueue
 
                     return;
                 }
-                SSLHelper::generateSslCertificate(
+                SslHelper::generateSslCertificate(
                     commonName: $certificate->common_name,
-                    subjectAlternativeNames: $certificate->subject_alternative_names,
+                    subjectAlternativeNames: $certificate->subject_alternative_names ?? [],
                     resourceType: $certificate->resource_type,
                     resourceId: $certificate->resource_id,
                     serverId: $certificate->server_id,
@@ -64,9 +65,13 @@ class RegenerateSslCertJob implements ShouldQueue
                     mountPath: $certificate->mount_path,
                     caCert: $caCert->ssl_certificate,
                     caKey: $caCert->ssl_private_key,
+                    isPemKeyFileRequired: $certificate->requiresPemKeyFile(),
                 );
-                $regenerated->push($certificate);
-            } catch (\Exception $e) {
+                $resource = $certificate->database;
+                if ($resource) {
+                    $regenerated->push($resource);
+                }
+            } catch (\Throwable $e) {
                 Log::error('Failed to regenerate SSL certificate: '.$e->getMessage());
             }
         });

@@ -12,6 +12,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -28,6 +29,12 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public $timeout = 600; // 10 minutes max
+
+    /**
+     * Releases the unique lock of a killed worker after one run (the timeout), instead of after the queue
+     * retry_after, so the next daily run is not blocked.
+     */
+    public int $uniqueFor = 600;
 
     public function __construct() {}
 
@@ -53,11 +60,13 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
     /**
      * Get all functional servers to check for orphaned containers.
      */
-    private function getServersToCheck(): \Illuminate\Support\Collection
+    private function getServersToCheck(): Collection
     {
         $query = Server::whereRelation('settings', 'is_usable', true)
             ->whereRelation('settings', 'is_reachable', true)
-            ->where('ip', '!=', '1.2.3.4');
+            ->whereNotNull('ip')
+            ->where('ip', '!=', '')
+            ->whereNotIn('ip', Server::PLACEHOLDER_IPS);
 
         if (isCloud()) {
             $query = $query->whereRelation('team.subscription', 'stripe_invoice_paid', true);
@@ -80,7 +89,7 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
 
             $orphanedCount = 0;
             foreach ($prContainers as $container) {
-                if ($this->isOrphanedContainer($container)) {
+                if ($this->isOrphanedContainer($container, $server)) {
                     $this->removeContainer($container, $server);
                     $orphanedCount++;
                 }
@@ -99,7 +108,7 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
     /**
      * Get all PR containers on a server (containers with pullRequestId > 0).
      */
-    private function getPRContainersOnServer(Server $server): \Illuminate\Support\Collection
+    private function getPRContainersOnServer(Server $server): Collection
     {
         try {
             $output = instant_remote_process([
@@ -111,12 +120,8 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
             }
 
             return format_docker_command_output_to_json($output)
-                ->filter(function ($container) {
-                    // Only include PR containers (pullRequestId > 0)
-                    $prId = $this->extractPullRequestId($container);
-
-                    return $prId !== null && $prId > 0;
-                });
+                // Only include PR containers (pullRequestId > 0)
+                ->filter(fn ($container) => $this->extractPullRequestIds($container) !== []);
         } catch (\Throwable $e) {
             Log::debug("Failed to get PR containers on server {$server->name}: {$e->getMessage()}");
 
@@ -125,52 +130,46 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
     }
 
     /**
-     * Extract pull request ID from container labels.
+     * The pull requests that the labels of the container name (see containerPreviewPullRequestIds()).
+     *
+     * @return list<int>
      */
-    private function extractPullRequestId($container): ?int
+    private function extractPullRequestIds($container): array
     {
-        $labels = data_get($container, 'Labels', '');
-        if (preg_match('/coolify\.pullRequestId=(\d+)/', $labels, $matches)) {
-            return (int) $matches[1];
-        }
-
-        return null;
+        return containerPreviewPullRequestIds((string) data_get($container, 'Labels', ''));
     }
 
     /**
-     * Extract application ID from container labels.
+     * Id of the application that owns the container (see resolveContainerApplicationId()).
      */
-    private function extractApplicationId($container): ?int
+    private function extractApplicationId($container, Server $server): ?int
     {
-        $labels = data_get($container, 'Labels', '');
-        if (preg_match('/coolify\.applicationId=(\d+)/', $labels, $matches)) {
-            return (int) $matches[1];
-        }
-
-        return null;
+        return resolveContainerApplicationId($server, collect(), (string) data_get($container, 'Labels', ''));
     }
 
     /**
-     * Check if a container is orphaned (no corresponding ApplicationPreview record).
+     * Check if a container is orphaned (no corresponding ApplicationPreview record). Labels of the image can name
+     * more pull requests than the one of the container, so it is orphaned when one of them has no preview.
      */
-    private function isOrphanedContainer($container): bool
+    private function isOrphanedContainer($container, Server $server): bool
     {
-        $applicationId = $this->extractApplicationId($container);
-        $pullRequestId = $this->extractPullRequestId($container);
+        $applicationId = $this->extractApplicationId($container, $server);
+        $pullRequestIds = $this->extractPullRequestIds($container);
 
-        if ($applicationId === null || $pullRequestId === null) {
+        if ($applicationId === null || $pullRequestIds === []) {
             return false;
         }
 
         // Check if ApplicationPreview record exists (including soft-deleted)
-        $previewExists = ApplicationPreview::withTrashed()
+        $previewCount = ApplicationPreview::withTrashed()
             ->where('application_id', $applicationId)
-            ->where('pull_request_id', $pullRequestId)
-            ->exists();
+            ->whereIn('pull_request_id', $pullRequestIds)
+            ->distinct()
+            ->count('pull_request_id');
 
         // If preview exists (even soft-deleted), container should be handled by DeleteResourceJob
         // If preview doesn't exist at all, it's truly orphaned
-        return ! $previewExists;
+        return $previewCount < count($pullRequestIds);
     }
 
     /**
@@ -189,13 +188,13 @@ class CleanupOrphanedPreviewContainersJob implements ShouldBeEncrypted, ShouldBe
             return;
         }
 
-        $applicationId = $this->extractApplicationId($container);
-        $pullRequestId = $this->extractPullRequestId($container);
+        $applicationId = $this->extractApplicationId($container, $server);
+        $pullRequestIds = $this->extractPullRequestIds($container);
 
         Log::info('CleanupOrphanedPreviewContainersJob - Removing orphaned container', [
             'container' => $containerName,
             'application_id' => $applicationId,
-            'pull_request_id' => $pullRequestId,
+            'pull_request_ids' => $pullRequestIds,
             'server' => $server->name,
         ]);
 

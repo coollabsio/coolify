@@ -1,3 +1,4 @@
+# ignore: true
 # documentation: https://owncloud.com/docs-guides/
 # slogan: OwnCloud with Open Web UI integrates file management with a powerful, user-friendly interface.
 # category: storage
@@ -7,7 +8,7 @@
 
 services:
   owncloud:
-    image: owncloud/server:latest
+    image: owncloud/server:10.16.7
     depends_on:
       mariadb:
         condition: service_healthy
@@ -15,8 +16,8 @@ services:
         condition: service_healthy
     environment:
       - SERVICE_URL_OWNCLOUD_8080
-      - OWNCLOUD_DOMAIN=${SERVICE_URL_OWNCLOUD}
-      - OWNCLOUD_TRUSTED_DOMAINS=${SERVICE_URL_OWNCLOUD}
+      - OWNCLOUD_DOMAIN=${SERVICE_FQDN_OWNCLOUD}
+      - OWNCLOUD_TRUSTED_DOMAINS=${SERVICE_FQDN_OWNCLOUD}
       - OWNCLOUD_DB_TYPE=mysql
       - OWNCLOUD_DB_HOST=mariadb
       - OWNCLOUD_DB_NAME=${DB_NAME:-owncloud}
@@ -38,7 +39,7 @@ services:
       - owncloud-data:/mnt/data
 
   mariadb:
-    image: mariadb:latest
+    image: mariadb:13.0.2
     environment:
       - MYSQL_ROOT_PASSWORD=${SERVICE_PASSWORD_MARIADBROOT}
       - MYSQL_USER=${SERVICE_USER_MARIADB}

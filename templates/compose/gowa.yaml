@@ -1,13 +1,13 @@
 # documentation: https://github.com/aldinokemal/go-whatsapp-web-multidevice
 # slogan: Golang WhatsApp - Built with Go for efficient memory use
-# category: cms
+# category: messaging
 # tags: whatsapp,golang,multidevice,api,go-whatsapp
 # logo: svgs/gowa.svg
 # port: 3000
 
 services:
   gowa:
-    image: aldinokemal2104/go-whatsapp-web-multidevice:latest
+    image: aldinokemal2104/go-whatsapp-web-multidevice:v9.9.0
     environment:
       - SERVICE_URL_GOWA_3000
       - SERVICE_USER_GOWA

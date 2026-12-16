@@ -2,18 +2,33 @@
 
 namespace App\Livewire\Project\Shared\EnvironmentVariable;
 
-use App\Models\Environment;
-use App\Models\Project;
+use App\Support\ValidationPatterns;
 use App\Traits\EnvironmentVariableAnalyzer;
+use App\Traits\HasSecretManagerAutocomplete;
+use App\Traits\HasSharedVariableAutocomplete;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Livewire\Attributes\Computed;
 use Livewire\Component;
 
 class Add extends Component
 {
-    use AuthorizesRequests, EnvironmentVariableAnalyzer;
+    use AuthorizesRequests, EnvironmentVariableAnalyzer, HasSecretManagerAutocomplete, HasSharedVariableAutocomplete;
 
-    public $parameters;
+    protected function secretManagerResource(): ?Model
+    {
+        if ($this->shared || ! $this->resource) {
+            return null;
+        }
+
+        return $this->resource;
+    }
+
+    protected function sharedVariableResource(): ?Model
+    {
+        return $this->secretManagerResource();
+    }
+
+    public $resource;
 
     public bool $shared = false;
 
@@ -31,18 +46,29 @@ class Add extends Component
 
     public bool $is_buildtime = true;
 
+    public ?string $comment = null;
+
     public array $problematicVariables = [];
 
     protected $listeners = ['clearAddEnv' => 'clear'];
 
-    protected $rules = [
-        'key' => 'required|string',
-        'value' => 'nullable',
-        'is_multiline' => 'required|boolean',
-        'is_literal' => 'required|boolean',
-        'is_runtime' => 'required|boolean',
-        'is_buildtime' => 'required|boolean',
-    ];
+    protected function rules(): array
+    {
+        return [
+            'key' => ValidationPatterns::environmentVariableKeyRules(),
+            'value' => 'nullable',
+            'is_multiline' => 'required|boolean',
+            'is_literal' => 'required|boolean',
+            'is_runtime' => 'required|boolean',
+            'is_buildtime' => 'required|boolean',
+            'comment' => 'nullable|string|max:256',
+        ];
+    }
+
+    protected function messages(): array
+    {
+        return ValidationPatterns::environmentVariableKeyMessages('key');
+    }
 
     protected $validationAttributes = [
         'key' => 'key',
@@ -51,82 +77,17 @@ class Add extends Component
         'is_literal' => 'literal',
         'is_runtime' => 'runtime',
         'is_buildtime' => 'buildtime',
+        'comment' => 'comment',
     ];
 
     public function mount()
     {
-        $this->parameters = get_route_parameters();
         $this->problematicVariables = self::getProblematicVariablesForFrontend();
-    }
-
-    #[Computed]
-    public function availableSharedVariables(): array
-    {
-        $team = currentTeam();
-        $result = [
-            'team' => [],
-            'project' => [],
-            'environment' => [],
-        ];
-
-        // Early return if no team
-        if (! $team) {
-            return $result;
-        }
-
-        // Check if user can view team variables
-        try {
-            $this->authorize('view', $team);
-            $result['team'] = $team->environment_variables()
-                ->pluck('key')
-                ->toArray();
-        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
-            // User not authorized to view team variables
-        }
-
-        // Get project variables if we have a project_uuid in route
-        $projectUuid = data_get($this->parameters, 'project_uuid');
-        if ($projectUuid) {
-            $project = Project::where('team_id', $team->id)
-                ->where('uuid', $projectUuid)
-                ->first();
-
-            if ($project) {
-                try {
-                    $this->authorize('view', $project);
-                    $result['project'] = $project->environment_variables()
-                        ->pluck('key')
-                        ->toArray();
-
-                    // Get environment variables if we have an environment_uuid in route
-                    $environmentUuid = data_get($this->parameters, 'environment_uuid');
-                    if ($environmentUuid) {
-                        $environment = $project->environments()
-                            ->where('uuid', $environmentUuid)
-                            ->first();
-
-                        if ($environment) {
-                            try {
-                                $this->authorize('view', $environment);
-                                $result['environment'] = $environment->environment_variables()
-                                    ->pluck('key')
-                                    ->toArray();
-                            } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
-                                // User not authorized to view environment variables
-                            }
-                        }
-                    }
-                } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
-                    // User not authorized to view project variables
-                }
-            }
-        }
-
-        return $result;
     }
 
     public function submit()
     {
+        $this->key = ValidationPatterns::normalizeEnvironmentVariableKey($this->key);
         $this->validate();
         $this->dispatch('saveKey', [
             'key' => $this->key,
@@ -136,6 +97,7 @@ class Add extends Component
             'is_runtime' => $this->is_runtime,
             'is_buildtime' => $this->is_buildtime,
             'is_preview' => $this->is_preview,
+            'comment' => $this->comment,
         ]);
         $this->clear();
     }
@@ -148,5 +110,6 @@ class Add extends Component
         $this->is_literal = false;
         $this->is_runtime = true;
         $this->is_buildtime = true;
+        $this->comment = null;
     }
 }

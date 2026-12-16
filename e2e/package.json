@@ -1,0 +1,20 @@
+{
+    "name": "coolify-e2e",
+    "private": true,
+    "type": "module",
+    "description": "Black-box API and UI tests. They talk to a running instance at BASE_URL only through HTTP and the browser.",
+    "scripts": {
+        "test": "playwright test",
+        "test:api": "playwright test --project=api",
+        "test:ui": "playwright test --project=ui",
+        "typecheck": "tsc --noEmit"
+    },
+    "devDependencies": {
+        "@playwright/test": "1.65.1",
+        "@types/node": "24.19.4",
+        "ajv": "8.20.0",
+        "ajv-formats": "3.0.1",
+        "typescript": "7.0.2",
+        "yaml": "2.9.1"
+    }
+}

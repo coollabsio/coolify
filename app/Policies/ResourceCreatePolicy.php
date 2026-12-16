@@ -2,64 +2,71 @@
 
 namespace App\Policies;
 
-use App\Models\Application;
-use App\Models\Service;
-use App\Models\StandaloneClickhouse;
-use App\Models\StandaloneDragonfly;
-use App\Models\StandaloneKeydb;
-use App\Models\StandaloneMariadb;
-use App\Models\StandaloneMongodb;
-use App\Models\StandaloneMysql;
-use App\Models\StandalonePostgresql;
-use App\Models\StandaloneRedis;
+use App\Enums\AccessLevel;
+use App\Models\Environment;
 use App\Models\User;
+use App\Services\Access\AccessResolver;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Model;
 
 class ResourceCreatePolicy
 {
     /**
-     * List of resource classes that can be created
+     * Determine whether the user can create resources in the environment.
+     * Without an environment, the user needs write access on the whole current team.
      */
-    public const CREATABLE_RESOURCES = [
-        StandalonePostgresql::class,
-        StandaloneRedis::class,
-        StandaloneMongodb::class,
-        StandaloneMysql::class,
-        StandaloneMariadb::class,
-        StandaloneKeydb::class,
-        StandaloneDragonfly::class,
-        StandaloneClickhouse::class,
-        Service::class,
-        Application::class,
-        GithubApp::class,
-    ];
-
-    /**
-     * Determine whether the user can create any resource.
-     */
-    public function createAny(User $user): bool
+    public function createAny(User $user, ?Environment $environment = null): bool
     {
-        // return $user->isAdmin();
-        return true;
-    }
-
-    /**
-     * Determine whether the user can create a specific resource type.
-     */
-    public function create(User $user, string $resourceClass): bool
-    {
-        if (! in_array($resourceClass, self::CREATABLE_RESOURCES)) {
-            return false;
+        if ($environment !== null) {
+            return $user->canAccess(AccessLevel::Write, $environment);
         }
 
-        //  return $user->isAdmin();
-        return true;
+        $teamId = $user->actingTeamId();
+
+        return $teamId !== null && app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Write, $teamId);
     }
 
     /**
-     * Authorize creation of all supported resource types.
+     * Determine whether the user can use a team credential or team-wide location that the resource does not use
+     * yet: private keys, git sources, integration tokens, and backup files of other resources.
+     * Needs write access on the whole team of the resource (or of the environment for a new resource),
+     * or of the current team without either.
      */
-    public function authorizeAllResourceCreation(User $user): bool
+    public function useTeamCredentials(User $user, ?Model $resource = null): Response
     {
-        return $this->createAny($user);
+        $teamId = $this->teamIdOf($user, $resource);
+
+        return $teamId !== null && app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Write, $teamId)
+            ? Response::allow()
+            : Response::deny('You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.');
+    }
+
+    /**
+     * Determine whether the user can turn on build servers for a resource. A build server is a team server that
+     * runs no resource of a grant, and it pushes images with its own registry login.
+     * Needs write access on the whole team of the resource (or of the environment for a new resource),
+     * or of the current team without either.
+     */
+    public function useBuildServers(User $user, ?Model $resource = null): Response
+    {
+        $teamId = $this->teamIdOf($user, $resource);
+
+        return $teamId !== null && app(AccessResolver::class)->allowsTeamWide($user, AccessLevel::Write, $teamId)
+            ? Response::allow()
+            : Response::deny('You need write access on the whole team to build on the build servers of the team.');
+    }
+
+    /**
+     * The team of the resource. An environment stands for a new resource and gives the team of its project.
+     */
+    private function teamIdOf(User $user, ?Model $resource): ?int
+    {
+        $teamId = match (true) {
+            $resource === null => $user->actingTeamId(),
+            $resource instanceof Environment => $resource->project?->team_id,
+            default => $resource->team()?->id,
+        };
+
+        return $teamId !== null ? (int) $teamId : null;
     }
 }

@@ -1,13 +1,13 @@
 # documentation: https://github.com/itzg/docker-minecraft-server
 # slogan: Minecraft Server that will automatically download selected version at startup.
-# category: media
+# category: games
 # tags: minecraft
 # logo: svgs/minecraft.svg
 # port: 25565
 
 services:
   mc:
-    image: itzg/minecraft-server
+    image: itzg/minecraft-server:2026.11.0
     ports:
       - ${PORT}:25565
     environment:

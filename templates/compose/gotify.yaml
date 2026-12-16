@@ -1,13 +1,13 @@
 # documentation: https://gotify.net/docs/install
 # slogan: Gotify is an open-source self-hosted notification server.
-# category: productivity
+# category: messaging
 # tags: productivity,notification,collaboration
 # logo: svgs/gotify.png
 # port: 80
 
 services:
   gotify:
-    image: gotify/server:2.7.3
+    image: gotify/server:3.1.1
     environment:
       - SERVICE_URL_GOTIFY_80
       - GOTIFY_DEFAULTUSER_NAME=${GOTIFY_USERNAME:-admin}

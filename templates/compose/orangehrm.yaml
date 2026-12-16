@@ -1,13 +1,14 @@
+# ignore: true
 # documentation: https://starterhelp.orangehrm.com/hc/en-us
 # slogan: OrangeHRM open source HR management software.
-# category: cms
+# category: productivity
 # tags: HR, HRIS, HRMS, human resource management, OrangeHRM, HR management
 # logo: svgs/orangehrm.svg
 # port: 80
 
 services:
   orangehrm:
-    image: orangehrm/orangehrm:latest
+    image: orangehrm/orangehrm:5.9
     platform: linux/amd64
     environment:
       - SERVICE_URL_ORANGEHRM_80

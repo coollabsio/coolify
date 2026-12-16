@@ -1,12 +1,13 @@
 # documentation: https://github.com/calibrain/calibre-web-automated-book-downloader
 # slogan: An intuitive web interface for searching and requesting book downloads, designed to work seamlessly with Calibre-Web-Automated.
+# category: media
 # tags: calibre,calibre-web,ebook,library,epub,ereader,kindle,book,reader,download,downloader
 # logo: svgs/calibre-web-automated-with-downloader.png
 # port: 8083
 
 services:
   calibre-web-automated:
-    image: crocodilestick/calibre-web-automated:latest
+    image: crocodilestick/calibre-web-automated:v4.0.8
     environment:
       - SERVICE_URL_CWA_8083
       - PUID=${PUID:-1000}
@@ -28,7 +29,7 @@ services:
       start_period: 30s
   
   calibre-web-downloader:
-    image: ghcr.io/calibrain/calibre-web-automated-book-downloader:latest
+    image: ghcr.io/calibrain/calibre-web-automated-book-downloader:1.7.0
     environment:
       - SERVICE_URL_DOWNLOADER_8084
       - FLASK_PORT=${FLASK_PORT:-8084}

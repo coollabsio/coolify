@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security\PrivateKey;
 
+use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\PrivateKey;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -10,6 +11,7 @@ use Livewire\Component;
 class Create extends Component
 {
     use AuthorizesRequests;
+    use CreatesInMountedTeam;
 
     public string $name = '';
 
@@ -43,22 +45,6 @@ class Create extends Component
         );
     }
 
-    public function generateNewRSAKey()
-    {
-        $this->generateNewKey('rsa');
-    }
-
-    public function generateNewEDKey()
-    {
-        $this->generateNewKey('ed25519');
-    }
-
-    private function generateNewKey($type)
-    {
-        $keyData = PrivateKey::generateNewKeyPair($type);
-        $this->setKeyData($keyData);
-    }
-
     public function updated($property)
     {
         if ($property === 'value') {
@@ -72,49 +58,44 @@ class Create extends Component
 
         try {
             $this->authorize('create', PrivateKey::class);
+            $teamId = $this->mountedTeamId();
             $privateKey = PrivateKey::createAndStore([
                 'name' => $this->name,
                 'description' => $this->description,
                 'private_key' => trim($this->value)."\n",
-                'team_id' => currentTeam()->id,
+                'team_id' => $teamId,
             ]);
 
-            // If in modal mode, dispatch event and don't redirect
+            // In modal mode, close the dialog with an empty form for the next key, and don't redirect
             if ($this->modal_mode) {
+                $this->reset('name', 'value', 'description', 'publicKey');
+                $this->dispatch('close-modal');
                 $this->dispatch('privateKeyCreated', keyId: $privateKey->id);
                 $this->dispatch('success', 'Private key created successfully.');
 
                 return;
             }
 
-            return $this->redirectAfterCreation($privateKey);
+            return $this->redirectAfterCreation();
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
     }
 
-    private function setKeyData(array $keyData)
-    {
-        $this->name = $keyData['name'];
-        $this->description = $keyData['description'];
-        $this->value = $keyData['private_key'];
-        $this->publicKey = $keyData['public_key'];
-    }
-
     private function validatePrivateKey()
     {
-        $validationResult = PrivateKey::validateAndExtractPublicKey($this->value);
-        $this->publicKey = $validationResult['publicKey'];
+        $error = PrivateKey::validationError($this->value);
+        $this->publicKey = $error ? '' : PrivateKey::extractPublicKeyFromPrivate($this->value);
 
-        if (! $validationResult['isValid']) {
-            $this->addError('value', 'Invalid private key');
+        if ($error) {
+            $this->addError('value', $error);
         }
     }
 
-    private function redirectAfterCreation(PrivateKey $privateKey)
+    private function redirectAfterCreation()
     {
         return $this->from === 'server'
             ? redirectRoute($this, 'dashboard')
-            : redirectRoute($this, 'security.private-key.show', ['private_key_uuid' => $privateKey->uuid]);
+            : redirectRoute($this, 'security.private-key.index');
     }
 }

@@ -1,0 +1,46 @@
+<?php
+
+use App\Models\GithubApp;
+use App\Models\InstanceSettings;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->team = Team::factory()->create();
+    $this->user = User::factory()->create();
+    $this->team->members()->attach($this->user->id, ['role' => 'owner']);
+
+    $this->actingAs($this->user);
+    session(['currentTeam' => $this->team]);
+
+    InstanceSettings::forceCreate([
+        'id' => 0,
+        'fqdn' => null,
+        'public_ipv4' => null,
+        'public_ipv6' => null,
+    ]);
+});
+
+it('opens the danger page of a GitHub app', function () {
+    $githubApp = GithubApp::create([
+        'uuid' => (string) str()->uuid(),
+        'name' => 'Layout Test App',
+        'api_url' => 'https://api.github.com',
+        'html_url' => 'https://github.com',
+        'custom_user' => 'git',
+        'custom_port' => 22,
+        'team_id' => $this->team->id,
+        'app_id' => 12345,
+        'installation_id' => 67890,
+        'client_id' => 'client',
+        'client_secret' => 'secret',
+        'webhook_secret' => 'webhook',
+        'is_system_wide' => false,
+    ]);
+
+    $this->get(route('source.github.danger', ['github_app_uuid' => $githubApp->uuid]))
+        ->assertOk();
+});
