@@ -51,8 +51,10 @@ through a one-time Flux download), and the column list of
      The downtime starts here.
   4. Coolify deploys the cluster resource and waits until it is healthy.
   5. Coolify moves the domains. With managed DNS records (decision 0019),
-     Coolify changes the records to the ingress Nodes. Without them, the move
-     shows the records that the user must change.
+     Coolify changes the records to the ingress Nodes. When the token of a
+     managed record has automatic DNS off, Coolify keeps the record unchanged,
+     so the domain works until the user changes it. Without managed records,
+     the move shows the records that the user must change.
   6. The v4 resource stays stopped, with its data, for 7 days. **Move back**
      starts it again and stops the cluster resource. After 7 days, Coolify
      deletes the v4 resource and its volumes.
@@ -181,18 +183,36 @@ does not wait for DNS or certificates.
 - **Forward.** When the cluster workload is healthy, Coolify writes a file for
   the domains of the resource into the dynamic directory of the v4 proxy
   (Traefik):
-  - an HTTP router for `/.well-known/acme-challenge/` to port 80 of an ingress
-    Node, with a priority above the ACME router of Traefik;
   - a TCP router `HostSNI` with TLS passthrough to port 443 of an ingress
     Node, with PROXY protocol version 2, so the cluster sees the client
     address;
   - the HTTP to HTTPS redirect, as before the move.
   Then Coolify stops the v4 container. The routes of its labels go away, and
   the file takes over the domains.
-- **Certificates before the DNS change.** The issuer of the cluster accepts a
-  domain that resolves to the v4 server of a forward as valid (this changes
-  the DNS check of decision 0005). Let's Encrypt reaches the issuer through the
-  forward, so the cluster has the certificate before DNS changes.
+- **Certificates before the DNS change (built).** After the domains move,
+  Coolify copies the certificate of each HTTPS domain from the v4 proxy to the
+  cluster, so the cluster has it before DNS changes
+  (`ClusterMoveCertificates`). No ACME challenge goes through the forward:
+  Traefik answers every challenge with its own router (priority
+  `math.MaxInt`), unless the entrypoint sets `allowACMEByPass`, and that needs
+  a restart of each v4 proxy.
+  - Traefik: the entry of `<proxy>/acme.json` whose main domain or SANs cover
+    the domain, also as a wildcard. Caddy: the files of
+    `<proxy>/data/caddy/certificates/<issuer>/<domain>/`, for Let's Encrypt
+    and ZeroSSL, and the `wildcard_.<parent>` folder. Coolify sends the
+    certificate that expires last and is valid for at least one more day.
+  - The issuer Node stores it with `ingress.certificate.import.v1` (decision
+    0005). It refuses a certificate when the key does not match, the
+    certificate is not valid for the domain now, or its chain does not verify
+    against its roots (so a `tls internal` certificate of Caddy is refused).
+    A stored certificate that expires later stays.
+  - The issuer renews the copy like its own certificate once the domain
+    resolves to an ingress Node. The move log tells the user to change DNS at
+    least 30 days before the copy expires. When DNS still points to the v4
+    server then, the certificate expires.
+  - Without HTTPS in the cluster, a certificate issuer with the capability, or
+    a Coolify proxy on the v4 server, nothing is copied, and the move log
+    says why.
 - **Trusted forwards.** The ingress Nodes accept PROXY protocol only from the
   public addresses of v4 servers that have an active forward. From other
   addresses, the header is refused.

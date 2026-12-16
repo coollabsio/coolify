@@ -57,6 +57,36 @@ class TraefikAcmeService
     }
 
     /**
+     * The certificates of acme.json with their PEM chain and private key, for a copy to a cluster.
+     * Entries without a PEM certificate or key are skipped.
+     *
+     * @return list<array{names: list<string>, certificate_pem: string, private_key_pem: string}>
+     */
+    public function keyPairs(string $contents): array
+    {
+        $pairs = [];
+        foreach ($this->decode($contents) as $resolverData) {
+            $resolverCertificates = is_array($resolverData) ? data_get($resolverData, 'Certificates', []) : [];
+            foreach (is_array($resolverCertificates) ? $resolverCertificates : [] as $certificate) {
+                $certificatePem = base64_decode((string) data_get($certificate, 'certificate', ''), true);
+                $keyPem = base64_decode((string) data_get($certificate, 'key', ''), true);
+                if (! is_string($certificatePem) || ! str_contains($certificatePem, '-----BEGIN CERTIFICATE-----')
+                    || ! is_string($keyPem) || ! str_contains($keyPem, 'PRIVATE KEY-----')) {
+                    continue;
+                }
+                $names = [data_get($certificate, 'domain.main'), ...(array) data_get($certificate, 'domain.sans', [])];
+                $pairs[] = [
+                    'names' => array_values(array_filter($names, fn (mixed $name): bool => is_string($name) && $name !== '')),
+                    'certificate_pem' => $certificatePem,
+                    'private_key_pem' => $keyPem,
+                ];
+            }
+        }
+
+        return $pairs;
+    }
+
+    /**
      * Removes the certificates with the given identifiers from every resolver.
      *
      * @param  array<int, string>  $certificateIds

@@ -16,6 +16,7 @@ use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
+use App\Services\ClusterMove\ClusterMoveCertificates;
 use App\Services\ClusterMove\ClusterMoveDataCopier;
 use App\Services\ClusterMove\ClusterMoveMapper;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,7 +30,8 @@ use Throwable;
 /**
  * Runs the steps of a move to a cluster (decision 0041): the build of a Git application and the first
  * data copy while the v4 resource runs, the stop of the v4 resource, the second copy, the deploy of
- * the cluster resource until it is healthy, and the move of the domains. A failure before the domains move starts the v4 resource
+ * the cluster resource until it is healthy, the move of the domains, and the copy of their certificates
+ * from the v4 proxy. A failure before the domains move starts the v4 resource
  * again; the cluster resource stays, stopped or failed, for the user to look at or delete.
  */
 class MoveV4ResourceToClusterJob implements ShouldQueue
@@ -123,6 +125,11 @@ class MoveV4ResourceToClusterJob implements ShouldQueue
         } catch (Throwable $exception) {
             // The cluster resource runs and the v4 resource is stopped; the user sets the domains by hand.
             $move->addLog('The domains could not move: '.$exception->getMessage().' Set them on the Domains page of the cluster resource.');
+        }
+        try {
+            ClusterMoveCertificates::copy($move, $server);
+        } catch (Throwable $exception) {
+            $move->addLog('The certificates could not be copied from the v4 proxy: '.$exception->getMessage().' The cluster orders them when DNS points to an ingress server.');
         }
         $move->update([
             'status' => ClusterMove::COMPLETED,

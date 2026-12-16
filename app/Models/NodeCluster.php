@@ -56,6 +56,9 @@ class NodeCluster extends BaseModel
     /** A route shows a maintenance page with status 503 instead of the workload (decision 0052). */
     public const INGRESS_MAINTENANCE_CAPABILITY = 'ingress.maintenance.v1';
 
+    /** The issuer stores a certificate that another proxy obtained (decision 0041). */
+    public const INGRESS_CERTIFICATE_IMPORT_CAPABILITY = 'ingress.certificate.import.v1';
+
     /** About how long after a Node stops reporting automatic failover starts: offline time plus the failover delay. */
     public function failoverAfterSeconds(): int
     {

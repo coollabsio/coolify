@@ -12,6 +12,7 @@ use App\Jobs\MoveV4ResourceToClusterJob;
 use App\Models\Application;
 use App\Models\ClusterMove;
 use App\Models\Environment;
+use App\Models\ManagedDnsRecord;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\NodeStack;
@@ -218,6 +219,31 @@ class MoveV4ResourceToCluster
         StartDatabase::run($resource);
     }
 
+    /**
+     * Releases the managed DNS records of the hostnames that the v4 resource no longer uses. A record whose token has
+     * automatic DNS off stays at the provider, so the domain keeps working until the user changes the record.
+     *
+     * @param  array<int, string>  $previousHostnames
+     */
+    private static function releaseV4DnsRecords(ClusterMove $move, Model $resource, array $previousHostnames): void
+    {
+        $teamId = (int) $resource->team()->id;
+        $cleanup = app(ManagedDnsRecordCleanup::class);
+        foreach ($previousHostnames as $hostname) {
+            try {
+                $records = ManagedDnsRecord::query()->with('integrationToken')
+                    ->where('team_id', $teamId)->where('name', $hostname)->get();
+                $deleteRecord = $records->every(fn (ManagedDnsRecord $record): bool => $record->integrationToken?->automaticDnsEnabled() ?? true);
+                $cleanup->releaseHostname($resource, $hostname, $teamId, $deleteRecord);
+                if (! $deleteRecord) {
+                    $move->addLog("Kept the DNS record of {$hostname}, because automatic DNS is off. Point it to the ingress servers of the cluster.");
+                }
+            } catch (Throwable $exception) {
+                $move->addLog("The v4 DNS record of {$hostname} was not released: ".$exception->getMessage());
+            }
+        }
+    }
+
     /** Moves the domains of each Compose service from the v4 resource to the services of the stack. */
     public static function moveStackDomains(ClusterMove $move, Application|Service $resource, NodeStack $stack, User $user): void
     {
@@ -226,11 +252,7 @@ class MoveV4ResourceToCluster
         DB::transaction(function () use ($move, $resource): void {
             $move->update(['v4_domains' => ClusterMoveStackMapper::takeV4Domains($resource)]);
         });
-        try {
-            app(ManagedDnsRecordCleanup::class)->releaseRemovedHostnames($resource->refresh(), $previousHostnames, (int) $resource->team()->id);
-        } catch (Throwable $exception) {
-            $move->addLog('The v4 DNS records were not released: '.$exception->getMessage());
-        }
+        self::releaseV4DnsRecords($move, $resource->refresh(), $previousHostnames);
         $workloads = $stack->workloads()->get()->keyBy('stack_service');
         foreach ($routes as $service => $serviceRoutes) {
             $workload = $workloads->get($service);
@@ -251,11 +273,7 @@ class MoveV4ResourceToCluster
             $move->update(['v4_fqdn' => $fqdn]);
             $application->update(['fqdn' => null]);
         });
-        try {
-            app(ManagedDnsRecordCleanup::class)->releaseRemovedHostnames($application->refresh(), $previousHostnames, (int) $application->team()->id);
-        } catch (Throwable $exception) {
-            $move->addLog('The v4 DNS records were not released: '.$exception->getMessage());
-        }
+        self::releaseV4DnsRecords($move, $application->refresh(), $previousHostnames);
         if ($routes !== []) {
             UpdateNodeWorkloadDomains::run($workload, $routes, $user);
         }

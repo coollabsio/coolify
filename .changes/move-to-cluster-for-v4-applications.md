@@ -5,3 +5,5 @@ type: added
 
 - Coolify copies the volumes while the resource runs, stops it, copies them again, deploys the cluster resource, and moves the domains. The API has `POST /applications/{uuid}/move-to-cluster`, `POST /databases/{uuid}/move-to-cluster`, `POST /services/{uuid}/move-to-cluster`, `GET /cluster-moves/{uuid}`, and `POST /cluster-moves/{uuid}/move-back`
 - A Docker Compose application or a one-click service becomes a cluster stack on one server and keeps its variables, such as passwords. A resource with Compose keys that Nodes cannot run, such as `privileged`, `network_mode`, or `pid`, cannot move
+- Coolify copies the certificate of each HTTPS domain from the Traefik or Caddy proxy of the v4 server to the cluster, so the cluster serves HTTPS before DNS changes. The move log shows the date by which DNS must point to the cluster
+- A managed DNS record whose token has `Automatic DNS` off stays unchanged, so the domain works until you change it
