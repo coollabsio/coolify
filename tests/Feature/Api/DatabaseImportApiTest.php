@@ -14,17 +14,20 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
-use App\Support\DatabaseImport\UploadByteQuota;
+use App\Support\DatabaseImport\UploadStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
 
 uses(RefreshDatabase::class);
 
+afterEach(fn () => UploadStorage::measureDiskUsing(null));
+
 beforeEach(function () {
+    UploadStorage::measureDiskUsing(fn (): array => ['free' => 1024 ** 4, 'total' => 1024 ** 4]);
     InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
     $this->team = Team::factory()->create();
     $this->user = User::factory()->create();
@@ -223,19 +226,233 @@ test('restricts database import output to authorized sensitive readers', functio
     'member sensitive without ability middleware' => ['member', ['read', 'read:sensitive'], true, 200, false],
 ]);
 
-test('refuses API import upload chunks when the received bytes pass the user quota', function () {
-    Storage::fake('local');
+test('refuses a chunked import upload whose declared total size exceeds the limit', function () {
     $database = StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $this->environment->id, 'destination_id' => $this->destination->id, 'destination_type' => $this->destination->getMorphClass()]);
-    RateLimiter::clear(UploadByteQuota::key($this->user->id));
-    RateLimiter::increment(UploadByteQuota::key($this->user->id), 3600, UploadByteQuota::BYTES_PER_HOUR - 100);
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', 'SELECT 1;'),
+        'dzuuid' => $uploadId,
+        'dzchunkindex' => 0,
+        'dztotalchunkcount' => 2,
+        'dzchunksize' => 9,
+        'dzchunkbyteoffset' => 0,
+        'dztotalfilesize' => StartDatabaseImport::MAX_BYTES + 1,
+    ], ['Accept' => 'application/json'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.file.0', 'The backup exceeds the 10 GiB limit.');
+});
+
+function postImportChunk(object $test, string $databaseUuid, string $uploadId, int $declaredBytes, int $totalChunks = 2, array $headers = [], int $chunkIndex = 0): TestResponse
+{
+    return $test->withHeaders($headers ?: $test->headers)->post("/api/v1/databases/{$databaseUuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
+        'dzchunkindex' => $chunkIndex,
+        'dztotalchunkcount' => $totalChunks,
+        'dztotalfilesize' => $declaredBytes,
+    ], ['Accept' => 'application/json']);
+}
+
+test('refuses a new upload when the uploads of the team would use more than the team limit', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    $chunks = Storage::allFiles('chunks');
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 1024)->assertStatus(507);
+
+    expect(Storage::allFiles('chunks'))->toBe($chunks);
+
+    $otherTeam = Team::factory()->create();
+    $otherUser = User::factory()->create();
+    $otherTeam->members()->attach($otherUser, ['role' => 'owner']);
+    $otherToken = $otherUser->tokens()->create(['name' => 'imports', 'token' => hash('sha256', 'other'), 'abilities' => ['write', 'read', 'deploy'], 'team_id' => $otherTeam->id]);
+    $otherServer = Server::factory()->create(['team_id' => $otherTeam->id]);
+    $otherDestination = StandaloneDocker::firstOrCreate(['server_id' => $otherServer->id, 'network' => 'coolify'], ['uuid' => (string) Str::uuid(), 'name' => 'docker']);
+    $otherEnvironment = Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $otherTeam->id])->id]);
+    $otherDatabase = StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $otherEnvironment->id, 'destination_id' => $otherDestination->id, 'destination_type' => $otherDestination->getMorphClass()]);
+
+    $this->app['auth']->forgetGuards();
+    session(['currentTeam' => $otherTeam]);
+    postImportChunk($this, $otherDatabase->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES, headers: ['Authorization' => 'Bearer '.$otherToken->id.'|other'])->assertOk();
+});
+
+test('a finished upload gives its reservation back to the team', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES, totalChunks: 1)->assertCreated();
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES - 2048)->assertOk();
+});
+
+test('refuses a new upload that would leave less than a tenth of the disk free', function () {
+    Storage::fake('local');
+    UploadStorage::measureDiskUsing(fn (): array => ['free' => 15 * 1024 ** 3, 'total' => 100 * 1024 ** 3]);
+    $database = stagingTestDatabase($this);
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 6 * 1024 ** 3)->assertStatus(507);
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 4 * 1024 ** 3)->assertOk();
+});
+
+test('refuses the chunks of an upload after its declared size', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $uploadId = (string) Str::uuid();
+
+    postImportChunk($this, $database->uuid, $uploadId, 1024, totalChunks: 1000)->assertOk();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', 'a'),
+        'dzchunkindex' => 1,
+        'dztotalchunkcount' => 1000,
+        'dztotalfilesize' => 1024,
+    ], ['Accept' => 'application/json'])->assertUnprocessable();
+
+    expect(Storage::allFiles('chunks'))->toHaveCount(1);
+});
+
+test('counts a retried chunk of an upload only once', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $uploadId = (string) Str::uuid();
+
+    postImportChunk($this, $database->uuid, $uploadId, 2048)->assertOk();
+    postImportChunk($this, $database->uuid, $uploadId, 2048)->assertOk();
+    postImportChunk($this, $database->uuid, $uploadId, 2048, chunkIndex: 1)->assertCreated()->assertJson(['size' => 2048]);
+});
+
+test('refuses the first chunk of an upload in more than one chunk without a declared total size', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 0)
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.dztotalfilesize.0', 'The total file size is required for an upload in more than one chunk.');
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), 0, totalChunks: 1)->assertCreated();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty();
+});
+
+function stagingTestDatabase(object $test): StandalonePostgresql
+{
+    return StandalonePostgresql::create(['uuid' => (string) Str::uuid(), 'name' => 'db', 'postgres_user' => 'postgres', 'postgres_password' => 'password', 'postgres_db' => 'db', 'image' => 'postgres:17', 'status' => 'running', 'environment_id' => $test->environment->id, 'destination_id' => $test->destination->id, 'destination_type' => $test->destination->getMorphClass()]);
+}
+
+test('does not join the chunks of two uploads that send the same dzuuid', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $sharedChunkId = (string) Str::uuid();
+    $chunk = fn (string $uploadId, int $index): array => [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT {$index};\n"),
+        'dzuuid' => $sharedChunkId,
+        'dzchunkindex' => $index,
+        'dztotalchunkcount' => 2,
+        'dztotalfilesize' => 20,
+    ];
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", $chunk((string) Str::uuid(), 0), ['Accept' => 'application/json'])->assertOk();
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", $chunk((string) Str::uuid(), 1), ['Accept' => 'application/json'])
+        ->assertOk()
+        ->assertJsonMissingPath('filename');
+
+    expect(Storage::allFiles('upload/imports'))->toBeEmpty();
+});
+
+test('treats a chunk of another upload protocol as one complete file', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+        'resumableIdentifier' => (string) Str::uuid(),
+        'resumableChunkNumber' => 1,
+        'resumableTotalChunks' => 1000,
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty()
+        ->and(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue();
+});
+
+test('keeps only the 3 newest staged uploads of the database', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $old = [];
+    foreach ([1, 2, 3] as $minutesAgo) {
+        $directory = "upload/imports/{$this->team->id}/{$database->uuid}/".Str::uuid();
+        Storage::put("{$directory}/restore", 'old');
+        touch(Storage::path($directory), now()->subMinutes($minutesAgo)->getTimestamp());
+        $old[$minutesAgo] = $directory;
+    }
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    expect(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue()
+        ->and(Storage::exists($old[1]))->toBeTrue()
+        ->and(Storage::exists($old[2]))->toBeTrue()
+        ->and(Storage::exists($old[3]))->toBeFalse();
+});
+
+test('does not delete the staged uploads of another database', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $other = [];
+    foreach ([1, 2, 3] as $minutesAgo) {
+        $directory = "upload/imports/{$this->team->id}/".Str::uuid().'/'.Str::uuid();
+        Storage::put("{$directory}/restore", 'other database');
+        touch(Storage::path($directory), now()->subMinutes($minutesAgo)->getTimestamp());
+        $other[] = $directory;
+    }
 
     $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
         'upload_id' => (string) Str::uuid(),
-        'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
-        'dzchunkindex' => 0,
-        'dztotalchunkcount' => 1000000,
-        'dzTotalFilesize' => 1,
-    ], ['Accept' => 'application/json'])->assertStatus(429);
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+    ], ['Accept' => 'application/json'])->assertCreated();
 
-    expect(Storage::allFiles('chunks'))->toBeEmpty();
+    foreach ($other as $directory) {
+        expect(Storage::exists("{$directory}/restore"))->toBeTrue();
+    }
+});
+
+test('never deletes the upload that it just staged', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    foreach ([1, 2, 3] as $minutesAhead) {
+        $directory = "upload/imports/{$this->team->id}/{$database->uuid}/".Str::uuid();
+        Storage::put("{$directory}/restore", 'other');
+        touch(Storage::path($directory), now()->addMinutes($minutesAhead)->getTimestamp());
+    }
+    $uploadId = (string) Str::uuid();
+
+    $this->withHeaders($this->headers)->post("/api/v1/databases/{$database->uuid}/imports/uploads", [
+        'upload_id' => $uploadId,
+        'file' => UploadedFile::fake()->createWithContent('backup.sql', "SELECT 1;\n"),
+    ], ['Accept' => 'application/json'])->assertCreated();
+
+    expect(Storage::exists("upload/imports/{$this->team->id}/{$database->uuid}/{$uploadId}/restore"))->toBeTrue()
+        ->and(Storage::directories("upload/imports/{$this->team->id}/{$database->uuid}"))->toHaveCount(3);
+});
+
+test('a new upload with the upload_id of a finished upload counts against the team limit', function () {
+    Storage::fake('local');
+    $database = stagingTestDatabase($this);
+    $uploadId = (string) Str::uuid();
+
+    postImportChunk($this, $database->uuid, $uploadId, StartDatabaseImport::MAX_BYTES, totalChunks: 1)->assertCreated();
+    postImportChunk($this, $database->uuid, $uploadId, StartDatabaseImport::MAX_BYTES)->assertOk();
+
+    postImportChunk($this, $database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertStatus(507);
 });

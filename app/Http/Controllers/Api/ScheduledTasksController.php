@@ -28,6 +28,9 @@ class ScheduledTasksController extends Controller
             'application_id',
             'service_id',
             'node_workload_id',
+            // The permission check loads the parent resource; it must not be serialized with the task.
+            'application',
+            'service',
         ]);
         if (! $this->canReadSensitive($task)) {
             $task->makeHidden(['command']);

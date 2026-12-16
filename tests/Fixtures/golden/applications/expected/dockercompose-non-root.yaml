@@ -216,7 +216,7 @@ files:
                 - coolify.version=4.0.0-golden
                 - coolify.applicationUuid=goldencompose00000000001
                 - coolify.type=application
-                - coolify.name=app-goldencompose00000000001-20260101t000000
+                - coolify.name=app-goldencompose00000000001
                 - coolify.resourceName=golden-compose
                 - coolify.projectName=golden-project
                 - coolify.serviceName=golden-compose
@@ -275,7 +275,7 @@ files:
                 - coolify.version=4.0.0-golden
                 - coolify.applicationUuid=goldencompose00000000001
                 - coolify.type=application
-                - coolify.name=app-goldencompose00000000001-20260101t000000
+                - coolify.name=app-goldencompose00000000001
                 - coolify.resourceName=golden-compose
                 - coolify.projectName=golden-project
                 - coolify.serviceName=golden-compose

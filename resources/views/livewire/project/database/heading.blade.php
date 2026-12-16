@@ -126,7 +126,7 @@
                 class="resource-heading-navbar application-heading-actions flex w-auto min-w-0 items-center justify-end gap-1 overflow-visible">
                 <div class="resource-heading-actions flex shrink-0 items-center gap-1">
                     @if ($isDeploymentProgress)
-                        <x-deploying-indicator label="Working" size="md" />
+                        <x-deploying-indicator label="Working" class="mr-1" />
                     @endif
                     @if ($database->server_status)
                         @can('deploy', $database)

@@ -395,6 +395,29 @@ describe('event dispatched when an activity finishes', function () {
         Event::assertDispatched(ServiceStatusChanged::class, fn (ServiceStatusChanged $event) => $event->teamId === $this->team->id);
     });
 
+    test('an allowed application event is dispatched once for an activity of the root team', function () {
+        Event::fake([ServiceStatusChanged::class]);
+        $rootTeam = Team::factory()->create(['id' => 0]);
+        $rootTeam->members()->attach($this->user->id, ['role' => 'owner']);
+        $server = Server::factory()->create(['team_id' => 0]);
+        $activity = Activity::create([
+            'log_name' => 'default',
+            'description' => 'finished activity',
+            'causer_id' => $this->user->id,
+            'causer_type' => User::class,
+            'properties' => ['team_id' => 0, 'server_uuid' => $server->uuid, 'exitCode' => 0],
+        ]);
+        session(['currentTeam' => ['id' => 0]]);
+
+        Livewire::test(ActivityMonitor::class)
+            ->call('newMonitorActivity', $activity->id, ServiceStatusChanged::class)
+            ->call('polling')
+            ->call('polling');
+
+        Event::assertDispatchedTimes(ServiceStatusChanged::class, 1);
+        Event::assertDispatched(ServiceStatusChanged::class, fn (ServiceStatusChanged $event) => $event->teamId === 0);
+    });
+
     test('allowed browser events are dispatched with their data', function (string $event, mixed $data) {
         Livewire::test(ActivityMonitor::class)
             ->call('newMonitorActivity', $this->activity->id, $event, $data)

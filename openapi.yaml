@@ -11223,11 +11223,21 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DatabaseImportUpload'
       responses:
         '201':
           description: 'Upload completed'
         '422':
           $ref: '#/components/responses/422'
+        '429':
+          description: 'Too many uploads at the same time.'
+        '507':
+          description: 'The backup uploads of the team or of all teams use their storage limit, or the Coolify host has not enough free disk space.'
       security:
         -
           bearerAuth: []
@@ -22354,11 +22364,21 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DatabaseImportUpload'
       responses:
         '201':
           description: 'Upload completed'
         '422':
           $ref: '#/components/responses/422'
+        '429':
+          description: 'Too many uploads at the same time.'
+        '507':
+          description: 'The backup uploads of the team or of all teams use their storage limit, or the Coolify host has not enough free disk space.'
       security:
         -
           bearerAuth: []
@@ -25573,6 +25593,171 @@ paths:
       security:
         -
           bearerAuth: []
+  '/applications/{uuid}/storages/{storage_uuid}/backups/executions':
+    get:
+      tags:
+        - Applications
+      summary: 'List application storage backup executions'
+      description: 'List the runs of the backup schedule of a application storage, newest first. message is returned only for tokens with the read:sensitive or root permission.'
+      operationId: list-application-storage-backup-executions
+      parameters:
+        -
+          name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+        -
+          name: storage_uuid
+          in: path
+          required: true
+          schema:
+            type: string
+        -
+          name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        -
+          name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 100
+            minimum: 1
+      responses:
+        '200':
+          description: 'Storage backup executions.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VolumeBackupExecutionList'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'Invalid page or per_page.'
+      security:
+        -
+          bearerAuth: []
+  '/databases/{uuid}/storages/{storage_uuid}/backups/executions':
+    get:
+      tags:
+        - Databases
+      summary: 'List database storage backup executions'
+      description: 'List the runs of the backup schedule of a database storage, newest first. message is returned only for tokens with the read:sensitive or root permission.'
+      operationId: list-database-storage-backup-executions
+      parameters:
+        -
+          name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+        -
+          name: storage_uuid
+          in: path
+          required: true
+          schema:
+            type: string
+        -
+          name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        -
+          name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 100
+            minimum: 1
+      responses:
+        '200':
+          description: 'Storage backup executions.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VolumeBackupExecutionList'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'Invalid page or per_page.'
+      security:
+        -
+          bearerAuth: []
+  '/services/{uuid}/storages/{storage_uuid}/backups/executions':
+    get:
+      tags:
+        - Services
+      summary: 'List service storage backup executions'
+      description: 'List the runs of the backup schedule of a service storage, newest first. message is returned only for tokens with the read:sensitive or root permission.'
+      operationId: list-service-storage-backup-executions
+      parameters:
+        -
+          name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+        -
+          name: storage_uuid
+          in: path
+          required: true
+          schema:
+            type: string
+        -
+          name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        -
+          name: per_page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+            maximum: 100
+            minimum: 1
+      responses:
+        '200':
+          description: 'Storage backup executions.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VolumeBackupExecutionList'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'Invalid page or per_page.'
+      security:
+        -
+          bearerAuth: []
   '/applications/{uuid}/storages/{storage_uuid}/backups/run':
     post:
       tags:
@@ -25595,7 +25780,15 @@ paths:
             type: string
       responses:
         '200':
-          description: 'Storage backup queued.'
+          description: 'Storage backup queued. execution_uuid is the UUID of the execution that the run records when it starts. A run is skipped, and no execution gets this UUID, while another run of the same schedule is in progress.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                  uuid: { description: 'Backup schedule UUID.', type: string }
+                  execution_uuid: { type: string }
+                type: object
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -25627,7 +25820,15 @@ paths:
             type: string
       responses:
         '200':
-          description: 'Storage backup queued.'
+          description: 'Storage backup queued. execution_uuid is the UUID of the execution that the run records when it starts. A run is skipped, and no execution gets this UUID, while another run of the same schedule is in progress.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                  uuid: { description: 'Backup schedule UUID.', type: string }
+                  execution_uuid: { type: string }
+                type: object
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -25659,7 +25860,15 @@ paths:
             type: string
       responses:
         '200':
-          description: 'Storage backup queued.'
+          description: 'Storage backup queued. execution_uuid is the UUID of the execution that the run records when it starts. A run is skipped, and no execution gets this UUID, while another run of the same schedule is in progress.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                  uuid: { description: 'Backup schedule UUID.', type: string }
+                  execution_uuid: { type: string }
+                type: object
         '401':
           $ref: '#/components/responses/401'
         '403':
@@ -26083,6 +26292,39 @@ components:
             - string
             - 'null'
           format: date-time
+      type: object
+    DatabaseImportUpload:
+      description: 'One chunk of a backup file. Send every chunk with the same upload_id. The response is 200 until the last chunk, then 201.'
+      required:
+        - upload_id
+        - file
+      properties:
+        upload_id:
+          type: string
+          format: uuid
+        file:
+          description: 'The chunk. The file name must have a supported backup extension.'
+          type: string
+          format: binary
+        dzuuid:
+          description: 'Ignored. The API uses upload_id as the chunk upload ID.'
+          type: string
+          format: uuid
+        dzchunkindex:
+          description: 'Zero-based index of the chunk.'
+          type: integer
+        dztotalchunkcount:
+          description: 'Number of chunks.'
+          type: integer
+        dzchunksize:
+          description: 'Chunk size in bytes.'
+          type: integer
+        dzchunkbyteoffset:
+          description: 'Byte offset of the chunk in the file.'
+          type: integer
+        dztotalfilesize:
+          description: 'Total file size in bytes. Required when dztotalchunkcount is more than 1. Uploads above 10 GiB are refused.'
+          type: integer
       type: object
     Database:
       description: 'Standalone database. The fields that start with an engine name (for example postgres_ or redis_) are only returned for that engine. Passwords, connection URLs and init_scripts are only returned for tokens with the read:sensitive or root ability.'
@@ -28453,6 +28695,82 @@ components:
         timeout:
           type: integer
         missing_backup_notification_days:
+          type: integer
+      type: object
+    VolumeBackupExecutionList:
+      required:
+        - uuid
+        - storage_uuid
+        - message_included
+        - executions
+        - page
+        - per_page
+        - total
+      properties:
+        uuid:
+          description: 'Backup schedule UUID.'
+          type: string
+        storage_uuid:
+          type: string
+        message_included:
+          type: boolean
+        executions:
+          type: array
+          items:
+            required:
+              - uuid
+              - status
+              - size
+              - filename
+              - s3_uploaded
+              - local_storage_deleted
+              - s3_storage_deleted
+              - created_at
+              - finished_at
+            properties:
+              uuid:
+                type: string
+              status:
+                type: string
+                enum:
+                  - running
+                  - success
+                  - failed
+              size:
+                type:
+                  - integer
+                  - 'null'
+              filename:
+                type:
+                  - string
+                  - 'null'
+              s3_uploaded:
+                type:
+                  - boolean
+                  - 'null'
+              local_storage_deleted:
+                type: boolean
+              s3_storage_deleted:
+                type: boolean
+              created_at:
+                type: string
+                format: date-time
+              finished_at:
+                type:
+                  - string
+                  - 'null'
+                format: date-time
+              message:
+                description: 'Only with read:sensitive or root.'
+                type:
+                  - string
+                  - 'null'
+            type: object
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total:
           type: integer
       type: object
     Application:

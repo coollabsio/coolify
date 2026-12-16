@@ -92,3 +92,48 @@ test('getFqdnWithoutPort used by serviceParser strip is safe for ported service 
         ->and($urlWithPort)->not->toBe('http://git.example.com/:80')
         ->and(fn () => Url::fromString($urlWithPort))->not->toThrow(Throwable::class);
 });
+
+test('updateCompose and the service parser give each port-suffixed SERVICE_URL variable the domain of its port', function () {
+    $template = <<<'YAML'
+services:
+  storage:
+    image: dxflrs/garage:v2.1.0
+    environment:
+      - SERVICE_URL_STORAGE_3900
+      - SERVICE_URL_STORAGE_3902
+YAML;
+
+    $service = Service::factory()->create([
+        'environment_id' => $this->environment->id,
+        'server_id' => $this->server->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+        'docker_compose_raw' => $template,
+        'compose_parsing_version' => '5',
+    ]);
+
+    $serviceApp = ServiceApplication::create([
+        'name' => 'storage',
+        'service_id' => $service->id,
+        'image' => 'dxflrs/garage:v2.1.0',
+        'fqdn' => 'https://s3.example.com:3900,https://books.example.com:3902',
+    ]);
+
+    $variables = fn () => $service->environment_variables()->pluck('value', 'key');
+
+    updateCompose($serviceApp);
+
+    expect($serviceApp->refresh()->domain_port_overrides)->toBe(['https://s3.example.com' => 3900, 'https://books.example.com' => 3902])
+        ->and($variables()['SERVICE_URL_STORAGE'])->toBe('https://s3.example.com')
+        ->and($variables()['SERVICE_URL_STORAGE_3900'])->toBe('https://s3.example.com:3900')
+        ->and($variables()['SERVICE_URL_STORAGE_3902'])->toBe('https://books.example.com:3902')
+        ->and($variables()['SERVICE_FQDN_STORAGE_3902'])->toBe('books.example.com:3902');
+
+    serviceParser($service->refresh());
+
+    expect($variables()['SERVICE_URL_STORAGE'])->toBe('https://s3.example.com')
+        ->and($variables()['SERVICE_URL_STORAGE_3900'])->toBe('https://s3.example.com:3900')
+        ->and($variables()['SERVICE_FQDN_STORAGE_3900'])->toBe('s3.example.com:3900')
+        ->and($variables()['SERVICE_URL_STORAGE_3902'])->toBe('https://books.example.com:3902')
+        ->and($variables()['SERVICE_FQDN_STORAGE_3902'])->toBe('books.example.com:3902');
+});

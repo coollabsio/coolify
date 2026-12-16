@@ -98,7 +98,7 @@
                     <div class="grid w-full items-end gap-4 sm:grid-cols-2">
                         <x-forms.listbox id="redact_all_env_values_in_logs" label="Environment values in logs"
                             onChange="saveLogRedactionSetting"
-                            helper="Hide every environment variable value in deployment logs, scheduled task output, copied or downloaded logs, and logs from the API and MCP. Live log streaming is not changed. Locked variables and known secret formats are always hidden."
+                            helper="Hide environment variable values in deployment logs, scheduled task output, copied or downloaded logs, and logs from the API and MCP. Live log streaming is not changed. Numbers, IP addresses, environment names such as production, and generated service URLs stay visible, unless the key looks sensitive. Locked variables and known secret formats are always hidden."
                             :options="[
                                 ['value' => true, 'label' => 'Hide all values'],
                                 ['value' => false, 'label' => 'Hide locked values only'],

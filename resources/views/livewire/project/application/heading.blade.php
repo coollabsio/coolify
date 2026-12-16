@@ -34,9 +34,6 @@
                             :healthcheck-url="route('project.application.healthcheck', $parameters)"
                             :container-name="$application->statusContainerName()" />
                         <x-applications.links :application="$application" compact />
-                        @if ($this->runningDeploymentUrl)
-                            <x-deploying-indicator :href="$this->runningDeploymentUrl" />
-                        @endif
                     </div>
                     <div class="flex w-full flex-wrap gap-1">
                         <x-application.restart-limit-warning :application="$application" />
@@ -193,10 +190,7 @@
         <div class="hidden w-full items-center xl:flex xl:w-auto">
             <div
                 class="resource-heading-navbar application-heading-actions flex w-full min-w-0 items-center justify-start gap-1 overflow-visible xl:w-auto xl:justify-end">
-                <div class="resource-heading-actions flex shrink-0 items-center gap-1">
-                    @if ($this->runningDeploymentUrl)
-                        <x-deploying-indicator :href="$this->runningDeploymentUrl" size="md" />
-                    @endif
+                <div class="resource-heading-actions flex shrink-0 items-center gap-0.5">
                     @if ($this->needsComposeFile())
                         @can('update', $application)
                             <x-forms.button wire:click="loadComposeFile">Load compose</x-forms.button>

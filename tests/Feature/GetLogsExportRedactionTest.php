@@ -113,6 +113,31 @@ it('does not export raw logs of another team', function (string $action) {
     Process::assertNothingRan();
 })->with(['copyLogs', 'downloadAllLogs']);
 
+it('hides only environment values that can be secrets', function (string $key, string $value, bool $locked, bool $hidden) {
+    EnvironmentVariable::query()->create([
+        'key' => $key,
+        'value' => $value,
+        'is_shown_once' => $locked,
+        'resourceable_type' => $this->application->getMorphClass(),
+        'resourceable_id' => $this->application->id,
+        'is_preview' => false,
+    ]);
+    Process::fake(['*' => Process::result(output: "2026-09-28T10:00:01Z userID={$value} left")]);
+
+    Livewire::test(GetLogs::class, ['server' => $this->server, 'container' => 'test-container', 'resource' => $this->application])
+        ->call('copyLogs')
+        ->assertReturned('2026-09-28T10:00:01Z userID='.($hidden ? REDACTED : $value).' left');
+})->with([
+    'numeric id' => ['TELEGRAM_CHAT_ID', '5938660179', false, false],
+    'ip address and port' => ['LISTEN_ADDRESS', '127.0.0.1:3000', false, false],
+    'environment name' => ['NODE_ENV', 'production', false, false],
+    'generated service url' => ['SERVICE_URL_APP', 'https://app.example.com', false, false],
+    'numeric value of a sensitive key' => ['BOT_TOKEN', '5938660179', false, true],
+    'locked numeric value' => ['TELEGRAM_CHAT_ID', '5938660179', true, true],
+    'webhook url' => ['SLACK_WEBHOOK', 'https://hooks.slack.com/services/T0/B0/abcdefgh', false, true],
+    'random value' => ['UPSTREAM_ID', 'k3Jd9xQ2mZ7p', false, true],
+]);
+
 it('redacts stored and effective database passwords in exported logs', function (string $path, bool $remote) {
     $database = StandalonePostgresql::query()->create([
         'name' => 'log-redaction-database',

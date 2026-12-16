@@ -15,7 +15,7 @@ class DeploymentsIndicator extends Component
     public string $variant = 'topbar';
 
     /**
-     * The application on the current page. Its heading has its own "Deploying…" indicator.
+     * The application on the current page. Its menu has its own dot next to "Deployment Logs".
      */
     #[Locked]
     public ?string $currentApplicationUuid = null;
@@ -52,7 +52,7 @@ class DeploymentsIndicator extends Component
     }
 
     /**
-     * Hide the counter when it would only repeat the current page's "Deploying…" indicator.
+     * Hide the counter when it would only repeat the dot next to "Deployment Logs" in the current page's menu.
      */
     #[Computed]
     public function isOnlyCurrentApplicationDeploying(): bool
