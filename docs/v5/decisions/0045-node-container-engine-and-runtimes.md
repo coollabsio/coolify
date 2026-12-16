@@ -57,3 +57,6 @@ Node runs Podman or Docker. Sentinel decides in `coolify_cluster` and Docker
 lets the marked packets through, so the firewall has one owner of the
 decisions. The default runtime and gVisor stay as decided here, for Podman
 Nodes.
+
+On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
+built, the earlier rules of this decision apply.

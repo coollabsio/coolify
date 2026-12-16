@@ -147,6 +147,9 @@ server is necessary" and the refusal of the in-place upgrade in the context.
 **Move to cluster** stays, and gets a fast path when the target Node is the
 same host: the data moves with `mv` instead of a copy through the Coolify host.
 
+On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
+built, the earlier rules of this decision apply.
+
 ## Amendment (2026-12-17): move all resources of a server (not built)
 
 - **Move all resources.** The page of a v4 server gets **Move all to

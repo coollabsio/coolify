@@ -344,6 +344,9 @@ access does not give root on the Node" does not hold for that Node until the
 last v4 resource moves. The admin confirms the list of these members before the
 upgrade.
 
+On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
+built, the earlier rules of this decision apply.
+
 ## Not decided here
 
 - `--privileged`, `--device`, and the other `--security-opt` values.

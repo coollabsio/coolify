@@ -62,6 +62,9 @@ amendments above. A team admin can upgrade a v4 server to a Docker Node in
 place. During the upgrade, one host is a `Server` and a `Node`, linked by
 `nodes.legacy_server_id`. The models stay separate.
 
+On hold since 2026-12-17, with decisions 0054 and 0055. Until they are
+built, the earlier rules of this decision apply.
+
 ## Consequences
 
 - Legacy Docker support does not have a planned removal date.
