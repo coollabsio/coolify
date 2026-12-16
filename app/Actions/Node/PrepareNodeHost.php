@@ -39,6 +39,11 @@ case "$(uname -m)" in
     aarch64) podman_arch=arm64 podman_sha256="$podman_arm64_sha256" ;;
     *) echo "Podman is not available for the $(uname -m) architecture." >&2; exit 1 ;;
 esac
+# A Node links /run/docker.sock to Podman, which would break Docker Engine and every v4 resource on this server (decisions 0045 and 0055).
+if [ -S /var/run/docker.sock ] && [ ! -L /var/run/docker.sock ] && [ ! -L /run/docker.sock ]; then
+    echo 'Docker Engine runs on this server. A Node needs a server without Docker. Use a clean server, or move the resources of a v4 server with Move to cluster.' >&2
+    exit 1
+fi
 # The first release supports only Ubuntu and Debian releases that still get security updates (decision 0040).
 os_id="$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d '"')"
 os_version="$(sed -n 's/^VERSION_ID=//p' /etc/os-release 2>/dev/null | tr -d '"')"

@@ -12,8 +12,10 @@ use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\PrivateKey;
 use App\Models\RegistryCredential;
+use App\Models\Server;
 use App\Rules\ValidServerIp;
 use App\Support\ValidationPatterns;
+use Closure;
 use DomainException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Cache;
@@ -91,7 +93,14 @@ class Onboarding extends Component
         try {
             $validated = $this->validate([
                 'name' => ValidationPatterns::nameRules(),
-                'ip' => ['required', 'string', new ValidServerIp, Rule::unique('nodes', 'ip')->where('team_id', currentTeam()->id)],
+                'ip' => [
+                    'required', 'string', new ValidServerIp, Rule::unique('nodes', 'ip')->where('team_id', currentTeam()->id),
+                    function (string $attribute, mixed $value, Closure $fail): void {
+                        if (Server::query()->where('team_id', currentTeam()->id)->where('ip', $value)->exists()) {
+                            $fail('This address belongs to a server of this team. A v4 server cannot be a Node: Docker Engine and its resources would stop working. Move its resources with Move to cluster instead.');
+                        }
+                    },
+                ],
                 'user' => ValidationPatterns::serverUsernameRules(),
                 'port' => ['required', 'integer', 'between:1,65535'],
                 'privateKeyId' => ['required', 'integer'],
@@ -122,6 +131,18 @@ class Onboarding extends Component
             $node->delete();
             report($exception);
             $message = 'Coolify could not connect to this server. Check the address, SSH key, user, and port.';
+            $this->addError('ip', $message);
+            $this->dispatch('error', $message);
+
+            return;
+        }
+
+        // Preparing a Node links /run/docker.sock to Podman, which breaks Docker Engine and every v4 resource of the server.
+        if (($this->inspection['docker_engine'] ?? false) || ($this->inspection['coolify_v4'] ?? false)) {
+            $node->delete();
+            $message = ($this->inspection['coolify_v4'] ?? false)
+                ? 'This server runs Coolify v4 resources. A v4 server cannot be a Node yet. Move its resources with Move to cluster instead.'
+                : 'Docker Engine runs on this server. A Node needs a server without Docker. Use a clean server.';
             $this->addError('ip', $message);
             $this->dispatch('error', $message);
 

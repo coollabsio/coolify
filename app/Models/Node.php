@@ -122,6 +122,15 @@ class Node extends BaseModel
         return (bool) data_get($this->settings, 'is_metrics_enabled', true);
     }
 
+    /**
+     * The SSH master socket of the Node. The prefix keeps it apart from the socket of a v4 server
+     * with the same id (`Server::muxFilename()`).
+     */
+    public function muxFilename(): string
+    {
+        return 'mux_node_'.$this->uuid.'_'.$this->id;
+    }
+
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);

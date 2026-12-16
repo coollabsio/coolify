@@ -131,10 +131,20 @@ SH);
     return $root;
 }
 
+/** @return resource The listening Podman socket, linked from /var/run/docker.sock as on a prepared Node. */
+function podmanSocketLinkedAsDockerSocket(string $root): mixed
+{
+    File::ensureDirectoryExists("{$root}/run/podman");
+    $socket = stream_socket_server("unix://{$root}/run/podman/podman.sock");
+    symlink("{$root}/run/podman/podman.sock", "{$root}/var/run/docker.sock");
+
+    return $socket;
+}
+
 it('prepares the host with every package, Podman, service, and socket step elevated for a non-root ssh user', function () {
     $root = relocateHostRootToSandbox($this->sandbox, $this->bin, $this->log);
-    // The script ends with `test -S /var/run/docker.sock`.
-    $socket = stream_socket_server("unix://{$root}/var/run/docker.sock");
+    // The script ends with `test -S /var/run/docker.sock`: on a Node it is a link to the Podman socket, not a Docker Engine socket.
+    $socket = podmanSocketLinkedAsDockerSocket($root);
 
     try {
         PrepareNodeHost::run(nodeWithSshUser('coolify', $this->privateKey));
@@ -172,7 +182,7 @@ it('does not install Podman again when the host has the pinned version', functio
     $root = relocateHostRootToSandbox($this->sandbox, $this->bin, $this->log);
     File::ensureDirectoryExists("{$root}/etc/coolify");
     File::put("{$root}/etc/coolify/podman-version", PrepareNodeHost::PODMAN_VERSION."\n");
-    $socket = stream_socket_server("unix://{$root}/var/run/docker.sock");
+    $socket = podmanSocketLinkedAsDockerSocket($root);
 
     try {
         PrepareNodeHost::run(nodeWithSshUser('coolify', $this->privateKey));
