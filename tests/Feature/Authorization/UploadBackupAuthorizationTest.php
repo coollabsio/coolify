@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Database\StartDatabaseImport;
 use App\Livewire\Project\Database\ImportForm;
 use App\Models\Application;
 use App\Models\InstanceSettings;
@@ -11,12 +12,11 @@ use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
-use App\Support\DatabaseImport\UploadByteQuota;
+use App\Support\DatabaseImport\UploadStorage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
@@ -24,6 +24,8 @@ use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
+
+afterEach(fn () => UploadStorage::measureDiskUsing(null));
 
 beforeEach(function () {
     $this->withoutVite();
@@ -221,43 +223,86 @@ test('unknown database uuid gets 404 from POST /upload/backup and no file lands 
     expect(File::exists($uploadDir.'/restore'))->toBeFalse();
 });
 
+test('admin gets 422 from POST /upload/backup when the declared total size exceeds the limit', function () {
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    $response = $this->withHeader('Accept', 'application/json')
+        ->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]), [
+            'file' => UploadedFile::fake()->createWithContent('backup.sql', 'SELECT 1;'),
+            'dzuuid' => (string) Str::uuid(),
+            'dzchunkindex' => 0,
+            'dztotalchunkcount' => 2,
+            'dzchunksize' => 9,
+            'dzchunkbyteoffset' => 0,
+            'dztotalfilesize' => 10 * 1024 * 1024 * 1024 + 1,
+        ]);
+
+    $response->assertUnprocessable();
+    $response->assertJsonPath('error', 'File exceeds maximum allowed size of 10 GiB.');
+});
+
 test('unauthenticated request is redirected to login', function () {
     $response = $this->post(route('upload.backup', ['databaseUuid' => $this->database->uuid]));
 
     $response->assertRedirect('/login');
 });
 
-// --- Received bytes count against a per-user quota, not the declared size ---
+// --- Uploads reserve their declared size on the disk ---
 
-function postBackupChunk(mixed $test, string $databaseUuid, string $uploadId): TestResponse
+function postBackupChunk(mixed $test, string $databaseUuid, string $uploadId, int $declaredBytes = 1024, int $chunkIndex = 0): TestResponse
 {
     return $test->withHeader('Accept', 'application/json')->post(route('upload.backup', ['databaseUuid' => $databaseUuid]), [
         'file' => UploadedFile::fake()->createWithContent('backup.sql', str_repeat('a', 1024)),
         'dzuuid' => $uploadId,
-        'dzchunkindex' => 0,
+        'dzchunkindex' => $chunkIndex,
         'dztotalchunkcount' => 1000000,
-        'dzTotalFilesize' => 1,
-        'dztotalfilesize' => 1,
+        'dztotalfilesize' => $declaredBytes,
     ]);
 }
 
-test('backup upload chunks are refused when the received bytes pass the user quota', function () {
+test('backup upload chunks are refused after the declared size', function () {
     Storage::fake('local');
-    RateLimiter::clear(UploadByteQuota::key($this->admin->id));
     $this->actingAs($this->admin);
     session(['currentTeam' => $this->team]);
     $uploadId = (string) Str::uuid();
 
     postBackupChunk($this, $this->database->uuid, $uploadId)->assertOk()->assertJson(['status' => true]);
-    expect(RateLimiter::attempts(UploadByteQuota::key($this->admin->id)))->toBe(1024);
+    postBackupChunk($this, $this->database->uuid, $uploadId, chunkIndex: 1)->assertUnprocessable();
 
-    RateLimiter::increment(UploadByteQuota::key($this->admin->id), 3600, UploadByteQuota::BYTES_PER_HOUR - 1024);
     expect(Storage::allFiles('chunks'))->toHaveCount(1);
+});
 
-    postBackupChunk($this, $this->database->uuid, $uploadId)->assertStatus(429);
+test('a retried backup upload chunk counts only once', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+    $uploadId = (string) Str::uuid();
 
-    expect(Storage::allFiles('chunks'))->toHaveCount(1)
-        ->and(RateLimiter::attempts(UploadByteQuota::key($this->admin->id)))->toBe(UploadByteQuota::BYTES_PER_HOUR);
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048)->assertOk();
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048)->assertOk();
+    postBackupChunk($this, $this->database->uuid, $uploadId, declaredBytes: 2048, chunkIndex: 1)->assertOk();
+});
+
+test('a first backup upload chunk larger than the declared size is refused', function () {
+    Storage::fake('local');
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), declaredBytes: 1)->assertUnprocessable();
+
+    expect(Storage::allFiles('chunks'))->toBeEmpty();
+});
+
+test('backup uploads are refused when the uploads of the team would pass the team limit', function () {
+    Storage::fake('local');
+    UploadStorage::measureDiskUsing(fn (): array => ['free' => 1024 ** 4, 'total' => 1024 ** 4]);
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid(), StartDatabaseImport::MAX_BYTES)->assertOk();
+    postBackupChunk($this, $this->database->uuid, (string) Str::uuid())->assertStatus(507);
 });
 
 test('a staged backup upload is not offered to a database of another team with the same uuid', function () {
@@ -269,7 +314,6 @@ test('a staged backup upload is not offered to a database of another team with t
         'dzuuid' => (string) Str::uuid(),
         'dzchunkindex' => 0,
         'dztotalchunkcount' => 1,
-        'dzTotalFilesize' => 10,
         'dztotalfilesize' => 10,
     ])->assertOk()->assertJsonStructure(['mime_type']);
     $uuid = $this->database->uuid;

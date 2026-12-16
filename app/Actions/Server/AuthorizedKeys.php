@@ -114,9 +114,12 @@ AWK;
      * Removes every line with the public key, also lines that cloud-init or a cloud provider added.
      * Returns false when another server record for the same host and user still uses the key.
      */
+    /**
+     * Removes the key with one SSH attempt and without a mux connection, because a user waits for it while the server is deleted.
+     */
     public static function remove(Server $server, PrivateKey $privateKey): bool
     {
-        return self::removePublicKey($server, $privateKey->publicKeyBody(), $privateKey->id);
+        return self::removePublicKey($server, $privateKey->publicKeyBody(), $privateKey->id, failFast: true);
     }
 
     /**
@@ -124,7 +127,7 @@ AWK;
      *
      * @param  string  $publicKeyBody  The key type and the base64 data, without a comment.
      */
-    public static function removePublicKey(Server $server, string $publicKeyBody, ?int $privateKeyId = null): bool
+    public static function removePublicKey(Server $server, string $publicKeyBody, ?int $privateKeyId = null, bool $failFast = false): bool
     {
         self::assertCanRunOn($server);
         if (self::isUsedOnSameHost($server, $publicKeyBody, $privateKeyId)) {
@@ -142,7 +145,7 @@ AWK;
             "grep -vF -- {$body} \"\$f\" > \"\$tmp\" || rc=\$?",
             'if [ "$rc" -gt 1 ]; then exit 1; fi',
             'mv -f "$tmp" "$f"',
-        ]);
+        ], $failFast);
 
         return true;
     }
@@ -166,7 +169,7 @@ AWK;
      * The shell creates the lock file with noclobber (O_EXCL), which is atomic without flock. mkdir is not a
      * lock: concurrent calls of the uutils mkdir (Ubuntu 26.04) for one path can all succeed.
      */
-    private static function runLocked(Server $server, array $commands): void
+    private static function runLocked(Server $server, array $commands, bool $failFast = false): void
     {
         instant_remote_process([
             'if [ ! -d "$HOME/.ssh" ]; then mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"; fi',
@@ -198,7 +201,7 @@ AWK;
             "trap '[ -z \"\$tmp\" ] || rm -f \"\$tmp\" \"\$tmp.lines\"; rm -f \"\$lock\"' EXIT",
             "trap 'exit 1' HUP INT TERM",
             ...$commands,
-        ], $server, no_sudo: true);
+        ], $server, no_sudo: true, disableMultiplexing: $failFast, maxAttempts: $failFast ? 1 : null);
     }
 
     private static function isUsedOnSameHost(Server $server, string $publicKeyBody, ?int $privateKeyId): bool

@@ -104,3 +104,21 @@ it('tells the user that the Compose file is missing', function () {
     expect(fn () => $this->application->loadComposeFile())
         ->toThrow(RuntimeException::class, 'Docker Compose file not found at: /docker-compose.yml (branch: main)');
 });
+
+it('tells the user that the connection to the Git host broke during the clone', function (bool $shallowClone, bool $suggestsShallowClone) {
+    $this->application->settings->forceFill(['is_git_shallow_clone_enabled' => $shallowClone])->save();
+    fakeComposeLoadServer('clone --quiet', "Cloning into 'checkout'...\nerror: RPC failed; curl 56 Recv failure: Connection reset by peer\nerror: 56 bytes of body are still expected\nfetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF\nfatal: fetch-pack: invalid index-pack output");
+
+    expect(fn () => $this->application->loadComposeFile())
+        ->toThrow(function (RuntimeException $exception) use ($suggestsShallowClone) {
+            $message = $exception->getMessage();
+            expect($message)
+                ->toContain('Failed to read the Docker Compose file from the repository.')
+                ->toContain('The connection to the Git host broke while the server downloaded the repository.')
+                ->toContain('Connection reset by peer')
+                ->and(str_contains($message, 'set Clone depth to Shallow clone'))->toBe($suggestsShallowClone);
+        });
+})->with([
+    'full history' => [false, true],
+    'shallow clone' => [true, false],
+]);

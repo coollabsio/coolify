@@ -298,6 +298,10 @@
                                         <x-attention-mark :label="$menuItem['recommendations']->count().' '.str('recommendation')->plural($menuItem['recommendations']->count())" />
                                     @endif
                                     <x-image-scan.security-dot :status="$menuItem['security'] ?? null" />
+                                    @if ($menuItem['label'] === 'Deployment Logs')
+                                        <livewire:project.application.deployment-dot :application="$application"
+                                            :key="$placement.'-application-deployment-dot-'.$application->uuid" />
+                                    @endif
                                     @if ($menuItem['badge'] ?? false)
                                         <span class="shrink-0">
                                             <livewire:project.application.server-status-badge :application="$application"

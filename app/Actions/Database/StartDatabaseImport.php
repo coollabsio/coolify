@@ -36,6 +36,9 @@ class StartDatabaseImport
 
     public const LOCK_SECONDS = 1800;
 
+    /** Bytes that must stay free on the database server after the copies of an import. */
+    public const SERVER_MIN_FREE_BYTES = 1024 * 1024 * 1024;
+
     public const OWN_BACKUPS_ONLY_MESSAGE = 'You can import only backups of this database. Importing other files needs write access on the whole team.';
 
     /**
@@ -161,6 +164,7 @@ class StartDatabaseImport
                 Storage::delete($staged);
                 throw new DatabaseImportException('The uploaded backup contains disallowed PostgreSQL restore directives.');
             }
+            $this->assertServerHasRoomFor($server, (int) filesize($local));
             $serverPath = "/tmp/database-import-{$operation}";
             $magic = bin2hex((string) file_get_contents($local, length: 6));
             // scp gives the file on the server the mode of the local file. Mode 0600 keeps the file private in the shared /tmp.
@@ -181,6 +185,7 @@ class StartDatabaseImport
             if ($size < 1 || $size > self::MAX_BYTES) {
                 throw new DatabaseImportException('The backup file is empty or exceeds the 10 GiB limit.');
             }
+            $this->assertServerHasRoomFor($server, $size);
             $magic = (string) instant_remote_process(['head -c 6 -- '.escapeshellarg($source->path).' | od -An -tx1'], $server);
             $commandList = [...$commandList, ...$this->copyIntoContainer($source->path, $magic, $server, $operation, $container, $containerPath, $cleanup)];
         } elseif ($source->type === 's3-upload') {
@@ -198,9 +203,11 @@ class StartDatabaseImport
                 throw new DatabaseImportException(self::OWN_BACKUPS_ONLY_MESSAGE, 403);
             }
             $disk = $storage->filesystem();
-            if (! $disk->exists($key) || $disk->size($key) > self::MAX_BYTES) {
+            $size = $disk->exists($key) ? (int) $disk->size($key) : null;
+            if ($size === null || $size > self::MAX_BYTES) {
                 throw new DatabaseImportException('The S3 backup was not found or exceeds the 10 GiB limit.');
             }
+            $this->assertServerHasRoomFor($server, $size);
             $helper = "s3-restore-{$operation}";
             if ($storage->isS3()) {
                 $downloadCommand = $this->startS3Helper($storage, $server, $helper, $network, $key);
@@ -262,6 +269,7 @@ class StartDatabaseImport
         if (! $upload || ! $storage || ! $upload->belongsTo($resource) || ! $upload->isCompleted()) {
             throw new DatabaseImportException('The uploaded file was not found. Please upload it again.');
         }
+        $this->assertServerHasRoomFor($server, (int) $upload->marker['size']);
 
         $helper = "s3-restore-{$operation}";
         try {
@@ -286,6 +294,39 @@ class StartDatabaseImport
             ...$this->streamFromHelper($helper, $container, $containerPath),
             'docker rm -f '.escapeshellarg($helper).' 2>/dev/null || true',
         ];
+    }
+
+    /**
+     * An import copies the backup to the server or into a helper container, and then into the database
+     * container. So /tmp and the Docker data directory of the server need about two times the backup size.
+     * When the free space cannot be read, the import starts.
+     */
+    private function assertServerHasRoomFor(Server $server, int $backupBytes): void
+    {
+        $paths = ['/tmp'];
+        $dockerRoot = trim((string) instant_remote_process(["docker info --format '{{.DockerRootDir}}'"], $server, throwError: false));
+        if (str_starts_with($dockerRoot, '/') && ! preg_match('/\\s/', $dockerRoot)) {
+            $paths[] = $dockerRoot;
+        }
+
+        $output = (string) instant_remote_process(['df -Pk -- '.implode(' ', array_map('escapeshellarg', $paths))], $server, throwError: false);
+        $freeBytes = collect(preg_split('/\\R/', trim($output)))
+            ->skip(1)
+            ->map(fn (string $line): string => preg_split('/\\s+/', trim($line))[3] ?? '')
+            ->filter(fn (string $kilobytes): bool => ctype_digit($kilobytes))
+            ->map(fn (string $kilobytes): int => (int) $kilobytes * 1024);
+        if ($freeBytes->isEmpty()) {
+            return;
+        }
+
+        $neededBytes = 2 * $backupBytes + self::SERVER_MIN_FREE_BYTES;
+        if ($freeBytes->min() < $neededBytes) {
+            throw new DatabaseImportException(sprintf(
+                'The database server has %.1f GiB free disk space, but the import needs about %.1f GiB: two copies of the backup and 1 GiB that stays free.',
+                $freeBytes->min() / 1024 ** 3,
+                $neededBytes / 1024 ** 3,
+            ), 507);
+        }
     }
 
     private function target(Model $resource): array

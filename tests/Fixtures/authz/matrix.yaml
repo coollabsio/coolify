@@ -418,6 +418,26 @@ operations:
       token_write: 403
       token_delete: 403
       token_scoped_staging: 404
+  # Read: a token needs the read ability, so deploy, write, and delete tokens are refused.
+  - operation: GET /api/v1/databases/{database}/storages/{database_volume}/backups/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 404
   - operation: POST /api/v1/databases/{database}/storages/{database_volume}/backups/run
     expect:
       owner: allow
@@ -517,6 +537,26 @@ operations:
       token_deploy: 403
       token_write: 403
       token_delete: allow
+      token_scoped_staging: 404
+  # Read: a token needs the read ability, so deploy, write, and delete tokens are refused.
+  - operation: GET /api/v1/services/{service}/storages/{service_volume}/backups/executions
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
       token_scoped_staging: 404
   - operation: POST /api/v1/services/{service}/storages/{service_volume}/backups/run
     expect:

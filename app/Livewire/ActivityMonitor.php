@@ -161,7 +161,7 @@ class ActivityMonitor extends Component
                             $teamId = data_get($this->activity, 'properties.team_id')
                                 ?? $user->currentTeam()?->id
                                 ?? $user->teams->first()?->id;
-                            if ($teamId && ! self::$eventDispatched) {
+                            if ($teamId !== null && ! self::$eventDispatched) {
                                 $this->eventToDispatch::dispatch($teamId);
                                 self::$eventDispatched = true;
                             }

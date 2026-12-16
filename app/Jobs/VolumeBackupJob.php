@@ -57,7 +57,10 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
 
     private const STREAM_COMPLETION_IN_PROGRESS_DELAYS_SECONDS = [10, 20, 30, 60, 60, 60, 120, 120, 120, 300, 300, 300, 300];
 
-    public function __construct(public ScheduledVolumeBackup $backup, public ?string $occurrenceUuid = null)
+    /**
+     * @param  string|null  $executionUuid  UUID for the execution that this run records, so the caller can find the run.
+     */
+    public function __construct(public ScheduledVolumeBackup $backup, public ?string $occurrenceUuid = null, public ?string $executionUuid = null)
     {
         $this->onQueue(crons_queue());
         $this->timeout = $backup->timeout ?? ScheduledVolumeBackup::DEFAULT_TIMEOUT;
@@ -96,6 +99,7 @@ class VolumeBackupJob implements ShouldBeEncrypted, ShouldQueue
 
         $destinations = $this->backup->save_s3 ? $this->backup->selectedS3Storages() : collect();
         $this->execution = $this->backup->executions()->create([
+            'uuid' => $this->executionUuid,
             's3_storage_id' => $destinations->first()?->id,
         ]);
         foreach ($destinations as $s3) {

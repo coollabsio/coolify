@@ -152,7 +152,7 @@
                 class="resource-heading-navbar application-heading-actions flex w-auto min-w-0 items-center justify-end gap-1 overflow-visible">
                 <div class="resource-heading-actions flex shrink-0 items-center gap-1">
                     @if ($isDeploymentProgress)
-                        <x-deploying-indicator size="md" />
+                        <x-deploying-indicator class="mr-1" />
                     @endif
                     @if ($service->isDeployable)
                         <div class="resource-heading-menus shrink-0">

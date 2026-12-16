@@ -557,8 +557,9 @@ function updateCompose(ServiceApplication|ServiceDatabase $resource)
                 }
 
                 foreach ($allPorts as $portNum) {
-                    $urlWithPort = $urlValue.':'.$portNum;
-                    $fqdnWithPort = $fqdnValue.':'.$portNum;
+                    $portFqdn = domainForPort($resource->fqdn, (string) $portNum, $resource->domain_port_overrides);
+                    $urlWithPort = getFqdnWithoutPort($portFqdn).':'.$portNum;
+                    $fqdnWithPort = getHostWithoutPort($portFqdn).':'.$portNum;
 
                     $resource->service->environment_variables()->updateOrCreate([
                         'resourceable_type' => Service::class,

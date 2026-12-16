@@ -3384,7 +3384,17 @@ class Application extends BaseModel
             $reasonLines = $lines->take(-1);
         }
 
-        return $reasonLines->isEmpty() ? '' : '<br><br>Reason: '.$reasonLines->map(fn (string $line) => e(str($line)->limit(300)->value()))->implode('<br>');
+        $hint = '';
+        // Git prints these when the TCP connection to the Git host drops during the download.
+        if (Str::contains($errorOutput, ['RPC failed', 'early EOF', 'unexpected disconnect while reading sideband packet'])) {
+            $hint = 'The connection to the Git host broke while the server downloaded the repository. This is a network problem between the server and the Git host (for example a firewall, proxy, NAT, MTU, or a timeout of the Git host). Try again.';
+            if (! $this->settings?->is_git_shallow_clone_enabled) {
+                $hint .= ' For a large repository, set Clone depth to Shallow clone on the Advanced page of the application.';
+            }
+            $hint = '<br><br>'.e($hint);
+        }
+
+        return $reasonLines->isEmpty() ? $hint : $hint.'<br><br>Reason: '.$reasonLines->map(fn (string $line) => e(str($line)->limit(300)->value()))->implode('<br>');
     }
 
     /**
