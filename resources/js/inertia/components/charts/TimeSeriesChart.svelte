@@ -2,7 +2,7 @@
     /**
      * A smooth area chart over time (ApexCharts, loaded with the first chart by analytics/apex.ts): the chart of the Blade
      * metric pages (chartOptions() of livewire/server/charts.blade.php). It renders on the next frame, so a grid cell
-     * has its width, and joins the tooltip sync group `group` (window.syncChartTooltips).
+     * has its width, and joins the tooltip sync group `group` (syncChartTooltips of resources/js/charts.js).
      *
      * Props:
      * - `id`: the DOM id of the chart element (Blade: `{chartId}-cpu`, ...).
@@ -13,7 +13,8 @@
      * - `height`: px. `class`: classes of the chart element (default `min-h-[240px] w-full`).
      */
     import { onMount } from 'svelte';
-    import { chartWindow, createChart, textColor, type ApexChart, type ApexTooltipContext } from '@/components/analytics/apex';
+    import { chartTooltipTime, syncChartTooltips } from '../../../charts.js';
+    import { createChart, escapeHtml, textColor, type ApexChart, type ApexTooltipContext } from '@/components/analytics/apex';
     import { formatPercent, type ValueFormatter } from './format';
     import type { ChartSeries } from './types';
 
@@ -85,9 +86,9 @@
                         const timestamp = w.globals.seriesX[seriesIndex][dataPointIndex];
                         const lines = values.map((points, index) => (points[dataPointIndex] === undefined
                             ? ''
-                            : `<div class="apexcharts-tooltip-custom-value">${w.globals.seriesNames?.[index] ?? ''}: <span class="apexcharts-tooltip-value-bold">${formatter(points[dataPointIndex])}</span></div>`));
+                            : `<div class="apexcharts-tooltip-custom-value">${escapeHtml(w.globals.seriesNames?.[index] ?? '')}: <span class="apexcharts-tooltip-value-bold">${formatter(points[dataPointIndex])}</span></div>`));
 
-                        return `<div class="apexcharts-tooltip-custom">${lines.join('')}${chartWindow().chartTooltipTime(timestamp)}</div>`;
+                        return `<div class="apexcharts-tooltip-custom">${lines.join('')}${chartTooltipTime(timestamp)}</div>`;
                     },
                 },
             };
@@ -100,7 +101,7 @@
                 }
                 chart.render();
                 if (group) {
-                    chartWindow().syncChartTooltips?.(group, [chart]);
+                    syncChartTooltips(group, [chart]);
                 }
                 rendered = true;
             });

@@ -1,8 +1,11 @@
+// The passkey client. Svelte pages import it. Livewire pages load this file with @vite (profile/passkeys.blade.php,
+// components/auth/passkey-verify.blade.php) and read the window globals below after the `passkeys:ready` event.
 import { Passkeys } from '@laravel/passkeys';
 
-window.Passkeys = Passkeys;
+export { Passkeys };
 
-window.passkeyDeviceName = () => {
+/** The default name of a new passkey, for example "Chrome on Mac". */
+export function passkeyDeviceName() {
     const ua = navigator.userAgent;
     const browser = /Edg\//.test(ua) ? 'Edge'
         : /Firefox\//.test(ua) ? 'Firefox'
@@ -17,6 +20,8 @@ window.passkeyDeviceName = () => {
         : 'device';
 
     return `${browser} on ${os}`;
-};
+}
 
+window.Passkeys = Passkeys;
+window.passkeyDeviceName = passkeyDeviceName;
 window.dispatchEvent(new CustomEvent('passkeys:ready'));

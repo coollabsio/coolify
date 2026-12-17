@@ -4,7 +4,8 @@
     // the tile grids clip overflow. Updates in place when `values` changes.
     // Props: id, values (numbers), categories (timestamps), colorVar (CSS custom property) or color, label, format.
     import { onDestroy, onMount } from 'svelte';
-    import { chartWindow, createChart, cssVar, formatBytes, type ApexChart, type ApexTooltipContext } from './apex';
+    import { chartTooltipTime } from '../../../charts.js';
+    import { createChart, cssVar, escapeHtml, formatBytes, type ApexChart, type ApexTooltipContext } from './apex';
 
     let {
         id,
@@ -114,8 +115,8 @@
                         const value = series[0][dataPointIndex];
                         const timestamp = w.globals.seriesX[0][dataPointIndex];
                         showTip(`<div class='apexcharts-tooltip-custom'>
-                            <div class='apexcharts-tooltip-custom-value'>${label}: <span class='apexcharts-tooltip-value-bold'>${formatValue(value)}</span></div>
-                            ${chartWindow().chartTooltipTime(timestamp, { seconds: false })}
+                            <div class='apexcharts-tooltip-custom-value'>${escapeHtml(label)}: <span class='apexcharts-tooltip-value-bold'>${formatValue(value)}</span></div>
+                            ${chartTooltipTime(timestamp, { seconds: false })}
                         </div>`, w.globals.translateX + w.globals.seriesXvalues[0][dataPointIndex]);
 
                         return '';

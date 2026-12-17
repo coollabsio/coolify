@@ -28,6 +28,7 @@
     import { page, router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
+    import { escapeHtml } from '@/components/env-vars/api';
     import { listenTeamEvent, requestJson, teleport } from '@/components/server/api';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -88,7 +89,8 @@
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
     const statusTitle = $derived(type === 'database' ? 'Database status' : type === 'service' ? 'Service status' : 'Application status');
     const containerName = $derived(type === 'service' ? 'Containers' : 'Container');
-    const restartReasons = $derived(restartPlan.reasons.slice(0, 3).join(', ') + (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''));
+    // warningMessage is HTML; the reasons hold variable names (heading.blade.php: e($restartReasonText)).
+    const restartReasons = $derived(escapeHtml(restartPlan.reasons.slice(0, 3).join(', ')) + (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''));
     const dockerCleanup = $derived([{ id: 'docker_cleanup', label: layout.texts.dockerCleanup, checked: true }]);
 
     $effect(() => {

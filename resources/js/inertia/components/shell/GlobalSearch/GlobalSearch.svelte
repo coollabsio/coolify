@@ -40,6 +40,7 @@
     } from './search';
     import { onPageChange, openUrl } from './submit';
     import { xShow } from './xShow';
+    import { currentPageSearchItems, scrollToSettingsSection } from '../../../../page-globals.js';
 
     /** The "new resource" steps (the selection state of Livewire\GlobalSearch). */
     type Selection = {
@@ -147,17 +148,16 @@
 
     function openPageItem(item: PageItem): void {
         closeModal();
-        const scrollTo = (window as unknown as { scrollToSettingsSection?: (target: HTMLElement | string) => void }).scrollToSettingsSection;
         if (item.element) {
             if (item.element.id) history.replaceState(null, '', '#' + item.element.id);
-            scrollTo?.(item.element);
+            scrollToSettingsSection(item.element);
             return;
         }
 
         const url = new URL(item.href, window.location.href);
         if (url.pathname === window.location.pathname && url.hash) {
             history.replaceState(null, '', url.hash);
-            scrollTo?.(url.hash.slice(1));
+            scrollToSettingsSection(url.hash.slice(1));
         } else if (item.navigate) {
             openUrl(url.href);
         } else {
@@ -177,7 +177,7 @@
         isLoadingInitialData = true;
         showLoadingSpinner = false;
         searchQuery = '';
-        pageItems = (window.currentPageSearchItems?.() ?? []) as PageItem[];
+        pageItems = currentPageSearchItems();
         scope = 'global';
         // Only show the spinner when loading takes longer than 150ms, so fast (cached) loads do not flash the icon
         spinnerTimer = setTimeout(() => {

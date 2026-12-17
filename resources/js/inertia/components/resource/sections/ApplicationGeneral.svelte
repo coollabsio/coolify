@@ -26,6 +26,7 @@
     import type { ConfirmationPayload } from '@/lib/confirmation';
     import { toast, type ToastType } from '@/lib/toast';
     import { sectionRequest, type SectionResource } from '../section';
+    import { scrollToSettingsSection } from '../../../../page-globals.js';
 
     type Form = {
         name: string;
@@ -322,7 +323,7 @@
     const networkAliases = $derived((p.form.customNetworkAliases ?? '').split(',').map((alias) => alias.trim()).filter(Boolean).join(', '));
 
     function scrollToLabels(): void {
-        (window as unknown as { scrollToSettingsSection?: (target: string) => void }).scrollToSettingsSection?.('container-labels-section');
+        scrollToSettingsSection('container-labels-section');
     }
 </script>
 

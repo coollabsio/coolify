@@ -4,8 +4,6 @@ declare global {
         __coolifySvelteUris?: string[];
         /** layouts/base.blade.php: applies the saved theme to <html>. */
         applyStoredTheme?: () => void;
-        /** Pages with settings or sections register the items that the command palette searches. */
-        currentPageSearchItems?: () => unknown[];
         __coolifyMarkScrolled?: () => void;
     }
 }

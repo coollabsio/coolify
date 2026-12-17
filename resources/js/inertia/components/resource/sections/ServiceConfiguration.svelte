@@ -7,6 +7,7 @@
     import ResourceDetails, { type ResourceDetailsData } from '@/components/service-configuration/ResourceDetails.svelte';
     import StackResourceCard from '@/components/service-configuration/StackResourceCard.svelte';
     import type { StackResource } from '@/components/service-configuration/types';
+    import { escapeHtml } from '@/components/env-vars/api';
     import Empty from '@/components/ui/Empty.svelte';
     import Helper from '@/components/ui/Helper.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -166,7 +167,7 @@
                     <div>
                         <div class="mb-1.5 flex items-center gap-1.5 text-[12px] font-medium">
                             <span>{field.serviceName ? `${field.serviceName} · ` : ''}{field.name}</span>
-                            <Helper helper={field.customHelper ?? `Variable name: ${field.key}`} />
+                            <Helper helper={escapeHtml(field.customHelper ?? `Variable name: ${field.key}`)} />
                         </div>
                         {#if field.isLocked}
                             <Input disabled value="Locked (shown once)" />

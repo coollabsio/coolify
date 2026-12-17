@@ -4,7 +4,7 @@
     import { router } from '@inertiajs/svelte';
     import type { Page, RequestPayload } from '@inertiajs/core';
     import { onDestroy, tick } from 'svelte';
-    import '../../../passkeys.js';
+    import { Passkeys, passkeyDeviceName } from '../../../passkeys.js';
     import { squareAvatar } from '@/components/profile/avatar';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -245,13 +245,10 @@
     }
 
     // ---- Passkeys
-    type PasskeysApi = { isSupported(): boolean; register(options: { name: string }): Promise<unknown> };
-    const passkeysApi = (): PasskeysApi | undefined => (window as unknown as { Passkeys?: PasskeysApi }).Passkeys;
-    const deviceName = (): string => (window as unknown as { passkeyDeviceName?: () => string }).passkeyDeviceName?.() ?? '';
 
     // svelte-ignore state_referenced_locally
     let showPasskeyForm = $state(passkeys?.showForm ?? false);
-    let passkeyName = $state(deviceName());
+    let passkeyName = $state(passkeyDeviceName());
     let registering = $state(false);
     let passkeyError = $state<string | null>(null);
 
@@ -260,11 +257,10 @@
         registering = true;
         passkeyError = null;
         try {
-            const api = passkeysApi();
-            if (!api?.isSupported()) {
+            if (!Passkeys.isSupported()) {
                 throw new Error('This browser does not support passkeys.');
             }
-            await api.register({ name: passkeyName });
+            await Passkeys.register({ name: passkeyName });
             await new Promise<void>((resolve) => router.post('/profile/passkeys/registered', {}, { preserveScroll: true, preserveState: true, onFinish: () => resolve() }));
             showPasskeyForm = false;
         } catch (error) {

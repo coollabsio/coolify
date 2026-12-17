@@ -1,18 +1,13 @@
 <script lang="ts">
-    // components/auth/passkey-verify.blade.php: the same resources/js/passkeys.js (window.Passkeys from
+    // components/auth/passkey-verify.blade.php: the same resources/js/passkeys.js (Passkeys from
     // @laravel/passkeys) and the same routes. Hidden until the browser supports passkeys (x-cloak x-show).
     import { keepSvelteUi } from '@/lib/shell.svelte';
     import { show } from '@/components/auth/show';
-    import '../../../passkeys.js';
+    import { Passkeys } from '../../../passkeys.js';
     import { onMount } from 'svelte';
     import AuthAlert from './AuthAlert.svelte';
 
     type PasskeyRoutes = { options: string; submit: string };
-    type PasskeysApi = {
-        isSupported(): boolean;
-        autofill(options: { routes: PasskeyRoutes }): Promise<{ redirect?: string } | null | undefined>;
-        verify(options: { routes: PasskeyRoutes }): Promise<{ redirect?: string } | null | undefined>;
-    };
 
     let { routes, label = 'Sign in with a passkey', autofill = false }: {
         /** route($optionsRoute) and route($submitRoute). */
@@ -25,8 +20,6 @@
     let loading = $state(false);
     let error = $state<string | null>(null);
 
-    const passkeys = (): PasskeysApi | undefined => (window as unknown as { Passkeys?: PasskeysApi }).Passkeys;
-
     function done(response: { redirect?: string } | null | undefined): void {
         if (response) {
             window.location.href = keepSvelteUi(response.redirect || '/');
@@ -35,7 +28,7 @@
 
     async function startAutofill(): Promise<void> {
         try {
-            done(await passkeys()!.autofill({ routes }));
+            done(await Passkeys.autofill({ routes }));
         } catch (e) {
             error = (e as Error).message;
         }
@@ -45,7 +38,7 @@
         loading = true;
         error = null;
         try {
-            done(await passkeys()!.verify({ routes }));
+            done(await Passkeys.verify({ routes }));
         } catch (e) {
             if ((e as Error).name !== 'UserCancelledError') {
                 error = (e as Error).message;
@@ -56,18 +49,10 @@
     }
 
     onMount(() => {
-        const ready = (): void => {
-            supported = Boolean(passkeys()?.isSupported());
-            if (supported && autofill) {
-                startAutofill();
-            }
-        };
-        if (passkeys()) {
-            ready();
-        } else {
-            window.addEventListener('passkeys:ready', ready, { once: true });
+        supported = Passkeys.isSupported();
+        if (supported && autofill) {
+            startAutofill();
         }
-        return () => window.removeEventListener('passkeys:ready', ready);
     });
 </script>
 

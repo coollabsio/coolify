@@ -1,7 +1,6 @@
 /**
- * ApexCharts from npm, loaded on the first chart of a page (its own chunk), and the chart globals of
- * layouts/base.blade.php that Svelte pages use like the Blade chart scripts (window.chartTooltipTime,
- * window.syncChartTooltips).
+ * ApexCharts from npm, loaded on the first chart of a page (its own chunk). The tooltip time and the tooltip sync
+ * are in resources/js/charts.js, which the Blade chart scripts use too.
  */
 export type ApexChart = {
     el: HTMLElement;
@@ -17,13 +16,6 @@ export type ApexTooltipContext = {
     dataPointIndex: number;
     w: { globals: { seriesX: number[][]; seriesNames: string[]; labels: string[]; translateX: number; seriesXvalues: number[][] } };
 };
-
-type ChartWindow = Window & {
-    chartTooltipTime: (timestamp: number, options?: { seconds?: boolean }) => string;
-    syncChartTooltips?: (group: string, charts: ApexChart[]) => void;
-};
-
-export const chartWindow = (): ChartWindow => window as unknown as ChartWindow;
 
 /** Chart text follows the CSS text color (textColor of layouts/base.blade.php). */
 export const textColor = 'currentColor';

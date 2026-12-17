@@ -4,10 +4,8 @@
     // rotates the globe to it.
     import Empty from '@/components/ui/Empty.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import type { TrafficGlobeController } from '../../../traffic-globe.js';
     import type { AnalyticsData, GeoMarkers } from './types';
-
-    type GlobeController = { update(markers: unknown[], dark: boolean): void; focus(target: string | [number, number]): void; resume(): void; destroy(): void };
-    type GlobeWindow = Window & { mountTrafficGlobe?: (canvas: HTMLCanvasElement, markers: unknown[], dark: boolean) => GlobeController };
 
     let { chartId, geo }: { chartId: string; geo: AnalyticsData['geo'] } = $props();
 
@@ -30,18 +28,17 @@
     }
 
     let canvas = $state<HTMLCanvasElement>();
-    let controller: GlobeController | null = null;
+    let controller: TrafficGlobeController | null = null;
     const hasData = $derived(geo.countries.length > 0);
     const isDark = (): boolean => document.documentElement.classList.contains('dark');
     // City markers in the Cities view; country markers when there are no cities.
     const markers = (markersOf: GeoMarkers, current: string): unknown[] => (current === 'cities' && markersOf.cities.length ? markersOf.cities : markersOf.countries);
 
     async function mountGlobe(element: HTMLCanvasElement): Promise<void> {
-        // @ts-expect-error resources/js/traffic-globe.js has no types; it sets window.mountTrafficGlobe.
-        await import('../../../traffic-globe.js');
-        const mount = (window as GlobeWindow).mountTrafficGlobe;
-        if (mount && element.isConnected && !controller) {
-            controller = mount(element, markers(geo.markers, view), isDark());
+        // cobe loads in its own chunk, on the first globe.
+        const { mountTrafficGlobe } = await import('../../../traffic-globe.js');
+        if (element.isConnected && !controller) {
+            controller = mountTrafficGlobe(element, markers(geo.markers, view), isDark());
         }
     }
 

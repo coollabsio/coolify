@@ -9,7 +9,8 @@
     // Loads at once, every 60 s while the tab is visible, and when the tab was hidden for 60 s or more.
     // Each chart sends its own request (Livewire: #[Isolate]), so a slow server does not delay the others.
     import { onMount } from 'svelte';
-    import { chartWindow, createChart, type ApexChart, type ApexTooltipContext } from '@/components/analytics/apex';
+    import { chartTooltipTime } from '../../../charts.js';
+    import { createChart, type ApexChart, type ApexTooltipContext } from '@/components/analytics/apex';
 
     let {
         uuid,
@@ -85,7 +86,7 @@
                     return `<div class="apexcharts-tooltip-custom">
                                     <div class="apexcharts-tooltip-custom-value" style="display:flex;align-items:center">${dot('rgb(30, 144, 255)')}CPU: <span class="apexcharts-tooltip-value-bold" style="margin-left:4px">${formatPercent(cpu)}</span></div>
                                     <div class="apexcharts-tooltip-custom-value" style="display:flex;align-items:center">${dot('rgb(168, 85, 247)')}Memory: <span class="apexcharts-tooltip-value-bold" style="margin-left:4px">${formatPercent(memory)}</span></div>
-                                    ${chartWindow().chartTooltipTime(timestamp)}
+                                    ${chartTooltipTime(timestamp)}
                                 </div>`;
                 },
             },

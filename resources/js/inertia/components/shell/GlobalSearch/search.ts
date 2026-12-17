@@ -3,6 +3,8 @@
  * the filters run in the browser, as the Alpine getters of the Livewire palette do.
  */
 
+import { vulnerabilitySearchItem } from '../../../../page-globals.js';
+
 /** App\Actions\Search\BuildSearchIndex: a page or a resource of the session team. */
 export type SearchItem = {
     name: string;
@@ -33,15 +35,8 @@ export type CreatableItem = {
     outdated?: boolean;
 };
 
-/** resources/js/app.js currentPageSearchItems(): the sidebar pages and sections of the open page. */
-export type PageItem = {
-    label: string;
-    breadcrumb: string;
-    search_text: string;
-    href: string;
-    navigate?: boolean;
-    element?: HTMLElement;
-};
+/** currentPageSearchItems() of resources/js/page-globals.js: the sidebar pages and sections of the open page. */
+export type { PageSearchItem as PageItem } from '../../../../page-globals.js';
 
 export type SearchUrls = {
     vulnerabilities: string;
@@ -134,8 +129,7 @@ export function searchResults(items: SearchItem[], searchQuery: string, vulnerab
     const results = items.filter((item) => item.search_text && item.search_text.toLowerCase().includes(query)).slice(0, 20);
 
     // A vulnerability ID opens the Security page with that search (resources/js/vulnerability-search.js).
-    const finder = (window as unknown as { vulnerabilitySearchItem?: (query: string, url: string | null) => SearchItem | null }).vulnerabilitySearchItem;
-    const vulnerability = finder?.(searchQuery, vulnerabilitiesUrl);
+    const vulnerability = vulnerabilitySearchItem(searchQuery, vulnerabilitiesUrl);
     return vulnerability ? [vulnerability, ...results].slice(0, 20) : results;
 }
 

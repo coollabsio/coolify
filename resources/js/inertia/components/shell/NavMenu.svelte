@@ -8,6 +8,7 @@
     import NavbarDeleteTeam from '@/components/subscription/NavbarDeleteTeam.svelte';
     import { shell, shellProps, toggleSidebar, visit, type NavItem } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
+    import { currentPageSearchItems } from '../../../page-globals.js';
 
     let { desktop = false }: { desktop?: boolean } = $props();
 
@@ -68,7 +69,7 @@
                 }
             }
         });
-        tick().then(() => (hasPageSearch = (window.currentPageSearchItems?.() ?? []).length > 0));
+        tick().then(() => (hasPageSearch = currentPageSearchItems().length > 0));
     });
 
     $effect(() => {

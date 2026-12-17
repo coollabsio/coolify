@@ -5,6 +5,7 @@
     import BetaBadge from '@/components/ui/BetaBadge.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { visit } from '@/lib/shell.svelte';
+    import { scrollToSettingsSection } from '../../../page-globals.js';
     import type { ResourceLayoutData, ResourceLive } from './types';
 
     let { layout, live }: { layout: ResourceLayoutData; live: ResourceLive } = $props();
@@ -22,7 +23,7 @@
         if (layout.type === 'application') {
             history.replaceState(null, '', `#${id}`);
         }
-        (window as unknown as { scrollToSettingsSection?: (target: string) => void }).scrollToSettingsSection?.(id);
+        scrollToSettingsSection(id);
     }
 </script>
 

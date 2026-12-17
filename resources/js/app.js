@@ -3,13 +3,14 @@ import { initializeCopyButtonComponent } from './copy-button.js';
 import { initializeNumberStepperComponent } from './number-stepper.js';
 import { initializeRuntimeLogsComponent } from './runtime-logs.js';
 import { initializeTerminalComponent } from './terminal.js';
-import './traffic-globe.js';
+import { mountTrafficGlobe } from './traffic-globe.js';
 import './traffic-table.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
 import { dismissSecurityCallout, securityCallout } from './security-callout.js';
-import { scrollToHashSettingsSection } from './page-globals.js';
+import { currentPageSearchItems, scrollToHashSettingsSection, scrollToSettingsSection, vulnerabilitySearchItem } from './page-globals.js';
+import { chartTooltipTime, renderChartLegend, syncChartTooltips } from './charts.js';
 
 // The canvases (Svelte, Svelte Flow) load only on pages that have one. After the
 // import, each canvas mounts itself, also after later Livewire SPA navigation.
@@ -30,6 +31,20 @@ if (document.readyState === 'loading') {
     loadCanvases();
 }
 document.addEventListener('livewire:navigated', loadCanvases);
+
+// Used by the chart scripts of the Livewire views (server, fleet, and resource metrics, traffic analytics).
+// This module runs before Livewire starts (DOMContentLoaded), so before any @script block.
+window.chartTooltipTime = chartTooltipTime;
+window.syncChartTooltips = syncChartTooltips;
+window.renderChartLegend = renderChartLegend;
+
+// Used by livewire/traffic/_geo.blade.php.
+window.mountTrafficGlobe = mountTrafficGlobe;
+
+// Used by the command palette (livewire/global-search.blade.php), the navbar, and the settings sidebars.
+window.vulnerabilitySearchItem = vulnerabilitySearchItem;
+window.scrollToSettingsSection = scrollToSettingsSection;
+window.currentPageSearchItems = currentPageSearchItems;
 
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;
@@ -85,4 +100,5 @@ window.resourceLogoError = function resourceLogoError(img) {
   }
 };
 
+document.addEventListener('DOMContentLoaded', scrollToHashSettingsSection);
 document.addEventListener('livewire:navigated', scrollToHashSettingsSection);

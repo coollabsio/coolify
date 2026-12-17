@@ -11,6 +11,7 @@
     import Input from '@/components/ui/Input.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { scrollToSettingsSection } from '../../../page-globals.js';
 
     type ProviderFields = {
         enabled: boolean;
@@ -174,7 +175,7 @@
         event.preventDefault();
         activeProvider = provider;
         history.replaceState(history.state, '', `#${provider}-oauth-section`);
-        (window as unknown as { scrollToSettingsSection?: (target: string) => void }).scrollToSettingsSection?.(`${provider}-oauth-section`);
+        scrollToSettingsSection(`${provider}-oauth-section`);
     }
 
     const fieldError = (provider: string, key: string): string | undefined => errors[`oauth_settings_map.${provider}.${key}`];

@@ -1,12 +1,25 @@
-import { createInertiaApp, router, type ResolvedComponent } from '@inertiajs/svelte';
+import { createInertiaApp, http, router, type ResolvedComponent } from '@inertiajs/svelte';
 import { mount } from 'svelte';
 import IconTooltip from '@/components/ui/IconTooltip.svelte';
 import Toaster from '@/components/ui/Toaster.svelte';
 import AppLayout from '@/layouts/AppLayout.svelte';
-import '../page-globals.js';
+import { scrollToHashSettingsSection } from '../page-globals.js';
 import { getEcho } from '@/lib/echo';
 import { isSveltePath, keepSvelteUi, keepSvelteUiOnForms, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
 import { showFlashToast } from '@/lib/toast';
+
+// A full load of a URL with #section-id scrolls to that settings section.
+document.addEventListener('DOMContentLoaded', scrollToHashSettingsSection);
+
+// Inertia reads the CSRF token from the XSRF-TOKEN cookie, but plain HTTP names it XSRF-TOKEN-HTTP
+// (App\Http\Middleware\TrustProxies). Send the token of the page, like the fetch helpers do.
+http.onRequest((config) => {
+    const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;
+    if (token && new URL(config.url, window.location.href).origin === window.location.origin) {
+        config.headers = { ...config.headers, 'X-CSRF-TOKEN': token };
+    }
+    return config;
+});
 
 // The environment canvas (resources/js/canvas), which the Livewire page mounts too, reads window.Echo.
 Object.defineProperty(window, 'Echo', { configurable: true, get: () => getEcho() ?? undefined });

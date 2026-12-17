@@ -1,8 +1,8 @@
-// The page globals that Livewire (app.js) and Svelte (inertia/app.ts) pages both use. No Alpine or Livewire.
-import { vulnerabilitySearchItem } from './vulnerability-search.js';
+// The page helpers that Livewire pages (as window globals from app.js) and Svelte pages (imports) both use.
+// No Alpine or Livewire.
 
 // Used by the command palette for vulnerability IDs.
-window.vulnerabilitySearchItem = vulnerabilitySearchItem;
+export { vulnerabilitySearchItem } from './vulnerability-search.js';
 
 /**
  * Smooth-scroll a settings section into view, then flash its border for 500ms
@@ -11,7 +11,7 @@ window.vulnerabilitySearchItem = vulnerabilitySearchItem;
  *
  * @param {string|HTMLElement} target Section id or element
  */
-window.scrollToSettingsSection = function scrollToSettingsSection(target) {
+export function scrollToSettingsSection(target) {
     const el = typeof target === 'string' ? document.getElementById(target) : target;
     if (!el) {
         return;
@@ -109,7 +109,7 @@ window.scrollToSettingsSection = function scrollToSettingsSection(target) {
     };
 
     rafId = window.requestAnimationFrame(tick);
-};
+}
 
 /**
  * Items for the "This page" scope of the command palette: the pages of the
@@ -118,7 +118,7 @@ window.scrollToSettingsSection = function scrollToSettingsSection(target) {
  *
  * @returns {Array<{label: string, breadcrumb: string, search_text: string, href: string, navigate?: boolean, element?: HTMLElement}>}
  */
-window.currentPageSearchItems = function currentPageSearchItems() {
+export function currentPageSearchItems() {
     let items = [];
     try {
         items = JSON.parse(document.querySelector('[data-settings-search-items]')?.dataset.settingsSearchItems || '[]');
@@ -150,7 +150,7 @@ window.currentPageSearchItems = function currentPageSearchItems() {
     });
 
     return items;
-};
+}
 
 // When a settings sub-section link navigates across pages (href="route#section-id"),
 // scroll to that section once the destination page has rendered.
@@ -160,6 +160,5 @@ export function scrollToHashSettingsSection() {
         return;
     }
     const id = decodeURIComponent(hash.slice(1));
-    window.requestAnimationFrame(() => window.scrollToSettingsSection?.(id));
+    window.requestAnimationFrame(() => scrollToSettingsSection(id));
 }
-document.addEventListener('DOMContentLoaded', scrollToHashSettingsSection);

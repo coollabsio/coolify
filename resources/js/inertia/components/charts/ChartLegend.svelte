@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * renderChartLegend() of layouts/base.blade.php: one entry per series (a colored dot, the name, and the last
+     * renderChartLegend() of resources/js/charts.js: one entry per series (a colored dot, the name, and the last
      * known value) in the header of a chart card.
      *
      * Props:

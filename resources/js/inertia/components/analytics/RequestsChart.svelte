@@ -3,7 +3,8 @@
     // overlay when no bucket carries requests.
     import { onDestroy, onMount } from 'svelte';
     import Empty from '@/components/ui/Empty.svelte';
-    import { chartWindow, createChart, cssVar, textColor, type ApexChart, type ApexTooltipContext } from './apex';
+    import { chartTooltipTime } from '../../../charts.js';
+    import { createChart, cssVar, textColor, type ApexChart, type ApexTooltipContext } from './apex';
     import type { ChartPayload } from './types';
 
     let { chartId, payload, hasData }: { chartId: string; payload: ChartPayload; hasData: boolean } = $props();
@@ -41,7 +42,7 @@
 
                     return `<div class="apexcharts-tooltip-custom">
                         <div class="apexcharts-tooltip-custom-value">Requests: <span class="apexcharts-tooltip-value-bold">${requests.toLocaleString()}</span></div>
-                        ${chartWindow().chartTooltipTime(timestamp, { seconds: false })}
+                        ${chartTooltipTime(timestamp, { seconds: false })}
                     </div>`;
                 },
             },

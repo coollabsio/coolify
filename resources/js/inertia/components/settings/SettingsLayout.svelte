@@ -25,7 +25,7 @@
     };
 
     // settingsSearchItems() of bootstrap/helpers/shared.php: the pages for the "This page" scope of the
-    // command palette (window.currentPageSearchItems reads [data-settings-search-items]).
+    // command palette (currentPageSearchItems() of resources/js/page-globals.js reads [data-settings-search-items]).
     const searchItems = JSON.stringify(
         Object.entries(settingsMenuSections).flatMap(([group, items]) =>
             items.map((item) => ({
