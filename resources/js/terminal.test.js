@@ -349,3 +349,48 @@ test('returning to the terminal page with wire:navigate opens a new working sock
     assert.deepEqual(page.sockets[1].closes, []);
     assert.equal(typeof page.sockets[1].onmessage, 'function');
 });
+
+test('returning to the terminal page with the Back button shows only the new terminal', () => {
+    let factory;
+    // The Livewire history snapshot of the page still holds the xterm of the old session.
+    const terminalElement = {
+        dataset: {},
+        clientWidth: 1600,
+        clientHeight: 800,
+        children: ['stale xterm'],
+        replaceChildren() { this.children = []; },
+    };
+    class Terminal {
+        constructor() { this.options = {}; }
+        loadAddon() {}
+        open(element) { element.children.push('new xterm'); }
+    }
+    const source = readFileSync(new URL('./terminal.js', import.meta.url), 'utf8')
+        .split('export function initializeTerminalComponent')[1];
+    vm.runInNewContext(`function initializeTerminalComponent${source}\ninitializeTerminalComponent();`, {
+        window: { Alpine: { data: (_name, value) => { factory = value; } } },
+        document: {
+            getElementById: (id) => (id === 'terminal' ? terminalElement : null),
+            querySelector: () => ({ classList: { add() {} } }),
+        },
+        Terminal, FitAddon: class {}, console, logTerminal() {}, localStorage: { getItem: () => null },
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
+        MAX_TERMINAL_SESSION_SECONDS, applicationTerminalThemes: { system: {} },
+        ...terminalConnection,
+    });
+    const component = factory();
+    Object.assign(component, {
+        $nextTick() {},
+        $wire: { dispatch() {} },
+        syncConsoleForeground() {},
+        completeTerminalSessionStart() {},
+        startTerminalSessionCountdown() {},
+        resizeTerminal() {},
+        focusActiveInput() {},
+    });
+
+    component.setupTerminal();
+    component.handleSocketMessage({ data: 'pty-ready' });
+
+    assert.deepEqual(terminalElement.children, ['new xterm']);
+});

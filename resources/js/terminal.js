@@ -620,6 +620,8 @@ export function initializeTerminalComponent() {
             setupTerminal() {
                 const terminalElement = document.getElementById('terminal');
                 if (terminalElement) {
+                    // The Back button restores the page from the Livewire history snapshot, with the old xterm in it.
+                    terminalElement.replaceChildren();
                     const isApplicationConsole = terminalElement.dataset.terminalStyle === 'application';
                     this.term = new Terminal({
                         cols: 80,
