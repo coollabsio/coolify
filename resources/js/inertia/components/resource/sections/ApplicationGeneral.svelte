@@ -498,7 +498,7 @@
                                     <div class="w-full sm:w-96">
                                         <Checkbox id="isPreserveRepositoryEnabled" label="Preserve repository during deployment"
                                             helper="Git repository (based on the base directory settings) will be copied to the deployment directory."
-                                            bind:checked={form.isPreserveRepositoryEnabled} onchange={instantSave} {disabled} />
+                                            bind:checked={form.isPreserveRepositoryEnabled} onchange={instantSave} inputDisabled={disabled} />
                                     </div>
                                     <div class="grid gap-4 pt-4">
                                         <div class="grid gap-4 lg:grid-cols-2">
@@ -622,7 +622,7 @@
                         <div class="w-full sm:w-96">
                             <Checkbox id="isContainerLabelEscapeEnabled" label="Escape special characters in labels?"
                                 helper="By default, $ (and other chars) is escaped. So if you write $ in the labels, it will be saved as $$.<br><br>If you want to use env variables inside the labels, turn this off."
-                                bind:checked={form.isContainerLabelEscapeEnabled} onchange={instantSave} disabled={!canUpdate} />
+                                bind:checked={form.isContainerLabelEscapeEnabled} onchange={instantSave} inputDisabled={!canUpdate} />
                         </div>
                     </div>
                 {/if}
@@ -799,7 +799,7 @@
                 </div>
                 <div class="mt-5 flex justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.07]">
                     <Button onclick={() => (networkingOpen = false)}>Close</Button>
-                    <Button type="submit" isHighlighted disabled={!canUpdate}>Save</Button>
+                    <Button type="submit" isHighlighted authDisabled={!canUpdate}>Save</Button>
                 </div>
             </form>
         </ModalInput>

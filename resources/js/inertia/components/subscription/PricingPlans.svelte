@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/subscription/pricing-plans.blade.php (Livewire\Subscription\PricingPlans): Subscribe starts a Stripe
     // checkout (SubscriptionController::checkout()) and opens its URL.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { postTeam } from '@/components/team/request';
     import Button from '@/components/ui/Button.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
@@ -14,7 +15,7 @@
         try {
             const { ok, body } = await postTeam('/subscription/checkout', { type });
             if (ok && body.redirect) {
-                window.location.href = body.redirect;
+                window.location.href = keepSvelteUi(body.redirect);
             }
         } finally {
             subscribing = null;

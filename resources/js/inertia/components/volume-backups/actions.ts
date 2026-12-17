@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/svelte';
 import { sectionRequest } from '@/components/resource/section';
-import { isSveltePath } from '@/lib/shell.svelte';
+import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
 import type { ScheduleProps } from './types';
 
 /** Opens a URL of an endpoint answer: an Inertia visit for a Svelte page, else a full page load. */
@@ -8,7 +8,7 @@ export function openRedirect(redirect: string): void {
     if (isSveltePath(new URL(redirect, window.location.href).pathname)) {
         router.visit(redirect);
     } else {
-        window.location.href = redirect;
+        window.location.href = keepSvelteUi(redirect);
     }
 }
 

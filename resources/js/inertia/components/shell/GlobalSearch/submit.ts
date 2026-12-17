@@ -1,3 +1,5 @@
+import { keepSvelteUi } from '@/lib/shell.svelte';
+import { router } from '@inertiajs/svelte';
 import { toast } from '@/lib/toast';
 import { postJson } from './search';
 
@@ -6,7 +8,7 @@ export function openUrl(url: string): void {
     if (window.__coolifyInertiaVisit) {
         window.__coolifyInertiaVisit(url);
     } else {
-        window.location.href = url;
+        window.location.href = keepSvelteUi(url);
     }
 }
 
@@ -25,4 +27,19 @@ export async function submitCreate(path: string, body: Record<string, unknown>):
     } catch (error) {
         toast('error', 'Error', error instanceof Error ? error.message : String(error));
     }
+}
+
+/**
+ * Calls `callback` when an Inertia visit opens another page (wire:navigate renders the whole page again), not for a
+ * reload of the open page. Returns the cleanup.
+ */
+export function onPageChange(callback: () => void): () => void {
+    let path = window.location.pathname;
+    return router.on('navigate', (event) => {
+        const next = new URL(event.detail.page.url, window.location.href).pathname;
+        if (next !== path) {
+            path = next;
+            callback();
+        }
+    });
 }

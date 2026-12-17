@@ -1,6 +1,7 @@
 <script lang="ts">
     // One preview of livewire/project/application/previews.blade.php: the heading with the Links, Logs, and Actions
     // menus, the Stop and Delete confirmations, the domains (PreviewDomains), and the Docker tag of Docker Image apps.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
@@ -24,7 +25,7 @@
         const result = await sectionRequest<{ redirect?: string }>(sectionProps.urls.deploy, { pullRequestId: preview.pullRequestId, forceRebuild }, { reload: [] });
         if (result.body?.redirect) {
             // The deployment page is a Livewire page: a full page load.
-            window.location.assign(result.body.redirect);
+            window.location.assign(keepSvelteUi(result.body.redirect));
         }
     }
 

@@ -30,6 +30,7 @@
 <script lang="ts">
     // livewire/project/database/backup-executions.blade.php: the runs of the schedule, ten per page. The first
     // page refreshes every 5 seconds and on BackupCreated of the team channel, like the Livewire list.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { page } from '@inertiajs/svelte';
     import { onDestroy } from 'svelte';
     import type { BackupPageUrls } from './BackupSchedule.svelte';
@@ -145,7 +146,7 @@
         const result = await postJson(urls.download, { executionId: id });
         showToast(result.body);
         if (typeof result.body.url === 'string') {
-            window.location.href = result.body.url;
+            window.location.href = keepSvelteUi(result.body.url);
         } else if (typeof result.body.downloadId === 'string') {
             void waitForDownload(result.body.downloadId);
         }
@@ -158,7 +159,7 @@
             const response = await fetch(`${urls.downloadStatus}?id=${encodeURIComponent(downloadId)}`, { headers: headers(), credentials: 'same-origin' });
             const body = (await response.json().catch(() => ({}))) as { status?: string; url?: string; message?: string };
             if (body.status === 'ready' && body.url) {
-                window.location.href = body.url;
+                window.location.href = keepSvelteUi(body.url);
 
                 return;
             }

@@ -8,6 +8,7 @@
     //   exportUrl  GET endpoint; `?format=markdown|ids` answers JSON {text}, `?format=csv|json` downloads a file.
     //              `query` is added to it (the filters of the list).
     //   query      the filter state of the list, as query parameters.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
@@ -60,7 +61,7 @@
 
     function download(close: () => void, format: 'csv' | 'json'): void {
         close();
-        window.location.href = url(format);
+        window.location.href = keepSvelteUi(url(format));
     }
 </script>
 

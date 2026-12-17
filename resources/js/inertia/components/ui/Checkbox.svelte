@@ -12,6 +12,8 @@
         /** HTML. */
         helper?: string | null;
         disabled?: boolean;
+        /** Blade `x-bind:disabled`: disables only the input; the row keeps its normal look (no dimming, hover). */
+        inputDisabled?: boolean;
         fullWidth?: boolean;
         /** instantSave / wire:model.live: runs after each toggle with the new state. */
         onchange?: (checked: boolean) => void;
@@ -30,6 +32,7 @@
         label = null,
         helper = null,
         disabled = false,
+        inputDisabled = false,
         fullWidth = false,
         onchange,
     }: CheckboxProps = $props();
@@ -56,7 +59,7 @@
         </span>
 
         <span class="relative flex size-[18px] shrink-0">
-            <input type="checkbox" {disabled} bind:checked onchange={() => onchange?.(checked)} name={name ?? id}
+            <input type="checkbox" disabled={disabled || inputDisabled} bind:checked onchange={() => onchange?.(checked)} name={name ?? id}
                 value={domValue ?? undefined}
                 class="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed"
                 id={htmlId} aria-labelledby={label ? `${htmlId}-label` : undefined} />

@@ -1,6 +1,7 @@
 <script lang="ts">
     // components/auth/passkey-verify.blade.php: the same resources/js/passkeys.js (window.Passkeys from
     // @laravel/passkeys) and the same routes. Hidden until the browser supports passkeys (x-cloak x-show).
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { show } from '@/components/auth/show';
     import '../../../passkeys.js';
     import { onMount } from 'svelte';
@@ -28,7 +29,7 @@
 
     function done(response: { redirect?: string } | null | undefined): void {
         if (response) {
-            window.location.href = response.redirect || '/';
+            window.location.href = keepSvelteUi(response.redirect || '/');
         }
     }
 

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Support\DomainUrlParts;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -36,22 +37,33 @@ class StorageController extends Controller
                 ])
                 ->values(),
             'canCreate' => $canCreate,
-            'create' => $canCreate ? [
-                'url' => route('storage.store'),
-                'teamId' => currentTeam()->id,
-                'types' => BackupStorageType::options(),
-                'virtualHostedStyleHostSuffixes' => S3Storage::VIRTUAL_HOSTED_STYLE_HOST_SUFFIXES,
-            ] : null,
+            'create' => $canCreate ? $this->createProps() : null,
             // Loaded only when the form switches to SFTP: router.reload({ only: ['privateKeys'] }).
             'privateKeys' => Inertia::optional(fn (): array => $canCreate ? $this->privateKeyOptions(currentTeam()->id) : []),
         ]);
     }
 
     /**
+     * The props of the "New storage" form (components/storage/CreateForm.svelte), also of the "New S3 storage"
+     * dialog of the global search (Web\SearchController::createForm()).
+     *
+     * @return array{url: string, teamId: int, types: array<int, array<string, mixed>>, virtualHostedStyleHostSuffixes: array<int, string>}
+     */
+    public function createProps(): array
+    {
+        return [
+            'url' => route('storage.store'),
+            'teamId' => currentTeam()->id,
+            'types' => BackupStorageType::options(),
+            'virtualHostedStyleHostSuffixes' => S3Storage::VIRTUAL_HOSTED_STYLE_HOST_SUFFIXES,
+        ];
+    }
+
+    /**
      * Same authorization and team guard as Livewire\Storage\Create::submit(). CreateS3Storage validates, tests,
      * and saves the storage for both forms.
      */
-    public function store(Request $request): RedirectResponse|Response
+    public function store(Request $request): RedirectResponse|Response|JsonResponse
     {
         $this->authorize('create', S3Storage::class);
 
@@ -72,16 +84,25 @@ class StorageController extends Controller
             return $this->failed($request, CreateS3Storage::errorDescription($e));
         }
 
+        if ($request->wantsJson()) {
+            return response()->json(['redirect' => route('storage.show', $storage->uuid, absolute: false)]);
+        }
+
         return redirect()->route('storage.show', $storage->uuid);
     }
 
     /**
-     * Answers the failed submit with the page itself instead of a redirect back. A redirect carries the toast
-     * through the session to the next request, and another request of the same session that runs at the same
+     * Answers the failed submit with the page itself (JSON for the dialog of the global search) instead of a
+     * redirect back. A redirect carries the toast through the session to the next request, and another request of the same session that runs at the same
      * time (the deployments poll of the page shell, another tab) saves its older copy of the session over it.
      */
-    private function failed(Request $request, string $description): Response
+    private function failed(Request $request, string $description): Response|JsonResponse
     {
+        // The dialog of the global search stays open on the page that it was opened on.
+        if ($request->wantsJson()) {
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Failed to create storage.', 'description' => $description]], 422);
+        }
+
         Inertia::flash('toast', ['type' => 'error', 'title' => 'Failed to create storage.', 'description' => $description]);
         Inertia::resolveUrlUsing(fn (): string => $this->pageUrl($request));
 
@@ -113,7 +134,7 @@ class StorageController extends Controller
     /**
      * @return array<int, array{value: int, label: string, publicKey: string|null}>
      */
-    private function privateKeyOptions(int $teamId): array
+    public function privateKeyOptions(int $teamId): array
     {
         return PrivateKey::query()
             ->where('team_id', $teamId)

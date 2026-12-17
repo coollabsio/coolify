@@ -293,12 +293,12 @@
                             <SettingsSection id="server-proxy-routing-section" title="Routing behavior"
                                 helper="Control generated labels and requests that do not match a running resource.">
                                 <div class="grid gap-4 lg:grid-cols-2">
-                                    <Listbox id="generateExactLabels" label="Generated labels" disabled={!canUpdate}
+                                    <Listbox id="generateExactLabels" label="Generated labels"
                                         helper="<ul class='list-disc space-y-1 pl-4'><li><span class='font-semibold'>All supported proxies:</span> Traefik and Caddy labels are both generated, so switching the proxy keeps routing working.</li><li><span class='font-semibold'>Active proxy only:</span> generates fewer labels, but all resources must be redeployed to become accessible again after each proxy switch.</li></ul>"
                                         options={booleanOptions('Labels for all supported proxies', 'Labels for the active proxy only')}
                                         bind:value={() => String(form.generateExactLabels), (value) => (form.generateExactLabels = value === 'true')}
                                         onchange={instantSave} />
-                                    <Listbox id="redirectEnabled" label="Unknown requests" disabled={!canUpdate}
+                                    <Listbox id="redirectEnabled" label="Unknown requests"
                                         helper="Control the 503 response for unknown hosts and stopped services. Custom request handling shows an error page or redirects to a URL."
                                         options={booleanOptions('Return the default 503 response', 'Use custom request handling')}
                                         bind:value={() => String(form.redirectEnabled), (value) => (form.redirectEnabled = value === 'true')}

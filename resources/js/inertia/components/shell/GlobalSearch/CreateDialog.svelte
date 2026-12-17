@@ -1,10 +1,12 @@
 <script lang="ts">
-    // A create dialog of livewire/global-search.blade.php ("New project", "New team"): opens on the window event
-    // open-create-modal-{name}, closes on Escape, a click on the backdrop, or the close button.
+    // A create dialog of livewire/global-search.blade.php ("New project", "New team", "New S3 storage", "New private
+    // key", "New GitHub app"): opens on the window event open-create-modal-{name}, closes on Escape, a click on the
+    // backdrop, the close button, or a page change (wire:navigate renders the page again).
     import { untrack, type Snippet } from 'svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
+    import { onPageChange } from './submit';
     import { xShow } from './xShow';
 
     let { name, title, open = $bindable(false), children }: { name: string; title: string; open?: boolean; children: Snippet } = $props();
@@ -41,19 +43,31 @@
         });
     });
 
-    // x-trap.inert.noscroll="modalOpen", and the focus of the first field 200 ms after opening.
+    // x-trap.inert.noscroll="modalOpen", and the focus of the first field 200 ms after opening. A form that loads
+    // after the dialog opens gets the focus when it arrives (retried every 100 ms for up to 3 s).
     $effect(() => {
         if (!open || !dialog) {
             return;
         }
         const target = dialog;
         const release = trapFocus(target);
-        const focusTimer = setTimeout(() => target.querySelector<HTMLElement>('input, textarea, select')?.focus(), 200);
+        let focusTimer: ReturnType<typeof setTimeout>;
+        const focusFirstInput = (tries: number) => {
+            const firstInput = target.querySelector<HTMLElement>('input, textarea, select');
+            if (firstInput) {
+                firstInput.focus();
+            } else if (tries > 0) {
+                focusTimer = setTimeout(() => focusFirstInput(tries - 1), 100);
+            }
+        };
+        focusTimer = setTimeout(() => focusFirstInput(28), 200);
         return () => {
             clearTimeout(focusTimer);
             release();
         };
     });
+
+    $effect(() => onPageChange(() => (open = false)));
 
     $effect(() => {
         const onOpen = () => (open = true);

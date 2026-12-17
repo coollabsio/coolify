@@ -216,6 +216,9 @@ class ResourceCreateController extends Controller
      */
     public function checkPublicRepository(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
+        // The environment of the page, like Livewire Create::mount(): the check calls the Git host and scans on a server.
+        [, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
+        $this->authorize('createAnyResource', [$environment]);
         $validated = $request->validate([
             'repository_url' => ['present', 'nullable', 'string', 'max:2048'],
             'rate_limit_remaining' => ['nullable', 'integer'],
@@ -261,6 +264,8 @@ class ResourceCreateController extends Controller
      */
     public function scan(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
+        [, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
+        $this->authorize('createAnyResource', [$environment]);
         $validated = $request->validate([
             'flow' => ['required', 'string', 'in:public,private-gh-app,private-deploy-key'],
             'base_directory' => ['nullable', 'string', 'max:2048'],

@@ -55,6 +55,8 @@
     const highlighted = $derived<Record<string, string>>(isHighlighted ? { isHighlighted: '' } : {});
     const showsSpinner = $derived(loading && showLoadingIndicator);
     const hasTooltip = $derived(authDisabled || !!tooltip);
+    // Blade: a denied canGate sets $disabled too (App\View\Components\Forms\Button).
+    const isDisabled = $derived(disabled || authDisabled);
     const tooltipText = $derived(tooltip || 'You do not have permission to perform this action.');
     const tooltipId = $props.id();
 
@@ -106,7 +108,7 @@
 </script>
 
 {#snippet button()}
-    <button bind:this={element} {...rest} {...highlighted} {type} disabled={disabled || loading}
+    <button bind:this={element} {...rest} {...highlighted} {type} disabled={isDisabled || loading}
         aria-describedby={hasTooltip ? (visible ? tooltipId : null) : rest['aria-describedby']}
         class={[!noStyle && 'button', !noStyle && isError && 'button-error', className, loading && 'is-loading']}>
         {#if showsSpinner}
@@ -121,8 +123,8 @@
 
 {#if hasTooltip}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
-    <span bind:this={wrapper} class="relative inline-flex" tabindex={disabled ? 0 : undefined}
-        aria-describedby={disabled ? (visible ? tooltipId : null) : undefined}
+    <span bind:this={wrapper} class="relative inline-flex" tabindex={isDisabled ? 0 : undefined}
+        aria-describedby={isDisabled ? (visible ? tooltipId : null) : undefined}
         onmouseenter={() => showTooltip(300)} onmouseleave={hideTooltip} onfocusin={() => showTooltip()} onfocusout={hideTooltip}>
         {@render button()}
     </span>

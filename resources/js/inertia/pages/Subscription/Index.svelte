@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/subscription/index.blade.php (App\Http\Controllers\Web\Subscription\SubscriptionController::index()).
     // With a subscription row, the page first asks Stripe for its status (wire:init="getStripeStatus").
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { onMount } from 'svelte';
     import PricingPlans from '@/components/subscription/PricingPlans.svelte';
     import SubscriptionNavbar, { type SubscriptionTab } from '@/components/subscription/SubscriptionNavbar.svelte';
@@ -46,7 +47,7 @@
         try {
             const { ok, body } = await postTeam('/subscription/portal', {});
             if (ok && body.redirect) {
-                window.location.href = body.redirect;
+                window.location.href = keepSvelteUi(body.redirect);
             }
         } finally {
             openingPortal = false;

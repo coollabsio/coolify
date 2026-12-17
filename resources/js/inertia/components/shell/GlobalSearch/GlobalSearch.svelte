@@ -8,8 +8,11 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
-    import { visit } from '@/lib/shell.svelte';
+    import { visit, keepSvelteUi } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
+    import PrivateKeyCreateForm, { type PrivateKeyCreateProps } from '@/components/security/PrivateKeyCreateForm.svelte';
+    import CreateSourceForm, { type CreateSourceFormProps } from '@/components/source/CreateSourceForm.svelte';
+    import CreateStorageForm, { type CreateStorageProps, type PrivateKeyOption } from '@/components/storage/CreateForm.svelte';
     import CreateDialog from './CreateDialog.svelte';
     import NewProjectForm from './NewProjectForm.svelte';
     import NewTeamForm from './NewTeamForm.svelte';
@@ -17,6 +20,7 @@
         exactMatchItem,
         filterCreatable,
         groupByCategory,
+        loadCreateForm,
         loadDestinations,
         loadEnvironments,
         loadIndex,
@@ -34,7 +38,7 @@
         type ServerOption,
         type StepResult,
     } from './search';
-    import { openUrl } from './submit';
+    import { onPageChange, openUrl } from './submit';
     import { xShow } from './xShow';
 
     /** The "new resource" steps (the selection state of Livewire\GlobalSearch). */
@@ -157,7 +161,7 @@
         } else if (item.navigate) {
             openUrl(url.href);
         } else {
-            window.location.assign(url.href);
+            window.location.assign(keepSvelteUi(url.href));
         }
     }
 
@@ -346,6 +350,35 @@
         selecting = false;
     }
 
+    // ---- the create dialogs with a form from another page (the lazy Livewire forms of the palette) ----
+    type CreateForms = {
+        storage: { create: CreateStorageProps; privateKeys: PrivateKeyOption[] };
+        'private-key': { create: PrivateKeyCreateProps };
+        source: { teamId: number; form: CreateSourceFormProps };
+    };
+    type CreateFormType = keyof CreateForms;
+    const createFormTypes: CreateFormType[] = ['storage', 'private-key', 'source'];
+    let createOpen = $state<Record<CreateFormType, boolean>>({ storage: false, 'private-key': false, source: false });
+    let createForms = $state<Partial<CreateForms>>({});
+    const loadingCreateForms = new Set<CreateFormType>();
+
+    // Livewire `lazy`: the form loads when its dialog opens the first time, and keeps its values until the page changes.
+    $effect(() => {
+        for (const type of createFormTypes) {
+            if (createOpen[type] && untrack(() => !createForms[type]) && !loadingCreateForms.has(type)) {
+                loadingCreateForms.add(type);
+                loadCreateForm<CreateForms[typeof type]>(type)
+                    .then((form) => (createForms = { ...createForms, [type]: form }))
+                    .catch(() => {
+                        createOpen[type] = false;
+                        toast('error', 'Error', 'Something went wrong.');
+                    })
+                    .finally(() => loadingCreateForms.delete(type));
+            }
+        }
+    });
+    $effect(() => onPageChange(() => (createForms = {})));
+
     function navigateToResource(type: string): Promise<void> | void {
         const item = creatableItems.find((creatable) => creatable.type === type);
         if (type === 'server') {
@@ -360,13 +393,9 @@
             closeModal();
             return openUrl(urls.canvas);
         }
-        // A dialog-based quick action. Storage, private key, and GitHub App are Livewire forms: open their page.
+        // A dialog-based quick action
         if (item.component) {
             closeModal();
-            const pages: Record<string, string> = { storage: urls.storage, 'private-key': urls.privateKey, source: urls.source };
-            if (pages[type]) {
-                return openUrl(pages[type]);
-            }
             setTimeout(() => window.dispatchEvent(new CustomEvent(`open-create-modal-${type}`)), 0);
             return;
         }
@@ -580,6 +609,19 @@
             <path class="opacity-80" d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>
         <span>{text}</span>
+    </div>
+{/snippet}
+
+<!-- components/page-loading.blade.php, the placeholder of a lazy Livewire component (config livewire.lazy_placeholder). -->
+{#snippet lazyPlaceholder()}
+    <div class="inline-flex items-center justify-center">
+        <div>Loading...</div>
+        <svg class="loading-indicator w-4 h-4 mx-1 ml-3 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+            </path>
+        </svg>
     </div>
 {/snippet}
 
@@ -867,11 +909,32 @@
         </div>
     </div>
 
-    <!-- The create dialogs of the palette. Storage, private key, and GitHub App open their Livewire page instead. -->
+    <!-- The create dialogs of the palette. -->
     <CreateDialog name="project" title="New project">
         <NewProjectForm />
     </CreateDialog>
     <CreateDialog name="team" title="New team">
         <NewTeamForm />
+    </CreateDialog>
+    <CreateDialog name="storage" title="New S3 storage" bind:open={createOpen.storage}>
+        {#if createForms.storage}
+            <CreateStorageForm create={createForms.storage.create} privateKeys={createForms.storage.privateKeys} onredirect={openUrl} />
+        {:else}
+            {@render lazyPlaceholder()}
+        {/if}
+    </CreateDialog>
+    <CreateDialog name="private-key" title="New private key" bind:open={createOpen['private-key']}>
+        {#if createForms['private-key']}
+            <PrivateKeyCreateForm create={createForms['private-key'].create} onredirect={openUrl} />
+        {:else}
+            {@render lazyPlaceholder()}
+        {/if}
+    </CreateDialog>
+    <CreateDialog name="source" title="New GitHub app" bind:open={createOpen.source}>
+        {#if createForms.source}
+            <CreateSourceForm provider="github" teamId={createForms.source.teamId} form={createForms.source.form} />
+        {:else}
+            {@render lazyPlaceholder()}
+        {/if}
     </CreateDialog>
 </div>

@@ -11,7 +11,7 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
     import { sectionRequest } from '@/components/resource/section';
-    import { isSveltePath } from '@/lib/shell.svelte';
+    import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
     import type { CreateProps } from './types';
 
     let { create, lockedTarget = null }: { create: CreateProps; lockedTarget?: string | null } = $props();
@@ -45,7 +45,7 @@
                 if (isSveltePath(new URL(redirect, window.location.href).pathname)) {
                     router.visit(redirect);
                 } else {
-                    window.location.href = redirect;
+                    window.location.href = keepSvelteUi(redirect);
                 }
             }
         } finally {

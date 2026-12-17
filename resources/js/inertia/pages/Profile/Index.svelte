@@ -1,5 +1,6 @@
 <script lang="ts">
     // livewire/profile/index.blade.php with livewire/profile/passkeys.blade.php (App\Http\Controllers\Web\Profile\ProfileController).
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { router } from '@inertiajs/svelte';
     import type { Page, RequestPayload } from '@inertiajs/core';
     import { onDestroy, tick } from 'svelte';
@@ -310,7 +311,7 @@
             toast('error', 'Error', body.message ?? 'Something went wrong.');
             throw new Error(`Account deletion failed with status ${response.status}.`);
         }
-        window.location.assign(body.redirect);
+        window.location.assign(keepSvelteUi(body.redirect));
         return true;
     }
 </script>

@@ -245,7 +245,8 @@ class CanvasController extends Controller
      */
     public function storeSharedVariable(Request $request, SharedVariableCanvas $canvas, ?string $project_uuid = null, ?string $environment_uuid = null, ?string $server_uuid = null): RedirectResponse|Response
     {
-        [$scope, $owner] = $this->sharedVariablesOwner(currentTeam()->id, $project_uuid, $environment_uuid, $server_uuid);
+        // By name: Laravel passes route parameters by position, so the server route fills $project_uuid.
+        [$scope, $owner] = $this->sharedVariablesOwner(currentTeam()->id, $request->route('project_uuid'), $request->route('environment_uuid'), $request->route('server_uuid'));
         $this->authorize('viewSharedVariables', $owner);
 
         $input = [

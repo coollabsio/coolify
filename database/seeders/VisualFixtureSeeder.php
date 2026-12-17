@@ -52,6 +52,7 @@ use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Models\Tag;
 use App\Models\Team;
+use App\Models\User;
 use App\Services\ImageScan\Finding;
 use App\Services\ImageScan\IgnoreMatcher;
 use App\Services\ImageScan\ResourceScans;
@@ -112,6 +113,25 @@ class VisualFixtureSeeder extends Seeder
         $this->seedApplicationBuildPacks();
         $this->seedEnvironmentVariables();
         $this->seedApplicationSourceVariants();
+        $this->seedRoleUsers();
+    }
+
+    /**
+     * The non-owner actors of the role parity runs (VISUAL_ACTOR=member|admin scripts/ui-parity): a member without
+     * access grants (team-wide read) and an admin of the root team (an instance admin). Password `password`. Only in
+     * the root team, so the login lands there without a team selection or boarding.
+     */
+    private function seedRoleUsers(): void
+    {
+        foreach (['member' => 'Visual Member', 'admin' => 'Visual Admin'] as $role => $name) {
+            $user = User::withoutEvents(fn () => User::query()->updateOrCreate(
+                ['email' => "{$role}@example.com"],
+                ['name' => $name, 'password' => bcrypt('password'), 'force_password_reset' => false, 'current_team_id' => self::TEAM_ID],
+            ));
+            $user->forceFill(['email_verified_at' => self::CREATED_AT])->saveQuietly();
+            $user->teams()->syncWithoutDetaching([self::TEAM_ID => ['role' => $role]]);
+            $user->teams()->updateExistingPivot(self::TEAM_ID, ['role' => $role]);
+        }
     }
 
     /**

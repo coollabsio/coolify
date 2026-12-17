@@ -263,11 +263,15 @@
 {:else}
     <div class="flex flex-col gap-6">
         {#if data.offState === 'server'}
-            <Empty title="Image scanning is off for {data.serverName}." description={data.serverUrl === null ? 'Ask a team admin to turn it on.' : null} iconName="shield-alert">
-                {#if data.serverUrl !== null}
-                    <a class="button normal-case!" href={data.serverUrl} use:visit>Turn on</a>
-                {/if}
-            </Empty>
+            {@const serverUrl = data.serverUrl}
+            {#if serverUrl !== null}
+                <Empty title="Image scanning is off for {data.serverName}." iconName="shield-alert">
+                    <a class="button normal-case!" href={serverUrl} use:visit>Turn on</a>
+                </Empty>
+            {:else}
+                <!-- Without the actions slot (a member): no empty action row under the description. -->
+                <Empty title="Image scanning is off for {data.serverName}." description="Ask a team admin to turn it on." iconName="shield-alert" />
+            {/if}
         {:else if data.offState === 'application'}
             <Empty title="Image scanning is off for this app." description="Turn on Scan this app in the settings below." iconName="shield-alert" />
         {:else}

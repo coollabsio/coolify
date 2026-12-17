@@ -52,20 +52,31 @@ class PrivateKeyController extends Controller
                 ])
                 ->values()
                 ->all(),
-            'create' => $canCreate ? [
-                // CreatesInMountedTeam: the manual form creates the key only in the team that it was opened for.
-                'teamId' => currentTeam()?->id,
-                'url' => route('security.private-key.store', absolute: false),
-                'inspectUrl' => route('security.private-key.inspect', absolute: false),
-                'generateUrl' => route('security.private-key.generate', absolute: false),
-                'cleanupUrl' => route('security.private-key.cleanup', absolute: false),
-            ] : null,
+            'create' => $canCreate ? self::createProps() : null,
         ];
         if ($errors !== []) {
             $props['errors'] = $errors;
         }
 
         return Inertia::render('Security/PrivateKeys', $props);
+    }
+
+    /**
+     * The props of the "Add manually" form (components/security/PrivateKeyCreateForm.svelte), also of the "New
+     * private key" dialog of the global search (Web\SearchController::createForm()).
+     *
+     * @return array{teamId: int|null, url: string, inspectUrl: string, generateUrl: string, cleanupUrl: string}
+     */
+    public static function createProps(): array
+    {
+        return [
+            // CreatesInMountedTeam: the manual form creates the key only in the team that it was opened for.
+            'teamId' => currentTeam()?->id,
+            'url' => route('security.private-key.store', absolute: false),
+            'inspectUrl' => route('security.private-key.inspect', absolute: false),
+            'generateUrl' => route('security.private-key.generate', absolute: false),
+            'cleanupUrl' => route('security.private-key.cleanup', absolute: false),
+        ];
     }
 
     /**
@@ -118,8 +129,11 @@ class PrivateKeyController extends Controller
     /**
      * Livewire Create::createPrivateKey() in modal mode: validation errors show below their fields, other errors as a
      * toast, and a created key closes the dialog (`privateKeyCreated` flash).
+     *
+     * The dialog of the global search (Livewire Create outside modal mode) sends JSON and gets JSON: `{errors}`,
+     * `{toast}`, or `{redirect}` to the private key list.
      */
-    public function store(Request $request): Response
+    public function store(Request $request): Response|JsonResponse
     {
         $this->keepPageUrl($request, 'security.private-key.index');
         $input = [
@@ -129,7 +143,9 @@ class PrivateKeyController extends Controller
         ];
         $validator = Validator::make($input, CreatePrivateKey::rules(), CreatePrivateKey::messages());
         if ($validator->fails()) {
-            return $this->index($this->firstErrors($validator->errors()->messages()));
+            $errors = $this->firstErrors($validator->errors()->messages());
+
+            return $request->wantsJson() ? response()->json(['errors' => $errors], 422) : $this->index($errors);
         }
 
         try {
@@ -140,9 +156,16 @@ class PrivateKeyController extends Controller
             }
             CreatePrivateKey::run($input, $teamId);
         } catch (\Throwable $e) {
+            if ($request->wantsJson()) {
+                return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($this->errorMessage($e))]], 400);
+            }
             $this->flashToast('error', e($this->errorMessage($e)));
 
             return $this->index();
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json(['redirect' => route('security.private-key.index', absolute: false)]);
         }
 
         Inertia::flash('privateKeyCreated', true);

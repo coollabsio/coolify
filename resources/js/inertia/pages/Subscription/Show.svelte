@@ -2,6 +2,7 @@
     // livewire/subscription/show.blade.php with livewire/subscription/actions.blade.php
     // (App\Http\Controllers\Web\Subscription\SubscriptionController::show()): plan, server limit, billing portal,
     // cancellation, and refund of the Coolify Cloud subscription of the team.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { onMount } from 'svelte';
     import SubscriptionNavbar, { type SubscriptionTab } from '@/components/subscription/SubscriptionNavbar.svelte';
     import { postTeam } from '@/components/team/request';
@@ -126,7 +127,7 @@
         try {
             const { ok, body } = await postTeam('/subscription/portal', { teamId: team.id });
             if (ok && body.redirect) {
-                window.location.href = body.redirect;
+                window.location.href = keepSvelteUi(body.redirect);
             }
         } finally {
             openingPortal = false;

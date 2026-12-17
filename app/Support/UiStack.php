@@ -76,6 +76,29 @@ final class UiStack
     }
 
     /**
+     * The URL of a full page load that a Svelte page asks for (X-Inertia-Location): with `?ui=svelte` when the page
+     * has a Svelte version, because a full load without it uses the default stack. Same rule as keepSvelteUi() in
+     * resources/js/inertia/lib/shell.svelte.ts.
+     */
+    public static function keepSvelte(Request $request, string $url): string
+    {
+        $target = Request::create($url);
+        if ($target->getHost() !== $request->getHost() || $target->query->has('ui')) {
+            return $url;
+        }
+        try {
+            $route = RouteFacade::getRoutes()->match($target);
+        } catch (\Throwable) {
+            return $url;
+        }
+        if ($route->getAction('ui') === null || ! self::hasSvelteVersion($route)) {
+            return $url;
+        }
+
+        return $url.(str_contains($url, '?') ? '&' : '?').'ui='.self::SVELTE;
+    }
+
+    /**
      * A page controller can serve only some of its routes in Svelte (the resource configuration sections): a static
      * hasSvelteVersion(Route) on the controller says which. Links to the others load in full.
      */

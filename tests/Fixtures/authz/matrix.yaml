@@ -17,6 +17,9 @@
 #          current UI code and checks the `effect`. A new stack maps the same keys to its own UI.
 #
 # `{name}` in a path is the route key of the fixture record `name` (its uuid, or its `key`).
+# `{session_team}` in a body is the id of the session team of the actor.
+# `instance: {transactional_email: true}` gives the instance an email provider for the operation. The runner does
+# not deliver the emails.
 #
 # Add a row when you add a protected route or UI action. Derive the result from the access rules:
 #   - Owner and admin of the team have every level. A member without stored grants has team-wide `read`.
@@ -25,6 +28,7 @@
 #   - A token needs each ability of the route (`root` has all). A token never exceeds its user.
 #   - Records of another team are not found (404). A refused level is 403.
 #   - A page GET of a record of another team of the user switches the session to that team first.
+#   - A new team record (a source, a key, ...) is created in the session team of the actor.
 
 fixture:
   teams:
@@ -873,6 +877,156 @@ operations:
       grant_env_root: 403
       grant_staging_root: 403
       member_other_session: 403
+      other_team: 404
+      guest: login
+  # Team pages need access to the whole team
+  - operation: GET /sources
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Creating a source needs admin in the session team. A member who owns a personal team creates it there.
+  - operation: POST /sources/github
+    body: {"teamId": "{session_team}", "name": "matrix-github", "html_url": "https://github.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false, "use_for_pull_request_previews": true, "use_for_github_runners": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: POST /sources/gitlab
+    body: {"teamId": "{session_team}", "name": "matrix-gitlab", "html_url": "https://gitlab.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: POST /sources/gitea
+    body: {"teamId": "{session_team}", "name": "matrix-gitea", "html_url": "https://gitea.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # The create dialogs of the global search load their form only for users who may create the record in the session team.
+  - operation: GET /shell/search/create-form/source
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /shell/search/create-form/storage
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /shell/search/create-form/private-key
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Every signed-in user can resend the verification email to their own address
+  - operation: POST /verify
+    instance: {transactional_email: true}
+    expect:
+      owner: allow
+      member: allow
+      grant_env_root: allow
+      member_other_session: allow
+      other_team: allow
+      instance_member: allow
+      guest: login
+  # The repository check and the scan of the new resource forms need write access on the environment of the page.
+  # A grant on another environment does not see it (404). The empty URL is refused after the authorization (422).
+  - operation: POST /project/{project}/environment/{production}/new/public
+    body: {"repository_url": ""}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/new/scan
+    body: {"flow": "public", "repository_url": ""}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The onboarding is for owners and admins of the session team; members go to the dashboard.
+  - operation: POST /onboarding/explanation
+    allow: 302
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      member_other_session: allow
+      other_team: allow
+      instance_member: 403
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/secret-manager/import
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
       other_team: 404
       guest: login
   # UI actions without a route of their own.

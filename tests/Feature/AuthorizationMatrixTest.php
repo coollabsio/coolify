@@ -30,6 +30,7 @@ use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -77,20 +78,25 @@ beforeEach(function () {
     Queue::fake();
     Bus::fake();
     Notification::fake();
+    Mail::fake();
     Http::fake();
     fakeRemoteProcesses([]);
 });
 
 it('gives the expected result', function (int $index, string $actorName, string $expected) {
     $operation = authzMatrix()['operations'][$index];
+    if ($operation['instance']['transactional_email'] ?? false) {
+        InstanceSettings::find(0)->forceFill(['smtp_enabled' => true, 'smtp_host' => 'smtp.matrix.invalid', 'smtp_port' => 587, 'smtp_from_address' => 'coolify@matrix.invalid', 'smtp_from_name' => 'Coolify'])->save();
+    }
     $world = authzMatrixBuildFixture(authzMatrix()['fixture']);
     $actor = authzMatrixActor($actorName, $world);
 
     [$verb, $target] = explode(' ', $operation['operation'], 2);
+    $body = authzMatrixBody($operation['body'] ?? [], $actor);
     $actual = match (true) {
         $verb === 'ui' => authzMatrixRunUiAction($target, $actor, $world),
-        str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $operation['body'] ?? [], $actor), $operation, 'api'),
-        default => authzMatrixResult(authzMatrixSendPage($verb, authzMatrixPath($target, $world), $actor), $operation, 'page'),
+        str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'api'),
+        default => authzMatrixResult(authzMatrixSendPage($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'page'),
     };
 
     expect($actual)->toBe($expected);
@@ -279,6 +285,24 @@ function authzMatrixPath(string $path, array $world): string
 }
 
 /**
+ * Replaces `{session_team}` in the body with the id of the session team of the actor.
+ *
+ * @param  array<string, mixed>  $body
+ * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ * @return array<string, mixed>
+ */
+function authzMatrixBody(array $body, array $actor): array
+{
+    array_walk_recursive($body, function (mixed &$value) use ($actor): void {
+        if ($value === '{session_team}') {
+            $value = $actor['team']?->id;
+        }
+    });
+
+    return $body;
+}
+
+/**
  * @param  array<string, mixed>  $world
  * @return array{user: ?User, team: ?Team, token: ?string}
  */
@@ -352,16 +376,17 @@ function authzMatrixSendApi(string $method, string $path, array $body, array $ac
 }
 
 /**
+ * @param  array<string, mixed>  $body
  * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
  */
-function authzMatrixSendPage(string $method, string $path, array $actor): TestResponse
+function authzMatrixSendPage(string $method, string $path, array $body, array $actor): TestResponse
 {
     if ($actor['user'] !== null) {
         test()->actingAs($actor['user']);
         session(['currentTeam' => $actor['team']]);
     }
 
-    return test()->call($method, $path);
+    return test()->call($method, $path, $body);
 }
 
 /**

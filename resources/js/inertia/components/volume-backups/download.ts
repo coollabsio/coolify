@@ -1,3 +1,4 @@
+import { keepSvelteUi } from '@/lib/shell.svelte';
 import { requestJson } from '@/components/server/api';
 import { toast, type ToastType } from '@/lib/toast';
 
@@ -28,7 +29,7 @@ export async function download({ direct, url, data, statusUrl, isDestroyed }: {
         toast(item.type, item.title, item.description ?? '');
     }
     if (body?.url) {
-        window.location.href = body.url;
+        window.location.href = keepSvelteUi(body.url);
         return;
     }
     if (!body?.downloadId) {
@@ -38,7 +39,7 @@ export async function download({ direct, url, data, statusUrl, isDestroyed }: {
         await new Promise((resolve) => setTimeout(resolve, 3000));
         const status = await requestJson<{ status?: string; url?: string; message?: string }>(`${statusUrl}?id=${encodeURIComponent(body.downloadId)}`);
         if (status?.status === 'ready' && status.url) {
-            window.location.href = status.url;
+            window.location.href = keepSvelteUi(status.url);
             return;
         }
         if (status?.status === 'failed') {

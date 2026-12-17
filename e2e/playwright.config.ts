@@ -56,7 +56,7 @@ export default defineConfig({
                       testDir: './visual',
                       testMatch: /parity\.spec\.ts$/,
                       dependencies: ['visual-auth'],
-                      snapshotPathTemplate: '{testDir}/output/.baseline/{arg}{ext}',
+                      snapshotPathTemplate: `{testDir}/output/.baseline/${process.env.VISUAL_ACTOR && process.env.VISUAL_ACTOR !== 'root' ? `${process.env.VISUAL_ACTOR}/` : ''}{arg}{ext}`,
                       use: { ...devices['Desktop Chrome'] },
                   },
               ]

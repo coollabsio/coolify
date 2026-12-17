@@ -2,19 +2,17 @@
     // livewire/security/private-key/index.blade.php (Livewire\Security\PrivateKey\Index): the key list, the "New
     // private key" menu (generate, or livewire/security/private-key/create.blade.php in a dialog), "Delete unused
     // keys", and the "Edit Private Key" dialog (components/security/PrivateKeyEditor.svelte).
-    import { router, useForm } from '@inertiajs/svelte';
-    import { requestJson } from '@/components/server/api';
+    import { router } from '@inertiajs/svelte';
     import { postAction } from '@/components/security/api';
+    import PrivateKeyCreateForm, { type PrivateKeyCreateProps } from '@/components/security/PrivateKeyCreateForm.svelte';
     import PrivateKeyEditor from '@/components/security/PrivateKeyEditor.svelte';
     import SecurityLayout, { type SecurityLayoutData } from '@/components/security/SecurityLayout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
-    import Input from '@/components/ui/Input.svelte';
     import Modal from '@/components/ui/Modal.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
-    import Textarea from '@/components/ui/Textarea.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
     import { clickOutside } from '@/lib/shell.svelte';
     import { cubicBezier } from '@/lib/transitions';
@@ -24,7 +22,7 @@
     let { securityLayout, privateKeys, create }: {
         securityLayout: SecurityLayoutData;
         privateKeys: PrivateKeyRow[];
-        create: { teamId: number | null; url: string; inspectUrl: string; generateUrl: string; cleanupUrl: string } | null;
+        create: PrivateKeyCreateProps | null;
     } = $props();
 
     let menuOpen = $state(false);
@@ -57,50 +55,6 @@
     function openEditor(key: PrivateKeyRow): void {
         editing = key;
         editorOpen = true;
-    }
-
-    // livewire/security/private-key/create.blade.php (modal mode)
-    const form = useForm({ name: '', description: '', value: '' });
-    let publicKey = $state('');
-    let valueError = $state<string | null>(null);
-    let inspectTimer: ReturnType<typeof setTimeout> | undefined;
-
-    // wire:model.live on the private key: Livewire Create::updated('value') checks the key and derives its public key.
-    function valueChanged(): void {
-        clearTimeout(inspectTimer);
-        inspectTimer = setTimeout(async () => {
-            if (!create) {
-                return;
-            }
-            const result = await requestJson<{ publicKey: string; error: string | null }>(create.inspectUrl, { method: 'POST', data: { value: form.value } });
-            if (result) {
-                publicKey = result.publicKey;
-                valueError = result.error;
-            }
-        }, 150);
-    }
-    $effect(() => () => clearTimeout(inspectTimer));
-
-    function submitManual(event: SubmitEvent): void {
-        event.preventDefault();
-        if (!create) {
-            return;
-        }
-        valueError = null;
-        form.transform((data) => ({ ...data, teamId: create.teamId })).post(create.url, {
-            preserveScroll: true,
-            preserveState: true,
-            only: ['privateKeys', 'errors'],
-            onSuccess: (page) => {
-                if ((page as { flash?: Record<string, unknown> }).flash?.privateKeyCreated) {
-                    // Livewire reset('name', 'value', 'description', 'publicKey') and close-modal.
-                    form.reset();
-                    form.clearErrors();
-                    publicKey = '';
-                    manualOpen = false;
-                }
-            },
-        });
     }
 </script>
 
@@ -252,27 +206,6 @@
 
 {#if create}
     <Modal title="Add Private Key Manually" bind:open={manualOpen}>
-        <div class="application-settings-form">
-            <form class="flex flex-col gap-4" onsubmit={submitManual}>
-                <div class="grid gap-4 lg:grid-cols-2">
-                    <Input id="name" label="Name" required bind:value={form.name} error={form.errors.name} />
-                    <Input id="description" label="Description" bind:value={form.description} error={form.errors.description} />
-                    <div class="lg:col-span-2">
-                        <Textarea id="value" rows={10} monospace placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" label="Private key" required
-                            bind:value={form.value} oninput={valueChanged} error={valueError ?? form.errors.value} />
-                    </div>
-                    <div class="lg:col-span-2">
-                        <Input id="publicKey" readonly label="Public key" value={publicKey}
-                            helper="Copy this value to ~/.ssh/authorized_keys on the target server." />
-                    </div>
-                </div>
-                <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
-                    <button type="submit"
-                        class="button button-highlighted">
-                        Continue
-                    </button>
-                </div>
-            </form>
-        </div>
+        <PrivateKeyCreateForm {create} oncreated={() => (manualOpen = false)} />
     </Modal>
 {/if}

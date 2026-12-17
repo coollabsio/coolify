@@ -227,7 +227,8 @@ class SharedVariablesController extends Controller
      */
     public function store(Request $request, ?string $project_uuid = null, ?string $environment_uuid = null, ?string $server_uuid = null): JsonResponse
     {
-        [$scope, $owner] = $this->owner($project_uuid, $environment_uuid, $server_uuid);
+        // By name: Laravel passes route parameters by position, so the server route fills $project_uuid.
+        [$scope, $owner] = $this->owner($request->route('project_uuid'), $request->route('environment_uuid'), $request->route('server_uuid'));
         $this->authorize('viewSharedVariables', $owner);
         $this->rejectNonStringInput($request);
 
@@ -274,7 +275,8 @@ class SharedVariablesController extends Controller
      */
     public function saveDevView(Request $request, ?string $project_uuid = null, ?string $environment_uuid = null, ?string $server_uuid = null): JsonResponse
     {
-        [$scope, $owner] = $this->owner($project_uuid, $environment_uuid, $server_uuid);
+        // By name: Laravel passes route parameters by position, so the server route fills $project_uuid.
+        [$scope, $owner] = $this->owner($request->route('project_uuid'), $request->route('environment_uuid'), $request->route('server_uuid'));
         $validated = $request->validate(['variables' => 'nullable|string']);
 
         try {

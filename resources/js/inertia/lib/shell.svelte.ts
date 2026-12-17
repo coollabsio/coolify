@@ -98,6 +98,49 @@ export function isSveltePath(pathname: string): boolean {
 }
 
 /**
+ * The URL for a full page load from the Svelte UI. The server picks the stack for each request (App\Support\UiStack):
+ * an Inertia visit keeps Svelte, a full load uses the default (Livewire). So a full load to a page that has a Svelte
+ * version carries `?ui=svelte`. Other URLs (downloads, Livewire-only pages, other sites) stay as they are.
+ */
+export function keepSvelteUi(href: string): string {
+    const url = new URL(href, window.location.href);
+    if (url.origin !== window.location.origin || url.searchParams.has('ui') || !isSveltePath(url.pathname)) {
+        return href;
+    }
+    url.searchParams.set('ui', 'svelte');
+
+    return url.href;
+}
+
+/**
+ * Keeps the Svelte UI for every link that the browser opens itself: `navigate: false` links (Terminal), plain
+ * links, and a link opened in a new tab (middle click, Ctrl/Cmd click, the context menu). A link that visit()
+ * opens with an Inertia visit (defaultPrevented) keeps its URL.
+ */
+export function keepSvelteUiOnLinks(): void {
+    const update = (event: MouseEvent) => {
+        const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+        if (!link || event.defaultPrevented || link.hasAttribute('download')) {
+            return;
+        }
+        const original = link.getAttribute('href') ?? '';
+        const href = keepSvelteUi(link.href);
+        if (href === link.href) {
+            return;
+        }
+        link.href = href;
+        // The browser has read the URL once the event returns. The context menu opens the link later, so it keeps
+        // the new URL; a click puts the old one back, so a later Inertia visit shows a clean address.
+        if (event.type !== 'contextmenu') {
+            setTimeout(() => link.setAttribute('href', original), 0);
+        }
+    };
+    document.addEventListener('click', update);
+    document.addEventListener('auxclick', update);
+    document.addEventListener('contextmenu', update);
+}
+
+/**
  * A shell link. It opens a Svelte page with an Inertia visit, and any other page with a full load:
  * an Inertia visit to a Livewire page renders it on the server and then loads it again (409).
  * `navigate: false` (Blade: no wire:navigate) always loads in full.

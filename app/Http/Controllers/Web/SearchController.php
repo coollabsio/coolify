@@ -8,7 +8,12 @@ use App\Actions\Search\BuildSearchIndex;
 use App\Actions\Search\ResourceCreationTargets;
 use App\Actions\Team\CreateTeam;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Security\PrivateKeyController;
+use App\Http\Controllers\Web\Source\SourceController;
+use App\Models\GithubApp;
+use App\Models\PrivateKey;
 use App\Models\Project;
+use App\Models\S3Storage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -34,12 +39,54 @@ class SearchController extends Controller
                 'vulnerabilities' => route('vulnerabilities'),
                 'serverCreate' => route('server.create', absolute: false),
                 'canvas' => route('deploy-canvas', absolute: false),
-                // The dialogs of these items are Livewire forms; the palette opens the page that has the form.
-                'storage' => route('storage.index', absolute: false),
-                'privateKey' => route('security.private-key.index', absolute: false),
-                'source' => route('source.all', absolute: false),
             ],
         ]);
+    }
+
+    /**
+     * The props of a create dialog of the palette ("New S3 storage", "New private key", "New GitHub app"), loaded
+     * when the dialog opens (the lazy Livewire forms storage.create, security.private-key.create, and
+     * source.github.create). Only users who may create the record get the form: the policy that its submit checks.
+     */
+    public function createForm(Request $request, string $type): JsonResponse
+    {
+        return response()->json(match ($type) {
+            'storage' => $this->storageForm(),
+            'private-key' => $this->privateKeyForm(),
+            default => $this->githubForm($request),
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function storageForm(): array
+    {
+        Gate::authorize('create', S3Storage::class);
+        $storage = app(StorageController::class);
+
+        return ['create' => $storage->createProps(), 'privateKeys' => $storage->privateKeyOptions(currentTeam()->id)];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function privateKeyForm(): array
+    {
+        Gate::authorize('create', PrivateKey::class);
+
+        return ['create' => PrivateKeyController::createProps()];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function githubForm(Request $request): array
+    {
+        Gate::authorize('create', GithubApp::class);
+        $forms = app(SourceController::class)->createForms($request);
+
+        return ['teamId' => $forms['teamId'], 'form' => $forms['github']];
     }
 
     /**

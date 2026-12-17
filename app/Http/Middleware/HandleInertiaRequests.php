@@ -8,6 +8,7 @@ use App\Models\Team;
 use App\Support\Navigation;
 use App\Support\Reicons;
 use App\Support\ShellBreadcrumbs;
+use App\Support\UiStack;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,12 @@ class HandleInertiaRequests extends Middleware
             && ! $response->headers->has('X-Inertia')
             && ! $response instanceof JsonResponse) {
             return Inertia::location($request->fullUrl());
+        }
+
+        // A full load that a Svelte page asks for keeps the Svelte UI (UiStack picks the stack for each request).
+        $location = $response->headers->get('X-Inertia-Location');
+        if ($request->header('X-Inertia') && is_string($location)) {
+            $response->headers->set('X-Inertia-Location', UiStack::keepSvelte($request, $location));
         }
 
         return $response;

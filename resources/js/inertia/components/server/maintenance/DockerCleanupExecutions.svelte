@@ -14,6 +14,7 @@
 <script lang="ts">
     // livewire/server/docker-cleanup-executions.blade.php (Livewire\Server\DockerCleanupExecutions): the list reloads
     // every 5 seconds and on DockerCleanupDone; an opened execution that runs reloads every second.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -137,7 +138,7 @@
                             Execution output
                         </p>
                         {#if execution.hasMessage}
-                            <Button onclick={() => (window.location.href = `${urls.download}/${execution.uuid}`)}>
+                            <Button onclick={() => (window.location.href = keepSvelteUi(`${urls.download}/${execution.uuid}`))}>
                                 Download logs
                             </Button>
                         {/if}

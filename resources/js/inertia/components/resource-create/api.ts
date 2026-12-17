@@ -1,3 +1,4 @@
+import { keepSvelteUi } from '@/lib/shell.svelte';
 // The JSON endpoints of Web\Project\ResourceCreateController: {redirect}, a 422 {toast} (the error toast of the
 // Livewire form), or a 422 {errors} (the field errors of the Livewire form).
 import { toast, type FlashToast } from '@/lib/toast';
@@ -51,7 +52,7 @@ export function openPage(url: string): void {
     if (window.__coolifyInertiaVisit) {
         window.__coolifyInertiaVisit(url);
     } else {
-        window.location.href = url;
+        window.location.href = keepSvelteUi(url);
     }
 }
 

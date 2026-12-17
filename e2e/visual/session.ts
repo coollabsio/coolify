@@ -1,6 +1,27 @@
 import { authFile } from '../lib/env.js';
 
-export const visualAuthFile = authFile('visual.json');
+export type Actor = 'root' | 'admin' | 'member';
+
+/**
+ * The user of a parity run (VISUAL_ACTOR, default root). `admin` and `member` are the root-team users of
+ * VisualFixtureSeeder::seedRoleUsers(). Each actor has its own session file, baselines, and output.
+ */
+export const visualActor: Actor = (() => {
+    const actor = process.env.VISUAL_ACTOR ?? 'root';
+    if (actor !== 'root' && actor !== 'admin' && actor !== 'member') {
+        throw new Error(`VISUAL_ACTOR=${actor}: use root, admin, or member.`);
+    }
+    return actor;
+})();
+
+export const visualAuthFile = authFile(visualActor === 'root' ? 'visual.json' : `visual-${visualActor}.json`);
+
+/** Login of the actor: root from ROOT_USER_EMAIL/ROOT_USER_PASSWORD, the others from the seeder. */
+export const actorCredentials = (rootEmail: () => string, rootPassword: () => string): { email: string; password: string } =>
+    visualActor === 'root' ? { email: rootEmail(), password: rootPassword() } : { email: `${visualActor}@example.com`, password: 'password' };
+
+/** Subdirectory of output/ and output/.baseline/ for the actor; root keeps the top level. */
+export const actorDir = visualActor === 'root' ? '' : visualActor;
 
 /** Browser time of every parity page, so client-side dates do not change between the two shots. */
 export const FIXED_NOW = Date.parse('2026-01-15T12:00:00Z');

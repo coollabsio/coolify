@@ -10,7 +10,7 @@
     import DeployCanvas from '../../../canvas/deploy/DeployCanvas.svelte';
     import { init as initDeployCanvas } from '../../../canvas/deploy/state.svelte.js';
     import { injectStyles as injectDeployCanvasStyles } from '../../../canvas/deploy/styles.js';
-    import { isSveltePath } from '@/lib/shell.svelte';
+    import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
 
     let { kind = 'environment', dataset, class: className = '', children }: {
         kind?: 'environment' | 'deploy';
@@ -34,7 +34,7 @@
         if (url.origin === window.location.origin && isSveltePath(url.pathname)) {
             router.visit(url.href);
         } else {
-            window.location.assign(href);
+            window.location.assign(keepSvelteUi(href));
         }
     }
 

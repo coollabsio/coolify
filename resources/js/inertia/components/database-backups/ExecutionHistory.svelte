@@ -2,6 +2,7 @@
     // livewire/project/database/backup/execution-history.blade.php: the executions of every schedule of the database,
     // sorted and paged on the server (DatabaseBackupsController::executions()). The first page refreshes every 5
     // seconds and on BackupCreated of the team channel; a row opens the execution dialog.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { page } from '@inertiajs/svelte';
     import { onDestroy, untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -119,7 +120,7 @@
     async function download(row: ExecutionRow): Promise<void> {
         const result = await sectionRequest<{ url?: string; downloadId?: string }>(urls.download, { executionUuid: row.uuid }, { reload: [] });
         if (typeof result.body?.url === 'string') {
-            window.location.href = result.body.url;
+            window.location.href = keepSvelteUi(result.body.url);
         } else if (typeof result.body?.downloadId === 'string') {
             void waitForDownload(result.body.downloadId);
         }
@@ -132,7 +133,7 @@
             const response = await fetch(`${urls.downloadStatus}?id=${encodeURIComponent(downloadId)}`, { headers: headers(), credentials: 'same-origin' });
             const body = (await response.json().catch(() => ({}))) as { status?: string; url?: string; message?: string };
             if (body.status === 'ready' && body.url) {
-                window.location.href = body.url;
+                window.location.href = keepSvelteUi(body.url);
 
                 return;
             }

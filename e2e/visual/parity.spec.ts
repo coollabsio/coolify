@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContextOptions } from '@playwright/test';
 import { routes, type ParityRoute } from './routes.js';
-import { FIXED_NOW, pinBrowserState, visualAuthFile, type Theme } from './session.js';
+import { actorDir, FIXED_NOW, pinBrowserState, visualActor, visualAuthFile, type Theme } from './session.js';
 
 /**
  * Proves that the Svelte version of each page in routes.ts looks like its Livewire version: the full-page
@@ -14,7 +14,7 @@ import { FIXED_NOW, pinBrowserState, visualAuthFile, type Theme } from './sessio
  * and both accessibility trees go to output/<route>-<mode>/.
  */
 
-const outputRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), 'output');
+const outputRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), 'output', actorDir);
 
 type Stack = 'livewire' | 'svelte';
 type Viewport = { name: 'desktop' | 'mobile'; options: BrowserContextOptions };
@@ -57,10 +57,19 @@ async function capture(browser: Browser, route: ParityRoute, stack: Stack, theme
         const page = await context.newPage();
 
         const response = await page.goto(withStack(route.path, stack), { waitUntil: 'networkidle' });
-        expect(response?.status(), `${stack} ${route.path}`).toBe(200);
-        expect(new URL(page.url()).pathname, `${stack} ${route.path} redirected`).toBe(new URL(route.path, page.url()).pathname);
-        // Inertia renders its page object in a data-page attribute; a Livewire page has none.
-        expect(await page.locator('[data-page]').count() > 0, `${route.path}?ui=${stack} is served by ${stack}`).toBe(stack === 'svelte');
+        const status = response?.status();
+        const finalPath = new URL(page.url()).pathname;
+        const redirected = finalPath !== new URL(route.path, page.url()).pathname;
+        // The root user may open every page. Another actor may get a 403 or a redirect, which the spec
+        // compares between the two stacks instead.
+        if (visualActor === 'root') {
+            expect(status, `${stack} ${route.path}`).toBe(200);
+            expect(redirected, `${stack} ${route.path} redirected to ${finalPath}`).toBe(false);
+        }
+        if (status === 200 && !redirected) {
+            // Inertia renders its page object in a data-page attribute; a Livewire page has none.
+            expect(await page.locator('[data-page]').count() > 0, `${route.path}?ui=${stack} is served by ${stack}`).toBe(stack === 'svelte');
+        }
         await page.evaluate(async () => {
             await document.fonts.ready;
             // Chrome paints <use href="sprite#id"> icons 1-15 levels different when the external sprite
@@ -85,11 +94,17 @@ async function capture(browser: Browser, route: ParityRoute, stack: Stack, theme
         });
         // Inertia <Link> writes absolute hrefs; Blade writes relative ones. Both go to the same page.
         const origin = new URL(page.url()).origin;
-        let aria = (await page.locator('main').ariaSnapshot()).replaceAll(`/url: ${origin}/`, '/url: /');
+        // An error page (403 of a non-root actor) may have no <main>.
+        const main = page.locator('main');
+        let aria = ((await main.count()) > 0 ? await main.ariaSnapshot() : '').replaceAll(`/url: ${origin}/`, '/url: /');
+        if ((status ?? 200) >= 400) {
+            // "Go back" of the error pages (resources/views/errors/) is the previous URL of the session.
+            aria = aria.replace(/(link "Go back":\n\s+- \/url: ).*/, '$1<previous>');
+        }
         for (const pattern of route.ariaMask ?? []) {
             aria = aria.replace(new RegExp(pattern, 'g'), '<masked>');
         }
-        return { png, aria };
+        return { png, aria, outcome: `${status} ${finalPath}` };
     } finally {
         await context.close();
     }
@@ -111,6 +126,8 @@ for (const route of selectedRoutes()) {
                 test(mode, async ({ browser }, testInfo) => {
                     const livewire = await capture(browser, route, 'livewire', theme, viewport);
                     const svelte = await capture(browser, route, 'svelte', theme, viewport);
+
+                    expect.soft(svelte.outcome, 'status and final path').toBe(livewire.outcome);
 
                     const shotName = `${route.name}-${mode}.png`;
                     const baseline = testInfo.snapshotPath(shotName);

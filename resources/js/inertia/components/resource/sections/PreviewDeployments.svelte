@@ -2,6 +2,7 @@
     // livewire/project/application/previews.blade.php (Sections\PreviewDeploymentsSection): the preview settings with
     // the pull request list, the preview URL template (preview/form.blade.php), the manual preview of Docker Image
     // applications, and the previews (components/previews/PreviewRow.svelte).
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -60,7 +61,7 @@
         });
         busy = null;
         if (result.body?.redirect) {
-            window.location.assign(result.body.redirect);
+            window.location.assign(keepSvelteUi(result.body.redirect));
         }
     }
 
@@ -103,7 +104,7 @@
         busy = null;
         manualErrors = result.errors;
         if (result.body?.redirect) {
-            window.location.assign(result.body.redirect);
+            window.location.assign(keepSvelteUi(result.body.redirect));
             return;
         }
         if (result.ok) {

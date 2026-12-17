@@ -132,7 +132,8 @@ class OnboardingController extends Controller
      */
     public function action(Request $request, string $action): Response|RedirectResponse|SymfonyResponse
     {
-        if ($request->user()->isMember() && $action === 'skip') {
+        // Livewire Boarding\Index::mount() sends members to the dashboard, so no step of the onboarding runs for them.
+        if ($request->user()->isMember()) {
             return redirect()->route('dashboard');
         }
         $state = $this->state((array) $request->input('state', []));

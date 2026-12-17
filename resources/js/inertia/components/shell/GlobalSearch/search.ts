@@ -47,9 +47,6 @@ export type SearchUrls = {
     vulnerabilities: string;
     serverCreate: string;
     canvas: string;
-    storage: string;
-    privateKey: string;
-    source: string;
 };
 
 /** Web\\SearchController::index(). `developerCommands`: the local environment (the Server Timing HUD command). */
@@ -102,6 +99,8 @@ export const loadServers = (): Promise<StepResult<ServerOption>> => getJson('/se
 export const loadDestinations = (server: number): Promise<StepResult<DestinationOption>> => getJson('/destinations', { server });
 export const loadProjects = (): Promise<StepResult<NamedOption>> => getJson('/projects');
 export const loadEnvironments = (project: string): Promise<StepResult<NamedOption>> => getJson('/environments', { project });
+/** Web\SearchController::createForm(): the props of a create dialog (storage, private key, GitHub App). */
+export const loadCreateForm = <T>(type: 'storage' | 'private-key' | 'source'): Promise<T> => getJson(`/create-form/${type}`);
 
 /** The "new …" commands that start an item at once (the exactMatchCommands of the Livewire palette). */
 export const EXACT_MATCH_COMMANDS = [

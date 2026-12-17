@@ -15,15 +15,21 @@
 <script lang="ts">
     // livewire/storage/create.blade.php: the "New storage" form. StorageController::store() validates it,
     // tests the connection, and redirects to the new storage. Like Livewire, a failure is only an error toast,
-    // without field errors.
+    // without field errors. With `onredirect` (the "New S3 storage" dialog of the global search) the form is sent as
+    // JSON, so a failure keeps the dialog open, and `onredirect` opens the new storage.
     import { router, useForm } from '@inertiajs/svelte';
+    import { sendSourceAction } from '@/components/source/api';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import DomainInput from '@/components/ui/DomainInput.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
 
-    let { create, privateKeys }: { create: CreateStorageProps; privateKeys: PrivateKeyOption[] | undefined } = $props();
+    let { create, privateKeys, onredirect }: {
+        create: CreateStorageProps;
+        privateKeys: PrivateKeyOption[] | undefined;
+        onredirect?: (url: string) => void;
+    } = $props();
 
     const form = useForm({
         // svelte-ignore state_referenced_locally (the team at the time the page opened)
@@ -74,8 +80,27 @@
         );
     }
 
+    let sending = $state(false);
+    const processing = $derived(form.processing || sending);
+
+    async function sendJson(redirect: (url: string) => void): Promise<void> {
+        sending = true;
+        const answer = await sendSourceAction(create.url, form.data());
+        sending = false;
+        if (typeof answer?.body.redirect === 'string') {
+            redirect(answer.body.redirect);
+        }
+    }
+
     function submit(event: SubmitEvent): void {
         event.preventDefault();
+        if (processing) {
+            return;
+        }
+        if (onredirect) {
+            void sendJson(onredirect);
+            return;
+        }
         form.post(create.url, { preserveScroll: true, preserveState: true });
     }
 </script>
@@ -195,8 +220,8 @@
             </p>
         {/if}
 
-        <button type="submit" class={['button mt-4', form.processing && 'is-loading']} disabled={form.processing}>
-            {#if form.processing}
+        <button type="submit" class={['button mt-4', processing && 'is-loading']} disabled={processing}>
+            {#if processing}
                 <span class="inline-flex shrink-0 items-center gap-1.5">
                     <svg class="size-3.5 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                         <circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" />

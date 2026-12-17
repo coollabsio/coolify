@@ -3,6 +3,7 @@
     // security/host-key.blade.php (HostKey) and security/terminal-access.blade.php (TerminalAccess).
     // A host key change queues a connection check: the page polls it for one minute and loads again when the
     // server state changes, like Index::pollConnectionCheck().
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { router } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
@@ -41,7 +42,7 @@
     // Links sent before the patching sections got their own page (notifications) end with their section ID.
     onMount(() => {
         if (['#server-patching-overview-section', '#server-package-updates-section', '#server-held-updates-section'].includes(location.hash)) {
-            window.location.replace(urls.patches + location.hash);
+            window.location.replace(keepSvelteUi(urls.patches + location.hash));
         }
     });
 

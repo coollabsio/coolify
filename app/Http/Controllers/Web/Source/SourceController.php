@@ -110,11 +110,12 @@ class SourceController extends Controller
     }
 
     /**
-     * The defaults of the create forms (Livewire mount()), and what each form may show.
+     * The defaults of the create forms (Livewire mount()), and what each form may show. The "New GitHub app" dialog
+     * of the global search (Web\SearchController::createForm()) uses the GitHub form.
      *
      * @return array<string, mixed>
      */
-    private function createForms(Request $request): array
+    public function createForms(Request $request): array
     {
         $user = $request->user();
         $name = fn (): string => substr(generate_random_name(), 0, 30);

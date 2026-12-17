@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/admin/index.blade.php (App\Http\Controllers\Web\Admin\AdminController): the instance admin page of
     // Coolify Cloud: subscriber counts, the user lookup, and switching into a user.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { postTeam } from '@/components/team/request';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -44,7 +45,7 @@
     async function go(url: string, data: Record<string, unknown>): Promise<void> {
         const { ok, body } = await postTeam(url, data);
         if (ok && body.redirect) {
-            window.location.href = body.redirect;
+            window.location.href = keepSvelteUi(body.redirect);
         }
     }
 </script>

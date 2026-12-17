@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/project/application/rollback.blade.php (Sections\RollbackSection): the images an application can roll
     // back to, loaded after the page renders, and how many images Coolify keeps.
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -63,7 +64,7 @@
         const result = await sectionRequest<{ redirect?: string }>(sectionProps.urls.rollback, { commit: tag }, { reload: [] });
         if (result.body?.redirect) {
             // The deployment page is a Livewire page: a full page load.
-            window.location.assign(result.body.redirect);
+            window.location.assign(keepSvelteUi(result.body.redirect));
             return;
         }
         rollingBack = null;

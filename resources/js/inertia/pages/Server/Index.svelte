@@ -6,7 +6,7 @@
     import Empty from '@/components/ui/Empty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
-    import { isSveltePath } from '@/lib/shell.svelte';
+    import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
 
     type PatchBadge = { label: string; type: StatusBadgeType };
     type ServerRow = {
@@ -78,7 +78,7 @@
         if (isSveltePath(new URL(url, window.location.href).pathname)) {
             router.visit(url);
         } else {
-            window.location.assign(url);
+            window.location.assign(keepSvelteUi(url));
         }
     }
     function onPatchesClick(event: MouseEvent, url: string): void {

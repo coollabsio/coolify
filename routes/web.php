@@ -325,6 +325,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/shell/search/choose', [SearchController::class, 'choose'])->name('shell.search.choose');
     Route::post('/shell/search/project', [SearchController::class, 'storeProject'])->name('shell.search.project');
     Route::post('/shell/search/team', [SearchController::class, 'storeTeam'])->name('shell.search.team');
+    Route::get('/shell/search/create-form/{type}', [SearchController::class, 'createForm'])->whereIn('type', ['source', 'storage', 'private-key'])->name('shell.search.create-form');
     Route::middleware(['throttle:force-password-reset'])->group(function () {
         Route::ui('/force-password-reset', ForcePasswordReset::class, [ForcePasswordResetController::class, 'show'])->name('auth.force-password-reset');
         Route::post('/force-password-reset', [ForcePasswordResetController::class, 'store'])->name('auth.force-password-reset.store');
@@ -850,7 +851,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::redirect('/{stack_service_uuid}/backups/{backup_uuid}/retention', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups/{backup_uuid}');
         Route::ui('/{stack_service_uuid}/backups/{backup_uuid}/executions', ServiceDatabaseBackups::class, [ServiceDatabaseBackupsController::class, 'show'])->name('project.service.database.backup.executions');
         Route::ui('/{stack_service_uuid}/backups/{backup_uuid}/danger', ServiceDatabaseBackups::class, [ServiceDatabaseBackupsController::class, 'show'])->name('project.service.database.backup.danger');
-        Route::redirect('/{stack_service_uuid}/import', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups')->name('project.service.database.import');
+        // Not secret-manager/import (SecretManagerController::import, registered below): a redirect answers every method.
+        Route::redirect('/{stack_service_uuid}/import', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups')->where('stack_service_uuid', '(?!secret-manager/)[^/]+')->name('project.service.database.import');
         Route::ui('/{stack_service_uuid}/advanced', ServiceIndex::class, [ServiceStackResourceController::class, 'show'])->name('project.service.index.advanced');
         Route::ui('/{stack_service_uuid}', ServiceIndex::class, [ServiceStackResourceController::class, 'show'])->name('project.service.index');
         // Tasks open in a modal on the list page; keep old links (e.g. notifications) working.

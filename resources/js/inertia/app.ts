@@ -4,7 +4,7 @@ import IconTooltip from '@/components/ui/IconTooltip.svelte';
 import Toaster from '@/components/ui/Toaster.svelte';
 import AppLayout from '@/layouts/AppLayout.svelte';
 import '../page-globals.js';
-import { isSveltePath } from '@/lib/shell.svelte';
+import { isSveltePath, keepSvelteUi, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
 import { showFlashToast } from '@/lib/toast';
 
 const pages = import.meta.glob<ResolvedComponent>('./pages/**/*.svelte');
@@ -38,9 +38,10 @@ createInertiaApp({
         if (isSveltePath(new URL(url, window.location.href).pathname)) {
             router.visit(url);
         } else {
-            window.location.href = url;
+            window.location.href = keepSvelteUi(url);
         }
     };
+    keepSvelteUiOnLinks();
 });
 
 /**

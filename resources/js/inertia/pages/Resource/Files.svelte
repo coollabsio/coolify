@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/project/shared/file-browser.blade.php (Web\Resource\FileBrowserController): browse and manage the files of
     // a running container inside the resource layout. The files load in a second request, like wire:init="loadFiles".
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { untrack } from 'svelte';
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
     import { sectionRequest } from '@/components/resource/section';
@@ -190,7 +191,7 @@
     async function download(entry: Entry): Promise<void> {
         const answer = await call(urls.download, { name: entry.name });
         if (answer?.redirect) {
-            window.location.href = answer.redirect;
+            window.location.href = keepSvelteUi(answer.redirect);
         } else if (answer?.pending) {
             pendingDownloads = [...pendingDownloads, answer.pending];
         }
@@ -206,7 +207,7 @@
             for (const item of result.body?.finished ?? []) {
                 pendingDownloads = pendingDownloads.filter((id) => id !== item.id);
                 if (item.url) {
-                    window.location.href = item.url;
+                    window.location.href = keepSvelteUi(item.url);
                 } else if (item.message) {
                     toast('error', 'Error', item.message);
                 }

@@ -19,11 +19,16 @@
 #   ROOT_USER_EMAIL     default: test@example.com (dev seed)
 #   ROOT_USER_PASSWORD  default: password (dev seed)
 #   ROOT_TEAM_NAME      default: Root Team
+#   VISUAL_ACTOR        root (default), admin, or member: the user of the run. admin and member are the
+#                       root-team users of VisualFixtureSeeder (admin@example.com, member@example.com).
+#                       Each actor has its own session (e2e/.auth/visual-<actor>.json) and output
+#                       (e2e/visual/output/<actor>/). A route may 403 or redirect for the actor; both
+#                       stacks must then give the same status and final path.
 #
 set -euo pipefail
 
 usage() {
-  sed -n '2,22p' "$0" | sed 's/^# \?//'
+  sed -n '2,27p' "$0" | sed 's/^# \?//'
 }
 
 route=""
@@ -70,5 +75,6 @@ export ROOT_USER_PASSWORD="${ROOT_USER_PASSWORD:-password}"
 cd e2e
 [[ -d node_modules ]] || npm ci --no-audit --no-fund
 
-echo "==> UI parity against ${BASE_URL}${route:+ (route ${route})}"
+export VISUAL_ACTOR="${VISUAL_ACTOR:-root}"
+echo "==> UI parity against ${BASE_URL} as ${VISUAL_ACTOR}${route:+ (route ${route})}"
 exec npx playwright test --project=visual "$@"
