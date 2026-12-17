@@ -20,11 +20,12 @@ function cassandraBackupCommands(string $keyspace = CassandraBackupCommand::ALL_
  * Runs the backup commands against stubs. The `docker` stub runs each container command on this host:
  * it maps the Cassandra data directory and the backup work directory of the container to temporary
  * directories, and copies files out with `cp`. The container has cqlsh and nodetool stubs and a `sudo`
- * that fails, because the Cassandra image has no sudo.
+ * that fails, because the Cassandra image has no sudo. With `$schemaChangesDuringSnapshot`, the nodetool
+ * stub creates a table, so cqlsh describes a different schema after the snapshot.
  *
  * @return array{exit: int, output: string, calls: list<string>, archive: list<string>, links: array<string, string>}
  */
-function runCassandraBackup(array $commands, bool $nonRootUser, bool $withSnapshot = true): array
+function runCassandraBackup(array $commands, bool $nonRootUser, bool $withSnapshot = true, bool $schemaChangesDuringSnapshot = false): array
 {
     $dir = sys_get_temp_dir().'/coolify-cassandra-test-'.bin2hex(random_bytes(8));
     $data = $dir.'/data';
@@ -56,8 +57,10 @@ function runCassandraBackup(array $commands, bool $nonRootUser, bool $withSnapsh
                 .'PATH='.escapeshellarg($container.':'.$systemPath).' exec "${args[@]}"'."\n",
             $host.'/mkdir' => "#!/bin/sh\n[ \"\$2\" = /data/coolify/backups/cassandra ] && exit 0\nexec /bin/mkdir \"\$@\"\n",
             $container.'/sudo' => "#!/bin/sh\necho 'sudo: not found' >&2\nexit 127\n",
-            $container.'/cqlsh' => "#!/bin/sh\nprintf 'cqlsh %s\\n' \"\$*\" >> ".escapeshellarg($log)."\nprintf 'CREATE KEYSPACE shop WITH replication = {};\\n'\n",
-            $container.'/nodetool' => "#!/bin/sh\nprintf 'nodetool %s\\n' \"\$*\" >> ".escapeshellarg($log)."\n",
+            $container.'/cqlsh' => "#!/bin/sh\nprintf 'cqlsh %s\\n' \"\$*\" >> ".escapeshellarg($log)."\nprintf 'CREATE KEYSPACE shop WITH replication = {};\\n'\n"
+                .'[ -f '.escapeshellarg($dir.'/new-table').' ] && printf \'CREATE TABLE shop.invoices (id int PRIMARY KEY);\\n\''."\nexit 0\n",
+            $container.'/nodetool' => "#!/bin/sh\nprintf 'nodetool %s\\n' \"\$*\" >> ".escapeshellarg($log)."\n"
+                .($schemaChangesDuringSnapshot ? 'case "$1" in snapshot) touch '.escapeshellarg($dir.'/new-table').';; esac'."\n" : ''),
         ];
         foreach ($stubs as $path => $contents) {
             file_put_contents($path, $contents);
@@ -121,6 +124,7 @@ test('backs up the schema and the snapshot of every keyspace except the system k
             'nodetool clearsnapshot -t cassandra-backup-1-uuid',
             'cqlsh -u admin -p container-secret -e DESC SCHEMA',
             'nodetool snapshot -t cassandra-backup-1-uuid',
+            'cqlsh -u admin -p container-secret -e DESC SCHEMA',
         ])
         ->and($run['links'])->toBe(['cassandra-backup-1-uuid/data/shop/orders' => '/data/shop/orders-5a1b2c3d/snapshots/cassandra-backup-1-uuid'])
         ->and($run['archive'])->toBe([
@@ -140,8 +144,18 @@ test('backs up the schema and the snapshot of the selected keyspace only', funct
         ->and(array_slice($run['calls'], 1))->toBe([
             'cqlsh -u admin -p container-secret -e DESC KEYSPACE "shop"',
             'nodetool snapshot -t cassandra-backup-1-uuid -- shop',
+            'cqlsh -u admin -p container-secret -e DESC KEYSPACE "shop"',
         ]);
 });
+
+test('fails the backup when the schema changes while the snapshot is taken', function (string $keyspace, bool $nonRootUser) {
+    $run = runCassandraBackup(cassandraBackupCommands($keyspace), $nonRootUser, schemaChangesDuringSnapshot: true);
+
+    expect($run['exit'])->not->toBe(0)
+        ->and($run['output'])->toContain('The schema changed while the snapshot was taken. Nothing was backed up.')
+        ->and($run['archive'])->toBe([])
+        ->and($run['links'])->toBe([]);
+})->with(['all keyspaces' => 'all', 'one keyspace' => 'shop'])->with(['root user' => false, 'non-root user with sudo' => true]);
 
 test('backs up only the schema when the keyspaces have no data yet', function (bool $nonRootUser) {
     $run = runCassandraBackup(cassandraBackupCommands(), $nonRootUser, withSnapshot: false);

@@ -18,16 +18,21 @@ final class CassandraBackupCommand
     /**
      * Writes the schema with cqlsh, takes a `nodetool snapshot`, and links the snapshot directory of each
      * table as `data/<keyspace>/<table>`. tar then follows the links, so the SSTables are not copied
-     * twice. The system keyspaces are left out. The credentials come from the container environment,
-     * so they do not show in the process list of the host. For non-root SSH users, the sudo parser
-     * splits commands by line and adds sudo after `|`, `||`, and `$(`, also inside quotes, so the
-     * script is one line without these operators.
+     * twice. The system keyspaces are left out. The schema is written again after the snapshot, and the
+     * backup fails when it changed, because the snapshot can then have tables that schema.cql does not
+     * create. The credentials come from the container environment, so they do not show in the process
+     * list of the host. For non-root SSH users, the sudo parser splits commands by line and adds sudo
+     * after `|`, `||`, and `$(`, also inside quotes, so the script is one line without these operators.
      */
     private const SNAPSHOT_SCRIPT = 'set -eu; work="$1"; tag="$2"; shift 2; '
         .'mkdir -p "$work/data"; '
         .'cq() { cqlsh -u "$CASSANDRA_USER" -p "$CASSANDRA_PASSWORD" "$@"; }; '
-        .'if [ "$#" -eq 0 ]; then cq -e "DESC SCHEMA" > "$work/schema.cql"; nodetool snapshot -t "$tag"; '
-        .'else : > "$work/schema.cql"; for ks in "$@"; do cq -e "DESC KEYSPACE \\"$ks\\"" >> "$work/schema.cql"; done; nodetool snapshot -t "$tag" -- "$@"; fi; '
+        .'dump() { if [ "$#" -eq 0 ]; then cq -e "DESC SCHEMA"; else for ks in "$@"; do cq -e "DESC KEYSPACE \\"$ks\\""; done; fi; }; '
+        .'dump "$@" > "$work/schema.cql"; '
+        .'if [ "$#" -eq 0 ]; then nodetool snapshot -t "$tag"; else nodetool snapshot -t "$tag" -- "$@"; fi; '
+        .'dump "$@" > "$work/schema.after.cql"; '
+        .'if ! cmp -s "$work/schema.cql" "$work/schema.after.cql"; then echo "The schema changed while the snapshot was taken. Nothing was backed up. The next backup takes a new snapshot." >&2; exit 1; fi; '
+        .'rm -f "$work/schema.after.cql"; '
         .'for snap in /var/lib/cassandra/data/*/*/snapshots/"$tag"; do if [ -d "$snap" ]; then '
         .'table_dir="${snap%/snapshots/*}"; table="${table_dir##*/}"; ks_dir="${table_dir%/*}"; ks="${ks_dir##*/}"; '
         .'case "$ks" in system|system_*) ;; *) mkdir -p "$work/data/$ks"; ln -s "$snap" "$work/data/$ks/${table%-*}";; esac; '
