@@ -2,11 +2,14 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Node\RunNodeWorkloadCommand;
 use App\Exceptions\ContainerShellUnavailableException;
 use App\Http\Controllers\FileBrowserDownloadController;
 use App\Http\Middleware\LimitLivewireUploads;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Application;
+use App\Models\Node;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\ContainerFilesystemService;
@@ -22,6 +25,7 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FileBrowser extends Component
 {
@@ -64,6 +68,18 @@ class FileBrowser extends Component
     #[Locked]
     public array $availableContainers = [];
 
+    /** @var array<string, string> Picker labels of cluster containers, keyed by `nodeUuid:container`. */
+    #[Locked]
+    public array $containerLabels = [];
+
+    /**
+     * The running containers of a cluster resource, keyed by `nodeUuid:container`. Resolved again on
+     * every request by resolveContainers(), so it is not part of the component state.
+     *
+     * @var array<string, array{node: Node, container: string}>
+     */
+    protected array $clusterTargets = [];
+
     public string $currentPath = '';
 
     /** @var array<int, array{name:string,type:string,size:int,mtime:int}> */
@@ -90,16 +106,12 @@ class FileBrowser extends Component
     public function mount(?Model $resource = null): void
     {
         $this->parameters = get_route_parameters();
-        $resource = $resource ?? $this->resolveResourceFromRoute();
+        $this->resource = $resource ?? $this->resolveResourceFromRoute();
 
         // Security gate first, before any server or container resolution.
-        $this->authorize('canAccessTerminal');
-        $this->authorize('view', $resource);
-        abort_unless((int) $resource->environment->project->team_id === (int) auth()->user()->currentTeam()->id, 403);
-
-        $this->resource = $resource;
-        $this->type = $this->resolveType($resource);
-        $this->containerRunning = (bool) $resource->isRunning();
+        $this->authorizeFileAccess();
+        $this->type = $this->resolveType($this->resource);
+        $this->containerRunning = (bool) $this->resource->isRunning();
 
         $this->filesLoaded = ! $this->containerRunning;
     }
@@ -247,7 +259,7 @@ class FileBrowser extends Component
             // behind wire:ignore, so a dispatched event is how it receives them.
             $this->dispatch('load-file-editor', content: $this->editorContent, language: $this->editorLanguage);
         } catch (\RuntimeException $e) {
-            $this->dispatch('error', "Can't edit this file - it's binary or larger than 5 MB. Download it instead.");
+            $this->dispatch('error', "Can't edit this file - it's binary or larger than ".formatBytes($this->service()->editableSize()).'. Download it instead.');
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
@@ -303,22 +315,25 @@ class FileBrowser extends Component
         }
     }
 
-    public function download(string $name): void
+    public function download(string $name): ?StreamedResponse
     {
         $this->guard();
         if ($this->isHelperSymlink($name)) {
-            return;
+            return null;
         }
         try {
             $path = $this->childPath($name);
             $target = $this->service()->downloadInfo($path);
             $downloadName = $target['isDir'] ? $name.'.tar.gz' : $name;
+            if ($this->type === 'cluster') {
+                return $this->downloadFromNode($path, $target, $downloadName);
+            }
             $s3Storage = FileDownloadStorageService::configuredStorage();
             $maxSize = $s3Storage ? FileDownloadStorageService::MAX_SIZE : ContainerFilesystemService::MAX_DOWNLOAD_SIZE;
             if ($target['size'] > $maxSize) {
                 $this->dispatch('error', ($target['isDir'] ? 'This folder' : 'This file').' is larger than '.formatBytes($maxSize).' and cannot be downloaded here. Use the terminal or a volume backup instead.');
 
-                return;
+                return null;
             }
 
             if ($s3Storage) {
@@ -326,13 +341,13 @@ class FileBrowser extends Component
                 if (! FileDownloadStorageService::reserveDownload(auth()->id(), $downloadId)) {
                     $this->dispatch('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
 
-                    return;
+                    return null;
                 }
                 $this->pendingDownloads[] = $downloadId;
                 PrepareFileDownloadJob::dispatch($downloadId, auth()->id(), $this->server()->id, $this->container, $path, $target['isDir'], $downloadName, $s3Storage->id, $this->useHelper);
                 $this->dispatch('info', 'Preparing '.$downloadName.'. The download starts when it is ready.');
 
-                return;
+                return null;
             }
 
             $token = Str::random(64);
@@ -352,6 +367,28 @@ class FileBrowser extends Component
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
+
+        return null;
+    }
+
+    /**
+     * A Node returns at most 1 MiB per command and has no streaming download, so the content comes back
+     * in one command and the browser receives it from Livewire.
+     *
+     * @param  array{isDir: bool, size: int}  $target
+     */
+    protected function downloadFromNode(string $path, array $target, string $downloadName): ?StreamedResponse
+    {
+        if ($target['size'] > ContainerFilesystemService::MAX_NODE_DOWNLOAD_SIZE) {
+            $this->dispatch('error', ($target['isDir'] ? 'This folder' : 'This file').' is larger than '.formatBytes(ContainerFilesystemService::MAX_NODE_DOWNLOAD_SIZE).'. Cluster containers allow downloads up to this size. Use the terminal or a volume backup instead.');
+
+            return null;
+        }
+        $content = $this->service()->downloadFromNode($path, $target['isDir']);
+
+        return response()->streamDownload(function () use ($content): void {
+            echo $content;
+        }, $downloadName);
     }
 
     /**
@@ -444,6 +481,13 @@ class FileBrowser extends Component
         $this->authorize('canAccessTerminal');
         $this->resource->refresh();
         $this->authorize('view', $this->resource);
+        if ($this->resource instanceof NodeWorkload) {
+            abort_unless(nodesEnabled(), 404);
+            // Like the cluster terminal: a command in the container needs write access to the resource.
+            $this->authorize('update', $this->resource);
+
+            return;
+        }
         abort_unless((int) $this->resource->environment->project->team_id === (int) auth()->user()->currentTeam()->id, 403);
     }
 
@@ -480,7 +524,7 @@ class FileBrowser extends Component
         try {
             $entries = $this->service()->list($this->currentPath);
         } catch (ContainerShellUnavailableException $e) {
-            if (! $this->useHelper) {
+            if (! $this->useHelper && $this->type !== 'cluster') {
                 $this->useHelper = true;
                 $this->loadEntries();
 
@@ -489,7 +533,9 @@ class FileBrowser extends Component
             Log::warning('File browser helper container failed', ['container' => $this->container, 'error' => $e->getMessage()]);
             $entries = [];
             $this->shellUnavailable = true;
-            if (preg_match('/Unable to find image|failed to resolve reference|pull access denied|manifest unknown/i', $e->getMessage())) {
+            if ($this->type === 'cluster') {
+                $this->helperError = 'The container has no shell (sh) or no find and stat commands.';
+            } elseif (preg_match('/Unable to find image|failed to resolve reference|pull access denied|manifest unknown/i', $e->getMessage())) {
                 $this->helperError = 'The server could not pull the Coolify helper image ('.coolifyHelperImage().':'.getHelperVersion().'). Check that the server can reach the registry.';
             }
         }
@@ -506,6 +552,12 @@ class FileBrowser extends Component
 
     protected function service(): ContainerFilesystemService
     {
+        if ($this->type === 'cluster') {
+            $target = $this->clusterTargets[$this->container] ?? throw new \RuntimeException('Container is not running.');
+
+            return new ContainerFilesystemService($target['node'], $target['container']);
+        }
+
         return new ContainerFilesystemService($this->server(), $this->container, $this->useHelper);
     }
 
@@ -558,6 +610,7 @@ class FileBrowser extends Component
     protected function resolveType(Model $resource): string
     {
         return match (true) {
+            $resource instanceof NodeWorkload => 'cluster',
             $resource instanceof Application => 'application',
             $resource instanceof Service => 'service',
             default => 'database',
@@ -569,6 +622,18 @@ class FileBrowser extends Component
      */
     protected function resolveContainers(): array
     {
+        if ($this->type === 'cluster') {
+            // One container per replica, the newest of the two slots, like the cluster terminal.
+            $this->clusterTargets = RunNodeWorkloadCommand::runningContainers($this->resource)
+                ->filter(fn (array $target): bool => $target['node']->is_reachable && $target['node']->is_usable
+                    && ValidationPatterns::isValidContainerName($target['container']))
+                ->keyBy(fn (array $target): string => $target['node']->uuid.':'.$target['container'])
+                ->all();
+            $this->containerLabels = array_map(fn (array $target): string => $target['container'].' · '.$target['node']->name, $this->clusterTargets);
+
+            return array_keys($this->clusterTargets);
+        }
+
         if ($this->type === 'service') {
             $names = [];
             $this->resource->applications()->get()->each(function ($application) use (&$names) {

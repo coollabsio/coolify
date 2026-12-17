@@ -8,6 +8,8 @@ import { parseItermColors } from './iterm-colors.js';
 import './traffic-globe.js';
 import './traffic-table.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
+import { initializeFirewallCanvas } from './firewall-canvas.js';
+import { initializeClusterMap } from './cluster-map.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
 import { initializeStarredMenu, starredMenuCommands } from './starred-menu.js';
@@ -67,6 +69,8 @@ document.addEventListener('livewire:navigated', () => {
 // available before Alpine processes terminal markup after wire:navigate.
 document.addEventListener('alpine:init', initializeTerminalComponent);
 document.addEventListener('alpine:init', initializeCopyButtonComponent);
+document.addEventListener('alpine:init', initializeFirewallCanvas);
+document.addEventListener('alpine:init', initializeClusterMap);
 document.addEventListener('alpine:init', initializeNumberStepperComponent);
 document.addEventListener('alpine:init', initializeRuntimeLogsComponent);
 document.addEventListener('alpine:init', initializeStarredMenu);

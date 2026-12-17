@@ -2,10 +2,16 @@
 
 namespace App\Livewire\Tags;
 
+use App\Actions\Node\DeployNodeStack;
+use App\Actions\Node\DeployNodeWorkload;
+use App\Enums\NodeOperationStatus;
 use App\Http\Controllers\Api\DeployController;
 use App\Livewire\Concerns\CreatesTags;
 use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\NodeOperation;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Tag;
 use App\Services\TagCanvas;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -13,6 +19,7 @@ use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Throwable;
 
 #[Title('Tags | Coolify')]
 class Show extends Component
@@ -36,6 +43,13 @@ class Show extends Component
     #[Locked]
     public ?Collection $services = null;
 
+    /** Cluster applications and databases (NodeWorkload), shown and counted only while Nodes are on. */
+    #[Locked]
+    public ?Collection $clusterApplications = null;
+
+    #[Locked]
+    public ?Collection $clusterStacks = null;
+
     #[Locked]
     public ?string $webhook = null;
 
@@ -57,7 +71,7 @@ class Show extends Component
 
         try {
             $this->tags = Tag::ownedByCurrentTeam()
-                ->withCount(['applications', 'services'])
+                ->withCount(nodesEnabled() ? ['applications', 'services', 'nodeWorkloads', 'nodeStacks'] : ['applications', 'services'])
                 ->get()
                 ->unique('name')
                 ->sortBy('name')
@@ -73,6 +87,7 @@ class Show extends Component
                 $this->applications = $tag->applications()->get();
                 $this->services = $tag->services()->get();
                 $this->tag = $tag;
+                $this->loadClusterResources();
                 $this->getDeployments();
             } else {
                 $this->deploymentsPerTagPerServer = [];
@@ -80,6 +95,12 @@ class Show extends Component
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
+    }
+
+    private function loadClusterResources(): void
+    {
+        $this->clusterApplications = nodesEnabled() ? $this->tag->nodeWorkloads()->get() : collect();
+        $this->clusterStacks = nodesEnabled() ? $this->tag->nodeStacks()->get() : collect();
     }
 
     /**
@@ -112,10 +133,48 @@ class Show extends Component
                 'server_name',
                 'server_id',
                 'status',
-            ])->sortBy('id')->groupBy('server_name')->toArray();
+            ])->toBase()->map(fn (ApplicationDeploymentQueue $deployment): array => $deployment->toArray())
+                ->concat($this->clusterDeployments())
+                ->sortBy('id')->groupBy('server_name')->toArray();
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
+    }
+
+    /**
+     * The queued and running deployments of the tagged cluster applications, databases, and stack
+     * services, in the shape of an ApplicationDeploymentQueue row.
+     *
+     * @return Collection<int, array{id: int, application_name: string, deployment_url: string, server_name: string, status: string}>
+     */
+    private function clusterDeployments(): Collection
+    {
+        $workloadIds = ($this->clusterApplications ?? collect())->pluck('id')
+            ->concat(NodeWorkload::query()->whereIn('node_stack_id', ($this->clusterStacks ?? collect())->pluck('id'))->pluck('id'));
+        if ($workloadIds->isEmpty()) {
+            return collect();
+        }
+
+        return NodeOperation::query()
+            ->with(['node', 'workload.environment.project', 'workload.stack'])
+            ->whereIn('node_workload_id', $workloadIds->unique())
+            ->whereIn('command_type', NodeOperation::DEPLOYMENT_COMMAND_TYPES)
+            ->whereIn('status', [NodeOperationStatus::QUEUED, NodeOperationStatus::DISPATCHED, NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING])
+            ->get()
+            ->map(function (NodeOperation $operation): array {
+                $workload = $operation->workload;
+                $routeParameters = ['project_uuid' => $workload->environment->project->uuid, 'environment_uuid' => $workload->environment->uuid];
+
+                return [
+                    'id' => $operation->id,
+                    'application_name' => $workload->stack === null ? $workload->name : "{$workload->stack->name} / {$workload->name}",
+                    'deployment_url' => $workload->stack === null
+                        ? route('project.cluster-application.deployment.show', [...$routeParameters, 'workload_uuid' => $workload->uuid, 'deployment_uuid' => $operation->uuid])
+                        : route('project.cluster-stack.deployments', [...$routeParameters, 'stack_uuid' => $workload->stack->uuid]),
+                    'server_name' => $operation->node?->name ?? '-',
+                    'status' => in_array($operation->status, [NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING], true) ? 'in_progress' : 'queued',
+                ];
+            });
     }
 
     public function setDeploymentSort(string $sort): void
@@ -167,10 +226,54 @@ class Show extends Component
                 $deploy = new DeployController;
                 $message->push($deploy->deploy_resource($resource));
             });
+            $failures = $this->deployClusterResources();
             $this->dispatch('success', 'Mass deployment started.');
+            if ($failures !== []) {
+                $this->dispatch('error', 'Some cluster resources did not deploy: '.implode(' ', $failures));
+            }
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
+    }
+
+    /**
+     * Deploys the cluster applications, databases, and stacks of the tag. A tagged stack service
+     * deploys its stack, once.
+     *
+     * @return list<string> one message for each resource that did not deploy
+     */
+    private function deployClusterResources(): array
+    {
+        $user = auth()->user();
+        $stacks = $this->clusterStacks->keyBy('id');
+        $workloads = collect();
+        foreach ($this->clusterApplications as $workload) {
+            if ($workload->node_stack_id === null) {
+                $workloads->push($workload);
+            } elseif (! $stacks->has($workload->node_stack_id) && $workload->stack !== null) {
+                $stacks->put($workload->node_stack_id, $workload->stack);
+            }
+        }
+        $workloads->each(fn (NodeWorkload $workload) => $this->authorize('deploy', $workload));
+        $stacks->each(fn (NodeStack $stack) => $this->authorize('deploy', $stack));
+
+        $failures = [];
+        foreach ($workloads as $workload) {
+            try {
+                DeployNodeWorkload::run($workload, $user);
+            } catch (Throwable $exception) {
+                $failures[] = "{$workload->name}: {$exception->getMessage()}";
+            }
+        }
+        foreach ($stacks as $stack) {
+            try {
+                DeployNodeStack::run($stack, $user);
+            } catch (Throwable $exception) {
+                $failures[] = "{$stack->name}: {$exception->getMessage()}";
+            }
+        }
+
+        return $failures;
     }
 
     public function openConnectResources(): void
@@ -200,6 +303,7 @@ class Show extends Component
 
             $this->applications = $this->tag->applications()->get();
             $this->services = $this->tag->services()->get();
+            $this->loadClusterResources();
             $this->getDeployments();
         } catch (\Exception $e) {
             handleError($e, $this);
@@ -226,8 +330,9 @@ class Show extends Component
     {
         return view('livewire.tags.show', [
             'tagsJs' => ($this->tags ?? collect())->map(function (Tag $tag): array {
-                $applicationsCount = (int) data_get($tag, 'applications_count', 0);
-                $servicesCount = (int) data_get($tag, 'services_count', 0);
+                // A cluster application counts as an application, a cluster stack as a service.
+                $applicationsCount = (int) data_get($tag, 'applications_count', 0) + (int) data_get($tag, 'node_workloads_count', 0);
+                $servicesCount = (int) data_get($tag, 'services_count', 0) + (int) data_get($tag, 'node_stacks_count', 0);
 
                 return [
                     'id' => $tag->id,

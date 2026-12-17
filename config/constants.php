@@ -19,6 +19,11 @@ return [
         'dev_backups_volume' => env('DEV_COOLIFY_BACKUPS_VOLUME', 'coolify_dev_backups_data'),
         // Development only: IP for the seeded sslip.io wildcard domain and application domains (for example a Tailscale IP).
         'dev_seed_ip' => env('DEV_SEED_IP') ?: '127.0.0.1',
+        // The ACME directory that cluster ingress certificates come from. Empty turns HTTPS off. Development
+        // defaults to empty, so dev clusters do not send orders to Let's Encrypt that must fail (scripts/dev-pebble).
+        'acme_directory_url' => env('ACME_DIRECTORY_URL', env('APP_ENV', 'production') === 'local' ? '' : 'https://acme-v02.api.letsencrypt.org/directory'),
+        // Optional PEM file of the only root CA to trust for that directory, for a test CA like Pebble (scripts/dev-pebble).
+        'acme_ca_file' => env('ACME_CA_FILE'),
         'registry_url' => env('REGISTRY_URL', 'docker.io'),
         'helper_image' => env('HELPER_IMAGE', env('REGISTRY_URL', 'docker.io').'/coollabsio/coolify-helper'),
         // https://hub.docker.com/r/rclone/rclone/tags (also on ghcr.io with the same digest): copies backups to SFTP, FTPS, and WebDAV storages on the servers.
@@ -132,12 +137,56 @@ return [
 
     'sentinel' => [
         'dev_url' => env('DEV_SENTINEL_URL'),
+        // Coolify installs and upgrades host Sentinel from the `sentinel-host` release of versions.json, so a Sentinel fix
+        // needs no Coolify release, and AutoUpgradeSentinelJob rolls it out to every cluster. This image is the fallback
+        // when versions.json cannot be read. Set SENTINEL_HOST_IMAGE with a digest (and SENTINEL_HOST_VERSION to the
+        // version that its binary reports) to pin one image and ignore versions.json.
+        // Pinned to release 1.2.7 until the CDN versions.json lists it. Remove the digest to follow versions.json again.
+        'host_image' => env('SENTINEL_HOST_IMAGE', 'ghcr.io/coollabsio/sentinel-host:1.2.7@sha256:bec26825cacd5d6228ca60d3147c7099bcb7587651c00f3173fbeafe1532c3e7'),
+        'host_version' => env('SENTINEL_HOST_VERSION', '1.2.7'),
+        // Upgrades install `host_repository@digest` from the `coolify.sentinel-host` entry in versions.json.
+        'host_repository' => env('SENTINEL_HOST_REPOSITORY', 'ghcr.io/coollabsio/sentinel-host'),
+        // How long an upgraded Node has to reconnect to Flux with its capabilities before the previous Sentinel is restored (10 to 300).
+        'upgrade_reconnect_timeout_seconds' => env('SENTINEL_UPGRADE_RECONNECT_TIMEOUT_SECONDS', 300),
         // How often (seconds) PushServerUpdateJob is force-dispatched even when
         // the container state hash is unchanged. Keeps exited-detection and
         // storage checks from going stale without writing every resource row on
         // every push.
         'push_force_interval_seconds' => env('SENTINEL_PUSH_FORCE_INTERVAL_SECONDS', 300),
 
+    ],
+
+    'flux' => [
+        'renew_before_days' => 30,
+        // The user that runs Flux (www-data of the Coolify image) owns the certificate files.
+        'runtime_uid' => (int) env('FLUX_RUNTIME_UID', 65532),
+        'binary' => env('FLUX_BINARY', '/usr/local/bin/flux'),
+        // The default public port of the Flux URL. Flux listens on 7443 inside the Coolify container.
+        'port' => (int) env('FLUX_PORT', 7443),
+        // The gRPC port of Flux inside the Coolify container. The compose file publishes it, so it has no environment variable.
+        'listen_port' => 7443,
+        'public_url' => env('FLUX_PUBLIC_URL'),
+        'issuer' => env('FLUX_ISSUER', env('APP_ID')),
+        // Without these variables, Coolify uses the values that it generated and stored in the instance settings.
+        'signing_key_id' => env('FLUX_SIGNING_KEY_ID'),
+        'signing_private_key' => env('FLUX_SIGNING_PRIVATE_KEY'),
+        'signing_public_key' => env('FLUX_SIGNING_PUBLIC_KEY'),
+        'previous_signing_key_id' => env('FLUX_PREVIOUS_SIGNING_KEY_ID'),
+        'previous_signing_public_key' => env('FLUX_PREVIOUS_SIGNING_PUBLIC_KEY'),
+        'internal_token' => env('FLUX_INTERNAL_TOKEN'),
+        // Any other URL means that Flux runs outside this container (Coolify Cloud), so the s6 service stays down.
+        'internal_url' => env('FLUX_INTERNAL_URL', 'http://127.0.0.1:7080'),
+        'development_allow_plaintext' => env('FLUX_DEVELOPMENT_ALLOW_PLAINTEXT', false),
+    ],
+
+    'node' => [
+        'operation_success_retention_days' => (int) env('NODE_OPERATION_SUCCESS_RETENTION_DAYS', 30),
+        'operation_failure_retention_days' => (int) env('NODE_OPERATION_FAILURE_RETENTION_DAYS', 90),
+        // Must be longer than the longest Node operation worker timeout (15 minutes).
+        'operation_stale_after_minutes' => (int) env('NODE_OPERATION_STALE_AFTER_MINUTES', 20),
+        // The one-shot build container that Sentinel starts for a Git build (decision 0006).
+        'builder_image' => env('NODE_BUILDER_IMAGE', 'ghcr.io/coollabsio/coolify-builder:1.2.7@sha256:7dbf9dfd5ae2d3a3e2d4e285d80d9c6573f2cf1875563fe4b9381390a6f8d25e'),
+        'build_timeout_minutes' => (int) env('NODE_BUILD_TIMEOUT_MINUTES', 30),
     ],
 
     'github_runner' => [

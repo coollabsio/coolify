@@ -159,7 +159,7 @@ describe('build server setting', function () {
             );
 
         expect($this->shopApp->settings->fresh()->is_build_server_enabled)->toBeFalse();
-    })->with(['saveStopGracePeriod', 'saveCertificateResolver']);
+    })->with(['saveStopGracePeriod', 'saveRollingUpdateDrainSeconds']);
 });
 
 describe('Docker image name', function () {

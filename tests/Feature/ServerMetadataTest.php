@@ -16,7 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     InstanceSettings::forceCreate(['id' => 0]);
-
+    setNodesEnabled(false);
     $user = User::factory()->create();
     $this->team = Team::factory()->create();
     $user->teams()->attach($this->team, ['role' => 'owner']);
@@ -132,11 +132,17 @@ it('keeps transfer and migration state when gathering server metadata', function
 it('shows the stored docker version in remote server details', function () {
     $this->server->update([
         'server_metadata' => [
+            'hostname' => 'worker-1',
             'os' => 'Debian GNU/Linux 12 (bookworm)',
             'arch' => 'aarch64',
             'kernel' => '6.1.0-17-arm64',
             'cpus' => 8,
             'memory_bytes' => 17179869184,
+            'disk_total_bytes' => 536870912000,
+            'disk_available_bytes' => 322122547200,
+            'sentinel_version' => '1.0.1',
+            'container_runtime' => 'docker',
+            'container_runtime_version' => '27.5.1',
             'uptime_since' => '2024-03-01 08:00:00',
             'collected_at' => now()->toIso8601String(),
         ],
@@ -145,6 +151,14 @@ it('shows the stored docker version in remote server details', function () {
     $this->server->rememberComposeVersion('2.29.7');
 
     Livewire::test(Show::class, ['server_uuid' => $this->server->uuid])
+        ->assertSee('Hostname')
+        ->assertSee('worker-1')
+        ->assertSee('Storage')
+        ->assertSee('300 GB available of 500 GB')
+        ->assertSee('Sentinel version')
+        ->assertSee('1.0.1')
+        ->assertSee('Container runtime')
+        ->assertSee('Docker 27.5.1')
         ->assertSee('Docker version')
         ->assertSee('27.5.1')
         ->assertSee('Compose version')
@@ -159,6 +173,7 @@ it('calls gatherServerMetadata during ValidateAndInstall when docker version is 
     $serverMock->shouldReceive('validateDockerEngineVersion')->once()->andReturn('24.0.0');
     $serverMock->shouldReceive('gatherServerMetadata')->once();
     $serverMock->shouldReceive('isBuildServer')->andReturn(false);
+    $serverMock->shouldReceive('isSentinelEnabled')->andReturn(false);
 
     // Call the action on the mounted instance: a Livewire request round trip
     // would rehydrate the server from the database and drop the mock.

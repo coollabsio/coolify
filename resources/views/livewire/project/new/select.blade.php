@@ -352,6 +352,8 @@
                                                 <span x-text="service.templateLastUpdated || 'Template ready'"></span>
                                             </p>
                                         </div>
+                                        <span x-show="service.nodesUnavailableReason" :title="service.nodesUnavailableReason"
+                                            class="shrink-0 rounded-md border border-neutral-300/60 bg-neutral-50 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-fg-dim">Not available on Nodes</span>
                                         <span x-show="service.amd_only || service.arm_only"
                                             class="shrink-0 rounded-md border border-amber-300/50 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-warning/20 dark:bg-warning/10 dark:text-warning"
                                             x-text="service.arm_only ? 'ARM only' : 'AMD only'"></span>
@@ -699,6 +701,96 @@
                 }
             </script>
         </div>
+    @endif
+    @if ($current_step === 'loading-targets')
+        <x-loading text="Loading deployment targets..." class="mt-6" />
+    @endif
+    @if ($current_step === 'targets')
+        <x-application.settings-section title="Select a deployment target"
+            description="{{ match (true) {
+                in_array($type, ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key'], true) => 'Build this Git repository on a cluster, or deploy it to a Docker server.',
+                \App\Enums\NodeDatabaseType::tryFrom((string) $type) !== null => 'Run this database on a cluster server, or on a Docker server.',
+                str_starts_with((string) $type, 'one-click-service-') => 'Run this service as a stack on a cluster server, or on a Docker server.',
+                $type === 'docker-image' => 'Deploy this Docker image to a cluster or a Docker server.',
+                default => 'Choose the cluster or the Docker server that runs this resource.',
+            } }}" flush>
+            <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
+                @if ($nodesUnavailableReason !== null)
+                    <x-callout type="warning" title="Not available on Nodes" class="m-4">
+                        {{ $nodesUnavailableReason }} This service runs on Docker servers.
+                    </x-callout>
+                @endif
+                @foreach($nodesUnavailableReason === null ? ($clusters ?? []) : [] as $cluster)
+                    @if (isset($clusterReasons[$cluster->uuid]))
+                        <div class="flex min-h-14 w-full items-center gap-3 px-4 py-3 opacity-70">
+                            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                <x-reicon name="layers" class="size-4" />
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $cluster->name }}</span>
+                                <span class="block text-[11px] text-amber-700 dark:text-warning">{{ $clusterReasons[$cluster->uuid] }}</span>
+                            </span>
+                        </div>
+                        @continue
+                    @endif
+                    <button type="button" wire:click="setCluster('{{ $cluster->uuid }}')"
+                        class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
+                        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                            <x-reicon name="layers" class="size-4" />
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $cluster->name }}</span>
+                            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $cluster->nodes_count }} available {{ Str::plural('server', $cluster->nodes_count) }}</span>
+                        </span>
+                        <x-experimental-icon class="shrink-0" />
+                        @if ($cluster->showsNetworkStatusBadge())
+                            <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
+                        @endif
+                    </button>
+                    @if (str_starts_with((string) $type, 'one-click-service-') && $cluster->nodes_count > 1)
+                        <button type="button" wire:click="setClusterSpread('{{ $cluster->uuid }}')"
+                            class="group flex min-h-14 w-full items-center gap-3 bg-neutral-50/50 px-4 py-3 pl-10 text-left transition-colors hover:bg-neutral-100 dark:bg-white/[0.015] dark:hover:bg-white/[0.04]">
+                            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                <x-reicon name="layers" class="size-4" />
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">Spread across the cluster</span>
+                                <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">Each service runs on the least loaded server of {{ $cluster->name }}. Services that share a volume stay on one server.</span>
+                            </span>
+                            @if ($cluster->showsNetworkStatusBadge())
+                                <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
+                            @endif
+                        </button>
+                    @endif
+                    @foreach($cluster->nodes as $node)
+                        <button type="button" wire:click="setNode('{{ $node->uuid }}')"
+                            class="group flex min-h-14 w-full items-center gap-3 bg-neutral-50/50 px-4 py-3 pl-10 text-left transition-colors hover:bg-neutral-100 dark:bg-white/[0.015] dark:hover:bg-white/[0.04]">
+                            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                <x-reicon name="servers" class="size-4" />
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $node->name }}</span>
+                                <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">Deploy to this server in {{ $cluster->name }}</span>
+                            </span>
+                            <x-status-badge :status="$node->is_reachable ? 'Ready' : 'Unreachable'" :type="$node->is_reachable ? 'success' : 'warning'" />
+                        </button>
+                    @endforeach
+                @endforeach
+                @foreach($servers ?? [] as $server)
+                    <button type="button" wire:click="setServer({{ $server->id }})"
+                        class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
+                        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                            <x-reicon name="servers" class="size-4" />
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $server->name }}</span>
+                            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $server->description ?: $server->ip }}</span>
+                        </span>
+                        <x-status-badge type="success" status="Running" />
+                    </button>
+                @endforeach
+            </div>
+        </x-application.settings-section>
     @endif
     @if ($current_step === 'servers')
         <x-application.settings-section title="Select a server"

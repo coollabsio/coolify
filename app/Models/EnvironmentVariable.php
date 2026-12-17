@@ -112,6 +112,10 @@ class EnvironmentVariable extends BaseModel
         'is_shown_once',
         'is_shared',
         'is_required',
+        'is_file_secret',
+        'secret_file_uid',
+        'secret_file_gid',
+        'secret_file_mode',
 
         // Docker Compose services that get the variable; null means all
         'compose_services',
@@ -135,6 +139,9 @@ class EnvironmentVariable extends BaseModel
         'is_production_value_copy' => 'boolean',
         'is_runtime' => 'boolean',
         'is_buildtime' => 'boolean',
+        'is_file_secret' => 'boolean',
+        'secret_file_uid' => 'integer',
+        'secret_file_gid' => 'integer',
         'uses_legacy_escaping' => 'boolean',
         'compose_services' => 'array',
         'version' => 'string',
@@ -649,13 +656,13 @@ class EnvironmentVariable extends BaseModel
      *
      * @return array{known: array<int, string>, locked: array<int, string>}
      */
-    public static function logRedactionSecretsFor(Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|null $resource, bool $includePreview = false, bool $resolveRemoteSecrets = true): array
+    public static function logRedactionSecretsFor(Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|NodeWorkload|null $resource, bool $includePreview = false, bool $resolveRemoteSecrets = true): array
     {
         if ($resource === null) {
             return ['known' => [], 'locked' => []];
         }
 
-        $isDatabase = ! $resource instanceof Application && ! $resource instanceof Service;
+        $isDatabase = ! $resource instanceof Application && ! $resource instanceof Service && ! $resource instanceof NodeWorkload;
         $secrets = ['known' => [], 'locked' => []];
         if ($isDatabase) {
             foreach (array_keys($resource->getAttributes()) as $attribute) {
@@ -697,13 +704,15 @@ class EnvironmentVariable extends BaseModel
         $unresolvedKeys = [];
         $remoteSecretFailure = null;
         foreach ($variables as $variable) {
-            if ($resolveRemoteSecrets) {
+            // Cluster applications do not resolve secret manager references.
+            if ($resolveRemoteSecrets && ! $resource instanceof NodeWorkload) {
                 $secrets['locked'] = array_merge(
                     $secrets['locked'],
                     self::remoteSecretLogRedactionValuesFor($resource, $variable, $sharedVariables, $remoteSecretFailure, $unresolvedKeys),
                 );
             }
-            if ($variable->isLockedForLogs($sharedVariables)) {
+            // A secret file of a cluster application is always hidden, like a locked variable.
+            if ($variable->isLockedForLogs($sharedVariables) || $variable->is_file_secret) {
                 $secrets['locked'] = array_merge($secrets['locked'], $variable->logRedactionValues($sharedVariables));
             } elseif ($redactAllValues) {
                 $values = array_filter($variable->logRedactionValues($sharedVariables), fn (string $value): bool => ! self::isPlainLogValue($variable->key, $value));
@@ -772,6 +781,24 @@ class EnvironmentVariable extends BaseModel
         $available = array_intersect_key($resource->resolvedSecretManagerValuesForRedaction(), array_flip(RemoteSecretReferences::referencedKeys($value)));
 
         return [...self::remoteSecretLogRedactionValues(array_values($available)), ...$variable->logRedactionValues($sharedVariables)];
+    }
+
+    /**
+     * The secret entry of a `workload.deploy.v1` revision (decision 0008 amendment): the bare value when
+     * the file keeps the Sentinel default (root, 0444), so the configuration hash of such a revision
+     * does not change, else the value with the fields that are set. The mode is an integer.
+     *
+     * @return string|array{value: string, uid?: int, gid?: int, mode?: int}
+     */
+    public function secretFileEntry(string $value): string|array
+    {
+        $owner = array_filter([
+            'uid' => $this->secret_file_uid,
+            'gid' => $this->secret_file_gid,
+            'mode' => filled($this->secret_file_mode) ? (int) octdec($this->secret_file_mode) : null,
+        ], fn (?int $field): bool => $field !== null);
+
+        return $owner === [] ? $value : ['value' => $value, ...$owner];
     }
 
     /**
@@ -1110,7 +1137,7 @@ class EnvironmentVariable extends BaseModel
      * content (a private key, a certificate, a config file) is kept as it is, because tools such
      * as OpenSSH reject a key without its trailing newline.
      */
-    private static function withoutEdgeLineBreaks(string $value): string
+    public static function withoutEdgeLineBreaks(string $value): string
     {
         $trimmed = trim($value, "\r\n");
 

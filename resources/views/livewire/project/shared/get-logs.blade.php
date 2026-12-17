@@ -4,8 +4,9 @@
         Container logs can contain secrets.
     </x-callout>
 @else
-<div @class(['w-full min-w-0', 'runtime-log-shell' => $collapsible, 'runtime-logs-fill flex flex-1 flex-col' => $fill])>
-    <div id="screen" @class(['flex min-h-0 flex-1 flex-col' => $fill]) x-data="runtimeLogs(@js([
+<div @class(['w-full min-w-0', 'runtime-logs-fill flex flex-1 flex-col' => $fill])>
+    {{-- Collapsible: a layer card like x-application.settings-section, with the log panel in its flush well. --}}
+    <div id="screen" @class(['flex min-h-0 flex-1 flex-col' => $fill, 'application-settings-section logs-settings-section' => $collapsible]) x-data="runtimeLogs(@js([
         'collapsible' => $collapsible,
         'expanded' => $expandByDefault || ! $collapsible,
         'containerName' => $container ?? 'logs',
@@ -13,28 +14,39 @@
     ]))" @keydown.window="handleKeyDown($event)"
         :data-runtime-logs="fullscreen ? 'fullscreen' : (expanded ? 'expanded' : 'collapsed')">
         @if ($collapsible)
-            <div class="runtime-log-trigger"
-                x-on:click="expanded = !expanded; if (expanded && !logsLoaded) { refresh(); logsLoaded = true; }">
-                <svg class="w-4 h-4 transition-transform" :class="expanded ? 'rotate-90' : ''" viewBox="0 0 24 24"
-                    xmlns="http://www.w3.org/2000/svg">
-                    <path fill="currentColor" d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z" />
-                </svg>
-                @if ($displayName)
-                    <h4>{{ $displayName }}</h4>
-                @elseif ($resource?->type() === 'application' || str($resource?->type())->startsWith('standalone'))
-                    <h4>{{ $container }}</h4>
-                @else
-                    <h4>{{ str($container)->beforeLast('-')->headline() }}</h4>
-                @endif
-                @if ($pull_request)
-                    <div>({{ $pull_request }})</div>
-                @endif
+            <header :class="expanded || 'is-collapsed'">
+                <div class="min-w-0 py-0.5">
+                    <h3 class="min-w-0">
+                        <button type="button" class="settings-section-toggle min-w-0 max-w-full"
+                            x-on:click="expanded = !expanded; if (expanded && !logsLoaded) { refresh(); logsLoaded = true; }"
+                            x-bind:aria-expanded="expanded ? 'true' : 'false'">
+                            <x-reicon name="chevron-down" class="size-3.5 shrink-0 transition-transform duration-150"
+                                ::class="expanded ? 'rotate-0' : '-rotate-90'" />
+                            <span class="truncate">
+                                @if ($displayName)
+                                    {{ $displayName }}
+                                @elseif ($resource?->type() === 'application' || str($resource?->type())->startsWith('standalone'))
+                                    {{ $container }}
+                                @else
+                                    {{ str($container)->beforeLast('-')->headline() }}
+                                @endif
+                                @if ($pull_request)
+                                    ({{ $pull_request }})
+                                @endif
+                            </span>
+                        </button>
+                    </h3>
+                </div>
                 @if ($streamLogs)
-                    <x-loading />
+                    <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                        <x-loading />
+                    </div>
                 @endif
-            </div>
+            </header>
+            <div x-show="expanded" x-collapse.duration.200ms x-cloak
+                class="application-settings-section-body is-flush settings-log-panel">
         @endif
-        <div x-show="expanded" {{ $collapsible ? 'x-collapse.duration.200ms' : '' }}
+        <div x-show="expanded"
             @class(['runtime-logs-stream', 'flex min-h-0 w-full flex-1 flex-col' => $fill, 'mx-auto w-full' => ! $fill])
             :class="fullscreen ? 'fullscreen flex flex-col !overflow-visible' : 'relative'"
             :style="fullscreen ? 'max-height: none !important; height: 100% !important;' : ''">
@@ -271,7 +283,11 @@
                         <span>Loading logs</span>
                     </div>
                     <div class="runtime-log-empty" x-show="!loading && lineCount === 0" role="status">
-                        <div>
+                        <div x-show="$wire.logsUnavailableMessage">
+                            <p>Logs unavailable</p>
+                            <span x-text="$wire.logsUnavailableMessage"></span>
+                        </div>
+                        <div x-show="!$wire.logsUnavailableMessage">
                             <p>No logs yet</p>
                             <span>Logs will appear here when the container produces output.</span>
                         </div>
@@ -315,6 +331,9 @@
                 </div>
             </div>
         </div>
+        @if ($collapsible)
+            </div>
+        @endif
     </div>
 </div>
 @endif

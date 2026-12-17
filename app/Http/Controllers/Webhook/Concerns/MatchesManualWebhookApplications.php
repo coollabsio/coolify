@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Webhook\Concerns;
 
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
@@ -34,7 +35,7 @@ trait MatchesManualWebhookApplications
     }
 
     /**
-     * @return Collection<int, Application>
+     * @return Collection<int, Application|NodeWorkload>
      */
     protected function manualWebhookApplications(Builder $query, string $fullName): Collection
     {
@@ -60,7 +61,7 @@ trait MatchesManualWebhookApplications
             }
         })
             ->get()
-            ->filter(fn (Application $application): bool => $this->manualWebhookRepositoryMatches($application->git_repository, $fullName))
+            ->filter(fn (Application|NodeWorkload $application): bool => $this->manualWebhookRepositoryMatches($application->git_repository, $fullName))
             ->values();
     }
 

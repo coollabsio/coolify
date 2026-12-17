@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Project\Resource;
 
+use App\Actions\Node\NotifyNodeReachability;
 use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Application;
 use App\Models\Environment;
+use App\Models\NodeStack;
 use App\Models\Project;
 use App\Services\ImageScan\ResourceScans;
 use App\Services\ImageScan\VulnerabilityMarkers;
@@ -29,6 +31,8 @@ class Index extends Component
     public array $parameters;
 
     protected Collection $applications;
+
+    protected Collection $nodeWorkloads;
 
     protected Collection $postgresqls;
 
@@ -57,7 +61,7 @@ class Index extends Component
 
     public function mount(): void
     {
-        $this->applications = $this->postgresqls = $this->redis = $this->mongodbs = $this->mysqls = $this->mariadbs = $this->keydbs = $this->dragonflies = $this->clickhouses = $this->influxdbs = $this->sqlites = $this->services = collect();
+        $this->applications = $this->nodeWorkloads = $this->postgresqls = $this->redis = $this->mongodbs = $this->mysqls = $this->mariadbs = $this->keydbs = $this->dragonflies = $this->clickhouses = $this->influxdbs = $this->sqlites = $this->services = collect();
         $this->parameters = get_route_parameters();
         $project = currentTeam()
             ->projects()
@@ -81,6 +85,7 @@ class Index extends Component
         $this->allProjects = Project::ownedByCurrentTeamCached();
         $environmentRelations = [
             'applications:id,uuid,name,environment_id',
+            'nodeWorkloads:id,uuid,name,environment_id',
             'services:id,uuid,name,environment_id',
             'postgresqls:id,uuid,name,environment_id',
             'redis:id,uuid,name,environment_id',
@@ -101,6 +106,7 @@ class Index extends Component
 
         $this->environment = $environment->loadCount([
             'applications',
+            'nodeWorkloads',
             'redis',
             'postgresqls',
             'mysqls',
@@ -132,6 +138,18 @@ class Index extends Component
             return $application;
         });
         $this->applications = $this->applications->sortBy('name');
+
+        $this->nodeWorkloads = $this->environment->nodeWorkloads()
+            ->with([
+                'nodes:id,uuid,name,node_cluster_id,unreachable_notified_at',
+                'nodes.cluster:id,uuid,name',
+                'containers:id,node_workload_id,node_id,state,is_managed,restart_count,runtime_started_at',
+                'operations' => fn ($query) => $query->latest('id')->limit(1),
+                'revisions' => fn ($query) => $query->latest('id')->limit(1),
+                'tags',
+            ])
+            ->get()
+            ->sortBy('name');
 
         // Load all database resources in a single query per type
         $databaseTypes = [
@@ -188,6 +206,7 @@ class Index extends Component
 
         return view('livewire.project.resource.index', [
             'applications' => $this->applications,
+            'nodeWorkloads' => $this->nodeWorkloads,
             'postgresqls' => $this->postgresqls,
             'redis' => $this->redis,
             'mongodbs' => $this->mongodbs,
@@ -202,6 +221,7 @@ class Index extends Component
             'configStatus' => $this->configStatus(),
             'configUrl' => route('project.environment.configuration', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid]),
             'applicationsJs' => $this->toSearchableArray($this->applications, 'application', 'Application'),
+            'nodeWorkloadsJs' => $this->nodeWorkloadsToSearchableArray(),
             'postgresqlsJs' => $this->toSearchableArray($this->postgresqls, 'database', 'Database'),
             'redisJs' => $this->toSearchableArray($this->redis, 'database', 'Database'),
             'mongodbsJs' => $this->toSearchableArray($this->mongodbs, 'database', 'Database'),
@@ -257,5 +277,91 @@ class Index extends Component
             'security' => $this->markers[ResourceScans::key($item)] ?? null,
             'managed' => $linked && filled($item->config_key ?? null),
         ])->values()->toArray();
+    }
+
+    private function nodeWorkloadsToSearchableArray(): array
+    {
+        // A service of a stack is listed only through its stack, like the applications of a v4 service.
+        return $this->nodeWorkloads->whereNull('node_stack_id')->map(function ($workload): array {
+            $node = $workload->nodes->first();
+            $container = $workload->containers
+                ->where('node_id', $node?->id)
+                ->where('is_managed', true)
+                ->first();
+            $operationStatus = $workload->operations->first()?->status?->value;
+            $status = ($node !== null && NotifyNodeReachability::isOffline($node)) ? 'server offline' : (($workload->isRunning() && $container?->isRestarting() ? 'restarting' : $container?->state) ?? match ($operationStatus) {
+                'queued', 'dispatched', 'running', 'verifying' => 'starting',
+                'failed' => 'failed',
+                null => 'not deployed',
+                default => 'unknown',
+            });
+
+            return [
+                'uuid' => $workload->uuid,
+                'name' => $workload->name,
+                'type' => $workload->isDatabase() ? 'cluster-database' : 'cluster-application',
+                'typeLabel' => $workload->isDatabase() ? 'Cluster database' : 'Cluster application',
+                'fqdn' => null,
+                'description' => $workload->revisions->first()?->image,
+                'status' => $status,
+                'restartLimitReached' => false,
+                'restartCount' => (int) ($container?->restart_count ?? 0),
+                'maxRestartCount' => 0,
+                'server_status' => null,
+                'hrefLink' => route('project.cluster-application.show', [
+                    'project_uuid' => $this->project->uuid,
+                    'environment_uuid' => $this->environment->uuid,
+                    'workload_uuid' => $workload->uuid,
+                ]),
+                'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $workload]),
+                'destination' => [
+                    'server' => [
+                        'name' => $node?->cluster?->name ?? $node?->name ?? 'Unknown',
+                    ],
+                ],
+                'tags' => $this->tagsToSearchableArray($workload->tags),
+            ];
+        })->concat($this->stacksToSearchableArray())->values()->all();
+    }
+
+    /** Stacks of Compose services on a cluster (decision 0023), one row for each stack. */
+    private function stacksToSearchableArray(): array
+    {
+        return NodeStack::query()
+            ->where('environment_id', $this->environment->id)
+            ->with(['cluster:id,name', 'tags'])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (NodeStack $stack): array => [
+                'uuid' => $stack->uuid,
+                'name' => $stack->name,
+                'type' => 'cluster-stack',
+                'typeLabel' => 'Cluster stack',
+                'fqdn' => null,
+                'description' => $stack->template,
+                'status' => match ($stack->deploy_status) {
+                    'queued', 'deploying' => 'starting',
+                    default => $stack->statusSummary(),
+                },
+                'restartLimitReached' => false,
+                'restartCount' => 0,
+                'maxRestartCount' => 0,
+                'server_status' => null,
+                'hrefLink' => route('project.cluster-stack.show', [
+                    'project_uuid' => $this->project->uuid,
+                    'environment_uuid' => $this->environment->uuid,
+                    'stack_uuid' => $stack->uuid,
+                ]),
+                'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $stack]),
+                'destination' => ['server' => ['name' => $stack->cluster?->name ?? 'Unknown']],
+                'tags' => $this->tagsToSearchableArray($stack->tags),
+            ])
+            ->all();
+    }
+
+    /** @return list<array{id: int, name: string}> */
+    private function tagsToSearchableArray(Collection $tags): array
+    {
+        return $tags->map(fn ($tag): array => ['id' => $tag->id, 'name' => $tag->name])->values()->all();
     }
 }

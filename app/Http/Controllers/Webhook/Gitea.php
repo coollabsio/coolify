@@ -9,12 +9,14 @@ use App\Http\Controllers\Webhook\Concerns\DetectsSkipDeployCommits;
 use App\Http\Controllers\Webhook\Concerns\MatchesManualWebhookApplications;
 use App\Http\Controllers\Webhook\Concerns\ReadsWebhookPushPayload;
 use App\Http\Controllers\Webhook\Concerns\RoutesConfigPushes;
+use App\Http\Controllers\Webhook\Concerns\StartsClusterWebhookBuilds;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
 use App\Livewire\Source\Gitea\Change as GiteaSource;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\GiteaApp;
 use App\Services\ServerTransfer\TransferFinishChecklist;
+use App\Support\PullRequestWebhook;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -27,6 +29,7 @@ class Gitea extends Controller
     use MatchesManualWebhookApplications;
     use ReadsWebhookPushPayload;
     use RoutesConfigPushes;
+    use StartsClusterWebhookBuilds;
     use ValidatesPreviewDeploymentRepository;
 
     public function redirect(Request $request)
@@ -158,6 +161,7 @@ class Gitea extends Controller
                 $applications = $applications->where('git_branch', $branch)->get();
                 $changed_files = $this->webhookPushChangedFiles($payload);
                 $skip_deploy_commits = self::shouldSkipDeploy($this->webhookPushCommitMessages($payload));
+                $return_payloads = $this->startSourceAppClusterBuilds($gitea_app, data_get($payload, 'repository.full_name'), $branch, $commit, $skip_deploy_commits, $this->clusterPushChangedFiles('gitea', $payload));
 
                 foreach ($applications as $application) {
                     if (! $application->destination->server->isFunctional()) {
@@ -246,6 +250,16 @@ class Gitea extends Controller
                     'commit' => $commit,
                     'skip_deploy' => $skip_deploy_pr,
                 ] = $this->readPullRequestPayload($payload);
+                $from_fork = $this->isPreviewDeploymentFromFork(
+                    data_get($payload, 'pull_request.head.repo.id'),
+                    data_get($payload, 'pull_request.base.repo.id'),
+                    data_get($payload, 'repository.id'),
+                );
+                $pull_request = PullRequestWebhook::forAction('gitea', $action, $pull_request_id, $base_branch, $commit, "refs/pull/{$pull_request_id}/head",
+                    $pull_request_html_url, $from_fork ?? true, $skip_deploy_pr, $from_fork === null ? 'The base repository of the pull request is not the repository of the webhook.' : null);
+                if ($pull_request !== null) {
+                    $return_payloads = $this->startSourceAppClusterPreviews($gitea_app, data_get($payload, 'repository.full_name'), $pull_request);
+                }
 
                 $applications = $applications->where('git_branch', $base_branch)->get();
 
@@ -423,17 +437,32 @@ class Gitea extends Controller
             $applications = Application::query();
             if ($x_gitea_event === 'push') {
                 $applications = $this->manualWebhookApplications($applications->where('git_branch', $branch), $full_name);
+                $return_payloads = $this->startManualWebhookClusterBuilds('gitea', $full_name, $branch, $commit, $skip_deploy_commits,
+                    fn (string $secret): bool => hash_equals($x_hub_signature_256, hash_hmac('sha256', $request->getContent(), $secret)), $payload);
                 if ($applications->isEmpty()) {
-                    return $this->unauthenticatedManualWebhookResponse();
+                    return $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
                 }
             }
             if ($x_gitea_event === 'pull_request') {
+                $from_fork = $this->isPreviewDeploymentFromFork(
+                    data_get($payload, 'pull_request.head.repo.id'),
+                    data_get($payload, 'pull_request.base.repo.id'),
+                    data_get($payload, 'repository.id'),
+                );
+                $pull_request = PullRequestWebhook::forAction('gitea', $action, $pull_request_id, $base_branch, $commit, "refs/pull/{$pull_request_id}/head",
+                    $pull_request_html_url, $from_fork ?? true, $skip_deploy_pr, $from_fork === null ? 'The base repository of the pull request is not the repository of the webhook.' : null);
+                if ($pull_request !== null) {
+                    $return_payloads = $this->startManualWebhookClusterPreviews('gitea', $full_name, $pull_request,
+                        fn (string $secret): bool => hash_equals($x_hub_signature_256, hash_hmac('sha256', $request->getContent(), $secret)));
+                }
                 if ($action !== 'closed') {
                     $applications->where('git_branch', $base_branch);
                 }
                 $applications = $this->manualWebhookApplications($applications, $full_name);
                 if ($applications->isEmpty()) {
-                    return $this->unauthenticatedManualWebhookResponse();
+                    return $pull_request === null
+                        ? response("Nothing to do. Action '$action' is not supported.")
+                        : $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
                 }
             }
             foreach ($applications as $application) {

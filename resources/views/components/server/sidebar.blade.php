@@ -111,7 +111,7 @@
             'label' => 'Resources',
             'route' => 'server.resources',
             'active' => $activeMenu === 'resources',
-            'icon' => 'projects',
+            'icon' => 'layers',
             'group' => 'Platform',
             'disabled' => ! $server->isFunctional(),
         ],

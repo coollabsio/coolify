@@ -155,7 +155,14 @@ class ScheduledVolumeBackup extends BaseModel
 
     public function targetResource(): ?Model
     {
-        return $this->backupable?->resource;
+        // A stack volume (decision 0024) has no owner; its first service links to its backups.
+        return $this->backupable instanceof NodeVolume ? $this->backupable->backupWorkload() : $this->backupable?->resource;
+    }
+
+    /** A cluster volume (decision 0009): Sentinel uploads it to S3, there is no server and no local archive. */
+    public function isNodeVolume(): bool
+    {
+        return $this->backupable_type === (new NodeVolume)->getMorphClass();
     }
 
     /**
@@ -164,6 +171,19 @@ class ScheduledVolumeBackup extends BaseModel
     public function resourceUrl(): ?string
     {
         $resource = $this->targetResource();
+        if ($resource instanceof NodeWorkload) {
+            $project = $resource->project()->first();
+            $environment = $resource->environment()->first();
+            if ($project === null || $environment === null) {
+                return null;
+            }
+
+            return rtrim(base_url(), '/').parse_url(route('project.cluster-application.backups', [
+                'project_uuid' => $project->uuid,
+                'environment_uuid' => $environment->uuid,
+                'workload_uuid' => $resource->uuid,
+            ]), PHP_URL_PATH);
+        }
         $linkable = $resource instanceof ServiceApplication || $resource instanceof ServiceDatabase ? $resource->service : $resource;
         if (! $linkable || ! method_exists($linkable, 'link') || ! $link = $linkable->link()) {
             return null;
@@ -181,7 +201,7 @@ class ScheduledVolumeBackup extends BaseModel
     {
         return match (true) {
             $this->backupable instanceof LocalFileVolume => $this->backupable->fs_path,
-            $this->backupable instanceof LocalPersistentVolume => $this->backupable->name,
+            $this->backupable instanceof LocalPersistentVolume, $this->backupable instanceof NodeVolume => $this->backupable->name,
             default => 'Unknown storage',
         };
     }

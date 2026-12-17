@@ -108,7 +108,7 @@
                                 <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="1.7"
                                     stroke-linecap="round" />
                             </svg>
-                            <span class="truncate" x-text="activeFilterCount > 0 ? filterButtonText : 'Filter'">Filter</span>
+                            <span class="truncate normal-case" x-text="activeFilterCount > 0 ? filterButtonText : 'Filter'">Filter</span>
                             <span x-show="activeFilterCount > 0" x-cloak
                                 class="shrink-0 rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-white/[0.07] dark:text-fg-dim"
                                 x-text="activeFilterCount"></span>
@@ -188,7 +188,7 @@
                     <x-table.sort-header label="Type" asc="type-asc" desc="type-desc" then="page = 1" class="resource-type" />
                     <x-table.sort-header label="Status" asc="status-asc" desc="status-desc" then="page = 1" />
                     <x-table.sort-header label="Domain" asc="domain-asc" desc="domain-desc" then="page = 1" class="resource-domain" />
-                    <x-table.sort-header label="Server" asc="server-asc" desc="server-desc" then="page = 1" class="resource-server" />
+                    <x-table.sort-header label="Target" asc="server-asc" desc="server-desc" then="page = 1" class="resource-server" />
                     <div class="resource-tags">Tags</div>
                 </div>
 
@@ -372,6 +372,7 @@
             pageSize: 10,
             resources: [
                 ...@js($applicationsJs),
+                ...@js($nodeWorkloadsJs),
                 ...@js($postgresqlsJs),
                 ...@js($redisJs),
                 ...@js($mongodbsJs),
@@ -402,7 +403,7 @@
                     },
                     {
                         key: 'serverFilters',
-                        label: 'Servers',
+                        label: 'Targets',
                         options: this.uniqueOptions(this.resources.map((item) => ({
                             value: item.destination?.server?.name || 'Unknown',
                             label: item.destination?.server?.name || 'Unknown',
@@ -570,7 +571,7 @@
                 if (['starting', 'restarting', 'degraded'].includes(state)) {
                     return 'warning';
                 }
-                if (['exited', 'stopped', 'failed'].includes(state)) {
+                if (['exited', 'stopped', 'failed', 'server offline'].includes(state)) {
                     return 'error';
                 }
 

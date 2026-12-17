@@ -506,6 +506,8 @@
 <body class="dark:text-inherit text-black">
     <x-toast />
     <x-icon-tooltip />
+    {{-- Copied by resources/js/canvas/ExperimentalBadge.svelte, so the canvas toolbars show the same badge. --}}
+    <template data-experimental-badge><x-experimental-badge class="shrink-0" /></template>
     <script data-navigate-once>
         // Global HTML sanitization function using DOMPurify
         window.sanitizeHTML = function (html) {

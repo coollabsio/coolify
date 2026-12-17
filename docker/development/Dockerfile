@@ -13,6 +13,9 @@ ARG NGINX_VERSION=1.31.11-r1
 ARG AUBE_IMAGE=docker.io/peakimages/aube:2.12.1-node26-v0.2.2@sha256:2dd2c71460a384e72090db6ca8b5f9b238b4c4d1039875b2edc273e7ee551772
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
+# Flux, the Node connection broker (decision 0021). Pin a published ghcr.io/coollabsio/flux tag with its multi-arch digest:
+# docker buildx imagetools inspect ghcr.io/coollabsio/flux:<tag> --format '{{json .Manifest.Digest}}'
+ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:1.2.7@sha256:ea9c85ca5467b29b0ddff36447631c9374cbae391769718da0948ea77e30b9f3
 
 # =================================================================
 # Terminal dependencies (match the development Node.js ABI and libc)
@@ -35,6 +38,8 @@ FROM ghcr.io/coollabsio/mx:0.2.1 AS minio-client
 # =================================================================
 # Get cloudflared
 # =================================================================
+FROM ${FLUX_IMAGE} AS flux
+
 FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # =================================================================
@@ -137,6 +142,10 @@ RUN mkdir -p /etc/nginx/conf.d && \
 # Install MinIO client
 COPY --from=minio-client /usr/bin/mc /usr/bin/mc
 RUN chmod +x /usr/bin/mc
+
+# Flux (s6 service flux). To test a local build, scripts/node-e2e --build mounts its binary and sets FLUX_BINARY.
+COPY --from=flux /usr/local/bin/flux /usr/local/bin/flux
+RUN install -d -o www-data -g www-data -m 0700 /data/coolify/flux
 
 ARG BASE_IMAGE
 ARG DISTRO

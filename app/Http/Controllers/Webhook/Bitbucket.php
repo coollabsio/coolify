@@ -9,10 +9,13 @@ use App\Http\Controllers\Webhook\Bitbucket\BitbucketWebhookContext;
 use App\Http\Controllers\Webhook\Bitbucket\BitbucketWebhookVariantRegistry;
 use App\Http\Controllers\Webhook\Concerns\MatchesManualWebhookApplications;
 use App\Http\Controllers\Webhook\Concerns\RoutesConfigPushes;
+use App\Http\Controllers\Webhook\Concerns\StartsClusterWebhookBuilds;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Services\ServerTransfer\TransferFinishChecklist;
+use App\Support\PullRequestWebhook;
+use Closure;
 use Exception;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
@@ -22,6 +25,7 @@ class Bitbucket extends Controller
 {
     use MatchesManualWebhookApplications;
     use RoutesConfigPushes;
+    use StartsClusterWebhookBuilds;
     use ValidatesPreviewDeploymentRepository;
 
     public function manual(Request $request, ?BitbucketWebhookVariantRegistry $registry = null)
@@ -71,9 +75,15 @@ class Bitbucket extends Controller
             }
             // A redelivery of the same signed payload is one guess.
             $failure_attempt = $this->manualWebhookSignedPayloadAttempt($request, $x_bitbucket_token);
+            $bitbucket_secret_matches = function (string $secret) use ($request, $x_bitbucket_token): bool {
+                $parts = explode('=', $x_bitbucket_token, 2);
+
+                return count($parts) === 2 && $parts[0] === 'sha256' && hash_equals(hash_hmac('sha256', $request->getContent(), $secret), $parts[1]);
+            };
+            $return_payloads = $this->startBitbucketClusterWebhook($context, $full_names, $bitbucket_secret_matches, $request->all());
             $applications = $this->bitbucketWebhookApplications($context, $full_names);
             if ($applications->isEmpty()) {
-                return $this->unauthenticatedManualWebhookResponse();
+                return $this->clusterOnlyManualWebhookResponse($return_payloads, $failure_attempt);
             }
 
             foreach ($applications as $application) {
@@ -153,6 +163,47 @@ class Bitbucket extends Controller
         } catch (Exception $e) {
             return handleError($e);
         }
+    }
+
+    /**
+     * Builds the cluster applications of a push, or deploys or removes their previews (decision 0025).
+     * Bitbucket has no ref of a pull request, so a preview builds the source branch, which is not in
+     * the repository for a pull request from a fork.
+     *
+     * @param  Collection<int, string>  $fullNames
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function startBitbucketClusterWebhook(BitbucketWebhookContext $context, Collection $fullNames, Closure $secretMatches, mixed $payload): Collection
+    {
+        $payloads = collect();
+        if ($context->action === 'push') {
+            foreach ($fullNames as $fullName) {
+                foreach ($context->pushedBranches as $branch => $pushedBranch) {
+                    $payloads = $payloads->concat($this->startManualWebhookClusterBuilds('bitbucket', $fullName, (string) $branch, $pushedBranch['commit'], $pushedBranch['skip_deploy'], $secretMatches, $payload));
+                }
+            }
+
+            return $payloads;
+        }
+        if ($context->pullRequestId === null) {
+            return $payloads;
+        }
+        $fromFork = $this->isPreviewDeploymentFromFork($context->sourceRepository, $context->targetRepository, $context->webhookRepository);
+        $pullRequest = PullRequestWebhook::forAction('bitbucket', $context->action === 'preview_close' ? 'pullrequest:fulfilled' : 'pullrequest:updated',
+            $context->pullRequestId, $context->branch, $context->commit, (string) $context->sourceBranch, $context->pullRequestHtmlUrl, $fromFork ?? true, $context->skipDeployPr, match (true) {
+                $fromFork === null => 'The destination repository of the pull request is not the repository of the webhook.',
+                $fromFork => 'Bitbucket pull requests from forks cannot have previews.',
+                blank($context->sourceBranch) => 'The pull request has no source branch.',
+                default => null,
+            });
+        if ($pullRequest === null) {
+            return $payloads;
+        }
+        foreach ($fullNames as $fullName) {
+            $payloads = $payloads->concat($this->startManualWebhookClusterPreviews('bitbucket', $fullName, $pullRequest, $secretMatches));
+        }
+
+        return $payloads;
     }
 
     /**

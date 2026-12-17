@@ -2,6 +2,11 @@
 
 namespace App\Livewire\Settings;
 
+use App\Actions\Sentinel\FluxRuntime;
+use App\Actions\Sentinel\RenewFluxCertificate;
+use App\Actions\Sentinel\ResolveFluxPublicUrl;
+use App\Actions\Sentinel\RestartFlux;
+use App\Models\FluxCertificate;
 use App\Models\InstanceSettings;
 use App\Models\S3Storage;
 use App\Rules\ValidDnsServers;
@@ -54,6 +59,12 @@ class Advanced extends Component
 
     #[Validate('boolean')]
     public bool $is_mcp_server_enabled;
+
+    public bool $is_nodes_enabled = false;
+
+    public ?string $flux_host = null;
+
+    public ?string $flux_port = null;
 
     #[Validate('boolean')]
     public bool $is_terminal_api_enabled;
@@ -127,6 +138,9 @@ class Advanced extends Component
         $this->is_sponsorship_popup_enabled = $this->settings->is_sponsorship_popup_enabled;
         $this->is_wire_navigate_enabled = $this->settings->is_wire_navigate_enabled ?? true;
         $this->is_mcp_server_enabled = $this->settings->is_mcp_server_enabled ?? false;
+        $this->is_nodes_enabled = (bool) $this->settings->is_nodes_enabled;
+        $this->flux_host = $this->settings->flux_host;
+        $this->flux_port = $this->settings->flux_port === null ? null : (string) $this->settings->flux_port;
         $this->is_terminal_api_enabled = $this->settings->is_terminal_api_enabled ?? false;
         $this->webhook_allowed_internal_hosts = collect($this->settings->webhook_allowed_internal_hosts ?? [])->implode(',');
         $this->webhook_allow_localhost = $this->settings->webhook_allow_localhost ?? false;
@@ -366,6 +380,62 @@ class Advanced extends Component
     }
 
     /**
+     * Turning Nodes off hides the cluster pages and blocks new cluster work. Existing Nodes stay connected
+     * (see nodesInUse()), so their workloads keep running. The page reloads so the navigation follows the setting.
+     */
+    public function saveNodesEnabled(): void
+    {
+        try {
+            $this->authorize('update', $this->settings);
+            $this->validateOnly('is_nodes_enabled', ['is_nodes_enabled' => 'boolean']);
+            $this->settings->is_nodes_enabled = $this->is_nodes_enabled;
+            $this->saveAndAudit();
+            if (FluxRuntime::shouldRun()) {
+                rescue(fn () => RestartFlux::run(restart: false));
+            }
+            $this->redirectRoute('settings.advanced', navigate: false);
+        } catch (\Exception $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /**
+     * The host and port that Nodes use to reach Flux. A new host needs a Flux certificate for it, so Flux restarts.
+     * While Flux is down, it gets the certificate when it starts (FluxRuntime).
+     */
+    public function saveFluxUrl(): void
+    {
+        try {
+            $this->authorize('update', $this->settings);
+            $this->flux_host = filled($this->flux_host) ? strtolower(trim($this->flux_host)) : null;
+            $this->validate([
+                'flux_host' => ['nullable', 'string', 'max:253', function (string $attribute, string $value, \Closure $fail): void {
+                    $isHostname = filter_var($value, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false && ! preg_match('/^[\d.]+$/D', $value);
+                    if (filter_var($value, FILTER_VALIDATE_IP) === false && ! $isHostname) {
+                        $fail('Use a DNS name or an IP address without a scheme or port.');
+                    }
+                }],
+                'flux_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            ]);
+            $this->settings->flux_host = $this->flux_host;
+            $this->settings->flux_port = filled($this->flux_port) ? (int) $this->flux_port : null;
+            $this->saveAndAudit();
+
+            $identities = (new ResolveFluxPublicUrl)->certificateIdentities();
+            $active = FluxCertificate::query()->where('state', 'active')->first();
+            if ($active !== null && ! in_array($identities[0], $active->identities, true) && FluxRuntime::shouldRun()) {
+                RenewFluxCertificate::run(null, true, null, $identities);
+                $this->dispatch('success', 'Flux URL saved. Flux restarted with a certificate for '.$identities[0].'.');
+
+                return;
+            }
+            $this->dispatch('success', 'Flux URL saved.');
+        } catch (\Exception $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /**
      * Selecting a storage adds the CORS rule for browser uploads and an auto-delete lifecycle rule to its bucket.
      * The setting is refused when the bucket is listable by anonymous users, because it holds uploaded files such as database backups.
      *
@@ -542,6 +612,10 @@ class Advanced extends Component
 
     public function render()
     {
-        return view('livewire.settings.advanced');
+        return view('livewire.settings.advanced', [
+            'fluxUrl' => rescue(fn () => (new ResolveFluxPublicUrl)->resolve(), null, report: false),
+            'fluxDefaultHost' => ResolveFluxPublicUrl::defaultHost(),
+            'fluxUrlFromEnvironment' => filled(config('constants.flux.public_url')),
+        ]);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Models\Node;
 use App\Models\Server;
 use App\Services\TerminalSessionService;
 use App\Support\ValidationPatterns;
@@ -50,6 +51,8 @@ class Terminal extends Component
     public ?string $currentIdentifier = null;
 
     public ?string $currentServerUuid = null;
+
+    public string $currentTargetType = 'server';
 
     private function checkShellAvailability(Server $server, string $container): bool
     {
@@ -103,20 +106,29 @@ class Terminal extends Component
     }
 
     #[On('send-terminal-command')]
-    public function sendTerminalCommand($isContainer, $identifier, $serverUuid, ?string $requestedMode = null): void
+    public function sendTerminalCommand($isContainer, $identifier, $serverUuid, ?string $requestedMode = null, string $targetType = 'server'): void
     {
         try {
             $this->authorize('canAccessTerminal');
 
-            $server = Server::ownedByCurrentTeam()->whereUuid($serverUuid)->firstOrFail();
+            $server = match ($targetType) {
+                'node' => $this->terminalNode($serverUuid),
+                'server' => Server::ownedByCurrentTeam()->whereUuid($serverUuid)->firstOrFail(),
+                default => abort(404),
+            };
             $this->authorize('view', $server);
-        } catch (AuthorizationException|ModelNotFoundException) {
+        } catch (AuthorizationException|ModelNotFoundException|HttpExceptionInterface) {
             $this->failTerminalSession(self::NOT_ALLOWED_MESSAGE);
 
             return;
         }
 
-        if (! $server->isTerminalEnabled() || $server->isForceDisabled() || $server->isTransferredAway()) {
+        if ($server instanceof Node && (! $server->is_reachable || ! $server->is_usable)) {
+            $this->failTerminalSession('Terminal access is unavailable while this server is not ready.');
+
+            return;
+        }
+        if ($server instanceof Server && (! $server->isTerminalEnabled() || $server->isForceDisabled() || $server->isTransferredAway())) {
             $this->failTerminalSession('Terminal access is disabled on this server.');
 
             return;
@@ -126,8 +138,21 @@ class Terminal extends Component
         $this->currentIsContainer = (bool) $isContainer;
         $this->currentIdentifier = $identifier;
         $this->currentServerUuid = $serverUuid;
+        $this->currentTargetType = $targetType;
 
-        if ($isContainer) {
+        if ($isContainer && $server instanceof Node) {
+            // A cluster application container: Sentinel opens the shell through Flux (decision 0018).
+            try {
+                app(TerminalSessionService::class)->clusterWorkload(auth()->user(), $server, (string) $identifier);
+            } catch (HttpExceptionInterface) {
+                $this->failTerminalSession(self::NOT_ALLOWED_MESSAGE);
+
+                return;
+            }
+            $this->hasShell = true;
+            $this->attachAvailable = false;
+            $mode = $this->terminalMode = 'shell';
+        } elseif ($isContainer) {
             // Validate container identifier format (alphanumeric, dashes, and underscores only)
             if (! is_string($identifier) || ! ValidationPatterns::isValidContainerName($identifier)) {
                 $this->failTerminalSession('The container name is not valid.');
@@ -163,6 +188,16 @@ class Terminal extends Component
 
         $token = app(TerminalSessionService::class)->issue(auth()->user(), $server, $isContainer ? $identifier : null, $mode, client_ip(request()), request()->userAgent());
         $this->dispatch('send-terminal-token', $token);
+    }
+
+    private function terminalNode(string $uuid): Node
+    {
+        abort_unless(nodesEnabled(), 404);
+
+        return Node::query()
+            ->where('team_id', currentTeam()->id)
+            ->where('uuid', $uuid)
+            ->firstOrFail();
     }
 
     /**
@@ -201,7 +236,7 @@ class Terminal extends Component
             return;
         }
 
-        $this->sendTerminalCommand(true, $this->currentIdentifier, $this->currentServerUuid, $mode);
+        $this->sendTerminalCommand(true, $this->currentIdentifier, $this->currentServerUuid, $mode, $this->currentTargetType);
     }
 
     #[On('terminalConnected')]

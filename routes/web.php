@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\TagCanvasController;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\FileBrowserDownloadController;
 use App\Http\Controllers\ImageScanSbomController;
+use App\Http\Controllers\NodeDatabaseUploadController;
 use App\Http\Controllers\OauthController;
 use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
@@ -49,6 +50,13 @@ use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Livewire\ImageScan\InstanceImageScanning;
 use App\Livewire\ImageScan\ServerImageScanning;
 use App\Livewire\ImageScan\TeamImageScanning;
+use App\Livewire\Node\Activity as NodeActivity;
+use App\Livewire\Node\InternalDns as NodeInternalDns;
+use App\Livewire\Node\Logs as NodeLogs;
+use App\Livewire\Node\Metrics;
+use App\Livewire\Node\Onboarding as NodeOnboarding;
+use App\Livewire\Node\Show as NodeShow;
+use App\Livewire\NodeCluster\Show as NodeClusterShow;
 use App\Livewire\Notifications\Discord as NotificationDiscord;
 use App\Livewire\Notifications\Email as NotificationEmail;
 use App\Livewire\Notifications\Gotify as NotificationGotify;
@@ -65,6 +73,8 @@ use App\Livewire\Project\Application\Configuration as ApplicationConfiguration;
 use App\Livewire\Project\Application\Deployment\Index as DeploymentIndex;
 use App\Livewire\Project\Application\Deployment\Show as DeploymentShow;
 use App\Livewire\Project\CloneMe as ProjectCloneMe;
+use App\Livewire\Project\ClusterApplication\Show as ClusterApplicationShow;
+use App\Livewire\Project\ClusterStack\Show as ClusterStackShow;
 use App\Livewire\Project\Database\Backup\Index as DatabaseBackupIndex;
 use App\Livewire\Project\Database\Configuration as DatabaseConfiguration;
 use App\Livewire\Project\Edit as ProjectEdit;
@@ -92,6 +102,7 @@ use App\Livewire\Security\CloudProviderToken\Show as SecurityCloudProviderTokenS
 use App\Livewire\Security\CloudTokens;
 use App\Livewire\Security\IntegrationTokens;
 use App\Livewire\Security\PrivateKey\Index as SecurityPrivateKeyIndex;
+use App\Livewire\Security\RegistryCredentials;
 use App\Livewire\SelectTeam;
 use App\Livewire\Server\Advanced as ServerAdvanced;
 use App\Livewire\Server\Analytics\Show as ServerAnalytics;
@@ -124,6 +135,7 @@ use App\Livewire\Server\Show as ServerShow;
 use App\Livewire\Server\Swarm as ServerSwarm;
 use App\Livewire\Server\Transfer as ServerTransfer;
 use App\Livewire\Settings\Advanced as SettingsAdvanced;
+use App\Livewire\Settings\FluxTrust as SettingsFluxTrust;
 use App\Livewire\Settings\Index as SettingsIndex;
 use App\Livewire\Settings\Updates as SettingsUpdates;
 use App\Livewire\SettingsBackup;
@@ -154,6 +166,7 @@ use App\Livewire\Team\Index as TeamIndex;
 use App\Livewire\Team\Member\Index as TeamMemberIndex;
 use App\Livewire\Terminal\Index as TerminalIndex;
 use App\Livewire\TwoFactorRequired;
+use App\Models\Node;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Server;
@@ -316,6 +329,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/settings', SettingsIndex::class)->name('settings.index');
         Route::get('/settings/advanced', SettingsAdvanced::class)->name('settings.advanced');
         Route::get('/settings/updates', SettingsUpdates::class)->name('settings.updates');
+        Route::get('/settings/cluster-trust', SettingsFluxTrust::class)->name('settings.node-trust');
+        Route::permanentRedirect('/settings/node-trust', '/settings/cluster-trust');
         Route::get('/settings/image-scanning', InstanceImageScanning::class)->name('settings.image-scanning');
 
         Route::get('/settings/backup', SettingsBackup::class)->name('settings.backup');
@@ -406,6 +421,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     '127.0.0.1',
                     base_ip(),
                 ])->filter()->unique()->values();
+
+                if (nodesEnabled()) {
+                    $nodeIpAddresses = Node::query()
+                        ->where('team_id', $team->id)
+                        ->where('is_reachable', true)
+                        ->where('is_usable', true)
+                        ->pluck('ip');
+                    $ipAddresses = $ipAddresses->merge($nodeIpAddresses)->filter()->unique()->values();
+                }
             }
 
             return response()->json(['ipAddresses' => $ipAddresses->all()], 200);
@@ -444,6 +468,49 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}')->group(function () {
         Route::get('/', ResourceIndex::class)->name('project.resource.index');
+        Route::prefix('cluster-stack/{stack_uuid}')->group(function () {
+            Route::get('/', ClusterStackShow::class)->name('project.cluster-stack.show');
+            Route::get('/domains', ClusterStackShow::class)->name('project.cluster-stack.domains');
+            Route::get('/environment-variables', ClusterStackShow::class)->name('project.cluster-stack.environment-variables');
+            Route::get('/storages', ClusterStackShow::class)->name('project.cluster-stack.storages');
+            Route::get('/backups', ClusterStackShow::class)->name('project.cluster-stack.backups');
+            Route::get('/logs', ClusterStackShow::class)->name('project.cluster-stack.logs');
+            Route::get('/terminal', ClusterStackShow::class)->name('project.cluster-stack.terminal')->middleware('can.access.terminal');
+            Route::get('/scheduled-tasks', ClusterStackShow::class)->name('project.cluster-stack.scheduled-tasks');
+            Route::get('/webhooks', ClusterStackShow::class)->name('project.cluster-stack.webhooks');
+            Route::get('/tags', ClusterStackShow::class)->name('project.cluster-stack.tags');
+            Route::get('/deployments', ClusterStackShow::class)->name('project.cluster-stack.deployments');
+            Route::get('/resource-operations', ClusterStackShow::class)->name('project.cluster-stack.resource-operations');
+            Route::get('/danger', ClusterStackShow::class)->name('project.cluster-stack.danger');
+        });
+        Route::prefix('cluster-application/{workload_uuid}')->group(function () {
+            Route::get('/', ClusterApplicationShow::class)->name('project.cluster-application.show');
+            Route::get('/domains', ClusterApplicationShow::class)->name('project.cluster-application.domains');
+            Route::get('/ports', ClusterApplicationShow::class)->name('project.cluster-application.ports');
+            Route::get('/environment-variables', ClusterApplicationShow::class)->name('project.cluster-application.environment-variables');
+            Route::get('/storage', ClusterApplicationShow::class)->name('project.cluster-application.storage');
+            Route::get('/advanced', ClusterApplicationShow::class)->name('project.cluster-application.advanced');
+            Route::get('/healthcheck', ClusterApplicationShow::class)->name('project.cluster-application.healthcheck');
+            Route::get('/resource-limits', ClusterApplicationShow::class)->name('project.cluster-application.resource-limits');
+            Route::get('/tags', ClusterApplicationShow::class)->name('project.cluster-application.tags');
+            Route::get('/deployments', ClusterApplicationShow::class)->name('project.cluster-application.deployments');
+            Route::get('/deployments/{deployment_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.deployment.show');
+            Route::get('/builds/{build_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.build.show');
+            Route::get('/logs', ClusterApplicationShow::class)->name('project.cluster-application.logs');
+            Route::get('/metrics', ClusterApplicationShow::class)->name('project.cluster-application.metrics');
+            Route::get('/git-source', ClusterApplicationShow::class)->name('project.cluster-application.git-source');
+            Route::get('/servers', ClusterApplicationShow::class)->name('project.cluster-application.servers');
+            Route::get('/previews', ClusterApplicationShow::class)->name('project.cluster-application.previews');
+            Route::get('/webhooks', ClusterApplicationShow::class)->name('project.cluster-application.webhooks');
+            Route::get('/backups', ClusterApplicationShow::class)->name('project.cluster-application.backups');
+            Route::get('/backups/{backup_uuid}', ClusterApplicationShow::class)->name('project.cluster-application.backup.show');
+            Route::get('/scheduled-tasks', ClusterApplicationShow::class)->name('project.cluster-application.scheduled-tasks');
+            Route::get('/terminal', ClusterApplicationShow::class)->name('project.cluster-application.terminal')->middleware('can.access.terminal');
+            Route::get('/files', ClusterApplicationShow::class)->name('project.cluster-application.files')->middleware('can.access.terminal');
+            Route::get('/resource-operations', ClusterApplicationShow::class)->name('project.cluster-application.resource-operations');
+            Route::get('/maintenance', ClusterApplicationShow::class)->name('project.cluster-application.maintenance');
+            Route::get('/danger', ClusterApplicationShow::class)->name('project.cluster-application.danger');
+        });
         Route::get('/clone', ProjectCloneMe::class)->name('project.clone-me')->middleware('can.create.resources');
         Route::get('/new', ResourceCreate::class)->name('project.resource.create')->middleware('can.create.resources');
         Route::get('/edit', EnvironmentEdit::class)->name('project.environment.edit')->middleware('can.update.resource');
@@ -559,6 +626,44 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('access.team-wide')->group(function () {
+        Route::get('/servers/new/cluster-server', NodeOnboarding::class)->name('node.onboarding');
+        Route::prefix('cluster/{cluster_uuid}')->group(function () {
+            Route::get('/', NodeClusterShow::class)->name('node-cluster.show');
+            Route::get('/resources', NodeClusterShow::class)->name('node-cluster.resources');
+            Route::get('/servers', NodeClusterShow::class)->name('node-cluster.nodes');
+            Route::get('/firewall', NodeClusterShow::class)->name('node-cluster.firewall');
+            Route::get('/advanced', NodeClusterShow::class)->name('node-cluster.advanced');
+            Route::get('/danger', NodeClusterShow::class)->name('node-cluster.delete');
+        });
+        Route::prefix('cluster-server/{node_uuid}')->group(function () {
+            Route::get('/', NodeShow::class)->name('node.show');
+            Route::get('/applications', NodeShow::class)->name('node.workloads');
+            Route::get('/containers', NodeShow::class)->name('node.containers');
+            Route::get('/sentinel', NodeShow::class)->name('node.sentinel');
+            Route::get('/metrics', Metrics::class)->name('node.metrics');
+            Route::get('/danger', NodeShow::class)->name('node.danger');
+            Route::get('/internal-dns', NodeInternalDns::class)->name('node.internal-dns');
+            Route::get('/activity', NodeActivity::class)->name('node.activity');
+            Route::get('/logs', NodeLogs::class)->name('node.logs');
+            Route::get('/terminal', ExecuteContainerCommand::class)->name('node.command')->middleware('can.access.terminal');
+        });
+
+        // Cluster pages moved under the Servers view. Keep old bookmarks and notification links working.
+        Route::permanentRedirect('/node-clusters', '/servers');
+        Route::permanentRedirect('/node-clusters/new-node', '/servers/new/cluster-server');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}', '/cluster/{cluster_uuid}');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/nodes', '/cluster/{cluster_uuid}/servers');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/firewall', '/cluster/{cluster_uuid}/firewall');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/advanced', '/cluster/{cluster_uuid}/advanced');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/danger', '/cluster/{cluster_uuid}/danger');
+        Route::permanentRedirect('/node/{node_uuid}', '/cluster-server/{node_uuid}');
+        Route::permanentRedirect('/node/{node_uuid}/workloads', '/cluster-server/{node_uuid}/applications');
+        Route::permanentRedirect('/node/{node_uuid}/containers', '/cluster-server/{node_uuid}/containers');
+        Route::permanentRedirect('/node/{node_uuid}/sentinel', '/cluster-server/{node_uuid}/sentinel');
+        Route::permanentRedirect('/node/{node_uuid}/internal-dns', '/cluster-server/{node_uuid}/internal-dns');
+        Route::permanentRedirect('/node/{node_uuid}/logs', '/cluster-server/{node_uuid}/logs');
+        Route::permanentRedirect('/node/{node_uuid}/terminal', '/cluster-server/{node_uuid}/terminal');
+
         Route::get('/servers', ServerIndex::class)->name('server.index');
         Route::get('/servers/canvas', ServerCanvas::class)->name('server.canvas.index');
         Route::get('/registries', ServerDockerRegistries::class)->name('registries.index');
@@ -617,6 +722,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/security/cloud-tokens', CloudTokens::class)->name('security.cloud-tokens');
         Route::get('/security/integration-tokens', IntegrationTokens::class)->name('security.integration-tokens');
+        Route::get('/security/registry-credentials', RegistryCredentials::class)->name('security.registry-credentials');
         Route::get('/security/cloud-tokens/{cloud_token_uuid}', SecurityCloudProviderTokenShow::class)->name('security.cloud-tokens.show');
         Route::get('/security/cloud-init-scripts', CloudInitScripts::class)->name('security.cloud-init-scripts');
         Route::get('/security/cloud-init-scripts/{cloud_init_script_uuid}', SecurityCloudInitScriptShow::class)->name('security.cloud-init-scripts.show');
@@ -657,6 +763,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
+    Route::post('/upload/cluster-database/{workloadUuid}', [NodeDatabaseUploadController::class, 'upload'])->name('upload.cluster-database')->middleware('nodes.enabled');
     Route::post('/upload/static-archive', [UploadController::class, 'uploadStaticArchive'])->name('upload.static-archive');
     Route::get('/download/backup/{executionId}', function () {
         try {

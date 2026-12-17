@@ -28,6 +28,13 @@ use Throwable;
 
 class DnsRecordManager
 {
+    /** @var array<string, class-string<DnsProviderApi>> The API of each DNS provider of `IntegrationToken::DNS_PROVIDERS`. */
+    public const PROVIDER_APIS = [
+        'cloudflare' => CloudflareDnsApi::class,
+        'hetzner' => HetznerDnsApi::class,
+        'digitalocean' => DigitalOceanDnsApi::class,
+    ];
+
     public const TEAM_WIDE_ACCESS_MESSAGE = 'You need write access on the whole team to change a DNS record that Coolify did not create or that other resources use.';
 
     /** @var array<int, Collection<int, DnsProviderZone>> */
@@ -168,6 +175,8 @@ class DnsRecordManager
      * is locked), for callers without write access on the whole team.
      *
      * @param  array<int, Model>  $additionalResources  Other resources that use the hostname and also reference the record.
+     * @param  bool  $roundRobin  The resource has one record per address (cluster ingress Nodes): records that Coolify
+     *                            created for the same resource are not a conflict, and a new record is added next to them.
      *
      * @throws LockTimeoutException when another change for the hostname does not finish in time
      * @throws AuthorizationException when $onlyUnusedHostname is set and another resource uses the hostname
@@ -180,6 +189,7 @@ class DnsRecordManager
         array $additionalResources = [],
         ?bool $proxied = null,
         bool $onlyUnusedHostname = false,
+        bool $roundRobin = false,
     ): ManagedDnsRecord {
         $this->assertResourcesManagedHere([$resource, ...$additionalResources]);
         $hostname = strtolower(rtrim($hostname, '.'));
@@ -187,12 +197,12 @@ class DnsRecordManager
         return $this->hostnameLock->run(
             (int) $zone->integrationToken->team_id,
             $hostname,
-            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied, $onlyUnusedHostname): ManagedDnsRecord {
+            function () use ($zone, $hostname, $content, $resource, $additionalResources, $proxied, $onlyUnusedHostname, $roundRobin): ManagedDnsRecord {
                 $ownKeys = array_map(fn (Model $user): string => $user->getMorphClass().'|'.$user->getKey(), array_filter([$resource, ...$additionalResources]));
                 if ($onlyUnusedHostname && app(ManagedDnsRecordCleanup::class)->resourcesUsingHostname($hostname, $ownKeys)->isNotEmpty()) {
                     throw new AuthorizationException(self::TEAM_WIDE_ACCESS_MESSAGE);
                 }
-                $record = $this->createRecordLocked($zone, $hostname, $content, $resource, $proxied);
+                $record = $this->createRecordLocked($zone, $hostname, $content, $resource, $proxied, $roundRobin);
                 foreach ($additionalResources as $additionalResource) {
                     $record->addReference($additionalResource);
                 }
@@ -202,7 +212,7 @@ class DnsRecordManager
         );
     }
 
-    private function createRecordLocked(DnsProviderZone $zone, string $hostname, string $content, ?Model $resource, ?bool $proxied): ManagedDnsRecord
+    private function createRecordLocked(DnsProviderZone $zone, string $hostname, string $content, ?Model $resource, ?bool $proxied, bool $roundRobin = false): ManagedDnsRecord
     {
         $type = $this->recordType($content);
         $remoteRecords = $this->conflictingRecords($zone, $hostname, $type);
@@ -216,6 +226,9 @@ class DnsRecordManager
             $this->auditDnsRecord('adopted', $zone, $hostname, $resource);
 
             return $record;
+        }
+        if ($roundRobin && $resource !== null) {
+            $remoteRecords = array_values(array_filter($remoteRecords, fn (array $remote): bool => ! $this->isOwnedRecordOf($zone, $remote, $resource)));
         }
         if (count($remoteRecords) > 1) {
             throw new RuntimeException("Several DNS records already exist for {$hostname}. Update them in {$zone->integrationToken->providerName()}.");
@@ -242,6 +255,26 @@ class DnsRecordManager
         $this->auditDnsRecord('created', $zone, $hostname, $resource);
 
         return $record;
+    }
+
+    /**
+     * Whether Coolify created the remote record for this resource: an owned row of the zone that the resource
+     * references, and the provider comment still proves the ownership.
+     *
+     * @param  array{id: string, comment: string|null}  $remote
+     */
+    private function isOwnedRecordOf(DnsProviderZone $zone, array $remote, Model $resource): bool
+    {
+        $record = ManagedDnsRecord::query()
+            ->where('dns_provider_zone_id', $zone->id)
+            ->where('provider_record_id', $remote['id'])
+            ->where('owned', true)
+            ->whereHas('references', fn ($query) => $query
+                ->where('resource_type', $resource->getMorphClass())
+                ->where('resource_id', $resource->getKey()))
+            ->first();
+
+        return $record !== null && $remote['comment'] === $record->ownershipComment();
     }
 
     /**
@@ -530,11 +563,8 @@ class DnsRecordManager
 
     private function api(IntegrationToken $token): DnsProviderApi
     {
-        return match ($token->provider) {
-            'cloudflare' => app(CloudflareDnsApi::class),
-            'hetzner' => app(HetznerDnsApi::class),
-            'digitalocean' => app(DigitalOceanDnsApi::class),
-            default => throw new RuntimeException("{$token->providerName()} is not a DNS provider."),
-        };
+        $api = self::PROVIDER_APIS[$token->provider] ?? throw new RuntimeException("{$token->providerName()} is not a DNS provider.");
+
+        return app($api);
     }
 }

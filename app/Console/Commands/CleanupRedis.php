@@ -2,7 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\UpgradeClusterSentinelJob;
+use App\Models\NodeCluster;
+use Illuminate\Bus\UniqueLock;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redis;
 
 class CleanupRedis extends Command
@@ -60,6 +64,10 @@ class CleanupRedis extends Command
         if ($isRestart || $this->option('clear-locks')) {
             $jobsCleaned = $this->cleanupStuckJobs($redis, $prefix, $dryRun, $isRestart);
             $deletedCount += $jobsCleaned;
+        }
+        if ($isRestart && ! $dryRun) {
+            $this->releaseNodeClusterNetworkLocks();
+            $this->releaseNodeClusterSentinelUpgradeLocks();
         }
 
         if ($dryRun) {
@@ -260,6 +268,24 @@ class CleanupRedis extends Command
         }
 
         return $cleanedCount;
+    }
+
+    /**
+     * A restart ends every process, so no network run of a cluster still holds its lock. The lock
+     * lives 20 minutes, and until it expires no network revision applies and deploys fail.
+     */
+    private function releaseNodeClusterNetworkLocks(): void
+    {
+        NodeCluster::query()->select('id')->each(fn (NodeCluster $cluster) => $cluster->networkLock()->forceRelease());
+    }
+
+    /**
+     * A restart ends the Sentinel upgrade of a cluster too, but its unique lock lives six hours, so no
+     * new upgrade could start. RecoverStaleOperations fails the operation that was in progress.
+     */
+    private function releaseNodeClusterSentinelUpgradeLocks(): void
+    {
+        NodeCluster::query()->select('id')->each(fn (NodeCluster $cluster) => Cache::lock(UniqueLock::getKey(new UpgradeClusterSentinelJob($cluster->id)))->forceRelease());
     }
 
     private function cleanupCacheLocks(bool $dryRun): int

@@ -2,7 +2,11 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Node\RunNodeWorkloadCommand;
 use App\Models\Application;
+use App\Models\Node;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Support\ValidationPatterns;
@@ -87,8 +91,36 @@ class ExecuteContainerCommand extends Component
             $this->authorize('view', $this->resource);
             $this->servers = $this->servers->push($this->resource);
             $this->containersLoaded = true;
+        } elseif (data_get($this->parameters, 'workload_uuid')) {
+            abort_unless(nodesEnabled(), 404);
+            $this->type = 'cluster';
+            $this->resource = NodeWorkload::query()
+                ->where('uuid', $this->parameters['workload_uuid'])
+                ->where('team_id', currentTeam()->id)
+                ->firstOrFail();
+            $this->authorize('view', $this->resource);
+        } elseif (data_get($this->parameters, 'stack_uuid')) {
+            abort_unless(nodesEnabled(), 404);
+            $this->type = 'stack';
+            $this->resource = NodeStack::query()
+                ->where('uuid', $this->parameters['stack_uuid'])
+                ->where('team_id', currentTeam()->id)
+                ->firstOrFail();
+            $this->authorize('view', $this->resource);
+        } elseif (data_get($this->parameters, 'node_uuid')) {
+            abort_unless(nodesEnabled(), 404);
+            $this->type = 'node';
+            $this->resource = Node::query()
+                ->where('uuid', $this->parameters['node_uuid'])
+                ->where('team_id', currentTeam()->id)
+                ->firstOrFail();
+            $this->authorize('view', $this->resource);
+            $this->servers = $this->servers->push($this->resource);
+            $this->containersLoaded = true;
         }
-        $this->servers = $this->servers->sortByDesc(fn ($server) => $server->isTerminalEnabled());
+        if ($this->type !== 'node') {
+            $this->servers = $this->servers->sortByDesc(fn ($server) => $server->isTerminalEnabled());
+        }
     }
 
     /**
@@ -108,6 +140,25 @@ class ExecuteContainerCommand extends Component
 
         if ($this->containersLoaded) {
             return;
+        }
+
+        // Like a v4 service, a stack offers the running containers of all its services.
+        $workloads = match ($this->type) {
+            'cluster' => [$this->resource],
+            'stack' => $this->resource->workloads()->get(),
+            default => [],
+        };
+        foreach ($workloads as $workload) {
+            foreach (RunNodeWorkloadCommand::runningContainers($workload) as $target) {
+                if ($target['node']->is_reachable && $target['node']->is_usable) {
+                    $this->containers->push([
+                        'server' => $target['node'],
+                        'container' => ['Names' => $target['container']],
+                        'workload_uuid' => $workload->uuid,
+                        'service' => $workload->stack_service,
+                    ]);
+                }
+            }
         }
 
         foreach ($this->servers as $server) {
@@ -170,7 +221,7 @@ class ExecuteContainerCommand extends Component
         });
         $this->containerOptions = $this->containers->map(fn (array $container) => [
             'value' => $this->containerTarget($container),
-            'label' => data_get($container, 'container.Names').' · '.data_get($container, 'server.name'),
+            'label' => (data_get($container, 'service') ?? data_get($container, 'container.Names')).' · '.data_get($container, 'server.name'),
         ])->values()->all();
 
         if ($this->containers->count() === 1) {
@@ -203,14 +254,19 @@ class ExecuteContainerCommand extends Component
             $this->authorize('canAccessTerminal');
             $server = $this->servers->first();
             $this->authorize('view', $server);
-            if ($server->isForceDisabled()) {
+            if ($server instanceof Server && $server->isForceDisabled()) {
                 throw new \RuntimeException('Server is disabled.');
+            }
+            if ($server instanceof Node && (! $server->is_reachable || ! $server->is_usable)) {
+                throw new \RuntimeException('Server is not ready.');
             }
             $this->dispatch(
                 'send-terminal-command',
                 false,
                 data_get($server, 'name'),
-                data_get($server, 'uuid')
+                data_get($server, 'uuid'),
+                null,
+                $server instanceof Node ? 'node' : 'server',
             );
 
             // Dispatch a frontend event to ensure terminal gets focus after connection
@@ -241,6 +297,12 @@ class ExecuteContainerCommand extends Component
             $container = $this->containers->first(fn ($candidate) => $this->containerTarget($candidate) === $this->selected_container);
             if (is_null($container)) {
                 throw new \RuntimeException('Container not found.');
+            }
+
+            if (in_array($this->type, ['cluster', 'stack'], true)) {
+                $this->connectToClusterContainer($container);
+
+                return;
             }
 
             // Verify server ownership and status
@@ -281,6 +343,27 @@ class ExecuteContainerCommand extends Component
         } finally {
             $this->isConnecting = false;
         }
+    }
+
+    /**
+     * A cluster application container runs on a Node. The terminal opens it through Flux, which only reaches
+     * workload containers (decision 0018).
+     *
+     * @param  array{server: Node, container: array{Names: string}, workload_uuid: string, service: ?string}  $container
+     */
+    private function connectToClusterContainer(array $container): void
+    {
+        $node = $container['server'];
+        $workload = $this->type === 'stack'
+            ? $this->resource->workloads()->where('uuid', $container['workload_uuid'])->firstOrFail()
+            : $this->resource;
+        $this->authorize('update', $workload);
+        if (! $workload->nodes()->whereKey($node->id)->exists()) {
+            throw new \RuntimeException('Server ownership verification failed.');
+        }
+
+        $this->dispatch('send-terminal-command', true, $container['container']['Names'], $node->uuid, null, 'node');
+        $this->dispatch('terminal-should-focus');
     }
 
     /**

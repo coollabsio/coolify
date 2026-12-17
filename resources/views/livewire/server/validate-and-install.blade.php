@@ -90,6 +90,7 @@
             </div>
             <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]" role="list" aria-label="Validation checkpoints">
                 @foreach ($checkpoints as $checkpoint)
+                    @continue(! $checkpoint['visible'])
                     <x-checkpoint-item role="listitem" :title="$checkpoint['title']" :description="$checkpoint['description']"
                         :status="$checkpoint['status']" />
                 @endforeach

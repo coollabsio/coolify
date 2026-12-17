@@ -41,8 +41,10 @@
         @php($configUrl = route('project.environment.configuration', ['project_uuid' => $project->uuid, 'environment_uuid' => $environment->uuid]))
         <x-application.settings-section title="Config as code"
             helper="Manage the resources of this environment with a coolify.json file in a git repository.">
+            <x-slot:badges>
+                <x-experimental-badge />
+            </x-slot:badges>
             <x-slot:actions>
-                <x-experimental-icon label="Beta" />
                 <a href="{{ $configUrl }}" {{ wireNavigate() }} class="button">{{ $configStatus ? 'Open' : 'Set Up' }}</a>
             </x-slot:actions>
             <div class="flex items-center gap-3 text-[13px]">

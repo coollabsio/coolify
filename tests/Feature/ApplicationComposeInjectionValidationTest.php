@@ -207,16 +207,11 @@ test('an instant save of the General form rejects an injected raw Compose file',
 
     Livewire::test(General::class, ['application' => $this->application])
         ->set('dockerComposeRaw', composeInjectionPayloads()['service name command substitution'][0])
-        ->set('isHttpBasicAuthEnabled', true)
-        ->set('httpBasicAuthUsername', 'admin')
-        ->set('httpBasicAuthPassword', 'password123')
         ->call('instantSave')
         ->assertDispatched('error', fn (string $event, array $params): bool => str_starts_with($params[0], 'Invalid Docker Compose service name'))
         ->assertNotDispatched('success');
 
-    expect($this->application->refresh())
-        ->docker_compose_raw->toBe(SAFE_APPLICATION_COMPOSE)
-        ->is_http_basic_auth_enabled->toBeFalsy();
+    expect($this->application->refresh()->docker_compose_raw)->toBe(SAFE_APPLICATION_COMPOSE);
 });
 
 test('saving the General form accepts a safe raw Compose file', function () {

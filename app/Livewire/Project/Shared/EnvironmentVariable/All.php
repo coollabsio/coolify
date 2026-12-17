@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared\EnvironmentVariable;
 
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ValidationPatterns;
@@ -124,7 +125,9 @@ class All extends Component
 
     public function mount()
     {
-        $this->is_env_sorting_enabled = data_get($this->resource, 'settings.is_env_sorting_enabled', false);
+        $this->is_env_sorting_enabled = $this->resource instanceof NodeWorkload
+            ? $this->resource->is_env_sorting_enabled === true
+            : data_get($this->resource, 'settings.is_env_sorting_enabled', false);
         $this->use_build_secrets = data_get($this->resource, 'settings.use_build_secrets', false);
         $coolifyDefaultVariablesOwner = $this->resource instanceof Application ? $this->resource->settings : $this->resource;
         $this->include_coolify_default_variables = data_get($coolifyDefaultVariablesOwner, 'include_coolify_default_variables') !== false;
@@ -136,6 +139,10 @@ class All extends Component
         $simpleDockerfile = filled(data_get($this->resource, 'dockerfile'));
         $hasGitRepository = filled(data_get($this->resource, 'git_repository'));
         if (str($this->resourceClass)->contains($resourceWithPreviews) && $hasGitRepository && ! $simpleDockerfile) {
+            $this->showPreview = true;
+        }
+        // A Git cluster application has preview variables (decision 0025), shown like v4 shows them for an application.
+        if ($this->resource instanceof NodeWorkload && $this->resource->canHavePreviews()) {
             $this->showPreview = true;
         }
         // Intentionally skip loading env vars / developer-view bulk text here.
@@ -202,12 +209,18 @@ class All extends Component
             $this->authorize('update', $this->resource);
 
             $this->page = 1;
-            $this->resource->settings->is_env_sorting_enabled = $this->is_env_sorting_enabled;
-            $this->resource->settings->use_build_secrets = $this->use_build_secrets;
-            if ($this->resource instanceof Application) {
-                $this->saveApplicationSettingsWithAudit($this->resource);
+            if ($this->resource instanceof NodeWorkload) {
+                // An image workload has no build, so only the order applies.
+                $this->resource->is_env_sorting_enabled = $this->is_env_sorting_enabled;
+                $this->resource->save();
             } else {
-                $this->resource->settings->save();
+                $this->resource->settings->is_env_sorting_enabled = $this->is_env_sorting_enabled;
+                $this->resource->settings->use_build_secrets = $this->use_build_secrets;
+                if ($this->resource instanceof Application) {
+                    $this->saveApplicationSettingsWithAudit($this->resource);
+                } else {
+                    $this->resource->settings->save();
+                }
             }
             $this->clearEnvironmentVariableCaches();
             if ($this->readyToLoad && $this->view === 'dev') {
@@ -302,7 +315,7 @@ class All extends Component
 
     private function supportsPreviewEnvironmentVariables(): bool
     {
-        return $this->showPreview && $this->resource instanceof Application;
+        return $this->showPreview && ($this->resource instanceof Application || $this->resource instanceof NodeWorkload);
     }
 
     public function getHasEnvironmentVariablesProperty(): bool
@@ -831,6 +844,10 @@ class All extends Component
         'is_required',
         'is_shown_once',
         'is_shared',
+        'is_file_secret',
+        'secret_file_uid',
+        'secret_file_gid',
+        'secret_file_mode',
         'config_meta',
         'compose_services',
         'resourceable_type',
@@ -907,7 +924,8 @@ class All extends Component
      */
     private function previewVariableIdsWithProductionValues(Collection $variables): array
     {
-        if (! $this->supportsPreviewEnvironmentVariables()) {
+        // A preview of a cluster application resolves production values at deploy, so no row copies one.
+        if (! $this->supportsPreviewEnvironmentVariables() || ! $this->resource instanceof Application) {
             return [];
         }
 
@@ -1339,7 +1357,7 @@ class All extends Component
             return;
         }
 
-        $maxOrder = $this->resource->environment_variables()->max('order') ?? 0;
+        $maxOrder = (($data['is_preview'] ?? false) ? $this->resource->environment_variables_preview() : $this->resource->environment_variables())->max('order') ?? 0;
         $environment = $this->createEnvironmentVariable($data);
         $environment->order = $maxOrder + 1;
         $environment->save();
@@ -1495,5 +1513,6 @@ class All extends Component
         if ($this->view === 'dev') {
             $this->getDevView();
         }
+        $this->dispatch('configurationChanged');
     }
 }

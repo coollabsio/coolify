@@ -299,6 +299,9 @@
                     icon-name="projects" />
             @endif
         </x-application.settings-section>
+        @if (nodesEnabled() && \App\Services\ClusterMove\ClusterMoveMapper::supports($resource))
+            <livewire:project.shared.move-to-cluster :resource="$resource" :key="'move-to-cluster-'.$resource->uuid" />
+        @endif
     @endcan
 
     @if ($isTeamAdmin)

@@ -22,6 +22,11 @@ class StarredMenuItemsController extends Controller
         'service' => 'project.service.',
         'database' => 'project.database.',
         'server' => 'server.',
+        // Cluster applications and cluster databases share their routes but keep their own stars, like v4.
+        'cluster-application' => 'project.cluster-application.',
+        'cluster-database' => 'project.cluster-application.',
+        'cluster-stack' => 'project.cluster-stack.',
+        'node' => 'node.',
     ];
 
     public function __invoke(Request $request): Response

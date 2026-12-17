@@ -3,7 +3,9 @@
 namespace App\Livewire\Project\Shared;
 
 use App\Models\Tag;
+use App\Models\Team;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -41,7 +43,9 @@ class Tags extends Component
             $this->authorize('update', $this->resource);
             $this->validate();
             $tags = str($this->newTags)->trim()->explode(' ');
-            $canCreateTags = auth()->user()->can('create', [Tag::class, $this->resource->team()]);
+            // team() of a cluster resource is a relation, so load the Team by its ID for the policy.
+            $resourceTeam = Team::query()->find($this->resourceTeamId());
+            $canCreateTags = $resourceTeam !== null && auth()->user()->can('create', [Tag::class, $resourceTeam]);
             foreach ($tags as $tag) {
                 $tag = strtolower(strip_tags($tag));
                 if (strlen($tag) < 2) {
@@ -62,7 +66,7 @@ class Tags extends Component
                 }
                 $found ??= Tag::create([
                     'name' => $tag,
-                    'team_id' => $this->resource->team()->id,
+                    'team_id' => $this->resourceTeamId(),
                 ]);
                 $this->resource->tags()->attach($found->id);
             }
@@ -105,7 +109,15 @@ class Tags extends Component
 
     private function resourceTags(): Builder
     {
-        return Tag::query()->where('team_id', $this->resource->team()?->id)->orderBy('name');
+        return Tag::query()->where('team_id', $this->resourceTeamId())->orderBy('name');
+    }
+
+    /** A cluster stack has a team relation; the other resources return the Team. */
+    private function resourceTeamId(): ?int
+    {
+        $team = $this->resource->team();
+
+        return $team instanceof BelongsTo ? $team->getParentKey() : $team?->id;
     }
 
     public function refresh()

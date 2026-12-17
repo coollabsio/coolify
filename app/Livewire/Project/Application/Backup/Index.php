@@ -50,7 +50,10 @@ class Index extends Component
             ->latest()
             ->get();
 
-        return view('livewire.project.application.backup.index', ['backups' => $backups]);
+        $hasBackupTargets = $this->application->persistentStorages()->exists()
+            || $this->application->fileStorages()->where('is_directory', true)->where('is_host_file', false)->exists();
+
+        return view('livewire.project.application.backup.index', ['backups' => $backups, 'hasBackupTargets' => $hasBackupTargets]);
     }
 
     private function findApplication(): Application

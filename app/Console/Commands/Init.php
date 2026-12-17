@@ -36,8 +36,11 @@ class Init extends Command
 
     public function handle()
     {
-        Artisan::call('optimize:clear');
-        Artisan::call('optimize');
+        // Tests share bootstrap/cache with a running instance, so they must not cache the testing config.
+        if (! app()->runningUnitTests()) {
+            Artisan::call('optimize:clear');
+            Artisan::call('optimize');
+        }
 
         self::compressLegacyLogFile(storage_path('logs'));
 
@@ -71,6 +74,13 @@ class Init extends Command
 
         $this->settings = instanceSettings();
         $this->servers = Server::all();
+
+        // Before Horizon and the scheduler start, so their workers read the Flux secrets at boot.
+        try {
+            InstanceSettings::ensureFluxSecrets();
+        } catch (\Throwable $e) {
+            echo "Could not generate the Flux secrets: {$e->getMessage()}\n";
+        }
 
         $do_not_track = data_get($this->settings, 'do_not_track', true);
         if ($do_not_track == false) {

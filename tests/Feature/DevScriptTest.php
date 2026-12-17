@@ -1,6 +1,7 @@
 <?php
 
 use Symfony\Component\Process\Process;
+use Symfony\Component\Yaml\Yaml;
 
 beforeEach(function () {
     $this->devRoot = sys_get_temp_dir().'/coolify-dev-script-'.bin2hex(random_bytes(4));
@@ -124,6 +125,7 @@ it('starts the branch instance of the main checkout on the default ports', funct
         ->toContain('APP_URL=https://devserver.example.ts.net:8000')
         ->toContain('APP_PORT=8000')
         ->toContain('FORWARD_DB_PORT=5432')
+        ->toContain('FLUX_PORT=7443')
         ->and(devScriptLog())
         ->toContain('docker stop coolify coolify-db coolify-redis')
         ->toContain('docker compose -p coolify-dev-main -f docker-compose.dev-multi.yml --env-file .env --env-file')
@@ -151,6 +153,7 @@ it('gives a worktree branch its own port block, tailscale ports, and stable data
         ->toContain('FORWARD_TERMINAL_PORT=20022')
         ->toContain('FORWARD_DB_PORT=20023')
         ->toContain('VITE_PORT=20025')
+        ->toContain('FLUX_PORT=17002')
         ->toContain("APP_KEY={$appKey}")
         ->toContain('DEV_CHECKOUT='.realpath($this->devRoot.'/wt'))
         ->and(file_get_contents($this->devRoot.'/main/.dev-instances/slots'))->toBe("main 1\nfix-some_thing 2\n")
@@ -248,6 +251,13 @@ BASH);
         ->not->toContain('shutdown coolify-dev-fix-some_thing-2--ubuntu-root')
         ->not->toContain('shutdown coolify-dev-ubuntu-root')
         ->not->toContain('--profile testing-host up');
+});
+
+it('lets the seeded instance SMTP host reach mailpit', function () {
+    $compose = Yaml::parseFile(base_path('docker-compose.dev-multi.yml'));
+
+    expect($compose['services']['mailpit']['networks']['coolify']['aliases'])->toContain('coolify-mail')
+        ->and(file_get_contents(base_path('database/seeders/InstanceSettingsSeeder.php')))->toContain("'smtp_host' => 'coolify-mail'");
 });
 
 it('runs the host qemu command with a clean local environment', function () {
@@ -379,4 +389,90 @@ it('never tears down the main checkout instance', function () {
 
     expect($process->isSuccessful())->toBeFalse()
         ->and($this->devRoot.'/main/.dev-instances/main.env')->toBeFile();
+});
+
+it('layers the node-dev overlay and skips qemu worker nodes without kvm', function () {
+    copy(base_path('docker-compose.node-dev.yml'), $this->devRoot.'/main/docker-compose.node-dev.yml');
+
+    $process = runDevScript('main', ['start'], ['DEVELOPMENT_QEMU_AUTO_START' => 'true']);
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and($process->getErrorOutput())->toContain('need the KVM backend')
+        ->and(devScriptLog())
+        ->toContain('-f docker-compose.dev-multi.yml -f docker-compose.node-dev.yml --env-file .env')
+        ->not->toContain('dev:qemu');
+});
+
+it('keeps the local flux image of scripts/node-e2e on start and removes it on destroy', function () {
+    copy(base_path('docker-compose.node-dev.yml'), $this->devRoot.'/main/docker-compose.node-dev.yml');
+    runDevScript('main', ['start']);
+    $override = $this->devRoot.'/main/.dev-instances/main-flux-override.yml';
+    file_put_contents($override, "services:\n  flux:\n    image: flux:main-dev\n");
+    file_put_contents($this->devLog, '');
+
+    $process = runDevScript('main', ['start']);
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and(devScriptLog())
+        ->toContain("-f docker-compose.dev-multi.yml -f docker-compose.node-dev.yml -f {$override} --env-file .env");
+
+    $process = runDevScript('main', ['destroy', 'main']);
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and($override)->not->toBeFile();
+});
+
+it('starts and bootstraps the qemu worker nodes after the kvm localhost', function () {
+    if (! function_exists('posix_geteuid') || posix_geteuid() !== 0 || ! file_exists('/dev/kvm') || filetype('/dev/kvm') !== 'char' || ! is_readable('/dev/kvm') || ! is_writable('/dev/kvm')) {
+        $this->markTestSkipped('KVM and root access are required for this launcher branch.');
+    }
+
+    copy(base_path('docker-compose.node-dev.yml'), $this->devRoot.'/wt/docker-compose.node-dev.yml');
+    file_put_contents($this->devRoot.'/wt/.env', "DEVELOPMENT_QEMU_AUTO_START=true\n", FILE_APPEND);
+    file_put_contents($this->devRoot.'/bin/php', <<<'BASH'
+#!/usr/bin/env bash
+printf 'php %s PORT=%s\n' "$*" "$DEVELOPMENT_QEMU_COOLIFY_PORT" >> "$DEV_TEST_LOG"
+BASH);
+
+    runDevScript('main', ['start'], ['COOLIFY_DEV_SERVER_BACKEND' => 'auto']);
+    $process = runDevScript('wt', ['start'], ['COOLIFY_DEV_SERVER_BACKEND' => 'auto']);
+    $log = devScriptLog();
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and($log)
+        ->toContain('php artisan dev:qemu ubuntu-root --as-localhost PORT=20020')
+        ->toContain('php artisan dev:qemu node-worker-a node-worker-b PORT=20020')
+        ->toContain('exec -T coolify php artisan dev:qemu:bootstrap-nodes')
+        ->and(strpos($log, '--as-localhost PORT=20020'))->toBeLessThan(strpos($log, 'dev:qemu node-worker-a'));
+});
+
+it('requires kvm and a profile for extra qemu vms', function () {
+    $withoutProfile = runDevScript('main', ['qemu']);
+    $withoutKvm = runDevScript('main', ['qemu', 'node-onboarding']);
+
+    expect($withoutProfile->isSuccessful())->toBeFalse()
+        ->and($withoutProfile->getErrorOutput())->toContain('./scripts/dev qemu <profile...>')
+        ->and($withoutKvm->isSuccessful())->toBeFalse()
+        ->and($withoutKvm->getErrorOutput())->toContain('QEMU VMs need /dev/kvm')
+        ->and(devScriptLog())->not->toContain('dev:qemu');
+});
+
+it('starts extra qemu vms such as the onboarding node for the instance', function () {
+    if (! function_exists('posix_geteuid') || posix_geteuid() !== 0 || ! file_exists('/dev/kvm') || filetype('/dev/kvm') !== 'char' || ! is_readable('/dev/kvm') || ! is_writable('/dev/kvm')) {
+        $this->markTestSkipped('KVM and root access are required for this launcher branch.');
+    }
+
+    file_put_contents($this->devRoot.'/bin/php', <<<'BASH'
+#!/usr/bin/env bash
+printf 'php %s INSTANCE=%s SLOT=%s\n' "$*" "$DEVELOPMENT_QEMU_INSTANCE" "$DEVELOPMENT_QEMU_SLOT" >> "$DEV_TEST_LOG"
+BASH);
+
+    runDevScript('main', ['start'], ['COOLIFY_DEV_SERVER_BACKEND' => 'auto']);
+    file_put_contents($this->devLog, '');
+    $process = runDevScript('wt', ['qemu', 'node-onboarding', '--fresh'], ['COOLIFY_DEV_SERVER_BACKEND' => 'auto']);
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and(devScriptLog())
+        ->toContain('php artisan dev:qemu node-onboarding --fresh INSTANCE=fix-some_thing SLOT=2')
+        ->not->toContain('compose');
 });

@@ -3,7 +3,7 @@
 namespace App\Services\Dns;
 
 /**
- * A single parsed DNS address record (A or AAAA).
+ * A single parsed DNS record: an address (A or AAAA), or a name server (NS).
  */
 final class DnsRecord
 {
