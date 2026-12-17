@@ -1,6 +1,7 @@
 ---
 type: security
 prerelease: true
+version: 4.8.0-rc.2
 ---
 Updated the image of new SQLite databases from `peakimages/sqlite:3.54.1-v0.3.0` to `peakimages/sqlite:3.55.0-v0.4.0`
 

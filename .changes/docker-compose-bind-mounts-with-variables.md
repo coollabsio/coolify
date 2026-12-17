@@ -1,5 +1,6 @@
 ---
 type: fixed
+version: 4.8.0-rc.2
 ---
 Docker Compose bind mounts with variables in the host path that resolved to the wrong path, and file mounts that became directories when the containers started
 

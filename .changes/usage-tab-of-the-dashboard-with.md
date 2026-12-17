@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 `Usage` tab of the dashboard with the CPU, memory, disk, and load of each server
 

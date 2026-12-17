@@ -1,5 +1,6 @@
 ---
 type: security
+version: 4.8.0-rc.2
 ---
 Updated the image scanning tools that run on servers
 

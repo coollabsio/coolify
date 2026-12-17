@@ -1,5 +1,6 @@
 ---
 type: changed
+version: 4.8.0-rc.2
 ---
 The default image of new PostgreSQL databases to PostgreSQL 19
 

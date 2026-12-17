@@ -1,6 +1,7 @@
 ---
 type: security
 prerelease: true
+version: 4.8.0-rc.2
 ---
 Updated the dependencies of the Coolify image
 
