@@ -6,7 +6,12 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceApplication;
+use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
+use App\Models\StandaloneMysql;
+use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -49,6 +54,9 @@ beforeEach(function () {
     ]);
     $this->shopApp = $newApplication($shopProduction);
     $this->blogApp = $newApplication($blogProduction, ['docker_registry_image_name' => 'acme/blog']);
+    $this->blogProduction = $blogProduction;
+    $this->destination = $destination;
+    $this->newApplication = $newApplication;
 
     // Write and deploy on the shop project only.
     $this->developer = User::factory()->create();
@@ -123,6 +131,63 @@ test('a project-scoped member cannot use the image name of an application outsid
     expect($response->json('message'))->not->toContain($this->blogApp->name)
         ->and($this->shopApp->fresh()->docker_registry_image_name)->not->toBe($imageName);
 })->with(['acme/blog', 'docker.io/acme/blog', 'index.docker.io/acme/blog']);
+
+test('a project-scoped member cannot use the image of a database, service, or Compose application outside the grant', function (string $resource, string $imageName) {
+    $onBlog = [
+        'environment_id' => $this->blogProduction->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+    ];
+    $service = fn () => Service::factory()->create($onBlog);
+    match ($resource) {
+        'postgresql' => StandalonePostgresql::create([...$onBlog, 'name' => 'blog-db', 'image' => 'registry.example.com:5000/blog-db:16', 'postgres_password' => 'secret']),
+        'mysql' => StandaloneMysql::create([...$onBlog, 'name' => 'blog-mysql', 'image' => 'registry.example.com:5000/blog-db@sha256:'.str_repeat('a', 64), 'mysql_root_password' => 'secret', 'mysql_password' => 'secret']),
+        'service application' => ServiceApplication::create(['service_id' => $service()->id, 'name' => 'web', 'image' => 'registry.example.com:5000/blog-db:v1']),
+        'service database' => ServiceDatabase::create(['service_id' => $service()->id, 'name' => 'db', 'image' => 'registry.example.com:5000/blog-db']),
+        'compose application' => ($this->newApplication)($this->blogProduction, [
+            'build_pack' => 'dockercompose',
+            'docker_compose_raw' => "services:\n  web:\n    image: 'registry.example.com:5000/blog-db:v1'\n",
+        ]),
+    };
+
+    $response = buildServerTestPatch($this->developerToken, $this->shopApp, ['docker_registry_image_name' => $imageName]);
+
+    $response->assertForbidden();
+    expect($this->shopApp->fresh()->docker_registry_image_name)->not->toBe($imageName);
+
+    buildServerTestPatch($this->adminToken, $this->shopApp, ['docker_registry_image_name' => $imageName])->assertOk();
+    expect($this->shopApp->fresh()->docker_registry_image_name)->toBe($imageName);
+})->with([
+    ['postgresql', 'registry.example.com:5000/blog-db'],
+    ['mysql', 'registry.example.com:5000/blog-db'],
+    ['service application', 'registry.example.com:5000/blog-db'],
+    ['service database', 'registry.example.com:5000/blog-db'],
+    ['compose application', 'registry.example.com:5000/blog-db'],
+]);
+
+test('a project-scoped member can use an image name that only resources inside the grant run', function () {
+    StandalonePostgresql::create([
+        'environment_id' => $this->shopApp->environment_id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+        'name' => 'shop-db',
+        'image' => 'registry.example.com:5000/shop-db:16',
+        'postgres_password' => 'secret',
+    ]);
+
+    buildServerTestPatch($this->developerToken, $this->shopApp, ['docker_registry_image_name' => 'registry.example.com:5000/shop-db'])->assertOk();
+    expect($this->shopApp->fresh()->docker_registry_image_name)->toBe('registry.example.com:5000/shop-db');
+});
+
+test('image references resolve to their registry repository without tag and digest', function (string $image, string $repository) {
+    expect(Application::imageRepository($image))->toBe($repository);
+})->with([
+    ['postgres:16-alpine', 'docker.io/library/postgres'],
+    ['127.0.0.1:5000/q-db:v1', '127.0.0.1:5000/q-db'],
+    ['127.0.0.1:5000/q-db', '127.0.0.1:5000/q-db'],
+    ['ghcr.io/acme/db@sha256:abc', 'ghcr.io/acme/db'],
+    ['ghcr.io/acme/db:16@sha256:abc', 'ghcr.io/acme/db'],
+]);
 
 test('image names resolve to their registry repository', function (string $imageName, string $repository) {
     expect(Application::registryRepository($imageName))->toBe($repository);

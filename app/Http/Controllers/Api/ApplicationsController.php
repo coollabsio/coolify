@@ -245,7 +245,7 @@ class ApplicationsController extends Controller
 
     private function sharedImageNameValidationResponse(Application $application): ?JsonResponse
     {
-        if ($application->applicationUsingSameImageOutsideAccess(auth()->user())) {
+        if ($application->resourceUsingSameImageOutsideAccess(auth()->user())) {
             return response()->json(['message' => $application->imageOutsideAccessMessage()], 403);
         }
         $otherApplication = $application->otherApplicationBuildingSameImage();

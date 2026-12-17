@@ -545,7 +545,7 @@ class General extends Component
     {
         $otherApplication = $this->application->otherApplicationBuildingSameImage();
         $message = match (true) {
-            $this->application->applicationUsingSameImageOutsideAccess(auth()->user()) !== null => $this->application->imageOutsideAccessMessage(),
+            $this->application->resourceUsingSameImageOutsideAccess(auth()->user()) !== null => $this->application->imageOutsideAccessMessage(),
             $otherApplication !== null => $this->application->sharedImageNameMessage($otherApplication),
             default => null,
         };

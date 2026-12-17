@@ -32,6 +32,7 @@ use App\Traits\ScopedByAccessGrants;
 use Database\Factories\ApplicationFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
@@ -1421,12 +1422,13 @@ class Application extends BaseModel
     }
 
     /**
-     * Another application of the team that uses the same Docker image name, and that $user cannot change.
+     * A resource of the team that runs the same Docker image name, and that $user cannot change.
      * A build pushes the image with the registry login of the server that builds it, so a user who sets this name
-     * could replace the image that the other application runs. Docker image applications count too, because they pull it.
-     * It compares with every application of the team, also with those outside the access grants of the user.
+     * could replace the image that the other resource pulls: Docker image applications and Docker Compose applications
+     * on deploy, standalone databases on start, and the applications and databases of services on a restart.
+     * It compares with every resource of the team, also with those outside the access grants of the user.
      */
-    public function applicationUsingSameImageOutsideAccess(User $user): ?Application
+    public function resourceUsingSameImageOutsideAccess(User $user): ?Model
     {
         $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
         if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true)) {
@@ -1437,20 +1439,71 @@ class Application extends BaseModel
             return null;
         }
         $repository = self::registryRepository($this->docker_registry_image_name);
+        $usesRepository = fn (?string $image): bool => filled($image) && self::imageRepository($image) === $repository;
+        $outsideAccess = fn (Model $resource): bool => ! $user->can('update', $resource);
 
-        return app(AccessResolver::class)->withoutVisibilityScope(fn () => Application::query()
-            ->whereRelation('environment.project', 'team_id', $teamId)
-            ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
-            ->whereNotNull('docker_registry_image_name')
-            ->where('build_pack', '!=', 'dockercompose')
-            ->get()
-            ->filter(fn (Application $other) => self::registryRepository($other->docker_registry_image_name) === $repository)
-            ->first(fn (Application $other) => ! $user->can('update', $other)));
+        return app(AccessResolver::class)->withoutVisibilityScope(function () use ($teamId, $usesRepository, $outsideAccess): ?Model {
+            $applications = Application::query()
+                ->whereRelation('environment.project', 'team_id', $teamId)
+                ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
+                ->where(fn ($query) => $query->whereNotNull('docker_registry_image_name')->orWhere('build_pack', 'dockercompose'))
+                ->get()
+                ->filter(fn (Application $other) => $other->build_pack === 'dockercompose'
+                    ? collect($other->composeImages())->contains($usesRepository)
+                    : $usesRepository($other->docker_registry_image_name));
+            $databases = collect(STANDALONE_DATABASE_MODELS)
+                ->flatMap(fn (string $class) => $class::query()->whereRelation('environment.project', 'team_id', $teamId)->get())
+                ->filter(fn (Model $database) => $usesRepository($database->image));
+            $serviceResources = collect([ServiceApplication::class, ServiceDatabase::class])
+                ->flatMap(fn (string $class) => $class::query()->whereRelation('service.environment.project', 'team_id', $teamId)->get())
+                ->filter(fn (Model $resource) => $usesRepository($resource->image));
+
+            return $applications->concat($databases)->concat($serviceResources)->first($outsideAccess);
+        });
+    }
+
+    /**
+     * The images that the services of the Compose file run, from the raw and the parsed file.
+     *
+     * @return list<string>
+     */
+    public function composeImages(): array
+    {
+        return collect([$this->docker_compose_raw, $this->docker_compose])
+            ->filter(fn ($compose) => is_string($compose) && filled($compose))
+            ->flatMap(function (string $compose): array {
+                try {
+                    $services = data_get(Yaml::parse($compose), 'services');
+                } catch (\Throwable) {
+                    return [];
+                }
+
+                return is_array($services) ? array_column(array_filter($services, 'is_array'), 'image') : [];
+            })
+            ->filter(fn ($image) => is_string($image))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The registry repository of an image reference, without its tag and digest.
+     */
+    public static function imageRepository(string $image): string
+    {
+        $name = str($image)->trim()->before('@')->value();
+        $lastSlash = strrpos($name, '/');
+        $tagSeparator = strrpos($name, ':');
+        if ($tagSeparator !== false && ($lastSlash === false || $tagSeparator > $lastSlash)) {
+            $name = substr($name, 0, $tagSeparator);
+        }
+
+        return self::registryRepository($name);
     }
 
     public function imageOutsideAccessMessage(): string
     {
-        return "An application that you cannot change uses the Docker image {$this->docker_registry_image_name}. Set a different Docker image name.";
+        return "A resource that you cannot change uses the Docker image {$this->docker_registry_image_name}. Set a different Docker image name.";
     }
 
     public function sharedImageNameMessage(Application $otherApplication): string
