@@ -120,13 +120,13 @@ class Change extends Component
     public function updatingHtmlUrl(): void
     {
         $this->shouldDeriveApiUrlAfterHtmlUrlUpdate = blank($this->apiUrl)
-            || $this->apiUrl === githubApiUrlFromHtmlUrl($this->htmlUrl);
+            || $this->apiUrl === githubApiUrlFromHtmlUrlOrNull($this->htmlUrl);
     }
 
     public function updatedHtmlUrl(): void
     {
         if ($this->shouldDeriveApiUrlAfterHtmlUrlUpdate) {
-            $this->apiUrl = githubApiUrlFromHtmlUrl($this->htmlUrl);
+            $this->apiUrl = githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '';
         }
     }
 
@@ -142,7 +142,7 @@ class Change extends Component
             $this->organization = normalizeGithubOrganization($this->organization);
             $this->apiUrl = filled($this->apiUrl)
                 ? $this->apiUrl
-                : githubApiUrlFromHtmlUrl($this->htmlUrl);
+                : (githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '');
 
             $this->github_app->name = $this->name;
             $this->github_app->organization = $this->organization;
@@ -455,7 +455,7 @@ class Change extends Component
             $this->organization = normalizeGithubOrganization($this->organization);
             $this->apiUrl = filled($this->apiUrl)
                 ? $this->apiUrl
-                : githubApiUrlFromHtmlUrl($this->htmlUrl);
+                : (githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '');
             $this->validate();
 
             $this->syncData(true);
