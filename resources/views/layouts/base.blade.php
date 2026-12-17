@@ -435,7 +435,7 @@
                 return;
             }
             const isSveltePage = window.__coolifySvelteUris.some((uri) =>
-                new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(url.pathname));
+                new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\/\{[^/}]+\\\?\}/g, '(?:/[^/]+)?').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(url.pathname));
             if (isSveltePage) {
                 event.preventDefault();
                 window.location.href = url.href;

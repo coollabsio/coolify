@@ -90,10 +90,11 @@ export function iconHref(name: string): string {
     return `${shellProps().instance.iconSprite}#${name === 'danger' ? 'shield-alert' : name}`;
 }
 
-/** True when the page at this path renders with Svelte (layouts/base.blade.php sets the list). */
+/** True when the page at this path renders with Svelte (layouts/base.blade.php sets the list). An optional
+ * parameter (`/tags/{tagName?}`) also matches the path without it. */
 export function isSveltePath(pathname: string): boolean {
     return (window.__coolifySvelteUris ?? []).some((uri) =>
-        new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(pathname),
+        new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\/\{[^/}]+\\\?\}/g, '(?:/[^/]+)?').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(pathname),
     );
 }
 
