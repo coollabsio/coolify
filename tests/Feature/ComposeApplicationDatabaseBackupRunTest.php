@@ -117,6 +117,24 @@ it('fails the run when no container of the Compose service runs', function () {
         ->and($commands->contains(fn (string $command) => str_contains($command, 'docker exec')))->toBeFalse();
 });
 
+it('ends the container lookup at the backup timeout and does not retry it', function () {
+    $this->backup->update(['timeout' => 60]);
+    $lookups = collect();
+    Process::fake(function ($process) use ($lookups) {
+        if (str_contains(remoteProcessScript($process), 'docker ps')) {
+            $lookups->push($process->timeout);
+
+            return Process::result(errorOutput: 'Connection timed out', exitCode: 255);
+        }
+
+        return Process::result();
+    });
+
+    expect(fn () => (new DatabaseBackupJob($this->backup->fresh()))->handle())->toThrow(RuntimeException::class)
+        ->and($lookups)->toHaveCount(1)
+        ->and($lookups->first())->toBeLessThanOrEqual(60)->toBeGreaterThan(0);
+});
+
 it('skips the backup while a deployment of the application is queued or in progress', function (string $status) {
     ApplicationDeploymentQueue::create([
         'application_id' => (string) $this->application->id,

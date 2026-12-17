@@ -1256,15 +1256,22 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
     /**
      * The name of the running container of the database's Compose service. Compose application
-     * containers get generated names, so the job asks Docker for the container by its labels.
+     * containers get generated names, so the job asks Docker for the container by its labels. The lookup
+     * runs once and ends at the backup timeout, so a hung Docker daemon cannot keep the worker longer.
      */
     private function runningApplicationDatabaseContainer(Application $application): string
     {
-        $output = instant_remote_process(
-            dockerPsByOwnerCommands('application', $application->uuid, ['label=coolify.pullRequestId=0', "label=com.docker.compose.service={$this->database->name}"], '{{.Names}}', all: false),
-            $this->server,
-            disableMultiplexing: true,
-        );
+        try {
+            $output = instant_remote_process(
+                dockerPsByOwnerCommands('application', $application->uuid, ['label=coolify.pullRequestId=0', "label=com.docker.compose.service={$this->database->name}"], '{{.Names}}', all: false),
+                $this->server,
+                timeout: $this->commandTimeout(),
+                disableMultiplexing: true,
+                maxAttempts: 1,
+            );
+        } catch (Throwable $e) {
+            throw $this->backupTimeoutError($e);
+        }
         $containerName = str($output)->explode("\n")->map(fn (string $name): string => trim($name))->filter()->sort()->first();
         if (blank($containerName)) {
             throw new \Exception("No running container of the Compose service {$this->database->name} found on the server.");
