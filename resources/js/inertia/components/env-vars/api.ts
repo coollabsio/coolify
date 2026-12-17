@@ -49,8 +49,3 @@ export async function postJson<T = Record<string, unknown>>(
 
     return { ok: true, errors: {}, data: body };
 }
-
-/** Escapes text for the HTML `helper` of ui/Helper.svelte (Blade e()). */
-export function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
-}

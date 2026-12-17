@@ -16,7 +16,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import EnvVarInput from './EnvVarInput.svelte';
     import EnvVarWarning from './EnvVarWarning.svelte';
-    import { BUILDTIME_HELPER, LITERAL_HELPER } from './flags';
+    import { buildtimeHelper, LITERAL_HELPER } from './FlagHelpers.svelte';
     import type { EnvVarAddPayload, EnvVarAutocomplete, EnvVarSubmitResult, ProblematicVariables } from './types';
 
     let {
@@ -101,7 +101,7 @@
         {#if !shared}
             <Listbox id="is_literal" label="Interpolation" bind:value={isLiteral} helper={LITERAL_HELPER}
                 options={[{ value: 'false', label: 'Interpolate $VARIABLES' }, { value: 'true', label: 'Literal (keep $ characters as-is)' }]} />
-            <Listbox id="is_buildtime" label="Build time" bind:value={isBuildtime} helper={BUILDTIME_HELPER}
+            <Listbox id="is_buildtime" label="Build time" bind:value={isBuildtime} helper={buildtimeHelper}
                 options={[{ value: 'true', label: 'Available during build (a change needs a rebuild)' }, { value: 'false', label: 'Not available during build' }]} />
             <Listbox id="is_runtime" label="Runtime" bind:value={isRuntime}
                 helper="Make this variable available in the running container at runtime."

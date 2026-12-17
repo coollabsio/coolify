@@ -4,8 +4,8 @@
 
     export type SettingsSubsectionProps = {
         title: string;
-        /** Helper text (HTML, trusted) behind the info icon after the title. */
-        helper?: string | null;
+        /** Helper text, or a snippet for text with markup, behind the info icon after the title. */
+        helper?: string | Snippet | null;
         /** The first sub-section of a card has no top divider. */
         first?: boolean;
         id?: string;

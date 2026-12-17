@@ -13,7 +13,7 @@
     import Input from '@/components/ui/Input.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
-    import { escapeHtml, postJson } from './api';
+    import { postJson } from './api';
     import FlagCell from './FlagCell.svelte';
     import type { EnvVarHardcodedRowData } from './types';
 
@@ -42,7 +42,7 @@
                 {env.key}
             </button>
             {#if env.comment}
-                <Helper helper={escapeHtml(env.comment)} />
+                <Helper helper={env.comment} />
             {/if}
             {#if env.serviceName}
                 <span class="table-badge shrink-0">{env.serviceName}</span>

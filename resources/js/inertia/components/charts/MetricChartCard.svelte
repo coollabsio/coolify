@@ -10,6 +10,7 @@
      * - `formatter`, `loadingText`, `noDataText`, `group`, `height`: see TimeSeriesChart.svelte.
      */
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import type { Snippet } from 'svelte';
     import ChartLegend from './ChartLegend.svelte';
     import { formatPercent, type ValueFormatter } from './format';
     import TimeSeriesChart from './TimeSeriesChart.svelte';
@@ -31,7 +32,7 @@
     }: {
         id?: string;
         title: string;
-        helper?: string | null;
+        helper?: string | Snippet | null;
         class?: string;
         chartId: string;
         series: ChartSeries[] | null;

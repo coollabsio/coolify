@@ -112,7 +112,6 @@
         }
     }));
 
-    const escape = (text: string): string => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char] as string);
     const costText = $derived(`Scans use up to ${scanning.cpuLimit} CPU and ${scanning.memoryLimit} of memory while they run, and about 1.2 GB of disk, plus temporary space for one image.`);
     const pullState = $derived.by((): CheckpointStatus => {
         switch (scanning.prepareState) {
@@ -141,14 +140,14 @@
                 return 'idle';
         }
     });
-    const sectionHelper = $derived([
+    const sectionHelperLines = $derived([
         'Scan the images on this server for known vulnerabilities before and after deployments. Coolify also scans the operating system packages of the server every day.',
         `Scanner tools: ${scanning.toolVersions}.`,
         'Coolify downloads the latest vulnerability database every day, between 02:00 and 05:00 server time.'
             + (scanning.builtAtHuman ? ` Database built ${scanning.builtAtHuman}.` : ''),
         scanning.diskUsed ? `Disk used by scanner data: ${scanning.diskUsed}.` : null,
         costText,
-    ].filter((line): line is string => Boolean(line)).map(escape).join('<br><br>'));
+    ].filter((line): line is string => Boolean(line)));
     const pullDescription = $derived({
         running: 'Pulling the scanner images.',
         success: 'The scanner images are on this server.',
@@ -164,6 +163,10 @@
         error: 'Coolify could not download the vulnerability database.',
     }[databaseState as 'running' | 'success' | 'error'] ?? 'Not done yet.');
 </script>
+
+{#snippet sectionHelper()}
+    {#each sectionHelperLines as line, index (index)}{#if index > 0}<br><br>{/if}{line}{/each}
+{/snippet}
 
 {#snippet askAdmin()}
     <span class="text-[13px] text-neutral-500 dark:text-fg-faint">Ask a team admin to turn it

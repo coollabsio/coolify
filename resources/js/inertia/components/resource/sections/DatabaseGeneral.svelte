@@ -2,7 +2,7 @@
     // livewire/project/database/{postgresql,mysql,mariadb,mongodb,redis,keydb,dragonfly,clickhouse,sqlite}/general.blade.php
     // (Sections\DatabaseGeneralSection): the General page of a standalone database. Like Livewire, the public access
     // and the log drain switches save the whole form.
-    import { onMount } from 'svelte';
+    import { onMount, type Snippet } from 'svelte';
     import Connection, { type ConnectionData } from '@/components/database-general/Connection.svelte';
     import InitScript, { type InitScriptData } from '@/components/database-general/InitScript.svelte';
     import ResourceDetails, { type ResourceDetailsData } from '@/components/database-general/ResourceDetails.svelte';
@@ -69,7 +69,7 @@
         dragonfly: '6379', clickhouse: '8123', sqlite: '',
     };
     /** The custom configuration field of the types that have one. */
-    const configFields: Partial<Record<Kind, { field: string; helper: string; label: string; textareaHelper?: string; placeholder?: string }>> = {
+    const configFields: Partial<Record<Kind, { field: string; helper: string; label: string; textareaHelper?: string | Snippet; placeholder?: string }>> = {
         postgresql: { field: 'postgresConf', helper: 'Override the PostgreSQL configuration used by this container.', label: 'Custom PostgreSQL configuration' },
         mysql: { field: 'mysqlConf', helper: 'Override the MySQL configuration used by this container.', label: 'Custom MySQL configuration' },
         mariadb: { field: 'mariadbConf', helper: 'Override the MariaDB configuration used by this container.', label: 'Custom MariaDB configuration' },
@@ -85,7 +85,7 @@
             field: 'keydbConf',
             helper: 'Override only the KeyDB directives you need. All other defaults remain active.',
             label: 'Custom KeyDB configuration',
-            textareaHelper: "<a target='_blank' class='underline' href='https://raw.githubusercontent.com/Snapchat/KeyDB/unstable/keydb.conf'>View the default KeyDB configuration</a>",
+            textareaHelper: keydbConfigLink,
         },
     };
 
@@ -206,6 +206,10 @@
         return true;
     }
 </script>
+
+{#snippet keydbConfigLink()}
+    <a target="_blank" class="underline" href="https://raw.githubusercontent.com/Snapchat/KeyDB/unstable/keydb.conf">View the default KeyDB configuration</a>
+{/snippet}
 
 {#snippet field(id: string, label: string, options: { type?: 'text' | 'password' | 'number'; required?: boolean; readonly?: boolean; disabled?: boolean; helper?: string | null; placeholder?: string | null } = {})}
     <Input {id} {label} type={options.type ?? 'text'} required={options.required ?? false} readonly={options.readonly ?? false}

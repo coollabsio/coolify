@@ -1,4 +1,5 @@
 <script lang="ts" module>
+    import type { Snippet } from 'svelte';
     import type { HTMLTextareaAttributes } from 'svelte/elements';
 
     export type TextareaProps = {
@@ -11,7 +12,7 @@
         type?: 'text' | 'password';
         label?: string | null;
         /** HTML. */
-        helper?: string | null;
+        helper?: string | Snippet | null;
         /** The validation message (@error). */
         error?: string | null;
         /** The value differs from the saved value (wire:dirty.class). */

@@ -77,8 +77,6 @@
               : { label: 'Managed here', type: 'success' as const },
     );
 
-    const escapeHtml = (text: string): string =>
-        text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
     const managerHost = $derived.by(() => {
         try {
             return new URL(form.managerUrl).host;
@@ -86,9 +84,6 @@
             return 'an invalid URL';
         }
     });
-    const transferBackWarning = $derived(
-        `This instance sends a new API token of your team to <strong data-testid="transfer-back-host">${escapeHtml(managerHost)}</strong>. Continue only if you trust that instance.`,
-    );
 
     function post(action: 'migrate' | 'back'): Promise<true> {
         running = action;
@@ -134,6 +129,10 @@
             info: 'text-neutral-600 dark:text-fg-dim',
         })[level] ?? false;
 </script>
+
+{#snippet transferBackWarning()}
+    This instance sends a new API token of your team to <strong data-testid="transfer-back-host">{managerHost}</strong>. Continue only if you trust that instance.
+{/snippet}
 
 <ServerLayout {serverLayout} activeMenu="transfer">
     <div class="application-settings-form flex w-full flex-col gap-6">

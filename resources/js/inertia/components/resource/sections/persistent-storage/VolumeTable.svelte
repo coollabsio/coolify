@@ -16,7 +16,6 @@
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
     import CreateSchedule from '@/components/volume-backups/CreateSchedule.svelte';
-    import { escapeHtml } from '@/components/env-vars/api';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import { portal } from '@/lib/portal';
     import { trapFocus } from '@/lib/focusTrap';
@@ -377,7 +376,7 @@
         staleRow?.replacedHostPath ? `The next deployment mounts the host path '${staleRow.replacedHostPath}' instead of this volume. Coolify does not copy the data.` : null,
     ].filter((action): action is string => action !== null)}
     warningMessage={staleRow && staleRow.usedByContainers.length > 0
-        ? `This volume is still in use by: ${escapeHtml(staleRow.usedByContainers.join(', '))}. After you delete this entry, the next deployment starts the resource without the data in this volume. Back up the data first if you need it.`
+        ? `This volume is still in use by: ${staleRow.usedByContainers.join(', ')}. After you delete this entry, the next deployment starts the resource without the data in this volume. Back up the data first if you need it.`
         : null}
     confirmationText={staleRow?.name ?? ''}
     confirmationLabel="Please confirm by entering the Storage Name below"

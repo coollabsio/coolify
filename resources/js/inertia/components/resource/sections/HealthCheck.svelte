@@ -96,9 +96,12 @@
         <ModalConfirmation disabled={disabled} authDisabled={disabled}
             title="Enable healthcheck?" buttonTitle="Enable"
             actions={['Enable healthcheck for this resource.']}
-            warningMessage="If the healthcheck fails, your application will become inaccessible. Review the <a href='https://coolify.io/docs/knowledge-base/health-checks' target='_blank' class='underline text-white'>Healthchecks guide</a> before continuing."
             step2ButtonText="Enable healthcheck" confirmWithText={false} confirmWithPassword={false} isHighlightedButton
-            onsubmit={toggle} />
+            onsubmit={toggle}>
+            {#snippet warningMessage()}
+                If the healthcheck fails, your application will become inaccessible. Review the <a href="https://coolify.io/docs/knowledge-base/health-checks" target="_blank" class="underline text-white">Healthchecks guide</a> before continuing.
+            {/snippet}
+        </ModalConfirmation>
     {:else}
         <Button authDisabled={disabled} disabled={disabled} loading={toggling} onclick={toggle}>
             Disable

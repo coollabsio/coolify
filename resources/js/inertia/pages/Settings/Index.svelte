@@ -97,8 +97,11 @@
                 <div class="grid gap-4 lg:grid-cols-2">
                     <div class={[!showsHttpsRedirect && 'lg:col-span-2']}>
                         <Input id="fqdn" label="URL" bind:value={form.fqdn} dirty={isDirty('fqdn')} disabled={busy}
-                            helper="Enter the full URL of the instance (for example, https://dashboard.example.com).<br><br><span class='text-coollabs dark:text-brand-light'>Important:</span> Include <b>https://</b> to secure the dashboard with HTTPS.<br><br>Passkeys are tied to this domain. If you change it, users must add their passkeys again."
-                            placeholder="https://coolify.yourdomain.com" />
+                            placeholder="https://coolify.yourdomain.com">
+                            {#snippet helper()}
+                                Enter the full URL of the instance (for example, https://dashboard.example.com).<br><br><span class="text-coollabs dark:text-brand-light">Important:</span> Include <b>https://</b> to secure the dashboard with HTTPS.<br><br>Passkeys are tied to this domain. If you change it, users must add their passkeys again.
+                            {/snippet}
+                        </Input>
                     </div>
 
                     {#if showsHttpsRedirect}

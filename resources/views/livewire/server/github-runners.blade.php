@@ -66,7 +66,7 @@
                     <x-unsaved-bar action="submit"
                         targets="githubAppId,labels,maxRunners,dockerMode,runnerImage,cpuLimit,memoryLimit,capacityWaitTimeout,idleTimeout,jobTimeout,isDedicated,allowPullRequests" />
                     <x-application.settings-section id="github-runners-section" title="GitHub Actions runners"
-                        helper="Each workflow job runs in a new container that is deleted after the job. Use runs-on: [self-hosted, <your label>] in the workflow.">
+                        helper="Each workflow job runs in a new container that is deleted after the job. Use runs-on: [self-hosted, &lt;your label&gt;] in the workflow.">
                         <x-slot:actions>
                             <x-beta-badge />
                             @can('update', $server)

@@ -56,8 +56,11 @@
     </div>
 
     <Input placeholder="php artisan schedule:run" id="command" label="Command" bind:value={command} error={errors.command} />
-    <Checkbox id="useShell" label="Run in a shell" bind:checked={useShell}
-        helper="Run the command with <span class='font-mono'>sh -c</span>, so you can use variables, pipes, and redirects. Turn it off for containers without a shell (distroless or scratch images): Coolify then splits the command into arguments and runs it directly." />
+    <Checkbox id="useShell" label="Run in a shell" bind:checked={useShell}>
+        {#snippet helper()}
+            Run the command with <span class="font-mono">sh -c</span>, so you can use variables, pipes, and redirects. Turn it off for containers without a shell (distroless or scratch images): Coolify then splits the command into arguments and runs it directly.
+        {/snippet}
+    </Checkbox>
 
     <div class="grid gap-4 sm:grid-cols-2">
         <Input type="number" placeholder="300" id="timeout" bind:value={timeout} error={errors.timeout}

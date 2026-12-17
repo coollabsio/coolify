@@ -309,13 +309,9 @@
     }
 
     const commandHelp = $derived(`If you modify this, you probably need to have a ${form.buildPack === 'railpack' ? 'railpack.json' : 'nixpacks.toml'}`);
-    const portsExposesDomainHint = $derived(`You can also set a different internal port for each domain on the <a class='underline dark:text-white' href='${p.urls.domains}'>Domains</a> page.`);
     const domainsLabel = $derived(p.publicAccess.domainCount > 0 ? 'Manage application domains' : 'Add an application domain');
     const additionalDomainCount = $derived(Math.max(0, p.publicAccess.domainCount - 1));
-    const composeCommandHelp = (example: string): string =>
-        `The compose file path (<span class='dark:text-brand-light'>-f</span> flag) and environment variables (<span class='dark:text-brand-light'>--env-file</span> flag) are automatically injected based on your Base Directory and Docker Compose Location settings. You can override by providing your own <span class='dark:text-brand-light'>-f</span> or <span class='dark:text-brand-light'>--env-file</span> flags.<br><br>If you use this, you need to specify paths relatively and should use the same compose file in the custom command, otherwise the automatically configured labels / etc won't work.<br><br>Example usage: <span class='dark:text-brand-light'>${example}</span>`;
     const watchPathsHelp = 'Order-based pattern matching to filter Git webhook deployments. Enter one pattern per line. Commas do not separate patterns. Supports wildcards (*, **, ?) and negation (!). Last matching pattern wins.';
-    const imageTagHelp = "If set, Coolify also tags the built image with this tag. The commit SHA tag stays, and the container runs it. <br><br>Example: If you set it to 'latest', Coolify pushes the image with the commit SHA tag and the latest tag. <br><br>Two applications cannot push the same Docker image name, also with different tags. Use a different image name for each application, for example ghcr.io/your-org/your-app-staging.";
     const dockerImageTagHelp = "Enter a tag (e.g., 'latest', 'v1.2.3') or SHA256 hash (e.g., 'sha256-59e02939b1bf39f16c93138a28727aec520bb916da021180ae502c61626b3cf0')";
     const containerNameHelp = 'The name of the container to execute within. You can leave it blank if your application only has one container.';
     const needsRegistry = $derived(p.server.isSwarm || p.application.hasAdditionalServers || p.application.isBuildServerEnabled || !p.server.canBuildApplications);
@@ -395,11 +391,14 @@
                                     <h3 class="mb-3 text-sm font-semibold text-black dark:text-fg">Password hashing</h3>
                                     <div class={['grid w-full gap-4', form.httpBasicAuthHashAlgorithm === 'argon2id' ? 'sm:grid-cols-3' : 'sm:grid-cols-2']}>
                                         <Listbox id="httpBasicAuthHashAlgorithm" label="Algorithm" bind:value={form.httpBasicAuthHashAlgorithm} onchange={instantSave}
-                                            helper="Algorithm that hashes the password for the proxy labels.<br><br>Traefik supports only bcrypt. Argon2id needs the Caddy proxy, version 2.11 or newer. With Argon2id, labels generated for Traefik use bcrypt."
                                             options={[
                                                 { value: 'bcrypt', label: 'bcrypt', description: 'Works with every proxy' },
                                                 { value: 'argon2id', label: 'Argon2id', disabled: !p.server.supportsArgon2id, description: p.server.argon2idDescription },
-                                            ]} disabled={!canUpdate} />
+                                            ]} disabled={!canUpdate}>
+                                            {#snippet helper()}
+                                                Algorithm that hashes the password for the proxy labels.<br><br>Traefik supports only bcrypt. Argon2id needs the Caddy proxy, version 2.11 or newer. With Argon2id, labels generated for Traefik use bcrypt.
+                                            {/snippet}
+                                        </Listbox>
                                         {#if form.httpBasicAuthHashAlgorithm === 'argon2id'}
                                             <div class="min-w-0">
                                                 <Listbox id="httpBasicAuthArgon2idMemoryCost" label="Memory" value={form.httpBasicAuthArgon2idMemoryCost} onchange={numberField('httpBasicAuthArgon2idMemoryCost')}
@@ -504,10 +503,10 @@
                                     <div class="grid gap-4 pt-4">
                                         <div class="grid gap-4 lg:grid-cols-2">
                                             <Input {disabled} placeholder="docker compose build" id="dockerComposeCustomBuildCommand"
-                                                helper={composeCommandHelp('docker compose build')} label="Custom build command"
+                                                helper={composeBuildCommandHelp} label="Custom build command"
                                                 bind:value={form.dockerComposeCustomBuildCommand} error={errors.dockerComposeCustomBuildCommand} />
                                             <Input {disabled} placeholder="docker compose up -d" id="dockerComposeCustomStartCommand"
-                                                helper={composeCommandHelp('docker compose up -d')} label="Custom start command"
+                                                helper={composeStartCommandHelp} label="Custom start command"
                                                 bind:value={form.dockerComposeCustomStartCommand} error={errors.dockerComposeCustomStartCommand} />
                                         </div>
                                         {#if synced.dockerComposeCustomBuildCommand}
@@ -564,8 +563,11 @@
                                                 ? { value: 'true', label: 'Available build server (auto-select)' }
                                                 : { value: 'true', label: 'No build servers connected', disabled: true },
                                         ]}
-                                        helper={`Build your application on a dedicated build server. Only servers with the role <strong>Builds only</strong> are used. Servers with the role <strong>Deployments and builds</strong> are not used. If several build servers are connected, Coolify picks an available one automatically. ${p.buildServerFallbackPolicy} More info in the <a href='https://coolify.io/docs/knowledge-base/server/build-server' class='underline' target='_blank'>documentation</a>.`}
-                                        disabled={!canUpdate} />
+                                        disabled={!canUpdate}>
+                                        {#snippet helper()}
+                                            Build your application on a dedicated build server. Only servers with the role <strong>Builds only</strong> are used. Servers with the role <strong>Deployments and builds</strong> are not used. If several build servers are connected, Coolify picks an available one automatically. {p.buildServerFallbackPolicy} More info in the <a href="https://coolify.io/docs/knowledge-base/server/build-server" class="underline" target="_blank">documentation</a>.
+                                        {/snippet}
+                                    </Listbox>
                                 </div>
                             {/if}
                         </div>
@@ -622,8 +624,11 @@
                         {/if}
                         <div class="w-full sm:w-96">
                             <Checkbox id="isContainerLabelEscapeEnabled" label="Escape special characters in labels?"
-                                helper="By default, $ (and other chars) is escaped. So if you write $ in the labels, it will be saved as $$.<br><br>If you want to use env variables inside the labels, turn this off."
-                                bind:checked={form.isContainerLabelEscapeEnabled} onchange={instantSave} inputDisabled={!canUpdate} />
+                                bind:checked={form.isContainerLabelEscapeEnabled} onchange={instantSave} inputDisabled={!canUpdate}>
+                                {#snippet helper()}
+                                    By default, $ (and other chars) is escaped. So if you write $ in the labels, it will be saved as $$.<br><br>If you want to use env variables inside the labels, turn this off.
+                                {/snippet}
+                            </Checkbox>
                         </div>
                     </div>
                 {/if}
@@ -653,9 +658,12 @@
                                     bind:value={form.dockerRegistryImageTag} disabled={!canUpdate} error={errors.dockerRegistryImageTag} />
                             {:else}
                                 <Input id="dockerRegistryImageName"
-                                    helper="Empty means it won't push the image to a docker registry. Pre-tag the image with your registry url if you want to push it to a private registry (default: Dockerhub). <br><br>Example: ghcr.io/myimage"
                                     placeholder="ghcr.io/your-org/your-app" label="Image"
-                                    bind:value={form.dockerRegistryImageName} disabled={!canUpdate} error={errors.dockerRegistryImageName} />
+                                    bind:value={form.dockerRegistryImageName} disabled={!canUpdate} error={errors.dockerRegistryImageName}>
+                                    {#snippet helper()}
+                                        Empty means it won't push the image to a docker registry. Pre-tag the image with your registry url if you want to push it to a private registry (default: Dockerhub). <br><br>Example: ghcr.io/myimage
+                                    {/snippet}
+                                </Input>
                                 <Input id="dockerRegistryImageTag" placeholder="latest" helper={imageTagHelp} label="Tag"
                                     bind:value={form.dockerRegistryImageTag} disabled={!canUpdate} error={errors.dockerRegistryImageTag} />
                             {/if}
@@ -666,8 +674,11 @@
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div class="flex flex-col gap-4">
                             <Input {disabled} placeholder="php artisan migrate" id="preDeploymentCommand" label="Pre-deployment"
-                                helper="An optional script or command to execute in the existing container before the deployment begins.<br>It is always executed with 'sh -c', so you do not need add it manually."
-                                bind:value={form.preDeploymentCommand} error={errors.preDeploymentCommand} />
+                                bind:value={form.preDeploymentCommand} error={errors.preDeploymentCommand}>
+                                {#snippet helper()}
+                                    An optional script or command to execute in the existing container before the deployment begins.<br>It is always executed with 'sh -c', so you do not need add it manually.
+                                {/snippet}
+                            </Input>
                             {#if isCompose}
                                 <Input {disabled} id="preDeploymentCommandContainer" label="Container name" helper={containerNameHelp}
                                     bind:value={form.preDeploymentCommandContainer} error={errors.preDeploymentCommandContainer} />
@@ -675,8 +686,11 @@
                         </div>
                         <div class="flex flex-col gap-4">
                             <Input {disabled} placeholder="php artisan migrate" id="postDeploymentCommand" label="Post-deployment"
-                                helper="An optional script or command to execute in the newly built container after the deployment completes.<br>It is always executed with 'sh -c', so you do not need add it manually."
-                                bind:value={form.postDeploymentCommand} error={errors.postDeploymentCommand} />
+                                bind:value={form.postDeploymentCommand} error={errors.postDeploymentCommand}>
+                                {#snippet helper()}
+                                    An optional script or command to execute in the newly built container after the deployment completes.<br>It is always executed with 'sh -c', so you do not need add it manually.
+                                {/snippet}
+                            </Input>
                             {#if isCompose}
                                 <Input {disabled} id="postDeploymentCommandContainer" label="Container name" helper={containerNameHelp}
                                     bind:value={form.postDeploymentCommandContainer} error={errors.postDeploymentCommandContainer} />
@@ -689,17 +703,26 @@
             {#if !isCompose}
                 <SettingsSection id="container-section" title="Container" helper="Options and labels applied to the container when it starts.">
                     <Input
-                        helper="You can add custom docker run options that will be used when your container is started.<br>Note: Not all options are supported, as they could mess up Coolify's automation and could cause bad experience for users.<br><br>Check the <a class='underline dark:text-white' href='https://coolify.io/docs/knowledge-base/docker/custom-commands'>docs.</a>"
                         placeholder="--cap-add SYS_ADMIN --device=/dev/fuse --security-opt apparmor:unconfined --ulimit nofile=1024:1024 --tmpfs /run:rw,noexec,nosuid,size=65536k --hostname=myapp"
-                        id="customDockerRunOptions" label="Custom Docker options" bind:value={form.customDockerRunOptions} disabled={!canUpdate} error={errors.customDockerRunOptions} />
+                        id="customDockerRunOptions" label="Custom Docker options" bind:value={form.customDockerRunOptions} disabled={!canUpdate} error={errors.customDockerRunOptions}>
+                        {#snippet helper()}
+                            You can add custom docker run options that will be used when your container is started.<br>Note: Not all options are supported, as they could mess up Coolify's automation and could cause bad experience for users.<br><br>Check the <a class="underline dark:text-white" href="https://coolify.io/docs/knowledge-base/docker/custom-commands">docs.</a>
+                        {/snippet}
+                    </Input>
                     <SettingsSubsection id="container-labels-section" title="Labels">
                         <div class="grid w-full gap-4 sm:grid-cols-2">
                             <Listbox id="isContainerLabelReadonlyEnabled" label="Label management" value={labelReadonly.value} onchange={labelReadonly.set}
-                                helper="When Coolify manages the labels, they are regenerated automatically and manual edits can be lost.<br><br>If you edit them yourself, be careful: a wrong label set can break the proxy configuration after a restart (you can always reset to the Coolify defaults)."
-                                options={booleanOptions('Managed manually (edit labels yourself)', 'Managed by Coolify (auto-generated)').reverse()} disabled={!canUpdate} />
+                                options={booleanOptions('Managed manually (edit labels yourself)', 'Managed by Coolify (auto-generated)').reverse()} disabled={!canUpdate}>
+                                {#snippet helper()}
+                                    When Coolify manages the labels, they are regenerated automatically and manual edits can be lost.<br><br>If you edit them yourself, be careful: a wrong label set can break the proxy configuration after a restart (you can always reset to the Coolify defaults).
+                                {/snippet}
+                            </Listbox>
                             <Listbox id="isContainerLabelEscapeEnabled" label="Special characters" value={labelEscape.value} onchange={labelEscape.set}
-                                helper="By default, $ (and other special characters) are escaped: writing $ saves it as $$.<br><br>Keep them unescaped if you want to use environment variables inside the labels."
-                                options={booleanOptions('Keep unescaped (allow env variables)', 'Escape special characters ($ becomes $$)').reverse()} disabled={!canUpdate} />
+                                options={booleanOptions('Keep unescaped (allow env variables)', 'Escape special characters ($ becomes $$)').reverse()} disabled={!canUpdate}>
+                                {#snippet helper()}
+                                    By default, $ (and other special characters) are escaped: writing $ saves it as $$.<br><br>Keep them unescaped if you want to use environment variables inside the labels.
+                                {/snippet}
+                            </Listbox>
                         </div>
                         <div class="mt-5 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
                             <div class="mb-1.5 flex items-center justify-between gap-3">
@@ -777,12 +800,18 @@
                                 bind:value={form.portsExposes} disabled={!canUpdate} error={errors.portsExposes} />
                         {:else if !p.application.isContainerLabelReadonlyEnabled}
                             <Input placeholder="3000,3001" id="portsExposes" label="Ports exposes" readonly
-                                helper={`Readonly labels are disabled. You can set the ports manually in the labels section.<br><br>${portsExposesDomainHint}`}
-                                bind:value={form.portsExposes} disabled={!canUpdate} error={errors.portsExposes} />
+                                bind:value={form.portsExposes} disabled={!canUpdate} error={errors.portsExposes}>
+                                {#snippet helper()}
+                                    Readonly labels are disabled. You can set the ports manually in the labels section.<br><br>{@render portsExposesDomainHint()}
+                                {/snippet}
+                            </Input>
                         {:else}
                             <Input placeholder="3000,3001" id="portsExposes" label="Ports exposes"
-                                helper={`A comma separated list of ports your application uses. The first port will be used as default healthcheck port if nothing defined in the Healthcheck menu. Be sure to set this correctly.<br><br>${portsExposesDomainHint}`}
-                                bind:value={form.portsExposes} disabled={!canUpdate} error={errors.portsExposes} />
+                                bind:value={form.portsExposes} disabled={!canUpdate} error={errors.portsExposes}>
+                                {#snippet helper()}
+                                    A comma separated list of ports your application uses. The first port will be used as default healthcheck port if nothing defined in the Healthcheck menu. Be sure to set this correctly.<br><br>{@render portsExposesDomainHint()}
+                                {/snippet}
+                            </Input>
                         {/if}
                         <p class="mt-1.5 text-xs text-neutral-500 dark:text-fg-dim">
                             You can also set an internal port per domain on
@@ -791,11 +820,17 @@
                     </div>
                     {#if !p.server.isSwarm}
                         <Input placeholder="3000:3000" id="portsMappings" label="Port mappings"
-                            helper="A comma separated list of ports you would like to map to the host system. Useful when you do not want to use domains.<br><br><span class='inline-block font-bold dark:text-brand-light'>Format:</span> host:container<br><br><span class='inline-block font-bold dark:text-brand-light'>Example:</span> 3000:3000,3002:3002<br><br>Rolling update is not supported if you have a port mapped to the host."
-                            bind:value={form.portsMappings} disabled={!canUpdate} error={errors.portsMappings} />
+                            bind:value={form.portsMappings} disabled={!canUpdate} error={errors.portsMappings}>
+                            {#snippet helper()}
+                                A comma separated list of ports you would like to map to the host system. Useful when you do not want to use domains.<br><br><span class="inline-block font-bold dark:text-brand-light">Format:</span> host:container<br><br><span class="inline-block font-bold dark:text-brand-light">Example:</span> 3000:3000,3002:3002<br><br>Rolling update is not supported if you have a port mapped to the host.
+                            {/snippet}
+                        </Input>
                         <Input id="customNetworkAliases" label="Network aliases"
-                            helper="A comma separated list of custom network aliases you would like to add for container in Docker network.<br><br><span class='inline-block font-bold dark:text-brand-light'>Example:</span><br>api.internal,api.local"
-                            bind:value={form.customNetworkAliases} disabled={!canUpdate} error={errors.customNetworkAliases} />
+                            bind:value={form.customNetworkAliases} disabled={!canUpdate} error={errors.customNetworkAliases}>
+                            {#snippet helper()}
+                                A comma separated list of custom network aliases you would like to add for container in Docker network.<br><br><span class="inline-block font-bold dark:text-brand-light">Example:</span><br>api.internal,api.local
+                            {/snippet}
+                        </Input>
                     {/if}
                 </div>
                 <div class="mt-5 flex justify-end gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.07]">
@@ -809,6 +844,22 @@
     <DomainConflictModal {conflicts} bind:open={conflictOpen} onconfirm={() => submit(true)} />
     <ManagedLabelsDialog hosts={lostHosts} onconfirm={confirmManagedLabels} oncancel={() => (lostHosts = [])} />
 </div>
+
+{#snippet portsExposesDomainHint()}
+    You can also set a different internal port for each domain on the <a class="underline dark:text-white" href={p.urls.domains}>Domains</a> page.
+{/snippet}
+
+{#snippet composeCommandHelp(example: string)}
+    The compose file path (<span class="dark:text-brand-light">-f</span> flag) and environment variables (<span class="dark:text-brand-light">--env-file</span> flag) are automatically injected based on your Base Directory and Docker Compose Location settings. You can override by providing your own <span class="dark:text-brand-light">-f</span> or <span class="dark:text-brand-light">--env-file</span> flags.<br><br>If you use this, you need to specify paths relatively and should use the same compose file in the custom command, otherwise the automatically configured labels / etc won't work.<br><br>Example usage: <span class="dark:text-brand-light">{example}</span>
+{/snippet}
+
+{#snippet composeBuildCommandHelp()}{@render composeCommandHelp('docker compose build')}{/snippet}
+
+{#snippet composeStartCommandHelp()}{@render composeCommandHelp('docker compose up -d')}{/snippet}
+
+{#snippet imageTagHelp()}
+    If set, Coolify also tags the built image with this tag. The commit SHA tag stays, and the container runs it. <br><br>Example: If you set it to 'latest', Coolify pushes the image with the commit SHA tag and the latest tag. <br><br>Two applications cannot push the same Docker image name, also with different tags. Use a different image name for each application, for example ghcr.io/your-org/your-app-staging.
+{/snippet}
 
 {#snippet reloadComposeAction()}
     <Button onclick={reloadCompose} loading={loadingCompose}>Reload compose</Button>

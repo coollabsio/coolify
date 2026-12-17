@@ -36,7 +36,7 @@
 
     export type ConfirmationCheckbox = {
         id: string;
-        /** HTML, like the label of x-forms.checkbox. */
+        /** Text. */
         label: string;
         /** Initially checked (the Livewire property of the same name). */
         checked?: boolean;
@@ -64,8 +64,8 @@
         trigger?: Snippet;
         checkboxes?: ConfirmationCheckbox[];
         actions?: string[];
-        /** HTML, like {!! $warningMessage !!}. */
-        warningMessage?: string | null;
+        /** Text, or a snippet for a warning with markup ({!! $warningMessage !!}). */
+        warningMessage?: string | Snippet | null;
         confirmWithText?: boolean;
         confirmationText?: string;
         confirmationLabel?: string;
@@ -338,8 +338,11 @@
 
                 <div style:display={step === 2 ? null : 'none'}>
                         <Callout type="danger" title="Warning" class="mb-4">
-                            <!-- eslint-disable-next-line svelte/no-at-html-tags -- {!! $warningMessage !!}: the caller's own HTML -->
-                            {@html warningMessage || 'This operation is permanent and cannot be undone. Please think again before proceeding!'}
+                            {#if typeof warningMessage === 'function'}
+                                {@render warningMessage()}
+                            {:else}
+                                {warningMessage || 'This operation is permanent and cannot be undone. Please think again before proceeding!'}
+                            {/if}
                         </Callout>
                         <div class="mb-2 text-[12px] font-medium text-neutral-700 dark:text-fg-dim">The following actions will be performed:</div>
                         <ul class="mb-4 space-y-2">

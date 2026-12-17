@@ -293,8 +293,11 @@
                                 { value: 'none', label: 'No Docker (isolated, no container actions)' },
                             ]}
                             value={form.dockerMode} onchange={choose('dockerMode')}
-                            helper="Docker: each job gets a private Docker daemon. The daemon runs privileged, so a job can get root access to this server. Use it only for trusted repositories.<br><br>Isolated Docker: each job gets a private Docker daemon in an unprivileged Sysbox container. Everything that needs Docker works, and root in the job has no rights on this server. Needs Sysbox on the server.<br><br>No Docker: jobs run in an unprivileged container. JavaScript actions, composite actions, and shell steps work. Docker container actions, services, container jobs, and docker commands fail.<br><br>The host Docker socket is never shared."
-                            error={errors.dockerMode} />
+                            error={errors.dockerMode}>
+                            {#snippet helper()}
+                                Docker: each job gets a private Docker daemon. The daemon runs privileged, so a job can get root access to this server. Use it only for trusted repositories.<br><br>Isolated Docker: each job gets a private Docker daemon in an unprivileged Sysbox container. Everything that needs Docker works, and root in the job has no rights on this server. Needs Sysbox on the server.<br><br>No Docker: jobs run in an unprivileged container. JavaScript actions, composite actions, and shell steps work. Docker container actions, services, container jobs, and docker commands fail.<br><br>The host Docker socket is never shared.
+                            {/snippet}
+                        </Listbox>
                         <Input id="runnerImage" label="Runner image" disabled={!canUpdate} placeholder={runnerImagePlaceholder}
                             helper="Empty uses the latest official runner image, which Coolify pulls for every runner. Set a tag, for example ghcr.io/actions/actions-runner:2.337.0, to pin a version, or use a custom image based on the official one to add tools. GitHub stops sending jobs to runners that are more than 30 days old."
                             bind:value={form.runnerImage} dirty={isDirty('runnerImage')} error={errors.runnerImage} />

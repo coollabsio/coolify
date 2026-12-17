@@ -57,7 +57,6 @@ class ServerDangerController extends Controller
                     ->values()
                     ->all(),
                 'actions' => $this->deleteActions($server, $detachedApplications),
-                'warningMessage' => $this->warningMessage($server),
             ],
             'urls' => [
                 'delete' => route('server.delete.destroy', ['server_uuid' => $server->uuid], absolute: false),
@@ -131,27 +130,5 @@ class ServerDangerController extends Controller
         }
 
         return $deleteActions;
-    }
-
-    /**
-     * The warning of the confirmation (HTML), as livewire/server/delete.blade.php builds it.
-     */
-    private function warningMessage(Server $server): ?string
-    {
-        $deleteWarningMessage = null;
-        if ($server->isTransferredAway()) {
-            $deleteWarningMessage = '<strong>This removes the option to undo the transfer.</strong><br>'
-                .'This archive is the copy that "Transfer back" and "Take back" use. '
-                .'Delete it only when the transfer works and you do not need to undo it.';
-        }
-        if ($server->hostinger_virtual_machine_id && ! $server->isTransferredAway()) {
-            $deleteWarningMessage = '<strong>Hostinger deletes a VPS only at the end of its paid period.</strong><br>'
-                .'If you select to delete the VPS from Hostinger, Coolify turns off its auto-renewal. '
-                .'The VPS keeps running until the paid period ends. Then Hostinger deletes it with all its data. '
-                .'To delete it now or to request a refund, '
-                .'<a class="underline font-semibold" href="https://hpanel.hostinger.com/" target="_blank" rel="noopener noreferrer">cancel the VPS in hPanel</a>.';
-        }
-
-        return $deleteWarningMessage;
     }
 }

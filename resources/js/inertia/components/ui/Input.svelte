@@ -13,7 +13,7 @@
         /** Text after the label, inside the <label> (Blade $labelSuffix slot). */
         labelSuffix?: Snippet;
         /** HTML. */
-        helper?: string | null;
+        helper?: string | Snippet | null;
         /** The validation message (@error). */
         error?: string | null;
         /** The value differs from the saved value (wire:dirty.class). */

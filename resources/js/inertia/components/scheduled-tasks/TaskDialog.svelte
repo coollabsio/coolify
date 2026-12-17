@@ -139,8 +139,11 @@
                         bind:value={form.command} error={errors.command} />
                 </div>
                 <div class="mt-2 md:w-1/2">
-                    <Checkbox disabled={!canUpdate} id="useShell" label="Run in a shell" bind:checked={form.useShell}
-                        helper="Run the command with <span class='font-mono'>sh -c</span>, so you can use variables, pipes, and redirects. Turn it off for containers without a shell (distroless or scratch images): Coolify then splits the command into arguments and runs it directly." />
+                    <Checkbox disabled={!canUpdate} id="useShell" label="Run in a shell" bind:checked={form.useShell}>
+                        {#snippet helper()}
+                            Run the command with <span class="font-mono">sh -c</span>, so you can use variables, pipes, and redirects. Turn it off for containers without a shell (distroless or scratch images): Coolify then splits the command into arguments and runs it directly.
+                        {/snippet}
+                    </Checkbox>
                 </div>
             </SettingsSection>
         </form>

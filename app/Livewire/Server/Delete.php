@@ -77,7 +77,11 @@ class Delete extends Component
 
     public function render()
     {
-        $checkboxes = BuildServerDeleteCheckboxes::run($this->server);
+        // x-forms.checkbox renders the label as HTML.
+        $checkboxes = array_map(
+            fn (array $checkbox): array => [...$checkbox, 'label' => e($checkbox['label'])],
+            BuildServerDeleteCheckboxes::run($this->server),
+        );
 
         $resourcesToDelete = $this->server->primaryResources();
         $detachedApplications = $this->server->additionalApplications();

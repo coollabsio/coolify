@@ -7,7 +7,7 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * The options of the "Delete server" confirmation. Livewire\Server\Delete and its Svelte version
- * (Web\Server\ServerDangerController) show these checkboxes.
+ * (Web\Server\ServerDangerController) show these checkboxes. The labels are text.
  */
 class BuildServerDeleteCheckboxes
 {
@@ -25,7 +25,7 @@ class BuildServerDeleteCheckboxes
         if ($resourcesToDelete->isNotEmpty() && ! $server->isTransferredAway()) {
             $checkboxes[] = [
                 'id' => 'force_delete_resources',
-                'label' => "Delete all resources ({$resourcesToDelete->count()} total): ".$resourcesToDelete->pluck('name')->map(fn ($name): string => e((string) $name))->implode(', '),
+                'label' => "Delete all resources ({$resourcesToDelete->count()} total): ".$resourcesToDelete->pluck('name')->implode(', '),
                 'default_warning' => 'Server cannot be deleted while it has resources.',
             ];
             $checkboxes[] = [

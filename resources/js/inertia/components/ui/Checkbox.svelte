@@ -1,4 +1,6 @@
 <script lang="ts" module>
+    import type { Snippet } from 'svelte';
+
     export type CheckboxProps = {
         /** Blade `id`: the form field name. The element id is "{id}-{suffix}". */
         id: string;
@@ -7,10 +9,10 @@
         checked?: boolean;
         /** Blade domValue: the value attribute of a native form checkbox. */
         domValue?: string | null;
-        /** HTML, like {!! $label !!} in Blade. */
-        label?: string | null;
-        /** HTML. */
-        helper?: string | null;
+        /** Text, or a snippet for a label with markup ({!! $label !!} in Blade). */
+        label?: string | Snippet | null;
+        /** Text, or a snippet for text with markup. */
+        helper?: string | Snippet | null;
         disabled?: boolean;
         /** Blade `x-bind:disabled`: disables only the input; the row keeps its normal look (no dimming, hover). */
         inputDisabled?: boolean;
@@ -51,7 +53,7 @@
     <label for={htmlId} class={['label flex w-full max-w-full min-w-0 items-center gap-3 px-0', disabled ? 'cursor-not-allowed' : 'cursor-pointer']}>
         <span class="flex min-w-0 grow items-center gap-1.5 break-words text-[12px] text-neutral-600 dark:text-fg-dim">
             {#if label}
-                <span id="{htmlId}-label">{@html label}</span>
+                <span id="{htmlId}-label">{#if typeof label === 'string'}{label}{:else}{@render label()}{/if}</span>
                 {#if helper}
                     <Helper {helper} />
                 {/if}

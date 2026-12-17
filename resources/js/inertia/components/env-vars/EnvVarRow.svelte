@@ -26,11 +26,11 @@
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
-    import { escapeHtml, postJson } from './api';
+    import { postJson } from './api';
     import EnvVarInput from './EnvVarInput.svelte';
     import EnvVarWarning from './EnvVarWarning.svelte';
     import FlagCell from './FlagCell.svelte';
-    import { BUILDTIME_HELPER, LITERAL_HELPER } from './flags';
+    import { buildtimeHelper, LITERAL_HELPER } from './FlagHelpers.svelte';
     import type { EnvVarAutocomplete, EnvVarRowData, ProblematicVariables } from './types';
 
     let {
@@ -176,7 +176,7 @@
                 {env.key}
             </button>
             {#if !isShared && env.comment}
-                <Helper helper={escapeHtml(env.comment)} />
+                <Helper helper={env.comment} />
             {/if}
             {#if env.isReallyRequired}
                 <span class="table-badge table-badge-danger shrink-0">Required</span>
@@ -326,7 +326,7 @@
                 {#if showResourceFlags}
                     <Listbox id="env-{env.id}-is_literal" label="Interpolation" bind:value={form.isLiteral} helper={LITERAL_HELPER} disabled={!env.canUpdate}
                         options={[{ value: 'false', label: 'Interpolate $VARIABLES' }, { value: 'true', label: 'Literal (keep $ characters as-is)' }]} />
-                    <Listbox id="env-{env.id}-is_buildtime" label="Build time" bind:value={form.isBuildtime} helper={BUILDTIME_HELPER} disabled={!env.canUpdate}
+                    <Listbox id="env-{env.id}-is_buildtime" label="Build time" bind:value={form.isBuildtime} helper={buildtimeHelper} disabled={!env.canUpdate}
                         options={[{ value: 'true', label: 'Available during build (a change needs a rebuild)' }, { value: 'false', label: 'Not available during build' }]} />
                     <Listbox id="env-{env.id}-is_runtime" label="Runtime" bind:value={form.isRuntime} disabled={!env.canUpdate}
                         helper="Make this variable available in the running container at runtime."

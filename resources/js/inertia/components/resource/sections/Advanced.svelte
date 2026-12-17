@@ -2,7 +2,7 @@
     // livewire/project/application/advanced.blade.php (Sections\AdvancedSection): build, deployment, Git, container,
     // GPU, and proxy settings of an application. A listbox saves the whole form at once (instantSave); the text
     // fields have their own save actions, like the Livewire methods.
-    import { untrack } from 'svelte';
+    import { untrack, type Snippet } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
@@ -121,7 +121,19 @@
     ]);
 </script>
 
-{#snippet toggle(field: BooleanField, label: string, options: ListboxOption[], helper: string | null = null, disabled = false)}
+{#snippet rawComposeHelper()}
+    WARNING: Advanced use cases only. In raw mode your compose file is deployed as-is. Nothing is modified by Coolify and you need to configure the proxy parts. More info in the <a class="underline dark:text-white" href="https://coolify.io/docs/knowledge-base/docker/compose#raw-docker-compose-deployment">documentation</a>.
+{/snippet}
+
+{#snippet predefinedNetworkHelper()}
+    By default a compose resource only gets its own internal network. Connecting to a Coolify predefined network may require different internal DNS names.<br><br>Production and its preview deployments share this network: a service name such as <b>db</b> resolves to the production container, also from a preview. Use <b>{'${SERVICE_NAME_DB}'}</b> as the hostname to reach the service of the same deployment. More info <a class="underline dark:text-white" target="_blank" href="https://coolify.io/docs/applications/deployments/preview-deployments#docker-compose-preview-names">here</a>.
+{/snippet}
+
+{#snippet consistentNameHelper()}
+    With a consistent name the container is always called {sectionProps.uuid}. <span class="font-bold dark:text-warning">You will lose the rolling update feature!</span>
+{/snippet}
+
+{#snippet toggle(field: BooleanField, label: string, options: ListboxOption[], helper: string | Snippet | null = null, disabled = false)}
     <Listbox id={field} {label} {helper} {options} disabled={!canUpdate || disabled}
         bind:value={() => String(form[field]), (value: ListboxValue) => (form[field] = value === 'true')}
         onchange={instantSave} />
@@ -168,9 +180,9 @@
                 <SettingsSubsection id="advanced-compose-section" title="Docker compose" helper="Advanced behavior for compose-based deployments.">
                     <div class="grid w-full gap-4 sm:grid-cols-2">
                         {@render toggle('isRawComposeDeploymentEnabled', 'Compose deployment', bool('Raw (deploy file as-is)', 'Managed by Coolify', false),
-                            "WARNING: Advanced use cases only. In raw mode your compose file is deployed as-is. Nothing is modified by Coolify and you need to configure the proxy parts. More info in the <a class='underline dark:text-white' href='https://coolify.io/docs/knowledge-base/docker/compose#raw-docker-compose-deployment'>documentation</a>.")}
+                            rawComposeHelper)}
                         {@render toggle('isConnectToDockerNetworkEnabled', 'Predefined network', bool('Connect to the predefined Coolify network', 'Use the stack network only', false),
-                            "By default a compose resource only gets its own internal network. Connecting to a Coolify predefined network may require different internal DNS names.<br><br>Production and its preview deployments share this network: a service name such as <b>db</b> resolves to the production container, also from a preview. Use <b>${SERVICE_NAME_DB}</b> as the hostname to reach the service of the same deployment. More info <a class='underline dark:text-white' target='_blank' href='https://coolify.io/docs/applications/deployments/preview-deployments#docker-compose-preview-names'>here</a>.")}
+                            predefinedNetworkHelper)}
                     </div>
                 </SettingsSubsection>
             {/if}
@@ -180,20 +192,26 @@
             helper="Naming, shutdown, logs, and GPU access for the deployed container.">
             <div class="grid w-full gap-4 sm:grid-cols-2">
                 {@render toggle('isConsistentContainerNameEnabled', 'Container naming', bool('Consistent name (no rolling updates)', 'Generated name (rolling updates)', false),
-                    `With a consistent name the container is always called ${sectionProps.uuid}. <span class='font-bold dark:text-warning'>You will lose the rolling update feature!</span>`)}
+                    consistentNameHelper)}
                 {#if snapshot.isConsistentContainerNameEnabled === true}
                     <form onsubmit={(event) => { event.preventDefault(); run('saveCustomName'); }} class="w-full">
                         <UnsavedBar dirty={isDirty('customInternalName')} saving={busy === 'saveCustomName'} onsave={() => run('saveCustomName')} />
                         <Input id="customInternalName" label="Custom container name" disabled={!canUpdate}
-                            helper="You can add a custom name for your container.<br><br>The name is converted to slug format when saved. <span class='font-bold dark:text-warning'>You will lose the rolling update feature!</span>"
-                            bind:value={form.customInternalName} dirty={isDirty('customInternalName')} />
+                            bind:value={form.customInternalName} dirty={isDirty('customInternalName')}>
+                            {#snippet helper()}
+                                You can add a custom name for your container.<br><br>The name is converted to slug format when saved. <span class="font-bold dark:text-warning">You will lose the rolling update feature!</span>
+                            {/snippet}
+                        </Input>
                     </form>
                 {:else}
                     <form onsubmit={(event) => { event.preventDefault(); run('saveCustomNamePrefix'); }} class="w-full">
                         <UnsavedBar dirty={isDirty('customContainerNamePrefix')} saving={busy === 'saveCustomNamePrefix'} onsave={() => run('saveCustomNamePrefix')} />
                         <Input id="customContainerNamePrefix" label="Container name prefix" placeholder="e.g. my-api" disabled={!canUpdate}
-                            helper={`Optional prefix for generated container names. Containers are named <span class='font-bold'>prefix-timestamp</span>, for example <span class='font-bold'>shop-api-20260908T141530</span>, instead of starting with <span class='font-bold'>${sectionProps.uuid}</span>.<br><br>The prefix is converted to slug format when saved, can be up to ${sectionProps.maxContainerNamePrefixLength} characters and must be unique on this server. Rolling updates keep working.`}
-                            bind:value={form.customContainerNamePrefix} dirty={isDirty('customContainerNamePrefix')} />
+                            bind:value={form.customContainerNamePrefix} dirty={isDirty('customContainerNamePrefix')}>
+                            {#snippet helper()}
+                                Optional prefix for generated container names. Containers are named <span class="font-bold">prefix-timestamp</span>, for example <span class="font-bold">shop-api-20260908T141530</span>, instead of starting with <span class="font-bold">{sectionProps.uuid}</span>.<br><br>The prefix is converted to slug format when saved, can be up to {sectionProps.maxContainerNamePrefixLength} characters and must be unique on this server. Rolling updates keep working.
+                            {/snippet}
+                        </Input>
                     </form>
                 {/if}
             </div>
@@ -226,8 +244,10 @@
                 </div>
             </SettingsSubsection>
             {#if !sectionProps.isCompose}
-                <SettingsSubsection id="advanced-gpu-section" title="GPU"
-                    helper="Give this application access to the host's GPUs. More info <a href='https://docs.docker.com/compose/gpu-support/' class='underline dark:text-white' target='_blank'>here</a>.">
+                <SettingsSubsection id="advanced-gpu-section" title="GPU">
+                    {#snippet helper()}
+                        Give this application access to the host's GPUs. More info <a href="https://docs.docker.com/compose/gpu-support/" class="underline dark:text-white" target="_blank">here</a>.
+                    {/snippet}
                     {#snippet actions()}
                         <Button authDisabled={!sectionProps.gpu.canUpdateServer} disabled={!sectionProps.gpu.canRefresh || !sectionProps.gpu.canUpdateServer}
                             tooltip={sectionProps.gpu.canRefresh ? null : 'Validate the server connection first.'}
@@ -287,8 +307,11 @@
                                     disabled={!canUpdate} bind:value={form.gpuCount} dirty={isDirty('gpuCount')} />
                             </div>
                             <Input label="GPU device ids" placeholder="0,2" id="gpuDeviceIds" disabled={!canUpdate}
-                                helper="Comma separated list of device ids. More info <a href='https://docs.docker.com/compose/gpu-support/#access-specific-devices' class='underline dark:text-white' target='_blank'>here</a>."
-                                bind:value={form.gpuDeviceIds} dirty={isDirty('gpuDeviceIds')} />
+                                bind:value={form.gpuDeviceIds} dirty={isDirty('gpuDeviceIds')}>
+                                {#snippet helper()}
+                                    Comma separated list of device ids. More info <a href="https://docs.docker.com/compose/gpu-support/#access-specific-devices" class="underline dark:text-white" target="_blank">here</a>.
+                                {/snippet}
+                            </Input>
                             <Textarea rows={6} label="GPU options" id="gpuOptions" placeholder="key=value" disabled={!canUpdate}
                                 helper="Driver options. Use one key=value pair per line, or a YAML mapping."
                                 bind:value={form.gpuOptions} dirty={isDirty('gpuOptions')} />
@@ -307,9 +330,12 @@
                         'Strip Prefix removes prefixes from paths, like /api/ to /.')}
                     {#if sectionProps.isTraefikProxy}
                         <Listbox id="certificateResolverMode" label="Certificate resolver" options={resolverOptions} disabled={!canUpdate}
-                            helper="Traefik certificate resolver for this application's HTTPS routes. Choose <span class='font-bold'>None</span> for domains that use certificates from Traefik's dynamic configuration (for example Cloudflare Origin CA certificates). Redeploy the application to apply the change."
                             bind:value={() => form.certificateResolverMode, (value: ListboxValue) => (form.certificateResolverMode = value as AdvancedForm['certificateResolverMode'])}
-                            onchange={saveCertificateResolverMode} />
+                            onchange={saveCertificateResolverMode}>
+                            {#snippet helper()}
+                                Traefik certificate resolver for this application's HTTPS routes. Choose <span class="font-bold">None</span> for domains that use certificates from Traefik's dynamic configuration (for example Cloudflare Origin CA certificates). Redeploy the application to apply the change.
+                            {/snippet}
+                        </Listbox>
                         {#if form.certificateResolverMode === 'custom'}
                             <form onsubmit={(event) => { event.preventDefault(); saveCertificateResolverMode(); }} class="w-full">
                                 <UnsavedBar dirty={isDirty('certificateResolverName')} saving={busy === 'saveCertificateResolver'} onsave={() => run('saveCertificateResolver', { fields: { certificateResolverMode: form.certificateResolverMode, certificateResolverName: form.certificateResolverName } })} />

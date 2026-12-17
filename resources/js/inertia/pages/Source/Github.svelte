@@ -23,7 +23,6 @@
     // each, in the main sidebar); an App without an App ID shows the registration (GitHub manifest flow or manual).
     import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
-    import { escapeHtml } from '@/components/env-vars/api';
     import { teleport } from '@/components/server/api';
     import { sendSourceAction } from '@/components/source/api';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -250,7 +249,7 @@
         shortConfirmationLabel: 'GitHub App Name',
     };
     const installedHelper = $derived(
-        `${installationAccount ? `Installed on ${escapeHtml(installationAccount)}. ` : ''}To use this GitHub App with another account or organization, click Repositories and install it there. Coolify adds a new source for each installation.`,
+        `${installationAccount ? `Installed on ${installationAccount}. ` : ''}To use this GitHub App with another account or organization, click Repositories and install it there. Coolify adds a new source for each installation.`,
     );
 </script>
 

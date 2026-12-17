@@ -4,9 +4,9 @@
 
     export type SettingsSectionProps = {
         title: string;
-        /** Helper text (HTML, trusted) behind the underlined title or the info icon. */
-        description?: string | null;
-        helper?: string | null;
+        /** Helper text, or a snippet for text with markup, behind the underlined title or the info icon. */
+        description?: string | Snippet | null;
+        helper?: string | Snippet | null;
         /** The body has no padding (lists and tables that reach the card edges). */
         flush?: boolean;
         /** Only the title row shows until the user opens the card. */

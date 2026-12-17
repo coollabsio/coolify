@@ -251,10 +251,13 @@
         {/if}
 
         {#if finish.openCount > 0 && canUpdate}
+            {@const openCount = finish.openCount}
             <div class="mt-4 flex justify-end">
                 <ModalConfirmation title="Finish with open steps?" confirmWithText={false} confirmWithPassword={false} step2ButtonText="Finish the transfer"
-                    warningMessage={`<strong>${finish.openCount} steps are not OK or done.</strong> Coolify does not check them again. Webhooks, DNS records, or runners can still point to the other instance.`}
                     actions={skipped} onsubmit={finishTransfer}>
+                    {#snippet warningMessage()}
+                        <strong>{openCount} steps are not OK or done.</strong> Coolify does not check them again. Webhooks, DNS records, or runners can still point to the other instance.
+                    {/snippet}
                     {#snippet trigger()}
                         <button type="button" class="text-xs text-neutral-500 underline dark:text-fg-dim">Finish with open steps…</button>
                     {/snippet}

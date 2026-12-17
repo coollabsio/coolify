@@ -134,13 +134,18 @@
                             dirty={isDirty('logDrainAxiomDatasetName')} error={errors.logDrainAxiomDatasetName} />
                         <Input id="logDrainAxiomDomain" label="Edge domain" required={form.isLogDrainAxiomEnabled}
                             placeholder="us-east-1.aws.edge.axiom.co"
-                            helper="Base domain of the edge deployment of your Axiom organization.<br><br>US: <code>us-east-1.aws.edge.axiom.co</code><br>EU: <code>eu-central-1.aws.edge.axiom.co</code>"
                             disabled={drainActive || !canUpdate} bind:value={form.logDrainAxiomDomain}
-                            dirty={isDirty('logDrainAxiomDomain')} error={errors.logDrainAxiomDomain} />
+                            dirty={isDirty('logDrainAxiomDomain')} error={errors.logDrainAxiomDomain}>
+                            {#snippet helper()}
+                                Base domain of the edge deployment of your Axiom organization.<br><br>US: <code>us-east-1.aws.edge.axiom.co</code><br>EU: <code>eu-central-1.aws.edge.axiom.co</code>
+                            {/snippet}
+                        </Input>
                     </div>
                 </SettingsSection>
-                <SettingsSection id="server-cloudwatch-drain-section" title="Amazon CloudWatch Logs"
-                    helper="Send container logs directly to CloudWatch Logs using the Docker awslogs logging driver.<br><br>AWS credentials are read by the Docker daemon on this server, not by Coolify. Attach an IAM instance role, or configure <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> for the Docker service or in <code>/root/.aws/credentials</code>.<br><br>The credentials need <code>logs:CreateLogStream</code> and <code>logs:PutLogEvents</code>, plus <code>logs:CreateLogGroup</code> if the log group does not exist yet.<br><br>Delivery errors do not stop containers; they appear in the Docker daemon logs (<code>journalctl -u docker</code>). Redeploy or restart resources to apply the logging driver.">
+                <SettingsSection id="server-cloudwatch-drain-section" title="Amazon CloudWatch Logs">
+                    {#snippet helper()}
+                        Send container logs directly to CloudWatch Logs using the Docker awslogs logging driver.<br><br>AWS credentials are read by the Docker daemon on this server, not by Coolify. Attach an IAM instance role, or configure <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> for the Docker service or in <code>/root/.aws/credentials</code>.<br><br>The credentials need <code>logs:CreateLogStream</code> and <code>logs:PutLogEvents</code>, plus <code>logs:CreateLogGroup</code> if the log group does not exist yet.<br><br>Delivery errors do not stop containers; they appear in the Docker daemon logs (<code>journalctl -u docker</code>). Redeploy or restart resources to apply the logging driver.
+                    {/snippet}
                     <div class="mb-4 max-w-sm">
                         {@render status('isLogDrainCloudwatchEnabled')}
                     </div>

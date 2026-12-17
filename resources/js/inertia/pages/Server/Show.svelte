@@ -172,7 +172,6 @@
     );
     const showPublicIps = $derived(!isSwarmWorker && role !== 'build');
 
-    const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
     const ucfirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
     function reload(): void {
@@ -536,10 +535,10 @@
                             </ProcessDialog>
                         {/if}
                         {#if server.transfer}
+                            {@const transfer = server.transfer}
                             <ModalConfirmation title="Take back a transferred server?" confirmWithPassword={false} temporaryDisableTwoStepConfirmation
                                 step2ButtonText="I understand, enable management" confirmationText={server.name}
                                 confirmationLabel="Enter the server name to take the server back." shortConfirmationLabel="Server name"
-                                warningMessage={`<strong>Changes made on ${escapeHtml(server.transfer.target)} after ${escapeHtml(server.transfer.transferredAt)} are lost.</strong> This instance uses its copy of the settings and resources from the time of the transfer. Use this only when ${escapeHtml(server.transfer.target)} is lost or cannot transfer the server back. Otherwise use Transfer back, which keeps those changes.`}
                                 actions={[
                                     'This instance starts to run deployments, webhooks, scheduled tasks, backups, proxy updates, and monitoring for this server again.',
                                     'The server records that this instance owns it. The next time the other instance connects to the server, it stops managing it automatically.',
@@ -547,6 +546,9 @@
                                     'This instance takes back its DNS records and shows the steps that finish the take back: webhooks, DNS, Sentinel, backups, and runners.',
                                 ]}
                                 onsubmit={enableManagement}>
+                                {#snippet warningMessage()}
+                                    <strong>Changes made on {transfer.target} after {transfer.transferredAt} are lost.</strong> This instance uses its copy of the settings and resources from the time of the transfer. Use this only when {transfer.target} is lost or cannot transfer the server back. Otherwise use Transfer back, which keeps those changes.
+                                {/snippet}
                                 {#snippet trigger()}
                                     <Button type="button" isError authDisabled={!canUpdate} disabled={!canUpdate}>
                                         <Reicon name="alert-triangle" class="size-3.5" />

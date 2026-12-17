@@ -124,8 +124,10 @@
                 </Callout>
             {/if}
 
-            <SettingsSection id="server-host-key-section" title="SSH host key"
-                helper="Coolify trusts the first host key of the server. Later, a different key is reported (warn mode, the default) or refused (enforce mode). The setting below sets enforce mode for this server only.<br><br>An instance admin sets the mode for all servers with <code>SSH_HOST_KEY_CHECKING=enforce</code> (or <code>warn</code>, <code>off</code>) in <code>/data/coolify/source/.env</code>, then restarts Coolify.">
+            <SettingsSection id="server-host-key-section" title="SSH host key">
+                {#snippet helper()}
+                    Coolify trusts the first host key of the server. Later, a different key is reported (warn mode, the default) or refused (enforce mode). The setting below sets enforce mode for this server only.<br><br>An instance admin sets the mode for all servers with <code>SSH_HOST_KEY_CHECKING=enforce</code> (or <code>warn</code>, <code>off</code>) in <code>/data/coolify/source/.env</code>, then restarts Coolify.
+                {/snippet}
                 {#snippet badges()}
                     {#if hostKey.pendingFingerprints.length > 0}
                         <StatusBadge status="Key changed" type="error" />

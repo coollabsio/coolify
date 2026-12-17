@@ -55,7 +55,6 @@
         { value: 'none', label: 'None (use your own certificates)' },
         { value: 'custom', label: 'Custom resolver' },
     ]);
-    const imageHelper = "You can change the image you would like to deploy.<br><br><span class='dark:text-warning'>WARNING. You could corrupt your data. Only do it if you know what you are doing.</span>";
     const domainSummary = $derived(settings.domainCount === 0 ? 'No domains set.' : settings.domainCount === 1 ? '1 domain set.' : `${settings.domainCount} domains set.`);
 
     async function submit(extra: Record<string, boolean> = {}): Promise<void> {
@@ -116,6 +115,10 @@
         publicBusy = false;
     }
 </script>
+
+{#snippet imageHelper()}
+    You can change the image you would like to deploy.<br><br><span class="dark:text-warning">WARNING. You could corrupt your data. Only do it if you know what you are doing.</span>
+{/snippet}
 
 {#snippet advanced()}
     <div class="grid gap-4 sm:grid-cols-2">

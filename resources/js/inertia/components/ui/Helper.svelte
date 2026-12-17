@@ -4,12 +4,13 @@
     import type { ClassValue } from 'svelte/elements';
     import type { TransitionConfig } from 'svelte/transition';
     import { portal } from '@/lib/portal';
+    import { keepSvelteUi } from '@/lib/shell.svelte';
     import { easeIn, easeOut } from '@/lib/transitions';
     import Reicon from './Reicon.svelte';
 
     let { helper, label = 'More information', trigger: triggerContent, icon, class: className = '' }: {
-        /** HTML, like {!! $helper !!} in Blade. Pass only trusted text. */
-        helper: string;
+        /** Text, or a snippet for text with markup ({!! $helper !!} in Blade). */
+        helper: string | Snippet;
         label?: string;
         /** <x-slot:trigger>: replaces the info icon (the button then has no fixed size). */
         trigger?: Snippet;
@@ -58,19 +59,35 @@
         open = false;
     }
 
-    function closeWhenFocusLeaves(): void {
-        queueMicrotask(() => {
-            const active = document.activeElement;
-            if (!trigger?.contains(active) && !popup?.contains(active)) {
-                close();
-            }
-        });
+    /**
+     * Focus that moves into the popup (a link in it) or stays under the pointer on it keeps it open. During blur,
+     * document.activeElement is still <body>, so the next focus comes from relatedTarget: a mousedown on a link
+     * would otherwise close the popup before its click.
+     */
+    function closeWhenFocusLeaves(event: FocusEvent): void {
+        const next = event.relatedTarget as Node | null;
+        if (trigger?.contains(next) || popup?.contains(next) || popup?.matches(':hover')) {
+            return;
+        }
+        close();
     }
 
     function closeWhenPointerIsOutside(event: PointerEvent): void {
         const target = event.target as Node;
         if (open && !trigger?.contains(target) && !popup?.contains(target)) {
             close();
+        }
+    }
+
+    /**
+     * The popup is in <body>, so a click in it must not reach the click-outside handler of a parent modal or menu.
+     * That also hides it from keepSvelteUiOnLinks(), so a link in it keeps the Svelte UI here.
+     */
+    function clickInPopup(event: MouseEvent): void {
+        event.stopPropagation();
+        const link = (event.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null;
+        if (link && !event.defaultPrevented && !link.hasAttribute('download')) {
+            link.href = keepSvelteUi(link.href);
         }
     }
 
@@ -136,9 +153,9 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <div use:portal bind:this={popup} id={popupId} role="tooltip" {style} in:popupIn out:popupOut
             class="info-helper-popup fixed z-[10000] w-max max-w-[min(20rem,calc(100vw-2rem))] whitespace-normal"
-            onmouseenter={cancelHide} onmouseleave={hide} onfocusout={closeWhenFocusLeaves} onclick={(event) => event.stopPropagation()}>
+            onmouseenter={cancelHide} onmouseleave={hide} onfocusout={closeWhenFocusLeaves} onclick={clickInPopup}>
             <div class="px-3 py-2.5 text-[13px] leading-5">
-                {@html helper}
+                {#if typeof helper === 'string'}{helper}{:else}{@render helper()}{/if}
             </div>
         </div>
     {/if}

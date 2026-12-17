@@ -17,8 +17,6 @@
     } = $props();
 
     const code = 'max-w-full truncate rounded-md border border-neutral-200 bg-neutral-50 px-2 py-1 font-mono text-[12px] text-neutral-800 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg';
-    // e($button['warning']) of the Blade partial: the warning is text, and ModalConfirmation renders HTML.
-    const escape = (text: string): string => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char] ?? char);
 </script>
 
 <div class={['flex min-w-0 flex-col gap-2', withSentence && 'sm:flex-row sm:items-center sm:justify-between sm:gap-4']}>
@@ -30,7 +28,7 @@
         {@const button = action.button}
         <div class="shrink-0">
             <ModalConfirmation title={button.title} buttonTitle={button.label} actions={button.actions}
-                warningMessage={escape(button.warning)} confirmWithText={false} confirmWithPassword={false}
+                warningMessage={button.warning} confirmWithText={false} confirmWithPassword={false}
                 step2ButtonText={button.label} onsubmit={() => onrun(button)}>
                 {#snippet trigger()}
                     {#if primary}

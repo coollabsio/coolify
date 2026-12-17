@@ -1,4 +1,5 @@
 <script lang="ts" module>
+    import type { Snippet } from 'svelte';
     import type { ListboxOption } from './Listbox.svelte';
 
     export type InheritedListboxProps = {
@@ -8,7 +9,7 @@
         options: ListboxOption[];
         label?: string | null;
         /** HTML. */
-        helper?: string | null;
+        helper?: string | Snippet | null;
         /** "Use {level} default ({value})"; null at the top level, which has no inherit option. */
         inheritLabel?: string | null;
         error?: string;

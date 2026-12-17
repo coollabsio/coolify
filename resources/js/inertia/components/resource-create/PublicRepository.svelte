@@ -4,6 +4,7 @@
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Input from '@/components/ui/Input.svelte';
+    import SanitizedHtml from '@/components/ui/SanitizedHtml.svelte';
     import { openPage, pageDestination, post } from './api';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
@@ -117,7 +118,11 @@
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
                     <div class="min-w-0 flex-1">
                         <Input required id="repository_url" label="Repository URL" bind:value={repositoryUrl} bind:input={urlInput}
-                            helper={texts.repositoryUrlHelper} placeholder="https://github.com/owner/repository" />
+                            placeholder="https://github.com/owner/repository">
+                            {#snippet helper()}
+                                <SanitizedHtml html={texts.repositoryUrlHelper} />
+                            {/snippet}
+                        </Input>
                     </div>
                     <Button type="submit" class="w-full justify-center sm:w-auto" disabled={checking} showLoadingIndicator={false}>
                         {#if checking}

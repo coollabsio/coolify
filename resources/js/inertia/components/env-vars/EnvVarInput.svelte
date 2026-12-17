@@ -8,11 +8,12 @@
     //   value         bindable string (wire:model)
     //   id            the field name (Blade id); the element id is "{id}-{uid}"
     //   label         optional label; required adds the "*"
-    //   helper        HTML helper next to the label
+    //   helper        helper next to the label (text, or a snippet for text with markup)
     //   type          'text' | 'password' (password: eye button that shows the value)
     //   placeholder, required, disabled, readonly, ariaLabel, error (the validation message)
     //   autocomplete  EnvVarAutocomplete (types.ts), or null for no suggestions (shared variable forms)
     import Helper from '@/components/ui/Helper.svelte';
+    import type { Snippet } from 'svelte';
     import Highlighted from '@/components/ui/Highlighted.svelte';
     import FieldError from '@/components/ui/FieldError.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
@@ -37,7 +38,7 @@
         value?: string | null;
         id?: string;
         label?: string | null;
-        helper?: string | null;
+        helper?: string | Snippet | null;
         type?: 'text' | 'password';
         placeholder?: string | null;
         required?: boolean;

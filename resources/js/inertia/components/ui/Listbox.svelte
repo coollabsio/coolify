@@ -1,4 +1,6 @@
 <script lang="ts" module>
+    import type { Snippet } from 'svelte';
+
     export type ListboxOption = {
         value: string | number;
         label: string;
@@ -20,7 +22,7 @@
         options: ListboxOption[];
         label?: string | null;
         /** HTML. */
-        helper?: string | null;
+        helper?: string | Snippet | null;
         error?: string;
         required?: boolean;
         disabled?: boolean;

@@ -12,10 +12,18 @@
         server: { name: string; isCoolifyHost: boolean; isTransferredAway: boolean; isReachable: boolean; isHostinger: boolean };
         resourcesToDelete: string[];
         detachedApplications: { name: string; serverName: string }[];
-        deleteConfirmation: { checkboxes: ConfirmationCheckbox[]; actions: string[]; warningMessage: string | null };
+        deleteConfirmation: { checkboxes: ConfirmationCheckbox[]; actions: string[] };
         urls: { delete: string };
     } = $props();
 </script>
+
+{#snippet transferredAwayWarning()}
+    <strong>This removes the option to undo the transfer.</strong><br>This archive is the copy that "Transfer back" and "Take back" use. Delete it only when the transfer works and you do not need to undo it.
+{/snippet}
+
+{#snippet hostingerWarning()}
+    <strong>Hostinger deletes a VPS only at the end of its paid period.</strong><br>If you select to delete the VPS from Hostinger, Coolify turns off its auto-renewal. The VPS keeps running until the paid period ends. Then Hostinger deletes it with all its data. To delete it now or to request a refund, <a class="underline font-semibold" href="https://hpanel.hostinger.com/" target="_blank" rel="noopener noreferrer">cancel the VPS in hPanel</a>.
+{/snippet}
 
 <ServerLayout {serverLayout} activeMenu="danger">
     <div class="application-settings-form w-full">
@@ -72,7 +80,7 @@
                             isErrorButton
                             buttonTitle="Delete server"
                             actions={deleteConfirmation.actions}
-                            warningMessage={deleteConfirmation.warningMessage}
+                            warningMessage={server.isTransferredAway ? transferredAwayWarning : server.isHostinger ? hostingerWarning : null}
                             checkboxes={deleteConfirmation.checkboxes}
                             confirmationText={server.name}
                             confirmationLabel="Please confirm by entering the Server Name below"
