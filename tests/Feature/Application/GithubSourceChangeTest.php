@@ -521,6 +521,61 @@ describe('GitHub Source Change Component', function () {
         expect($githubApp->api_url)->toBe('https://github.ghe.com/api/v3');
     });
 
+    test('html url without a scheme shows a validation error, and the corrected url saves with its derived api url', function () {
+        $githubApp = GithubApp::create([
+            'name' => 'Test GitHub App',
+            'api_url' => 'https://api.github.com',
+            'html_url' => 'https://github.com',
+            'custom_user' => 'git',
+            'custom_port' => 22,
+            'team_id' => $this->team->id,
+            'is_system_wide' => false,
+        ]);
+
+        $component = Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
+            ->test(Change::class)
+            ->assertSuccessful()
+            ->set('htmlUrl', 'github.mycompany.com')
+            ->call('submit')
+            ->assertHasErrors(['htmlUrl']);
+
+        $githubApp->refresh();
+        expect($githubApp->html_url)->toBe('https://github.com')
+            ->and($githubApp->api_url)->toBe('https://api.github.com');
+
+        $component->set('htmlUrl', 'https://github.mycompany.com')
+            ->call('submit')
+            ->assertHasNoErrors()
+            ->assertDispatched('success');
+
+        $githubApp->refresh();
+        expect($githubApp->html_url)->toBe('https://github.mycompany.com')
+            ->and($githubApp->api_url)->toBe('https://github.mycompany.com/api/v3');
+    });
+
+    test('html url without a scheme keeps a custom api url', function () {
+        $githubApp = GithubApp::create([
+            'name' => 'Test GitHub App',
+            'api_url' => 'https://ghe-api.mycompany.com/api/v3',
+            'html_url' => 'https://github.mycompany.com',
+            'custom_user' => 'git',
+            'custom_port' => 22,
+            'team_id' => $this->team->id,
+            'is_system_wide' => false,
+        ]);
+
+        Livewire::withQueryParams(['github_app_uuid' => $githubApp->uuid])
+            ->test(Change::class)
+            ->assertSuccessful()
+            ->set('htmlUrl', 'github.mycompany.com')
+            ->assertSet('apiUrl', 'https://ghe-api.mycompany.com/api/v3')
+            ->set('htmlUrl', 'https://github.mycompany.com')
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        expect($githubApp->refresh()->api_url)->toBe('https://ghe-api.mycompany.com/api/v3');
+    });
+
     test('rejects invalid github organization values', function () {
         $githubApp = GithubApp::create([
             'name' => 'Test GitHub App',
