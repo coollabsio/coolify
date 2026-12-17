@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -59,7 +60,7 @@ function fakeSourceProvider(): void
     ]);
 }
 
-function testSourceConnection(string $provider, GiteaApp|GitlabApp $source)
+function testSourceConnection(string $provider, GiteaApp|GitlabApp $source): Testable
 {
     return $provider === 'gitea'
         ? Livewire::withQueryParams(['gitea_app_uuid' => $source->uuid])->test(GiteaChange::class)->call('testConnection')
