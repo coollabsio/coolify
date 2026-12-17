@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Source\Github;
 
+use App\Actions\Source\CreateGithubApp;
 use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\GithubApp;
-use App\Rules\SafeExternalUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -58,41 +58,12 @@ class Create extends Component
             $this->authorize('create', GithubApp::class);
             $teamId = $this->mountedTeamId();
 
-            $this->organization = normalizeGithubOrganization($this->organization);
-            $this->api_url = filled($this->api_url)
-                ? $this->api_url
-                : githubApiUrlFromHtmlUrl($this->html_url);
+            $values = CreateGithubApp::normalize($this->only(CreateGithubApp::FIELDS));
+            $this->organization = $values['organization'];
+            $this->api_url = $values['api_url'];
 
-            $this->validate([
-                'name' => 'required|string',
-                'organization' => [$this->use_for_github_runners ? 'required' : 'nullable', 'string', 'regex:/\A[^\s\/?#]+\z/'],
-                'api_url' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-                'html_url' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-                'custom_user' => 'required|string',
-                'custom_port' => 'required|int',
-                'is_system_wide' => 'required|bool',
-                'use_for_pull_request_previews' => 'required|bool',
-                'use_for_github_runners' => 'required|bool',
-            ], [
-                'organization.required' => 'GitHub Actions runners are registered at organization level. Enter the organization.',
-            ]);
-            $payload = [
-                'name' => $this->name,
-                'organization' => $this->organization,
-                'api_url' => $this->api_url,
-                'html_url' => $this->html_url,
-                'custom_user' => $this->custom_user,
-                'custom_port' => $this->custom_port,
-                'is_system_wide' => $this->is_system_wide,
-                'team_id' => $teamId,
-            ];
-            if ($this->is_system_wide) {
-                $this->authorize('makeSystemWide', GithubApp::class);
-            }
-            $github_app = GithubApp::create($payload);
-            if (session('from')) {
-                session(['from' => session('from') + ['source_id' => $github_app->id]]);
-            }
+            $this->validate(CreateGithubApp::rules($this->use_for_github_runners), CreateGithubApp::messages());
+            $github_app = CreateGithubApp::run($this->only(CreateGithubApp::FIELDS), $teamId);
 
             return redirectRoute($this, 'source.github.show', [
                 'github_app_uuid' => $github_app->uuid,

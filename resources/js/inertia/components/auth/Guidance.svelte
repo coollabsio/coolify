@@ -3,10 +3,10 @@
     import type { Snippet } from 'svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
 
-    let { children }: { children: Snippet } = $props();
+    let { icon = 'info-circle', children }: { icon?: string; children: Snippet } = $props();
 </script>
 
 <div class="auth-guidance">
-    <Reicon name="info-circle" class="mt-0.5 size-4 shrink-0" />
+    <Reicon name={icon} class="mt-0.5 size-4 shrink-0" />
     {@render children()}
 </div>

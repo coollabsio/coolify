@@ -1,9 +1,8 @@
-<x-layout>
+<div class="application-settings-form w-full">
     <x-slot:title>
         Sources | Coolify
     </x-slot>
 
-    <div class="application-settings-form w-full">
         <header class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
                 <h1 class="truncate text-[24px]! leading-7! font-semibold! tracking-tight!">Sources</h1>
@@ -195,5 +194,4 @@
             @include('livewire.shared.list-search-empty', ['label' => 'sources'])
             </div>
         @endif
-    </div>
-</x-layout>
+</div>

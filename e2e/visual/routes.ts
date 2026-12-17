@@ -242,6 +242,7 @@ export const routes: ParityRoute[] = [
     { name: 'resource-create-postgres-image', path: `/project/project/environment/visual-fixture-production/new?type=postgresql&destination=${fixture.destinations.coolify}&server_id=0` },
     { name: 'resource-create-pending', path: `/project/project/environment/visual-fixture-production/new?type=mysql&destination=${fixture.destinations.coolify}` },
     // Sources: "github-app" is the GitHub App of the dev seed (registered and installed).
+    { name: 'sources', path: '/sources' },
     { name: 'source-github', path: '/source/github/github-app', ariaMask: ['state=[A-Za-z0-9]+'] },
     { name: 'source-github-permissions', path: '/source/github/github-app/permissions', ariaMask: ['state=[A-Za-z0-9]+'] },
     { name: 'source-github-resources', path: '/source/github/github-app/resources', ariaMask: ['state=[A-Za-z0-9]+'] },

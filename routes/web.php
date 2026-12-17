@@ -109,6 +109,7 @@ use App\Http\Controllers\Web\SharedVariables\SharedVariablesController;
 use App\Http\Controllers\Web\ShellController;
 use App\Http\Controllers\Web\Source\GithubAppController;
 use App\Http\Controllers\Web\Source\GitOAuthSourceController;
+use App\Http\Controllers\Web\Source\SourceController;
 use App\Http\Controllers\Web\Storage\StorageShowController;
 use App\Http\Controllers\Web\StorageController;
 use App\Http\Controllers\Web\Subscription\SubscriptionController as WebSubscriptionController;
@@ -233,6 +234,7 @@ use App\Livewire\SharedVariables\Team\Index as TeamSharedVariablesIndex;
 use App\Livewire\Source\Gitea\Change as GiteaChange;
 use App\Livewire\Source\Github\Change as GitHubChange;
 use App\Livewire\Source\Gitlab\Change as GitLabChange;
+use App\Livewire\Source\Index as SourceIndex;
 use App\Livewire\Storage\Index as StorageIndex;
 use App\Livewire\Storage\Show as StorageShow;
 use App\Livewire\Subscription\Index as SubscriptionIndex;
@@ -260,6 +262,7 @@ use Symfony\Component\HttpFoundation\File\Exception\FileNotFoundException;
 Route::post('/forgot-password', [Controller::class, 'forgot_password'])->name('password.forgot')->middleware('throttle:forgot-password');
 Route::get('/realtime', [Controller::class, 'realtime_test'])->middleware('auth');
 Route::get('/verify', [Controller::class, 'verify'])->middleware('auth')->name('verify.email');
+Route::post('/verify', [Controller::class, 'resendVerificationEmail'])->middleware(['auth', 'throttle:10,1'])->name('verify.resend');
 Route::get('/email/verify/{id}/{hash}', [Controller::class, 'email_verify'])->middleware(['auth'])->name('verify.verify');
 // The invitation link acts for the invited user, so the state of a logged-in user must not redirect it.
 Route::withoutMiddleware([CheckForcePasswordReset::class, DecideWhatToDoWithUser::class, RequireTeamTwoFactor::class])->group(function () {
@@ -1191,13 +1194,9 @@ Route::post('/terminal/session/end', function (Request $request, TerminalSession
 })->name('terminal.session.end')->withoutMiddleware(VerifyCsrfToken::class);
 
 Route::middleware(['auth', 'access.team-wide'])->group(function () {
-    Route::get('/sources', function () {
-        $sources = currentTeam()->sources();
-
-        return view('source.all', [
-            'sources' => $sources,
-        ]);
-    })->name('source.all');
+    Route::ui('/sources', SourceIndex::class, [SourceController::class, 'index'])->name('source.all');
+    // The "New source" dialogs of the Svelte Sources page (Livewire\Source\{Github,Gitlab,Gitea}\Create).
+    Route::post('/sources/{provider}', [SourceController::class, 'store'])->whereIn('provider', ['github', 'gitlab', 'gitea'])->name('source.create');
     Route::ui('/source/github/{github_app_uuid}', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.show');
     Route::ui('/source/github/{github_app_uuid}/danger', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.danger');
     Route::ui('/source/github/{github_app_uuid}/permissions', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.permissions');

@@ -6,11 +6,13 @@ use App\Events\TestEvent;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Providers\RouteServiceProvider;
+use App\Support\UiStack;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Foundation\Validation\ValidatesRequests;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller as BaseController;
@@ -19,7 +21,10 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
 
@@ -37,9 +42,40 @@ class Controller extends BaseController
         return 'Look at your other tab.';
     }
 
-    public function verify()
+    public function verify(Request $request): View|InertiaResponse
     {
-        return view('auth.verify-email');
+        $request->attributes->set(UiStack::HAS_TWO_STACKS_ATTRIBUTE, true);
+        if (UiStack::forRequest($request) !== UiStack::SVELTE) {
+            return view('auth.verify-email');
+        }
+
+        return Inertia::render('Auth/VerifyEmail', ['title' => 'Coolify']);
+    }
+
+    /**
+     * The "Resend verification email" button of the Svelte page (Livewire\VerifyEmail::again()):
+     * one email for each user every 5 minutes.
+     */
+    public function resendVerificationEmail(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $key = 'verify-email-resend:'.$user->id;
+        if (RateLimiter::tooManyAttempts($key, 1)) {
+            $seconds = RateLimiter::availableIn($key);
+
+            return response()->json(['toast' => ['type' => 'error', 'title' => "Too many requests. Please try again in {$seconds} seconds."]], 429);
+        }
+        RateLimiter::hit($key, 300);
+
+        try {
+            $user->sendVerificationEmail();
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'The verification email could not be sent.']], 500);
+        }
+
+        return response()->json(['toast' => ['type' => 'success', 'title' => 'Email verification link sent!']]);
     }
 
     public function email_verify(Request $request)
