@@ -10,9 +10,11 @@ use App\Models\ManagedDnsRecordReference;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use App\Services\ImageScan\ResourceScans;
 use App\Support\RemoteSecretReferences;
 use App\Support\ValidationPatterns;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Support\Stringable;
@@ -2831,37 +2833,47 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
 /**
  * Keeps one database record for each database container in the Compose file of an application, so the container
  * can have backup schedules. A database that the file no longer has, or whose image is now another database
- * type, is marked and its backup schedules are disabled: a backup of it would fail or dump the wrong database.
+ * engine, is marked and its backup schedules are disabled: a backup of it would fail or dump the wrong database.
  * The records and their backups stay, so a database that comes back keeps its settings.
+ * An image that a variable sets (`${DB_IMAGE:-postgres:16}`) is classified as Compose resolves it on deploy: the
+ * environment variable of the application, else the default. An image without a value is no database.
  *
  * @param  array<string, mixed>  $services
  */
 function syncComposeApplicationDatabases(Application $resource, array $services): void
 {
-    $usedIds = [];
-    foreach ($services as $serviceName => $service) {
-        $image = data_get($service, 'image');
-        if (! is_string($image) || ! isDatabaseImage($image, is_array($service) ? $service : null)) {
-            continue;
+    DB::transaction(function () use ($resource, $services): void {
+        Application::query()->whereKey($resource->getKey())->lockForUpdate()->first();
+        $images = ResourceScans::resolveComposeImages($resource, array_filter(
+            array_map(fn ($service) => data_get($service, 'image'), $services),
+            fn ($image) => is_string($image),
+        ));
+        $usedIds = [];
+        foreach ($services as $serviceName => $service) {
+            $image = $images[$serviceName] ?? null;
+            if ($image === null || ! isDatabaseImage($image, is_array($service) ? $service : null)) {
+                continue;
+            }
+            $type = ServiceDatabase::databaseTypeOfImage($image);
+            if (! ServiceDatabase::isBackupSupportedForType($type)) {
+                continue;
+            }
+            $database = $resource->databases()->firstOrNew(['name' => (string) $serviceName]);
+            $engineChanged = $database->exists
+                && ServiceDatabase::backupEngineOfType($database->databaseType()) !== ServiceDatabase::backupEngineOfType($type);
+            $database->forceFill(['image' => $image, 'is_removed_from_compose' => false])->save();
+            if ($engineChanged) {
+                $database->scheduledBackups()->update(['enabled' => false]);
+            }
+            $usedIds[] = $database->id;
         }
-        $type = ServiceDatabase::databaseTypeOfImage($image);
-        if (! ServiceDatabase::isBackupSupportedForType($type)) {
-            continue;
-        }
-        $database = $resource->databases()->firstOrNew(['name' => (string) $serviceName]);
-        $typeChanged = $database->exists && $database->databaseType() !== $type;
-        $database->forceFill(['image' => $image, 'is_removed_from_compose' => false])->save();
-        if ($typeChanged) {
+
+        $removed = $resource->databases()->whereNotIn('id', $usedIds)->where('is_removed_from_compose', false)->get();
+        foreach ($removed as $database) {
+            $database->forceFill(['is_removed_from_compose' => true])->save();
             $database->scheduledBackups()->update(['enabled' => false]);
         }
-        $usedIds[] = $database->id;
-    }
-
-    $removed = $resource->databases()->whereNotIn('id', $usedIds)->where('is_removed_from_compose', false)->get();
-    foreach ($removed as $database) {
-        $database->forceFill(['is_removed_from_compose' => true])->save();
-        $database->scheduledBackups()->update(['enabled' => false]);
-    }
+    });
 }
 
 /**
