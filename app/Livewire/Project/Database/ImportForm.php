@@ -359,6 +359,8 @@ class ImportForm extends Component
                 $this->resourceDbType = 'standalone-mariadb';
             } elseif (str_contains($dbType, 'mongo')) {
                 $this->resourceDbType = 'standalone-mongodb';
+            } elseif (str_contains($dbType, 'cassandra')) {
+                $this->resourceDbType = 'standalone-cassandra';
             } else {
                 $this->resourceDbType = $dbType;
             }
