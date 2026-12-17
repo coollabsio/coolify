@@ -179,3 +179,173 @@ test('each new PTY gets the terminal size, also when the xterm size did not chan
     component.handleSocketMessage({ data: 'pty-ready' });
     assert.deepEqual(resizes, [{ cols: 200, rows: 50 }, { cols: 200, rows: 50 }]);
 });
+
+function eventTarget(extra = {}) {
+    const listeners = new Map();
+    return {
+        listeners,
+        addEventListener(name, handler, options) {
+            const listener = (event) => {
+                if (options?.once) {
+                    this.removeEventListener(name, handler);
+                }
+                handler(event);
+            };
+            listener.handler = handler;
+            listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+        },
+        removeEventListener(name, handler) {
+            listeners.set(name, (listeners.get(name) ?? []).filter((listener) => listener.handler !== handler));
+        },
+        dispatch(name) {
+            (listeners.get(name) ?? []).forEach((listener) => listener({ type: name }));
+        },
+        count: () => [...listeners.values()].reduce((total, handlers) => total + handlers.length, 0),
+        ...extra,
+    };
+}
+
+/** Runs the real init() and destroy() in the order Livewire calls them during wire:navigate. */
+function terminalPage() {
+    const timers = new Map();
+    let nextTimer = 1;
+    const sockets = [];
+    class FakeWebSocket {
+        static CONNECTING = 0;
+        static OPEN = 1;
+        static CLOSED = 3;
+        constructor(url) {
+            this.url = url;
+            this.readyState = FakeWebSocket.CONNECTING;
+            this.sent = [];
+            this.closes = [];
+            sockets.push(this);
+        }
+        send(data) { this.sent.push(JSON.parse(data)); }
+        close(code) {
+            this.closes.push(code);
+            this.readyState = FakeWebSocket.CLOSED;
+        }
+    }
+    const window = eventTarget({
+        Alpine: { data: (_name, value) => { window.factory = value; } },
+        location: { protocol: 'http:', hostname: 'coolify.test', port: '8000', search: '' },
+        innerWidth: 1600,
+        innerHeight: 800,
+        scrollY: 0,
+        onresize: null,
+    });
+    const style = () => ({ getPropertyValue: () => '', setProperty() {}, removeProperty() {} });
+    const document = eventTarget({
+        hidden: false,
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        documentElement: { clientHeight: 800, scrollTop: 0, dataset: {}, style: style(), classList: { add() {}, remove() {}, contains: () => false } },
+        body: { style: style(), classList: { add() {}, remove() {} }, querySelectorAll: () => [] },
+    });
+    const schedule = (callback, delay, repeat) => {
+        const id = nextTimer++;
+        timers.set(id, { callback, delay, repeat });
+        return id;
+    };
+    const clear = (id) => timers.delete(id);
+    const source = readFileSync(new URL('./terminal.js', import.meta.url), 'utf8')
+        .split('export function initializeTerminalComponent')[1];
+    vm.runInNewContext(`function initializeTerminalComponent${source}\ninitializeTerminalComponent();`, {
+        window, document, console, logTerminal() {},
+        localStorage: { getItem: () => null, setItem() {} },
+        WebSocket: FakeWebSocket,
+        MutationObserver: class { observe() {} disconnect() {} },
+        setTimeout: (callback, delay) => schedule(callback, delay, false),
+        clearTimeout: clear,
+        setInterval: (callback, delay) => schedule(callback, delay, true),
+        clearInterval: clear,
+        requestAnimationFrame: (callback) => callback(),
+        CustomEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
+        MAX_TERMINAL_SESSION_SECONDS, applicationTerminalThemes: { system: {} },
+        ...terminalConnection,
+    });
+    const runTimersUpTo = (maxDelay) => {
+        for (const [id, timer] of [...timers]) {
+            if (timer.delay <= maxDelay && timers.has(id)) {
+                if (!timer.repeat) {
+                    timers.delete(id);
+                }
+                timer.callback();
+            }
+        }
+    };
+    const mount = ({ waitForConnection = true } = {}) => {
+        const component = window.factory();
+        Object.assign(component, {
+            $el: { dataset: { autoStart: 'false' }, dispatchEvent() {} },
+            $refs: {},
+            $wire: { on() {}, dispatch() {} },
+            $watch() {},
+            $nextTick: (callback) => callback(),
+            setupTerminal() {},
+            setupTerminalEventListeners() {},
+            salvageStrayFullscreenNodes() {},
+            resizeTerminal() {},
+        });
+        component.init();
+        // Livewire fires livewire:navigated after Alpine initialized the page it arrived on.
+        document.dispatch('livewire:navigated');
+        if (waitForConnection) {
+            runTimersUpTo(100);
+        }
+        return component;
+    };
+
+    const hasRepeatingTimer = () => [...timers.values()].some((timer) => timer.repeat);
+
+    return { window, document, sockets, timers, mount, runTimersUpTo, hasRepeatingTimer, FakeWebSocket };
+}
+
+test('leaving the terminal page with wire:navigate closes the socket and removes its timers and listeners', () => {
+    const page = terminalPage();
+    const component = page.mount();
+    const [socket] = page.sockets;
+    assert.ok(socket, 'the terminal opens a socket after it mounts');
+    socket.readyState = page.FakeWebSocket.OPEN;
+    socket.onopen();
+    assert.ok(page.hasRepeatingTimer(), 'the open socket runs its keepalive');
+
+    // wire:navigate: Alpine destroys the old page tree, then the new page arrives.
+    component.destroy();
+    page.document.dispatch('livewire:navigated');
+
+    assert.deepEqual(socket.closes, [1000]);
+    assert.equal(page.hasRepeatingTimer(), false);
+    assert.equal(page.window.count(), 0);
+    assert.equal(page.document.count(), 0);
+    assert.equal(page.window.onresize, null);
+
+    // A late timer, token, or reconnect must not open a new socket for the removed page.
+    page.runTimersUpTo(Infinity);
+    component.initializeWebSocket();
+    component.destroy();
+    component.cleanup();
+    assert.equal(page.sockets.length, 1);
+    assert.deepEqual(socket.closes, [1000]);
+});
+
+test('leaving the terminal page before the socket opens cancels the connection', () => {
+    const page = terminalPage();
+    const component = page.mount({ waitForConnection: false });
+    component.destroy();
+    page.runTimersUpTo(Infinity);
+    assert.equal(page.sockets.length, 0);
+});
+
+test('returning to the terminal page with wire:navigate opens a new working socket', () => {
+    const page = terminalPage();
+    page.mount().destroy();
+    page.mount();
+
+    assert.equal(page.sockets.length, 2);
+    assert.deepEqual(page.sockets[0].closes, [1000]);
+    assert.deepEqual(page.sockets[1].closes, []);
+    assert.equal(typeof page.sockets[1].onmessage, 'function');
+});

@@ -237,6 +237,12 @@ export function initializeTerminalComponent() {
             scrollLockStyles: null,
             preventPageScrollHandler: null,
             themeObserver: null,
+            initialConnectTimeout: null,
+            handleBeforeUnload: null,
+            handleDocumentVisibilityChange: null,
+            handleWindowResize: null,
+            // Set once Alpine tears the component down; nothing may open a socket after it.
+            destroyed: false,
             terminalSessionStartedAt: null,
             terminalSessionRemainingSeconds: null,
             terminalSessionCountdownInterval: null,
@@ -317,7 +323,8 @@ export function initializeTerminalComponent() {
                 this.setupTerminal();
 
                 // Add a small delay for initial connection to ensure everything is ready
-                setTimeout(() => {
+                this.initialConnectTimeout = setTimeout(() => {
+                    this.initialConnectTimeout = null;
                     this.initializeWebSocket();
                 }, 100);
 
@@ -386,20 +393,16 @@ export function initializeTerminalComponent() {
                     });
                 });
 
-                ['livewire:navigated', 'beforeunload'].forEach((event) => {
-                    document.addEventListener(event, () => {
-                        this.cleanup();
-                    }, { once: true });
-                });
+                // Leaving with wire:navigate runs destroy(). A full page unload does not.
+                this.handleBeforeUnload = () => this.cleanup();
+                window.addEventListener('beforeunload', this.handleBeforeUnload);
 
                 // Handle visibility changes to prevent disconnects when tab loses focus
-                document.addEventListener('visibilitychange', () => {
-                    this.handleVisibilityChange();
-                });
+                this.handleDocumentVisibilityChange = () => this.handleVisibilityChange();
+                document.addEventListener('visibilitychange', this.handleDocumentVisibilityChange);
 
-                window.onresize = () => {
-                    this.resizeTerminal()
-                };
+                this.handleWindowResize = () => this.resizeTerminal();
+                window.onresize = this.handleWindowResize;
 
                 // Set up ResizeObserver for more reliable terminal resizing
                 if (window.ResizeObserver) {
@@ -413,12 +416,24 @@ export function initializeTerminalComponent() {
                 }
             },
 
+            /** Closes the session and its socket. Safe to call more than once. */
             cleanup() {
+                if (this.socket) {
+                    const socket = this.socket;
+                    this.checkIfProcessIsRunningAndKillIt();
+                    this.socket = null;
+                    socket.onopen = null;
+                    socket.onmessage = null;
+                    socket.onerror = null;
+                    socket.onclose = null;
+                    socket.close(1000, 'Client cleanup');
+                }
+                clearTimeout(this.initialConnectTimeout);
+                this.initialConnectTimeout = null;
                 window.visualViewport?.removeEventListener('resize', this.syncKeyboardInset);
                 window.visualViewport?.removeEventListener('scroll', this.syncKeyboardInset);
                 window.removeEventListener('resize', this.syncKeyboardInset);
                 clearTimeout(this.keyboardInsetSettleTimeout);
-                this.checkIfProcessIsRunningAndKillIt();
                 this.clearAllTimers();
                 this.clearSessionStartTimeout();
                 this.connectionState = 'disconnected';
@@ -426,9 +441,6 @@ export function initializeTerminalComponent() {
                 this.resetTerminalSessionCountdown();
                 this.exitFullscreen();
                 this.unlockPageScroll();
-                if (this.socket) {
-                    this.socket.close(1000, 'Client cleanup');
-                }
 
                 // Clean up resize observer
                 if (this.resizeObserver) {
@@ -636,6 +648,10 @@ export function initializeTerminalComponent() {
             },
 
             initializeWebSocket() {
+                if (this.destroyed) {
+                    return;
+                }
+
                 if (this.socket && this.socket.readyState !== WebSocket.CLOSED) {
                     logTerminal('log', '[Terminal] WebSocket already connecting/connected, skipping');
                     return; // Already connecting or connected
@@ -1204,13 +1220,16 @@ export function initializeTerminalComponent() {
                 });
             },
 
+            /** Alpine calls this when the component leaves the page, also on wire:navigate. */
             destroy() {
-                this.clearSessionStartTimeout();
+                this.destroyed = true;
+                this.cleanup();
                 this.themeObserver?.disconnect();
-                window.visualViewport?.removeEventListener('resize', this.syncKeyboardInset);
-                window.visualViewport?.removeEventListener('scroll', this.syncKeyboardInset);
-                window.removeEventListener('resize', this.syncKeyboardInset);
-                clearTimeout(this.keyboardInsetSettleTimeout);
+                window.removeEventListener('beforeunload', this.handleBeforeUnload);
+                document.removeEventListener('visibilitychange', this.handleDocumentVisibilityChange);
+                if (window.onresize === this.handleWindowResize) {
+                    window.onresize = null;
+                }
             },
 
 
