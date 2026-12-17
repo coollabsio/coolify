@@ -21,7 +21,7 @@ final class Navigation
     /**
      * @param  array<string, list<NavItem>>  $sections  Visible items by section label; empty when the workspace is hidden.
      * @param  array{label: string, icon: string, href: string, active: bool}|null  $admin
-     * @param  array{href: string, active: bool, canDeleteTeam: bool}|null  $subscription  The Account entry of an unsubscribed cloud team.
+     * @param  array{href: string, active: bool, canDeleteTeam: bool, isTeamOwner: bool}|null  $subscription  The Account entry of an unsubscribed cloud team.
      */
     private function __construct(
         public readonly bool $showWorkspace,
@@ -60,6 +60,8 @@ final class Navigation
                 'href' => isSubscriptionOnGracePeriod() ? route('subscription.show') : route('subscription.index'),
                 'active' => $request->is('subscription*'),
                 'canDeleteTeam' => $user->teams()->get()->count() > 1,
+                // livewire/navbar-delete-team.blade.php shows the button to owners of the current team only.
+                'isTeamOwner' => currentTeam() !== null && $user->roleInTeam(currentTeam()->id) === 'owner',
             ]
             : null;
 

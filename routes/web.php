@@ -22,22 +22,80 @@ use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
 use App\Http\Controllers\TeamAvatarController;
 use App\Http\Controllers\UploadController;
+use App\Http\Controllers\Web\Account\ForcePasswordResetController;
+use App\Http\Controllers\Web\Account\SelectTeamController;
+use App\Http\Controllers\Web\Account\TwoFactorRequiredController;
+use App\Http\Controllers\Web\Admin\AdminController as WebAdminController;
 use App\Http\Controllers\Web\AppearanceController;
+use App\Http\Controllers\Web\Boarding\OnboardingController;
+use App\Http\Controllers\Web\Canvas\CanvasController as WebCanvasController;
+use App\Http\Controllers\Web\Dashboard\DashboardController;
+use App\Http\Controllers\Web\Database\DatabaseBackupsController;
+use App\Http\Controllers\Web\Database\ServiceDatabaseBackupsController;
+use App\Http\Controllers\Web\Destination\DestinationShowController;
 use App\Http\Controllers\Web\DestinationController;
 use App\Http\Controllers\Web\FeedbackController;
+use App\Http\Controllers\Web\Fleet\AnalyticsController as FleetAnalyticsController;
+use App\Http\Controllers\Web\Fleet\MetricsController as FleetMetricsController;
+use App\Http\Controllers\Web\ImageScan\FleetVulnerabilitiesController;
+use App\Http\Controllers\Web\ImageScan\ImageScanningSettingsController;
+use App\Http\Controllers\Web\ImageScan\ResourceVulnerabilitiesController;
+use App\Http\Controllers\Web\ImageScan\ScanSettingsController;
+use App\Http\Controllers\Web\Notifications\ChannelController as NotificationChannelController;
+use App\Http\Controllers\Web\Notifications\EmailController as NotificationEmailController;
 use App\Http\Controllers\Web\Profile\ProfileController as WebProfileController;
+use App\Http\Controllers\Web\Project\EnvironmentCloneController;
+use App\Http\Controllers\Web\Project\EnvironmentEditController;
+use App\Http\Controllers\Web\Project\EnvironmentResourcesController;
+use App\Http\Controllers\Web\Project\ProjectEditController;
+use App\Http\Controllers\Web\Project\ResourceCreateController;
 use App\Http\Controllers\Web\ProjectController as WebProjectController;
 use App\Http\Controllers\Web\ProjectShowController;
+use App\Http\Controllers\Web\Resource\DeploymentController as ResourceDeploymentController;
+use App\Http\Controllers\Web\Resource\FileBrowserController as ResourceFileBrowserController;
+use App\Http\Controllers\Web\Resource\ResourceConfigurationController;
+use App\Http\Controllers\Web\Resource\ResourceLayoutController;
+use App\Http\Controllers\Web\Resource\ResourceLogsController;
+use App\Http\Controllers\Web\Resource\ResourceSections;
+use App\Http\Controllers\Web\Resource\Sections\AnalyticsSection;
+use App\Http\Controllers\Web\Resource\Sections\DomainsSection;
+use App\Http\Controllers\Web\Resource\Sections\MetricsSection;
+use App\Http\Controllers\Web\Resource\ServiceStackResourceController;
+use App\Http\Controllers\Web\Resource\VolumeBackups\VolumeBackupController;
 use App\Http\Controllers\Web\SearchController;
+use App\Http\Controllers\Web\Security\ApiTokenController as SecurityApiTokenController;
+use App\Http\Controllers\Web\Security\CloudInitScriptController as SecurityCloudInitScriptController;
+use App\Http\Controllers\Web\Security\CloudTokenController as SecurityCloudTokenController;
+use App\Http\Controllers\Web\Security\IntegrationTokenController as SecurityIntegrationTokenController;
+use App\Http\Controllers\Web\Security\PrivateKeyController as SecurityPrivateKeyController;
+use App\Http\Controllers\Web\Server\DockerRegistriesController;
 use App\Http\Controllers\Web\Server\ServerAdvancedController;
+use App\Http\Controllers\Web\Server\ServerAnalyticsController;
 use App\Http\Controllers\Web\Server\ServerCaCertificateController;
+use App\Http\Controllers\Web\Server\ServerCloudflareTunnelController;
 use App\Http\Controllers\Web\Server\ServerCloudProviderTokenController;
+use App\Http\Controllers\Web\Server\ServerCreateController;
 use App\Http\Controllers\Web\Server\ServerDangerController;
 use App\Http\Controllers\Web\Server\ServerDestinationsController;
+use App\Http\Controllers\Web\Server\ServerDockerCleanupController;
+use App\Http\Controllers\Web\Server\ServerDockerImagesController;
+use App\Http\Controllers\Web\Server\ServerGithubRunnersController;
+use App\Http\Controllers\Web\Server\ServerImageScanningController;
 use App\Http\Controllers\Web\Server\ServerLayoutController;
+use App\Http\Controllers\Web\Server\ServerLogDrainsController;
+use App\Http\Controllers\Web\Server\ServerMetricsController;
 use App\Http\Controllers\Web\Server\ServerPrivateKeyController;
+use App\Http\Controllers\Web\Server\ServerProxyCertificatesController;
+use App\Http\Controllers\Web\Server\ServerProxyController;
+use App\Http\Controllers\Web\Server\ServerProxyDynamicController;
+use App\Http\Controllers\Web\Server\ServerProxyLogsController;
 use App\Http\Controllers\Web\Server\ServerResourcesController;
+use App\Http\Controllers\Web\Server\ServerSecurityController;
+use App\Http\Controllers\Web\Server\ServerSecurityPatchesController;
+use App\Http\Controllers\Web\Server\ServerSentinelController;
 use App\Http\Controllers\Web\Server\ServerShowController;
+use App\Http\Controllers\Web\Server\ServerSwarmController;
+use App\Http\Controllers\Web\Server\ServerTransferController;
 use App\Http\Controllers\Web\Server\ServerTransferFinishController;
 use App\Http\Controllers\Web\ServerController;
 use App\Http\Controllers\Web\Settings\AdvancedController as SettingsAdvancedController;
@@ -46,9 +104,21 @@ use App\Http\Controllers\Web\Settings\EmailController as SettingsEmailController
 use App\Http\Controllers\Web\Settings\GeneralController as SettingsGeneralController;
 use App\Http\Controllers\Web\Settings\OauthController as SettingsOauthController;
 use App\Http\Controllers\Web\Settings\UpdatesController as SettingsUpdatesController;
+use App\Http\Controllers\Web\SharedVariables\SharedVariablesController;
 use App\Http\Controllers\Web\ShellController;
+use App\Http\Controllers\Web\Source\GithubAppController;
+use App\Http\Controllers\Web\Source\GitOAuthSourceController;
+use App\Http\Controllers\Web\Storage\StorageShowController;
 use App\Http\Controllers\Web\StorageController;
+use App\Http\Controllers\Web\Subscription\SubscriptionController as WebSubscriptionController;
+use App\Http\Controllers\Web\Tags\TagController as WebTagController;
+use App\Http\Controllers\Web\Team\TeamAdminViewController as WebTeamAdminViewController;
+use App\Http\Controllers\Web\Team\TeamAuditLogController as WebTeamAuditLogController;
 use App\Http\Controllers\Web\Team\TeamController as WebTeamController;
+use App\Http\Controllers\Web\Team\TeamDangerZoneController as WebTeamDangerZoneController;
+use App\Http\Controllers\Web\Team\TeamMemberController as WebTeamMemberController;
+use App\Http\Controllers\Web\Terminal\ContainerTerminalController;
+use App\Http\Controllers\Web\Terminal\TerminalController as WebTerminalController;
 use App\Http\Controllers\Web\UpgradeController;
 use App\Http\Controllers\Web\WhatsNewController;
 use App\Http\Middleware\CheckForcePasswordReset;
@@ -180,6 +250,7 @@ use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Server;
 use App\Models\ServiceDatabase;
 use App\Providers\RouteServiceProvider;
+use App\Services\ImageScan\ScanSettingsScope;
 use App\Services\TerminalSessionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -251,9 +322,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/shell/search/project', [SearchController::class, 'storeProject'])->name('shell.search.project');
     Route::post('/shell/search/team', [SearchController::class, 'storeTeam'])->name('shell.search.team');
     Route::middleware(['throttle:force-password-reset'])->group(function () {
-        Route::get('/force-password-reset', ForcePasswordReset::class)->name('auth.force-password-reset');
+        Route::ui('/force-password-reset', ForcePasswordReset::class, [ForcePasswordResetController::class, 'show'])->name('auth.force-password-reset');
+        Route::post('/force-password-reset', [ForcePasswordResetController::class, 'store'])->name('auth.force-password-reset.store');
     });
-    Route::get('/two-factor-required', TwoFactorRequired::class)->name('two-factor.required');
+    Route::ui('/two-factor-required', TwoFactorRequired::class, [TwoFactorRequiredController::class, 'show'])->name('two-factor.required');
     // A member without 2FA can leave a team that requires it, but only for a team that does not.
     Route::post('/two-factor-required/switch-team', function (Request $request) {
         $team = $request->user()->teams()
@@ -268,15 +340,47 @@ Route::middleware(['auth', 'verified'])->group(function () {
         return redirect()->route('dashboard');
     })->name('two-factor.required.switch-team');
 
-    Route::get('/', Dashboard::class)->name('dashboard');
+    Route::ui('/', Dashboard::class, [DashboardController::class, 'show'])->name('dashboard');
+    // The Svelte dashboard (Web\Dashboard\DashboardController): starred cards and traffic analytics.
+    Route::delete('/dashboard/stars/{star}', [DashboardController::class, 'unstar'])->whereNumber('star')->name('dashboard.stars.destroy');
+    Route::post('/dashboard/stars/order', [DashboardController::class, 'reorderStars'])->name('dashboard.stars.reorder');
+    // JSON of the Svelte image-scan sections of a resource (Web\ImageScan\ResourceVulnerabilitiesController authorizes each).
+    Route::controller(ResourceVulnerabilitiesController::class)
+        ->prefix('/image-scan/{resource_type}/{resource_uuid}')->whereIn('resource_type', ['application', 'service', 'database'])
+        ->name('image-scan.vulnerabilities.')->group(function () {
+            Route::get('/vulnerabilities', 'show')->name('show');
+            Route::get('/vulnerabilities/export', 'export')->name('export');
+            Route::post('/vulnerabilities/scan', 'scan')->name('scan');
+            Route::post('/vulnerabilities/ignore', 'ignore')->name('ignore');
+            Route::post('/vulnerabilities/update-image', 'updateImage')->name('updateImage');
+            Route::post('/vulnerabilities/update-images', 'updateImages')->name('updateImages');
+            Route::post('/vulnerabilities/rebuild', 'rebuild')->name('rebuild');
+            Route::post('/vulnerabilities/remove-override', 'removeOverride')->name('removeOverride');
+            Route::get('/packages', 'packages')->name('packages');
+        });
+    // JSON of the Svelte scan settings of a level (Web\ImageScan\ScanSettingsController; ScanSettingsScope authorizes each).
+    Route::controller(ScanSettingsController::class)
+        ->prefix('/image-scan/settings/{scope_type}')->whereIn('scope_type', ScanSettingsScope::SCOPES)
+        ->name('image-scan.settings.')->group(function () {
+            Route::get('/', 'show')->name('show');
+            Route::post('/', 'update')->name('update');
+            Route::post('/remove-ignore', 'removeIgnore')->name('remove-ignore');
+        });
     // Members limited to some projects see the resources they have access to.
-    Route::get('/vulnerabilities', FleetVulnerabilities::class)->name('vulnerabilities');
+    Route::ui('/vulnerabilities', FleetVulnerabilities::class, [FleetVulnerabilitiesController::class, 'show'])->name('vulnerabilities');
+    Route::get('/vulnerabilities/data', [FleetVulnerabilitiesController::class, 'data'])->name('vulnerabilities.data');
+    Route::get('/vulnerabilities/export', [FleetVulnerabilitiesController::class, 'export'])->name('vulnerabilities.export');
     Route::middleware('access.team-wide')->group(function () {
-        Route::get('/dashboard/canvas', DashboardCanvas::class)->name('dashboard.canvas');
-        Route::get('/analytics', Analytics::class)->name('analytics');
-        Route::get('/metrics', FleetMetrics::class)->name('metrics');
-        Route::get('/canvas', DeployCanvas::class)->name('deploy-canvas');
-        Route::get('/canvas/tags', TagsCanvas::class)->name('tags.canvas');
+        Route::ui('/dashboard/canvas', DashboardCanvas::class, [WebCanvasController::class, 'dashboard'])->name('dashboard.canvas');
+        Route::get('/dashboard/traffic', [DashboardController::class, 'traffic'])->name('dashboard.traffic');
+        Route::ui('/analytics', Analytics::class, [FleetAnalyticsController::class, 'show'])->name('analytics');
+        Route::get('/analytics/data', [FleetAnalyticsController::class, 'data'])->name('analytics.data');
+        Route::ui('/metrics', FleetMetrics::class, [FleetMetricsController::class, 'show'])->name('metrics');
+        Route::get('/metrics/data', [FleetMetricsController::class, 'data'])->name('metrics.data');
+        Route::post('/metrics/enable', [FleetMetricsController::class, 'enable'])->name('metrics.enable');
+        Route::ui('/canvas', DeployCanvas::class, [WebCanvasController::class, 'deploy'])->name('deploy-canvas');
+        Route::ui('/canvas/tags', TagsCanvas::class, [WebCanvasController::class, 'tags'])->name('tags.canvas');
+        Route::post('/canvas/tags', [WebCanvasController::class, 'storeTag'])->name('tags.canvas.store');
     });
     // The canvas calls these API controllers with the browser session (no API token).
     Route::prefix('canvas/api')->middleware([UseSessionTeamApiToken::class, 'api.token.team', 'api.sensitive'])->group(function () {
@@ -335,12 +439,30 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/deploy', [DeployController::class, 'deploy'])->middleware(['api.ability:deploy']);
         Route::get('/deployments/{uuid}', [DeployController::class, 'deployment_by_uuid'])->middleware(['api.ability:read']);
     });
-    Route::get('/admin', AdminIndex::class)->name('admin.index');
-    Route::get('/onboarding', BoardingIndex::class)->name('onboarding');
+    Route::ui('/admin', AdminIndex::class, [WebAdminController::class, 'index'])->name('admin.index');
+    Route::post('/admin/search', [WebAdminController::class, 'search'])->name('admin.search');
+    Route::post('/admin/switch-user', [WebAdminController::class, 'switchUser'])->name('admin.switch-user');
+    Route::post('/admin/back', [WebAdminController::class, 'back'])->name('admin.back');
+    Route::ui('/onboarding', BoardingIndex::class, [OnboardingController::class, 'show'])->name('onboarding');
+    // The Svelte onboarding (Web\Boarding\OnboardingController). Paths under onboarding/ stay open while the team is in onboarding.
+    Route::post('/onboarding/server/{uuid}/validation-step', [OnboardingController::class, 'validationStep'])->name('onboarding.validation-step');
+    Route::get('/onboarding/server/{uuid}/activity/{activity}', [OnboardingController::class, 'activity'])->whereNumber('activity')->name('onboarding.activity');
+    Route::post('/onboarding/{action}', [OnboardingController::class, 'action'])->where('action', '[a-z-]+')->name('onboarding.action');
 
     Route::middleware('access.team-wide')->group(function () {
-        Route::get('/subscription', SubscriptionShow::class)->name('subscription.show');
-        Route::get('/subscription/new', SubscriptionIndex::class)->name('subscription.index');
+        Route::ui('/subscription', SubscriptionShow::class, [WebSubscriptionController::class, 'show'])->name('subscription.show');
+        Route::ui('/subscription/new', SubscriptionIndex::class, [WebSubscriptionController::class, 'index'])->name('subscription.index');
+        Route::post('/subscription/status', [WebSubscriptionController::class, 'status'])->name('subscription.status');
+        Route::post('/subscription/checkout', [WebSubscriptionController::class, 'checkout'])->name('subscription.checkout');
+        Route::post('/subscription/portal', [WebSubscriptionController::class, 'portal'])->name('subscription.portal');
+        Route::post('/subscription/refund-eligibility', [WebSubscriptionController::class, 'refundEligibility'])->name('subscription.refund-eligibility');
+        Route::post('/subscription/price-preview', [WebSubscriptionController::class, 'pricePreview'])->name('subscription.price-preview');
+        Route::post('/subscription/quantity', [WebSubscriptionController::class, 'updateQuantity'])->name('subscription.quantity');
+        Route::post('/subscription/refund', [WebSubscriptionController::class, 'refund'])->name('subscription.refund');
+        Route::post('/subscription/cancel-now', [WebSubscriptionController::class, 'cancelNow'])->name('subscription.cancel-now');
+        Route::post('/subscription/cancel-at-period-end', [WebSubscriptionController::class, 'cancelAtPeriodEnd'])->name('subscription.cancel-at-period-end');
+        Route::post('/subscription/resume', [WebSubscriptionController::class, 'resume'])->name('subscription.resume');
+        Route::post('/subscription/delete-team', [WebSubscriptionController::class, 'deleteTeam'])->name('subscription.delete-team');
 
         Route::ui('/settings', SettingsIndex::class, [SettingsGeneralController::class, 'show'])->name('settings.index');
         Route::post('/settings', [SettingsGeneralController::class, 'save'])->name('settings.index.save');
@@ -353,7 +475,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/updates', [SettingsUpdatesController::class, 'save'])->name('settings.updates.save');
         Route::post('/settings/updates/instant-save', [SettingsUpdatesController::class, 'instantSave'])->name('settings.updates.instant-save');
         Route::post('/settings/updates/check', [SettingsUpdatesController::class, 'check'])->name('settings.updates.check');
-        Route::get('/settings/image-scanning', InstanceImageScanning::class)->name('settings.image-scanning');
+        Route::ui('/settings/image-scanning', InstanceImageScanning::class, [ImageScanningSettingsController::class, 'instance'])->name('settings.image-scanning');
 
         Route::ui('/settings/backup', SettingsBackup::class, [SettingsBackupController::class, 'show'])->name('settings.backup');
         Route::controller(SettingsBackupController::class)->prefix('/settings/backup')->name('settings.backup.')->group(function () {
@@ -412,38 +534,85 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('profile.passkeys.confirm');
 
     Route::prefix('tags')->middleware('access.team-wide')->group(function () {
-        Route::get('/{tagName?}', TagsShow::class)->name('tags.show');
+        Route::ui('/{tagName?}', TagsShow::class, [WebTagController::class, 'show'])->name('tags.show');
+        Route::post('/', [WebTagController::class, 'store'])->name('tags.store');
+        Route::get('/{tagName}/deployments', [WebTagController::class, 'deployments'])->name('tags.deployments');
+        Route::get('/{tagName}/resources', [WebTagController::class, 'resources'])->name('tags.resources');
+        Route::post('/{tagName}/resources', [WebTagController::class, 'toggleResource'])->name('tags.resources.toggle');
+        Route::post('/{tagName}/redeploy', [WebTagController::class, 'redeploy'])->name('tags.redeploy');
+        Route::delete('/{tagName}', [WebTagController::class, 'destroy'])->name('tags.destroy');
     });
 
     Route::prefix('notifications')->middleware('access.team-wide')->group(function () {
-        Route::get('/email', NotificationEmail::class)->name('notifications.email');
-        Route::get('/telegram', NotificationTelegram::class)->name('notifications.telegram');
-        Route::get('/discord', NotificationDiscord::class)->name('notifications.discord');
-        Route::get('/slack', NotificationSlack::class)->name('notifications.slack');
-        Route::get('/pushover', NotificationPushover::class)->name('notifications.pushover');
-        Route::get('/webhook', NotificationWebhook::class)->name('notifications.webhook');
+        Route::ui('/email', NotificationEmail::class, [NotificationEmailController::class, 'show'])->name('notifications.email');
+        Route::ui('/telegram', NotificationTelegram::class, [NotificationChannelController::class, 'telegram'])->name('notifications.telegram');
+        Route::ui('/discord', NotificationDiscord::class, [NotificationChannelController::class, 'discord'])->name('notifications.discord');
+        Route::ui('/slack', NotificationSlack::class, [NotificationChannelController::class, 'slack'])->name('notifications.slack');
+        Route::ui('/pushover', NotificationPushover::class, [NotificationChannelController::class, 'pushover'])->name('notifications.pushover');
+        Route::ui('/webhook', NotificationWebhook::class, [NotificationChannelController::class, 'webhook'])->name('notifications.webhook');
+        Route::controller(NotificationEmailController::class)->prefix('/email')->name('notifications.email.')->group(function () {
+            Route::post('/', 'save')->name('save');
+            Route::post('/instant-save', 'instantSave')->name('instant-save');
+            Route::post('/commit-details', 'commitDetails')->name('commit-details');
+            Route::post('/event', 'toggleEvent')->name('event');
+            Route::post('/test', 'test')->name('test');
+            Route::post('/smtp-server/switch', 'switchServer')->name('smtp-server.switch');
+            Route::post('/smtp-server/rename', 'renameServer')->name('smtp-server.rename');
+            Route::post('/smtp-server/delete', 'deleteServer')->name('smtp-server.delete');
+        });
+        Route::post('/discord/ping', [NotificationChannelController::class, 'togglePing'])->name('notifications.discord.ping');
+        Route::controller(NotificationChannelController::class)->prefix('/{channel}')->whereIn('channel', ['discord', 'telegram', 'slack', 'pushover', 'webhook'])->name('notifications.channel.')->group(function () {
+            Route::post('/', 'save')->name('save');
+            Route::post('/enabled', 'toggleEnabled')->name('enabled');
+            Route::post('/event', 'toggleEvent')->name('event');
+            Route::post('/test', 'test')->name('test');
+        });
     });
 
     Route::prefix('storages')->middleware('access.team-wide')->group(function () {
         Route::ui('/', StorageIndex::class, [StorageController::class, 'index'])->name('storage.index');
         Route::post('/', [StorageController::class, 'store'])->name('storage.store');
-        Route::get('/{storage_uuid}', StorageShow::class)->name('storage.show');
-        Route::get('/{storage_uuid}/danger', StorageShow::class)->name('storage.danger');
-        Route::get('/{storage_uuid}/resources', StorageShow::class)->name('storage.resources');
+        Route::ui('/{storage_uuid}', StorageShow::class, [StorageShowController::class, 'show'])->name('storage.show');
+        Route::post('/{storage_uuid}', [StorageShowController::class, 'update'])->name('storage.update');
+        Route::delete('/{storage_uuid}', [StorageShowController::class, 'destroy'])->name('storage.destroy');
+        Route::post('/{storage_uuid}/test-connection', [StorageShowController::class, 'testConnection'])->name('storage.test-connection');
+        Route::post('/{storage_uuid}/reset-host-key', [StorageShowController::class, 'resetHostKey'])->name('storage.reset-host-key');
+        Route::post('/{storage_uuid}/backups/move', [StorageShowController::class, 'moveBackup'])->name('storage.backups.move');
+        Route::post('/{storage_uuid}/backups/remove', [StorageShowController::class, 'removeBackup'])->name('storage.backups.remove');
+        Route::ui('/{storage_uuid}/danger', StorageShow::class, [StorageShowController::class, 'show'])->name('storage.danger');
+        Route::ui('/{storage_uuid}/resources', StorageShow::class, [StorageShowController::class, 'show'])->name('storage.resources');
     });
     Route::prefix('shared-variables')->group(function () {
-        Route::get('/', SharedVariablesIndex::class)->name('shared-variables.index')->middleware('access.team-wide');
-        Route::get('/team', TeamSharedVariablesIndex::class)->name('shared-variables.team.index')->middleware('access.team-wide');
-        Route::get('/team/canvas', SharedVariablesCanvas::class)->name('shared-variables.team.canvas')->middleware('access.team-wide');
-        Route::get('/projects', ProjectSharedVariablesIndex::class)->name('shared-variables.project.index');
-        Route::get('/project/{project_uuid}', ProjectSharedVariablesShow::class)->name('shared-variables.project.show');
-        Route::get('/project/{project_uuid}/canvas', SharedVariablesCanvas::class)->name('shared-variables.project.canvas');
-        Route::get('/environments', EnvironmentSharedVariablesIndex::class)->name('shared-variables.environment.index');
-        Route::get('/environments/project/{project_uuid}/environment/{environment_uuid}', EnvironmentSharedVariablesShow::class)->name('shared-variables.environment.show');
-        Route::get('/environments/project/{project_uuid}/environment/{environment_uuid}/canvas', SharedVariablesCanvas::class)->name('shared-variables.environment.canvas');
-        Route::get('/servers', ServerSharedVariablesIndex::class)->name('shared-variables.server.index')->middleware('access.team-wide');
-        Route::get('/server/{server_uuid}', ServerSharedVariablesShow::class)->name('shared-variables.server.show')->middleware('access.team-wide');
-        Route::get('/server/{server_uuid}/canvas', SharedVariablesCanvas::class)->name('shared-variables.server.canvas')->middleware('access.team-wide');
+        Route::ui('/', SharedVariablesIndex::class, [SharedVariablesController::class, 'index'])->name('shared-variables.index')->middleware('access.team-wide');
+        Route::ui('/team', TeamSharedVariablesIndex::class, [SharedVariablesController::class, 'team'])->name('shared-variables.team.index')->middleware('access.team-wide');
+        Route::post('/team', [SharedVariablesController::class, 'store'])->name('shared-variables.team.store')->middleware('access.team-wide');
+        Route::post('/team/dev-view', [SharedVariablesController::class, 'saveDevView'])->name('shared-variables.team.dev-view')->middleware('access.team-wide');
+        Route::ui('/team/canvas', SharedVariablesCanvas::class, [WebCanvasController::class, 'sharedVariables'])->name('shared-variables.team.canvas')->middleware('access.team-wide');
+        Route::post('/team/canvas', [WebCanvasController::class, 'storeSharedVariable'])->name('shared-variables.team.canvas.store')->middleware('access.team-wide');
+        Route::ui('/projects', ProjectSharedVariablesIndex::class, [SharedVariablesController::class, 'projects'])->name('shared-variables.project.index');
+        Route::ui('/project/{project_uuid}', ProjectSharedVariablesShow::class, [SharedVariablesController::class, 'project'])->name('shared-variables.project.show');
+        Route::post('/project/{project_uuid}', [SharedVariablesController::class, 'store'])->name('shared-variables.project.store');
+        Route::post('/project/{project_uuid}/dev-view', [SharedVariablesController::class, 'saveDevView'])->name('shared-variables.project.dev-view');
+        Route::ui('/project/{project_uuid}/canvas', SharedVariablesCanvas::class, [WebCanvasController::class, 'sharedVariables'])->name('shared-variables.project.canvas');
+        Route::post('/project/{project_uuid}/canvas', [WebCanvasController::class, 'storeSharedVariable'])->name('shared-variables.project.canvas.store');
+        Route::ui('/environments', EnvironmentSharedVariablesIndex::class, [SharedVariablesController::class, 'environments'])->name('shared-variables.environment.index');
+        Route::ui('/environments/project/{project_uuid}/environment/{environment_uuid}', EnvironmentSharedVariablesShow::class, [SharedVariablesController::class, 'environment'])->name('shared-variables.environment.show');
+        Route::post('/environments/project/{project_uuid}/environment/{environment_uuid}', [SharedVariablesController::class, 'store'])->name('shared-variables.environment.store');
+        Route::post('/environments/project/{project_uuid}/environment/{environment_uuid}/dev-view', [SharedVariablesController::class, 'saveDevView'])->name('shared-variables.environment.dev-view');
+        Route::ui('/environments/project/{project_uuid}/environment/{environment_uuid}/canvas', SharedVariablesCanvas::class, [WebCanvasController::class, 'sharedVariables'])->name('shared-variables.environment.canvas');
+        Route::post('/environments/project/{project_uuid}/environment/{environment_uuid}/canvas', [WebCanvasController::class, 'storeSharedVariable'])->name('shared-variables.environment.canvas.store');
+        Route::ui('/servers', ServerSharedVariablesIndex::class, [SharedVariablesController::class, 'servers'])->name('shared-variables.server.index')->middleware('access.team-wide');
+        Route::ui('/server/{server_uuid}', ServerSharedVariablesShow::class, [SharedVariablesController::class, 'server'])->name('shared-variables.server.show')->middleware('access.team-wide');
+        Route::post('/server/{server_uuid}', [SharedVariablesController::class, 'store'])->name('shared-variables.server.store')->middleware('access.team-wide');
+        Route::post('/server/{server_uuid}/dev-view', [SharedVariablesController::class, 'saveDevView'])->name('shared-variables.server.dev-view')->middleware('access.team-wide');
+        Route::ui('/server/{server_uuid}/canvas', SharedVariablesCanvas::class, [WebCanvasController::class, 'sharedVariables'])->name('shared-variables.server.canvas')->middleware('access.team-wide');
+        Route::post('/server/{server_uuid}/canvas', [WebCanvasController::class, 'storeSharedVariable'])->name('shared-variables.server.canvas.store')->middleware('access.team-wide');
+        // The rows of the Svelte editor pages (components/env-vars, EnvVarRowUrls): a shared variable of the session team, then its policy.
+        Route::post('/variables/{variable_id}/values', [SharedVariablesController::class, 'values'])->whereNumber('variable_id')->name('shared-variables.variable.values');
+        Route::post('/variables/{variable_id}/copy', [SharedVariablesController::class, 'copy'])->whereNumber('variable_id')->name('shared-variables.variable.copy');
+        Route::post('/variables/{variable_id}/update', [SharedVariablesController::class, 'update'])->whereNumber('variable_id')->name('shared-variables.variable.update');
+        Route::post('/variables/{variable_id}/lock', [SharedVariablesController::class, 'lock'])->whereNumber('variable_id')->name('shared-variables.variable.lock');
+        Route::post('/variables/{variable_id}/delete', [SharedVariablesController::class, 'delete'])->whereNumber('variable_id')->name('shared-variables.variable.delete');
     });
 
     Route::prefix('team')->group(function () {
@@ -452,15 +621,34 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/avatar', [WebTeamController::class, 'storeAvatar'])->name('team.avatar.store')->middleware('access.team-wide');
         Route::delete('/avatar', [WebTeamController::class, 'destroyAvatar'])->name('team.avatar.destroy')->middleware('access.team-wide');
         Route::get('/{team_id}/avatar', TeamAvatarController::class)->whereNumber('team_id')->name('team.avatar');
-        Route::get('/members', TeamMemberIndex::class)->name('team.member.index')->middleware('access.team-wide');
+        Route::ui('/members', TeamMemberIndex::class, [WebTeamMemberController::class, 'index'])->name('team.member.index')->middleware('access.team-wide');
+        Route::middleware('access.team-wide')->group(function () {
+            Route::post('/members/role', [WebTeamMemberController::class, 'updateRole'])->name('team.member.role');
+            Route::post('/members/remove', [WebTeamMemberController::class, 'destroy'])->name('team.member.remove');
+            Route::post('/members/access', [WebTeamMemberController::class, 'updateAccess'])->name('team.member.access');
+            Route::post('/members/invitation-access', [WebTeamMemberController::class, 'invitationAccess'])->name('team.member.invitation-access');
+            Route::post('/members/invitations', [WebTeamMemberController::class, 'invite'])->name('team.member.invite');
+            Route::post('/members/invitations/revoke', [WebTeamMemberController::class, 'revokeInvitation'])->name('team.member.invitation.revoke');
+        });
         Route::get('/members/{user_id}/avatar', ProfileAvatarController::class)->whereNumber('user_id')->name('team.member.avatar');
-        Route::get('/audit-log', TeamAuditLog::class)->name('team.audit-log')->middleware('access.team-wide');
-        Route::get('/image-scanning', TeamImageScanning::class)->name('team.image-scanning')->middleware('access.team-wide');
-        Route::get('/admin', TeamAdminView::class)->name('team.admin-view')->middleware('access.team-wide');
-        Route::get('/danger', TeamDangerZone::class)->name('team.danger-zone')->middleware('access.team-wide');
+        Route::ui('/audit-log', TeamAuditLog::class, [WebTeamAuditLogController::class, 'index'])->name('team.audit-log')->middleware('access.team-wide');
+        Route::ui('/image-scanning', TeamImageScanning::class, [ImageScanningSettingsController::class, 'team'])->name('team.image-scanning')->middleware('access.team-wide');
+        Route::ui('/admin', TeamAdminView::class, [WebTeamAdminViewController::class, 'index'])->name('team.admin-view')->middleware('access.team-wide');
+        Route::post('/admin/users/delete', [WebTeamAdminViewController::class, 'destroy'])->name('team.admin-view.delete')->middleware('access.team-wide');
+        Route::ui('/danger', TeamDangerZone::class, [WebTeamDangerZoneController::class, 'index'])->name('team.danger-zone')->middleware('access.team-wide');
+        Route::post('/danger/refresh', [WebTeamDangerZoneController::class, 'refresh'])->name('team.danger-zone.refresh')->middleware('access.team-wide');
+        Route::post('/danger/delete', [WebTeamDangerZoneController::class, 'destroy'])->name('team.danger-zone.delete')->middleware('access.team-wide');
     });
 
-    Route::get('/terminal', TerminalIndex::class)->name('terminal')->middleware('can.access.terminal')->middleware('access.team-wide');
+    Route::ui('/terminal', TerminalIndex::class, [WebTerminalController::class, 'index'])->name('terminal')->middleware('can.access.terminal')->middleware('access.team-wide');
+    // Svelte terminal pages (Web\Terminal): targets and session start. Not under a project or server route, so
+    // SwitchToResourceTeam does not switch the session team.
+    Route::post('/terminal/targets', [WebTerminalController::class, 'targets'])->name('terminal.targets')->middleware('can.access.terminal')->middleware('access.team-wide');
+    Route::post('/terminal/connect', [WebTerminalController::class, 'connect'])->name('terminal.connect')->middleware('can.access.terminal')->middleware('access.team-wide');
+    Route::prefix('terminal/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service', 'server'])->name('terminal.container.')->middleware('can.access.terminal')->controller(ContainerTerminalController::class)->group(function () {
+        Route::post('/containers', 'containers')->whereIn('type', ['application', 'database', 'service'])->name('containers');
+        Route::post('/connect', 'connect')->name('connect');
+    });
     Route::post('/terminal/auth', function () {
         if (auth()->check()) {
             return response()->json(['authenticated' => true], 200);
@@ -515,133 +703,214 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::ui('/projects', ProjectIndex::class, [WebProjectController::class, 'index'])->name('project.index');
     Route::post('/projects', [WebProjectController::class, 'store'])->name('project.index.store');
-    Route::get('/projects/canvas', ProjectsCanvas::class)->name('project.canvas.index');
+    Route::ui('/projects/canvas', ProjectsCanvas::class, [WebCanvasController::class, 'projects'])->name('project.canvas.index');
+    Route::post('/projects/canvas', [WebCanvasController::class, 'storeProject'])->name('project.canvas.index.store');
     Route::get('/project/{project_uuid}/icon', ProjectIconController::class)->name('project.icon');
+    Route::post('/project/{project_uuid}/icon', [ProjectEditController::class, 'storeIcon'])->name('project.icon.store');
+    Route::delete('/project/{project_uuid}/icon', [ProjectEditController::class, 'destroyIcon'])->name('project.icon.destroy');
+    Route::get('/environments/{environment_uuid}/resources', [EnvironmentResourcesController::class, 'resources'])->name('project.resource.index.rows');
     Route::get('/files/download/{token}', FileBrowserDownloadController::class)->name('project.files.download')->middleware('can.access.terminal');
     Route::prefix('project/{project_uuid}')->group(function () {
         Route::ui('/', ProjectShow::class, [ProjectShowController::class, 'show'])->name('project.show');
         Route::post('/environments', [ProjectShowController::class, 'storeEnvironment'])->name('project.environment.store');
-        Route::get('/canvas', ProjectCanvas::class)->name('project.canvas');
-        Route::get('/edit', ProjectEdit::class)->name('project.edit')->middleware('can.update.resource');
+        Route::ui('/canvas', ProjectCanvas::class, [WebCanvasController::class, 'project'])->name('project.canvas');
+        Route::post('/canvas/environments', [WebCanvasController::class, 'storeEnvironment'])->name('project.canvas.environment.store');
+        Route::ui('/edit', ProjectEdit::class, [ProjectEditController::class, 'show'])->name('project.edit')->middleware('can.update.resource');
+        Route::post('/edit', [ProjectEditController::class, 'update'])->name('project.edit.update');
+        Route::delete('/', [ProjectEditController::class, 'destroy'])->name('project.destroy');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}')->group(function () {
-        Route::get('/', ResourceIndex::class)->name('project.resource.index');
-        Route::get('/clone', ProjectCloneMe::class)->name('project.clone-me')->middleware('can.create.resources');
-        Route::get('/new', ResourceCreate::class)->name('project.resource.create')->middleware('can.create.resources');
-        Route::get('/edit', EnvironmentEdit::class)->name('project.environment.edit')->middleware('can.update.resource');
-        Route::get('/canvas', EnvironmentCanvas::class)->name('project.environment.canvas');
+        Route::ui('/', ResourceIndex::class, [EnvironmentResourcesController::class, 'show'])->name('project.resource.index');
+        Route::ui('/clone', ProjectCloneMe::class, [EnvironmentCloneController::class, 'show'])->name('project.clone-me')->middleware('can.create.resources');
+        Route::post('/clone', [EnvironmentCloneController::class, 'store'])->name('project.clone-me.store');
+        Route::ui('/new', ResourceCreate::class, [ResourceCreateController::class, 'show'])->name('project.resource.create')->middleware('can.create.resources');
+        Route::post('/new', [ResourceCreateController::class, 'store'])->name('project.resource.create.store')->middleware('can.create.resources');
+        Route::post('/new/choose', [ResourceCreateController::class, 'choose'])->name('project.resource.create.choose')->middleware('can.create.resources');
+        Route::post('/new/public', [ResourceCreateController::class, 'checkPublicRepository'])->name('project.resource.create.public')->middleware('can.create.resources');
+        Route::post('/new/scan', [ResourceCreateController::class, 'scan'])->name('project.resource.create.scan')->middleware('can.create.resources');
+        Route::post('/new/repositories', [ResourceCreateController::class, 'repositories'])->name('project.resource.create.repositories')->middleware('can.create.resources');
+        Route::post('/new/branches', [ResourceCreateController::class, 'branches'])->name('project.resource.create.branches')->middleware('can.create.resources');
+        Route::post('/new/application', [ResourceCreateController::class, 'storeApplication'])->name('project.resource.create.application')->middleware('can.create.resources');
+        Route::ui('/edit', EnvironmentEdit::class, [EnvironmentEditController::class, 'show'])->name('project.environment.edit')->middleware('can.update.resource');
+        Route::post('/edit', [EnvironmentEditController::class, 'update'])->name('project.environment.update');
+        Route::delete('/', [EnvironmentEditController::class, 'destroy'])->name('project.environment.destroy');
+        Route::ui('/canvas', EnvironmentCanvas::class, [WebCanvasController::class, 'environment'])->name('project.environment.canvas');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}')->group(function () {
-        Route::get('/', ApplicationConfiguration::class)->name('project.application.configuration');
-        Route::get('/domains', ApplicationConfiguration::class)->name('project.application.domains');
-        Route::get('/maintenance', ApplicationConfiguration::class)->name('project.application.maintenance');
-        Route::get('/swarm', ApplicationConfiguration::class)->name('project.application.swarm');
-        Route::get('/advanced', ApplicationConfiguration::class)->name('project.application.advanced');
-        Route::get('/environment-variables', ApplicationConfiguration::class)->name('project.application.environment-variables');
-        Route::get('/persistent-storage', ApplicationConfiguration::class)->name('project.application.persistent-storage');
-        Route::get('/backups', ApplicationBackupIndex::class)->name('project.application.backup.index');
-        Route::get('/backups/{backup_uuid}', ApplicationBackupShow::class)->name('project.application.backup.show');
+        Route::ui('/', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.configuration');
+        Route::ui('/domains', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.domains');
+        Route::ui('/maintenance', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.maintenance');
+        Route::ui('/swarm', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.swarm');
+        Route::ui('/advanced', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.advanced');
+        Route::ui('/environment-variables', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.environment-variables');
+        Route::ui('/persistent-storage', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.persistent-storage');
+        Route::ui('/backups', ApplicationBackupIndex::class, [VolumeBackupController::class, 'applicationIndex'])->name('project.application.backup.index');
+        Route::ui('/backups/{backup_uuid}', ApplicationBackupShow::class, [VolumeBackupController::class, 'applicationShow'])->name('project.application.backup.show');
         // S3 and retention settings moved into the general page; keep old links working.
         Route::redirect('/backups/{backup_uuid}/s3', '/project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}/backups/{backup_uuid}');
         Route::redirect('/backups/{backup_uuid}/retention', '/project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}/backups/{backup_uuid}');
-        Route::get('/backups/{backup_uuid}/executions', ApplicationBackupShow::class)->name('project.application.backup.executions');
-        Route::get('/backups/{backup_uuid}/danger', ApplicationBackupShow::class)->name('project.application.backup.danger');
-        Route::get('/source', ApplicationConfiguration::class)->name('project.application.source');
-        Route::get('/servers', ApplicationConfiguration::class)->name('project.application.servers');
-        Route::get('/scheduled-tasks', ApplicationConfiguration::class)->name('project.application.scheduled-tasks.show');
-        Route::get('/webhooks', ApplicationConfiguration::class)->name('project.application.webhooks');
-        Route::get('/preview-deployments', ApplicationConfiguration::class)->name('project.application.preview-deployments');
-        Route::get('/healthcheck', ApplicationConfiguration::class)->name('project.application.healthcheck');
-        Route::get('/rollback', ApplicationConfiguration::class)->name('project.application.rollback');
-        Route::get('/resource-limits', ApplicationConfiguration::class)->name('project.application.resource-limits');
-        Route::get('/resource-operations', ApplicationConfiguration::class)->name('project.application.resource-operations');
-        Route::get('/metrics', ApplicationConfiguration::class)->name('project.application.metrics');
-        Route::get('/analytics', ApplicationConfiguration::class)->name('project.application.analytics');
-        Route::get('/vulnerabilities', ApplicationConfiguration::class)->name('project.application.vulnerabilities');
+        Route::ui('/backups/{backup_uuid}/executions', ApplicationBackupShow::class, [VolumeBackupController::class, 'applicationShow'])->name('project.application.backup.executions');
+        Route::ui('/backups/{backup_uuid}/danger', ApplicationBackupShow::class, [VolumeBackupController::class, 'applicationShow'])->name('project.application.backup.danger');
+        // Mutation routes of the Svelte backup pages (w4b-volume-backups).
+        VolumeBackupController::routes('application');
+        Route::ui('/source', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.source');
+        Route::ui('/servers', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.servers');
+        Route::ui('/scheduled-tasks', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.scheduled-tasks.show');
+        Route::ui('/webhooks', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.webhooks');
+        Route::ui('/preview-deployments', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.preview-deployments');
+        Route::ui('/healthcheck', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.healthcheck');
+        Route::ui('/rollback', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.rollback');
+        Route::ui('/resource-limits', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.resource-limits');
+        Route::ui('/resource-operations', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.resource-operations');
+        Route::ui('/metrics', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.metrics');
+        Route::ui('/analytics', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.analytics');
+        Route::ui('/vulnerabilities', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.vulnerabilities');
         Route::get('/vulnerabilities/sbom/{scan_uuid}/{format}', ImageScanSbomController::class)->name('project.application.vulnerabilities.sbom');
-        Route::get('/tags', ApplicationConfiguration::class)->name('project.application.tags');
-        Route::get('/danger', ApplicationConfiguration::class)->name('project.application.danger');
+        Route::ui('/tags', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.tags');
+        Route::ui('/danger', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.danger');
 
-        Route::get('/deployment', DeploymentIndex::class)->name('project.application.deployment.index');
-        Route::get('/deployment/{deployment_uuid}', DeploymentShow::class)->name('project.application.deployment.show');
-        Route::get('/logs', Logs::class)->name('project.application.logs');
-        Route::get('/terminal', ExecuteContainerCommand::class)->name('project.application.command')->middleware('can.access.terminal');
-        Route::get('/files', FileBrowser::class)->name('project.application.files')->middleware('can.access.terminal');
+        Route::ui('/deployment', DeploymentIndex::class, [ResourceDeploymentController::class, 'index'])->name('project.application.deployment.index');
+        Route::ui('/deployment/{deployment_uuid}', DeploymentShow::class, [ResourceDeploymentController::class, 'show'])->name('project.application.deployment.show');
+        Route::ui('/logs', Logs::class, [ResourceLogsController::class, 'show'])->name('project.application.logs');
+        Route::ui('/terminal', ExecuteContainerCommand::class, [ContainerTerminalController::class, 'resource'])->name('project.application.command')->middleware('can.access.terminal');
+        Route::ui('/files', FileBrowser::class, [ResourceFileBrowserController::class, 'show'])->name('project.application.files')->middleware('can.access.terminal');
+        ResourceFileBrowserController::routes('application');
         // Tasks open in a modal on the list page; keep old links (e.g. notifications) working.
         Route::get('/tasks/{task_uuid}', fn () => redirect()->route('project.application.scheduled-tasks.show', get_route_parameters()))->name('project.application.scheduled-tasks');
+        // Mutation routes of the Svelte configuration sections (app/Http/Controllers/Web/Resource/Sections).
+        ResourceSections::routes('application');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/database/{database_uuid}')->group(function () {
-        Route::get('/', DatabaseConfiguration::class)->name('project.database.configuration');
-        Route::get('/environment-variables', DatabaseConfiguration::class)->name('project.database.environment-variables');
-        Route::get('/servers', DatabaseConfiguration::class)->name('project.database.servers');
+        Route::ui('/', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.configuration');
+        Route::ui('/environment-variables', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.environment-variables');
+        Route::ui('/servers', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.servers');
         // Import opens in a modal on the backups page; keep old links working.
         Route::redirect('/import-backup', '/project/{project_uuid}/environment/{environment_uuid}/database/{database_uuid}/backups')->name('project.database.import-backup');
-        Route::get('/persistent-storage', DatabaseConfiguration::class)->name('project.database.persistent-storage');
-        Route::get('/healthcheck', DatabaseConfiguration::class)->name('project.database.healthcheck');
-        Route::get('/webhooks', DatabaseConfiguration::class)->name('project.database.webhooks');
-        Route::get('/resource-limits', DatabaseConfiguration::class)->name('project.database.resource-limits');
-        Route::get('/resource-operations', DatabaseConfiguration::class)->name('project.database.resource-operations');
-        Route::get('/metrics', DatabaseConfiguration::class)->name('project.database.metrics');
-        Route::get('/vulnerabilities', DatabaseConfiguration::class)->name('project.database.vulnerabilities');
+        Route::ui('/persistent-storage', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.persistent-storage');
+        Route::ui('/healthcheck', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.healthcheck');
+        Route::ui('/webhooks', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.webhooks');
+        Route::ui('/resource-limits', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.resource-limits');
+        Route::ui('/resource-operations', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.resource-operations');
+        Route::ui('/metrics', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.metrics');
+        Route::ui('/vulnerabilities', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.vulnerabilities');
         Route::get('/vulnerabilities/sbom/{scan_uuid}/{format}', ImageScanSbomController::class)->name('project.database.vulnerabilities.sbom');
-        Route::get('/tags', DatabaseConfiguration::class)->name('project.database.tags');
-        Route::get('/danger', DatabaseConfiguration::class)->name('project.database.danger');
+        Route::ui('/tags', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.tags');
+        Route::ui('/danger', DatabaseConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.database.danger');
 
-        Route::get('/logs', Logs::class)->name('project.database.logs');
-        Route::get('/terminal', ExecuteContainerCommand::class)->name('project.database.command')->middleware('can.access.terminal');
-        Route::get('/files', FileBrowser::class)->name('project.database.files')->middleware('can.access.terminal');
-        Route::get('/backups', DatabaseBackupIndex::class)->name('project.database.backup.index');
+        Route::ui('/logs', Logs::class, [ResourceLogsController::class, 'show'])->name('project.database.logs');
+        Route::ui('/terminal', ExecuteContainerCommand::class, [ContainerTerminalController::class, 'resource'])->name('project.database.command')->middleware('can.access.terminal');
+        Route::ui('/files', FileBrowser::class, [ResourceFileBrowserController::class, 'show'])->name('project.database.files')->middleware('can.access.terminal');
+        ResourceFileBrowserController::routes('database');
+        Route::ui('/backups', DatabaseBackupIndex::class, [DatabaseBackupsController::class, 'show'])->name('project.database.backup.index');
         // A schedule opens in a modal on the backups page; keep old links to its pages working.
         Route::get('/backups/{backup_uuid}/{section?}', fn (Request $request) => redirect()->route('project.database.backup.index', [
             ...collect($request->route()->parameters())->only(['project_uuid', 'environment_uuid', 'database_uuid'])->all(),
             'schedule' => $request->route('backup_uuid'),
         ]))->whereIn('section', ['executions', 'danger', 's3', 'retention']);
+        // Mutation routes of the Svelte configuration sections (app/Http/Controllers/Web/Resource/Sections).
+        ResourceSections::routes('database');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}')->group(function () {
-        Route::get('/', ServiceConfiguration::class)->name('project.service.configuration');
-        Route::get('/domains', ServiceConfiguration::class)->name('project.service.domains');
-        Route::get('/maintenance', ServiceConfiguration::class)->name('project.service.maintenance');
-        Route::get('/logs', Logs::class)->name('project.service.logs');
-        Route::get('/analytics', ServiceConfiguration::class)->name('project.service.analytics');
-        Route::get('/vulnerabilities', ServiceConfiguration::class)->name('project.service.vulnerabilities');
+        Route::ui('/', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.configuration');
+        Route::ui('/domains', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.domains');
+        Route::ui('/maintenance', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.maintenance');
+        Route::ui('/logs', Logs::class, [ResourceLogsController::class, 'show'])->name('project.service.logs');
+        Route::ui('/analytics', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.analytics');
+        Route::ui('/vulnerabilities', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.vulnerabilities');
         Route::get('/vulnerabilities/sbom/{scan_uuid}/{format}', ImageScanSbomController::class)->name('project.service.vulnerabilities.sbom');
-        Route::get('/environment-variables', ServiceConfiguration::class)->name('project.service.environment-variables');
-        Route::get('/storages', ServiceConfiguration::class)->name('project.service.storages');
+        Route::ui('/environment-variables', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.environment-variables');
+        Route::ui('/storages', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.storages');
         // Import opens in a modal on the backups page; keep old links working.
         Route::redirect('/import-backup', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/storage-backups')->name('project.service.import-backup');
         Route::redirect('/import-backup/{stack_service_uuid}', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups')->name('project.service.import-backup.database');
-        Route::get('/storage-backups', Index::class)->name('project.service.volume-backups.index');
-        Route::get('/storage-backups/{backup_uuid}', Show::class)->name('project.service.volume-backups.show');
+        Route::ui('/storage-backups', Index::class, [VolumeBackupController::class, 'serviceIndex'])->name('project.service.volume-backups.index');
+        Route::ui('/storage-backups/{backup_uuid}', Show::class, [VolumeBackupController::class, 'serviceShow'])->name('project.service.volume-backups.show');
         // S3 and retention settings moved into the general page; keep old links working.
         Route::redirect('/storage-backups/{backup_uuid}/s3', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/storage-backups/{backup_uuid}');
         Route::redirect('/storage-backups/{backup_uuid}/retention', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/storage-backups/{backup_uuid}');
-        Route::get('/storage-backups/{backup_uuid}/executions', Show::class)->name('project.service.volume-backups.executions');
-        Route::get('/storage-backups/{backup_uuid}/danger', Show::class)->name('project.service.volume-backups.danger');
-        Route::get('/scheduled-tasks', ServiceConfiguration::class)->name('project.service.scheduled-tasks.show');
-        Route::get('/webhooks', ServiceConfiguration::class)->name('project.service.webhooks');
-        Route::get('/resource-operations', ServiceConfiguration::class)->name('project.service.resource-operations');
-        Route::get('/tags', ServiceConfiguration::class)->name('project.service.tags');
-        Route::get('/danger', ServiceConfiguration::class)->name('project.service.danger');
-        Route::get('/terminal', ExecuteContainerCommand::class)->name('project.service.command')->middleware('can.access.terminal');
-        Route::get('/files', FileBrowser::class)->name('project.service.files')->middleware('can.access.terminal');
-        Route::get('/{stack_service_uuid}/backups', ServiceDatabaseBackups::class)->name('project.service.database.backups');
-        Route::get('/{stack_service_uuid}/backups/{backup_uuid}', ServiceDatabaseBackups::class)->name('project.service.database.backup.show');
+        Route::ui('/storage-backups/{backup_uuid}/executions', Show::class, [VolumeBackupController::class, 'serviceShow'])->name('project.service.volume-backups.executions');
+        Route::ui('/storage-backups/{backup_uuid}/danger', Show::class, [VolumeBackupController::class, 'serviceShow'])->name('project.service.volume-backups.danger');
+        // Mutation routes of the Svelte backup pages (w4b-volume-backups).
+        VolumeBackupController::routes('service');
+        Route::ui('/scheduled-tasks', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.scheduled-tasks.show');
+        Route::ui('/webhooks', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.webhooks');
+        Route::ui('/resource-operations', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.resource-operations');
+        Route::ui('/tags', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.tags');
+        Route::ui('/danger', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.danger');
+        Route::ui('/terminal', ExecuteContainerCommand::class, [ContainerTerminalController::class, 'resource'])->name('project.service.command')->middleware('can.access.terminal');
+        Route::ui('/files', FileBrowser::class, [ResourceFileBrowserController::class, 'show'])->name('project.service.files')->middleware('can.access.terminal');
+        ResourceFileBrowserController::routes('service');
+        Route::ui('/{stack_service_uuid}/backups', ServiceDatabaseBackups::class, [ServiceDatabaseBackupsController::class, 'show'])->name('project.service.database.backups');
+        Route::ui('/{stack_service_uuid}/backups/{backup_uuid}', ServiceDatabaseBackups::class, [ServiceDatabaseBackupsController::class, 'show'])->name('project.service.database.backup.show');
         Route::redirect('/{stack_service_uuid}/backups/{backup_uuid}/s3', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups/{backup_uuid}');
         Route::redirect('/{stack_service_uuid}/backups/{backup_uuid}/retention', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups/{backup_uuid}');
-        Route::get('/{stack_service_uuid}/backups/{backup_uuid}/executions', ServiceDatabaseBackups::class)->name('project.service.database.backup.executions');
-        Route::get('/{stack_service_uuid}/backups/{backup_uuid}/danger', ServiceDatabaseBackups::class)->name('project.service.database.backup.danger');
+        Route::ui('/{stack_service_uuid}/backups/{backup_uuid}/executions', ServiceDatabaseBackups::class, [ServiceDatabaseBackupsController::class, 'show'])->name('project.service.database.backup.executions');
+        Route::ui('/{stack_service_uuid}/backups/{backup_uuid}/danger', ServiceDatabaseBackups::class, [ServiceDatabaseBackupsController::class, 'show'])->name('project.service.database.backup.danger');
         Route::redirect('/{stack_service_uuid}/import', '/project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}/{stack_service_uuid}/backups')->name('project.service.database.import');
-        Route::get('/{stack_service_uuid}/advanced', ServiceIndex::class)->name('project.service.index.advanced');
-        Route::get('/{stack_service_uuid}', ServiceIndex::class)->name('project.service.index');
+        Route::ui('/{stack_service_uuid}/advanced', ServiceIndex::class, [ServiceStackResourceController::class, 'show'])->name('project.service.index.advanced');
+        Route::ui('/{stack_service_uuid}', ServiceIndex::class, [ServiceStackResourceController::class, 'show'])->name('project.service.index');
         // Tasks open in a modal on the list page; keep old links (e.g. notifications) working.
         Route::get('/tasks/{task_uuid}', fn () => redirect()->route('project.service.scheduled-tasks.show', get_route_parameters()))->name('project.service.scheduled-tasks');
+        // Mutation routes of the Svelte configuration sections (app/Http/Controllers/Web/Resource/Sections).
+        ResourceSections::routes('service');
     });
+    // pages/Resource/Deployments.svelte and Deployment.svelte (Livewire Project\Application\Deployment\*): the history,
+    // the log polls, and the deployment actions. Not under project/{project_uuid}, like resources/layout below.
+    Route::prefix('resources/deployments/{uuid}')->name('resource.deployments.')->controller(ResourceDeploymentController::class)->group(function () {
+        Route::get('/', 'history')->name('history');
+        Route::get('/{deployment_uuid}', 'state')->name('state');
+        Route::post('/{deployment_uuid}/debug', 'debug')->name('debug');
+        Route::post('/{deployment_uuid}/cancel', 'cancel')->name('cancel');
+        Route::post('/{deployment_uuid}/force-start', 'forceStart')->name('force-start');
+        Route::post('/{deployment_uuid}/deploy-anyway', 'deployAnyway')->name('deploy-anyway');
+        Route::post('/{deployment_uuid}/export', 'export')->name('export');
+        Route::post('/{deployment_uuid}/download-all', 'downloadAll')->name('download-all');
+    });
+    // Svelte runtime logs page (ResourceLogsController): containers and log reads. Not under project/{project_uuid}:
+    // SwitchToResourceTeam must not switch the session team on each stream poll.
+    Route::prefix('resources/logs/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service'])->name('resource.logs.')->controller(ResourceLogsController::class)->group(function () {
+        Route::post('/targets', 'targets')->name('targets');
+        Route::post('/read', 'read')->name('read');
+        Route::post('/copy', 'copy')->name('copy');
+        Route::post('/download', 'download')->name('download');
+        Route::post('/timestamps', 'timestamps')->name('timestamps');
+    });
+    // Polled lists of the Svelte storage backup pages (w4b-volume-backups). Not under project/{project_uuid}.
+    VolumeBackupController::readRoutes();
+    // components/resource/ResourceLayout.svelte (Livewire headings of resources). Not under project/{project_uuid}:
+    // SwitchToResourceTeam must not switch the session team on each poll (like servers/layout).
+    // pages/Resource/DatabaseBackups.svelte. Not under project/{project_uuid}: SwitchToResourceTeam must not switch
+    // the session team on the polls of the executions.
+    DatabaseBackupsController::routes();
+
+    Route::prefix('resources/layout/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service'])->name('resource.layout.')->controller(ResourceLayoutController::class)->group(function () {
+        Route::get('/status', 'status')->name('status');
+        Route::get('/activity/{activity}', 'activity')->whereNumber('activity')->name('activity');
+        Route::post('/check', 'check')->name('check');
+        Route::post('/star', 'star')->name('star');
+        Route::post('/actions/{action}', 'action')->name('action');
+    });
+    // Data of the Svelte Metrics and Analytics sections of a resource (they authorize `view`). Not under
+    // project/{project_uuid}, like resources/layout: SwitchToResourceTeam must not switch on each refresh.
+    Route::get('/resources/insights/{type}/{uuid}/metrics', [MetricsSection::class, 'data'])->whereIn('type', ['application', 'database'])->name('resource.insights.metrics');
+    Route::get('/resources/insights/{type}/{uuid}/analytics', [AnalyticsSection::class, 'data'])->whereIn('type', ['application', 'service'])->name('resource.insights.analytics');
+    // The DNS check poll of the Svelte application and service Domains sections (Livewire pollDnsChecks, authorizes `view`).
+    Route::post('/resources/domains/{type}/{uuid}/poll', [DomainsSection::class, 'poll'])->whereIn('type', ['application', 'service'])->name('resource.domains.poll');
 
     Route::middleware('access.team-wide')->group(function () {
         Route::ui('/servers', ServerIndex::class, [ServerController::class, 'index'])->name('server.index');
-        Route::get('/servers/canvas', ServerCanvas::class)->name('server.canvas.index');
+        Route::ui('/servers/canvas', ServerCanvas::class, [WebCanvasController::class, 'servers'])->name('server.canvas.index');
         // Not under server/{server_uuid}: SwitchToResourceTeam must not switch the session team on each poll.
         Route::get('/servers/dashboard-metrics/{uuid}', [ServerController::class, 'dashboardMetrics'])->name('server.dashboard-metrics');
+        // Polls of the Svelte server monitor pages (Sentinel, Metrics). Not under server/{server_uuid}, like dashboard-metrics.
+        Route::get('/servers/sentinel-status/{uuid}', [ServerSentinelController::class, 'status'])->name('server.sentinel.status');
+        Route::get('/servers/transfer-status/{uuid}', [ServerTransferController::class, 'status'])->name('server.transfer.status');
+        Route::get('/servers/metrics-data/{uuid}', [ServerMetricsController::class, 'data'])->name('server.metrics.data');
+        Route::prefix('servers/sentinel-logs/{uuid}')->name('server.sentinel-logs.')->controller(ServerSentinelController::class)->group(function () {
+            Route::post('/', 'readLogs')->name('logs');
+            Route::post('/copy', 'copyLogs')->name('copy');
+            Route::post('/download', 'downloadLogs')->name('download');
+        });
         // components/server/ServerLayout.svelte (Livewire\Server\Navbar). Not under server/{server_uuid}, like dashboard-metrics.
         Route::prefix('servers/layout/{uuid}')->name('server.layout.')->group(function () {
             Route::get('/status', [ServerLayoutController::class, 'status'])->name('status');
@@ -652,10 +921,48 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/proxy/stop', [ServerLayoutController::class, 'stopProxy'])->name('proxy.stop');
             Route::post('/proxy/check', [ServerLayoutController::class, 'checkProxy'])->name('proxy.check');
         });
-        Route::get('/registries', ServerDockerRegistries::class)->name('registries.index');
-        Route::get('/servers/new', ServerCreatePage::class)->name('server.create')->middleware('can:create,'.Server::class);
-        Route::get('/servers/new/{type}/{token_uuid}', ServerCreatePage::class)->name('server.create.token')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
-        Route::get('/servers/new/{type}', ServerCreatePage::class)->name('server.create.type')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger', 'manual']);
+        // Svelte server Security > Vulnerabilities (ServerImageScanningController). Not under server/{server_uuid}, like server.layout.*.
+        Route::prefix('servers/image-scanning/{uuid}')->name('server.image-scanning.')->controller(ServerImageScanningController::class)->group(function () {
+            Route::get('/', 'state')->name('state');
+            Route::post('/enable', 'enable')->name('enable');
+            Route::post('/disable', 'disable')->name('disable');
+            Route::post('/prepare', 'prepare')->name('prepare');
+            Route::post('/delete-data', 'deleteData')->name('delete-data');
+            Route::post('/limit', 'limit')->name('limit');
+            Route::get('/host', 'host')->name('host');
+            Route::get('/host/export', 'hostExport')->name('host.export');
+            Route::post('/host/scan', 'hostScan')->name('host.scan');
+            Route::post('/host/update-package', 'hostUpdatePackage')->name('host.update-package');
+        });
+        // Log stream of the Svelte proxy logs page (pages/Server/Proxy/Logs.svelte). Not under server/{server_uuid}, like server.layout.*.
+        Route::prefix('servers/proxy-logs/{uuid}')->name('server.proxy-logs.')->controller(ServerProxyLogsController::class)->group(function () {
+            Route::post('/', 'logs')->name('logs');
+            Route::post('/copy', 'copy')->name('copy');
+            Route::post('/download', 'download')->name('download');
+        });
+        Route::ui('/registries', ServerDockerRegistries::class, [DockerRegistriesController::class, 'index'])->name('registries.index');
+        // Svelte registries pages (DockerRegistriesController). Not under server/{server_uuid}, like server.layout.*.
+        Route::post('/registries/login', [DockerRegistriesController::class, 'loginOnServers'])->name('registries.login');
+        Route::prefix('servers/registries/{uuid}')->name('registries.server.')->controller(DockerRegistriesController::class)->group(function () {
+            Route::get('/', 'rows')->name('rows');
+            Route::post('/test', 'test')->name('test');
+            Route::post('/logout', 'logout')->name('logout');
+            Route::post('/login', 'loginOnServer')->name('login');
+        });
+        Route::ui('/servers/new', ServerCreatePage::class, [ServerCreateController::class, 'show'])->name('server.create')->middleware('can:create,'.Server::class);
+        Route::ui('/servers/new/{type}/{token_uuid}', ServerCreatePage::class, [ServerCreateController::class, 'show'])->name('server.create.token')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
+        Route::ui('/servers/new/{type}', ServerCreatePage::class, [ServerCreateController::class, 'show'])->name('server.create.type')->middleware('can:create,'.Server::class)->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger', 'manual']);
+        // pages/Server/Create.svelte (ServerCreateController).
+        Route::prefix('servers/new')->name('server.create.')->middleware('can:create,'.Server::class)->controller(ServerCreateController::class)->group(function () {
+            Route::post('/manual', 'storeManual')->name('manual.store');
+            Route::post('/private-keys/generate', 'generatePrivateKey')->name('private-key.generate');
+            Route::post('/private-keys/inspect', 'inspectPrivateKey')->name('private-key.inspect');
+            Route::post('/private-keys', 'storePrivateKey')->name('private-key.store');
+            Route::post('/{type}/tokens', 'storeToken')->name('token.store')->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
+            Route::post('/{type}/{token_uuid}/data', 'providerData')->name('provider-data')->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
+            Route::get('/{type}/{token_uuid}/cloud-init-scripts/{id}', 'cloudInitScript')->name('cloud-init-script')->whereIn('type', ['hetzner', 'vultr', 'digital-ocean'])->whereNumber('id');
+            Route::post('/{type}/{token_uuid}', 'storeCloud')->name('cloud.store')->whereIn('type', ['hetzner', 'vultr', 'digital-ocean', 'hostinger']);
+        });
 
         Route::prefix('server/{server_uuid}')->group(function () {
             Route::ui('/', ServerShow::class, [ServerShowController::class, 'show'])->name('server.show');
@@ -678,12 +985,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::post('/step', 'step')->name('step');
                 Route::post('/finish', 'finish')->name('finish');
             });
-            Route::get('/canvas', ServerCanvas::class)->name('server.canvas');
+            Route::ui('/canvas', ServerCanvas::class, [WebCanvasController::class, 'servers'])->name('server.canvas');
             Route::ui('/advanced', ServerAdvanced::class, [ServerAdvancedController::class, 'show'])->name('server.advanced');
             Route::post('/advanced', [ServerAdvancedController::class, 'update'])->name('server.advanced.update');
-            Route::get('/swarm', ServerSwarm::class)->name('server.swarm');
-            Route::get('/sentinel', SentinelShow::class)->name('server.sentinel');
-            Route::get('/sentinel/logs', SentinelLogs::class)->name('server.sentinel.logs');
+            Route::ui('/swarm', ServerSwarm::class, [ServerSwarmController::class, 'show'])->name('server.swarm');
+            Route::post('/swarm', [ServerSwarmController::class, 'update'])->name('server.swarm.update');
+            Route::ui('/sentinel', SentinelShow::class, [ServerSentinelController::class, 'show'])->name('server.sentinel');
+            Route::post('/sentinel/save', [ServerSentinelController::class, 'save'])->name('server.sentinel.save');
+            Route::post('/sentinel/instant-save', [ServerSentinelController::class, 'instantSave'])->name('server.sentinel.instant-save');
+            Route::post('/sentinel/command', [ServerSentinelController::class, 'command'])->name('server.sentinel.command');
+            Route::ui('/sentinel/logs', SentinelLogs::class, [ServerSentinelController::class, 'logs'])->name('server.sentinel.logs');
             Route::ui('/private-key', PrivateKeyShow::class, [ServerPrivateKeyController::class, 'show'])->name('server.private-key');
             Route::post('/private-key/use', [ServerPrivateKeyController::class, 'use'])->name('server.private-key.use');
             Route::post('/private-key/check', [ServerPrivateKeyController::class, 'check'])->name('server.private-key.check');
@@ -700,29 +1011,99 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::ui('/resources', ResourcesShow::class, [ServerResourcesController::class, 'show'])->name('server.resources');
             Route::post('/resources/unmanaged', [ServerResourcesController::class, 'unmanaged'])->name('server.resources.unmanaged');
             Route::post('/resources/unmanaged/action', [ServerResourcesController::class, 'containerAction'])->name('server.resources.unmanaged.action');
-            Route::get('/cloudflare-tunnel', CloudflareTunnel::class)->name('server.cloudflare-tunnel');
+            Route::ui('/cloudflare-tunnel', CloudflareTunnel::class, [ServerCloudflareTunnelController::class, 'show'])->name('server.cloudflare-tunnel');
+            Route::prefix('cloudflare-tunnel')->name('server.cloudflare-tunnel.')->controller(ServerCloudflareTunnelController::class)->group(function () {
+                Route::post('/manual', 'manual')->name('manual');
+                Route::post('/disable', 'disable')->name('disable');
+                Route::post('/update', 'update')->name('update');
+                Route::post('/automated', 'automated')->name('automated');
+                Route::post('/api', 'api')->name('api');
+                Route::post('/replace-dns', 'replaceDns')->name('replace-dns');
+                Route::post('/tokens', 'storeToken')->name('tokens');
+            });
             Route::ui('/destinations', ServerDestinations::class, [ServerDestinationsController::class, 'show'])->name('server.destinations');
             Route::post('/destinations', [ServerDestinationsController::class, 'store'])->name('server.destinations.store');
             Route::post('/destinations/scan', [ServerDestinationsController::class, 'scan'])->name('server.destinations.scan');
             Route::post('/destinations/add', [ServerDestinationsController::class, 'add'])->name('server.destinations.add');
-            Route::get('/log-drains', LogDrains::class)->name('server.log-drains');
-            Route::get('/metrics', ServerCharts::class)->name('server.metrics');
-            Route::get('/analytics', ServerAnalytics::class)->name('server.analytics');
+            Route::ui('/log-drains', LogDrains::class, [ServerLogDrainsController::class, 'show'])->name('server.log-drains');
+            Route::post('/log-drains', [ServerLogDrainsController::class, 'submit'])->name('server.log-drains.submit');
+            Route::post('/log-drains/instant', [ServerLogDrainsController::class, 'instant'])->name('server.log-drains.instant');
+            Route::ui('/metrics', ServerCharts::class, [ServerMetricsController::class, 'show'])->name('server.metrics');
+            Route::post('/metrics/settings', [ServerMetricsController::class, 'save'])->name('server.metrics.save');
+            Route::post('/metrics/toggle', [ServerMetricsController::class, 'toggle'])->name('server.metrics.toggle');
+            Route::ui('/analytics', ServerAnalytics::class, [ServerAnalyticsController::class, 'show'])->name('server.analytics');
+            Route::post('/analytics/settings', [ServerAnalyticsController::class, 'save'])->name('server.analytics.save');
+            Route::post('/analytics/toggle', [ServerAnalyticsController::class, 'toggle'])->name('server.analytics.toggle');
             Route::ui('/danger', DeleteServer::class, [ServerDangerController::class, 'show'])->name('server.delete');
             Route::delete('/danger', [ServerDangerController::class, 'destroy'])->name('server.delete.destroy');
-            Route::get('/transfer', ServerTransfer::class)->name('server.transfer');
-            Route::get('/proxy', ProxyShow::class)->name('server.proxy');
-            Route::get('/proxy/certificates', ProxyCertificatesShow::class)->name('server.proxy.certificates');
-            Route::get('/proxy/dynamic', ProxyDynamicConfigurations::class)->name('server.proxy.dynamic-confs');
-            Route::get('/proxy/logs', ProxyLogs::class)->name('server.proxy.logs');
-            Route::get('/terminal', ExecuteContainerCommand::class)->name('server.command')->middleware('can.access.terminal');
-            Route::get('/docker-cleanup', DockerCleanup::class)->name('server.docker-cleanup');
-            Route::get('/images', DockerImages::class)->name('server.docker-images');
-            Route::get('/github-runners', GithubRunners::class)->name('server.github-runners');
-            Route::get('/registries', ServerRegistries::class)->name('server.registries')->middleware('can.update.resource');
-            Route::get('/security', ServerSecurityIndex::class)->name('server.security')->middleware('can.update.resource');
-            Route::get('/security/patches', ServerSecurityPatches::class)->name('server.security.patches')->middleware('can.update.resource');
-            Route::get('/security/vulnerabilities', ServerImageScanning::class)->name('server.security.vulnerabilities')->middleware('can.update.resource');
+            Route::ui('/transfer', ServerTransfer::class, [ServerTransferController::class, 'show'])->name('server.transfer');
+            Route::post('/transfer/migrate', [ServerTransferController::class, 'migrate'])->name('server.transfer.migrate');
+            Route::post('/transfer/back', [ServerTransferController::class, 'transferBack'])->name('server.transfer.back');
+            Route::ui('/proxy', ProxyShow::class, [ServerProxyController::class, 'show'])->name('server.proxy');
+            Route::prefix('proxy')->name('server.proxy.')->controller(ServerProxyController::class)->group(function () {
+                Route::post('/select', 'select')->name('select');
+                Route::post('/switch', 'switch')->name('switch');
+                Route::post('/settings', 'settings')->name('settings');
+                Route::post('/redirect', 'redirect')->name('redirect');
+                Route::post('/error-page/reset', 'resetErrorPage')->name('error-page.reset');
+                Route::post('/save', 'save')->name('save');
+                Route::post('/configuration', 'configuration')->name('configuration');
+                Route::post('/configuration/reset', 'resetConfiguration')->name('configuration.reset');
+            });
+            Route::ui('/proxy/certificates', ProxyCertificatesShow::class, [ServerProxyCertificatesController::class, 'show'])->name('server.proxy.certificates');
+            Route::prefix('proxy/certificates')->name('server.proxy.certificates.')->controller(ServerProxyCertificatesController::class)->group(function () {
+                Route::post('/load', 'load')->name('load');
+                Route::post('/delete', 'delete')->name('delete');
+                Route::post('/delete-unused', 'deleteUnused')->name('delete-unused');
+                Route::post('/backups/restore', 'restoreBackup')->name('backups.restore');
+                Route::post('/backups/delete', 'deleteBackup')->name('backups.delete');
+            });
+            Route::ui('/proxy/dynamic', ProxyDynamicConfigurations::class, [ServerProxyDynamicController::class, 'show'])->name('server.proxy.dynamic-confs');
+            Route::prefix('proxy/dynamic')->name('server.proxy.dynamic-confs.')->controller(ServerProxyDynamicController::class)->group(function () {
+                Route::post('/list', 'list')->name('list');
+                Route::post('/save', 'save')->name('save');
+                Route::post('/delete', 'delete')->name('delete');
+            });
+            Route::ui('/proxy/logs', ProxyLogs::class, [ServerProxyLogsController::class, 'show'])->name('server.proxy.logs');
+            Route::ui('/terminal', ExecuteContainerCommand::class, [ContainerTerminalController::class, 'server'])->name('server.command')->middleware('can.access.terminal');
+            Route::ui('/docker-cleanup', DockerCleanup::class, [ServerDockerCleanupController::class, 'show'])->name('server.docker-cleanup');
+            Route::prefix('docker-cleanup')->name('server.docker-cleanup.')->controller(ServerDockerCleanupController::class)->group(function () {
+                Route::post('/', 'update')->name('update');
+                Route::post('/run', 'run')->name('run');
+                Route::post('/executions', 'executions')->name('executions');
+                Route::get('/executions/{execution_uuid}', 'download')->name('download');
+            });
+            Route::ui('/images', DockerImages::class, [ServerDockerImagesController::class, 'show'])->name('server.docker-images');
+            Route::post('/images/list', [ServerDockerImagesController::class, 'list'])->name('server.docker-images.list');
+            Route::post('/images/delete', [ServerDockerImagesController::class, 'delete'])->name('server.docker-images.delete');
+            Route::ui('/github-runners', GithubRunners::class, [ServerGithubRunnersController::class, 'show'])->name('server.github-runners');
+            Route::prefix('github-runners')->name('server.github-runners.')->controller(ServerGithubRunnersController::class)->group(function () {
+                Route::post('/', 'save')->name('save');
+                Route::post('/toggle', 'toggle')->name('toggle');
+                Route::post('/executions', 'executions')->name('executions');
+                Route::post('/cancel', 'cancel')->name('cancel');
+                Route::post('/sysbox', 'sysbox')->name('sysbox');
+                Route::post('/sysbox/install', 'installSysbox')->name('sysbox.install');
+            });
+            Route::ui('/registries', ServerRegistries::class, [DockerRegistriesController::class, 'show'])->name('server.registries')->middleware('can.update.resource');
+            Route::ui('/security', ServerSecurityIndex::class, [ServerSecurityController::class, 'show'])->name('server.security')->middleware('can.update.resource');
+            Route::prefix('security')->name('server.security.')->group(function () {
+                Route::post('/host-key', [ServerSecurityController::class, 'changeHostKey'])->name('host-key.change');
+                Route::post('/terminal', [ServerSecurityController::class, 'toggleTerminal'])->name('terminal.toggle');
+                Route::post('/connection', [ServerSecurityController::class, 'connection'])->name('connection');
+            });
+            Route::ui('/security/patches', ServerSecurityPatches::class, [ServerSecurityPatchesController::class, 'show'])->name('server.security.patches')->middleware('can.update.resource');
+            Route::prefix('security/patches')->name('server.security.patches.')->controller(ServerSecurityPatchesController::class)->group(function () {
+                Route::post('/', 'save')->name('save');
+                Route::post('/state', 'state')->name('state');
+                Route::post('/check', 'check')->name('check');
+                Route::post('/auto-updates', 'toggleAutomaticSecurityUpdates')->name('auto-updates');
+                Route::post('/update', 'update')->name('update');
+                Route::post('/remove-unused', 'removeUnused')->name('remove-unused');
+                Route::post('/reboot', 'reboot')->name('reboot');
+                Route::post('/test-email', 'testEmail')->name('test-email');
+            });
+            Route::ui('/security/vulnerabilities', ServerImageScanning::class, [ServerImageScanningController::class, 'show'])->name('server.security.vulnerabilities')->middleware('can.update.resource');
             // Old sub pages. Links in sent notifications still use them.
             Route::get('/security/image-scanning', fn (string $server_uuid) => redirect(route('server.security.vulnerabilities', ['server_uuid' => $server_uuid])))
                 ->name('server.security.image-scanning');
@@ -733,28 +1114,66 @@ Route::middleware(['auth', 'verified'])->group(function () {
         });
         Route::ui('/destinations', DestinationIndex::class, [DestinationController::class, 'index'])->name('destination.index');
         Route::post('/destinations', [DestinationController::class, 'store'])->name('destination.store');
-        Route::get('/destination/{destination_uuid}', DestinationShow::class)->name('destination.show');
-        Route::get('/destination/{destination_uuid}/danger', DestinationShow::class)->name('destination.danger');
-        Route::get('/destination/{destination_uuid}/resources', DestinationResources::class)->name('destination.resources');
+        Route::ui('/destination/{destination_uuid}', DestinationShow::class, [DestinationShowController::class, 'show'])->name('destination.show');
+        Route::post('/destination/{destination_uuid}', [DestinationShowController::class, 'update'])->name('destination.update');
+        Route::delete('/destination/{destination_uuid}', [DestinationShowController::class, 'destroy'])->name('destination.destroy');
+        Route::ui('/destination/{destination_uuid}/danger', DestinationShow::class, [DestinationShowController::class, 'show'])->name('destination.danger');
+        Route::ui('/destination/{destination_uuid}/resources', DestinationResources::class, [DestinationShowController::class, 'resources'])->name('destination.resources');
 
         // Route::get('/security', fn () => view('security.index'))->name('security.index');
-        Route::get('/security/private-key', SecurityPrivateKeyIndex::class)->name('security.private-key.index');
+        Route::ui('/security/private-key', SecurityPrivateKeyIndex::class, [SecurityPrivateKeyController::class, 'index'])->name('security.private-key.index');
+        Route::prefix('security/private-keys')->name('security.private-key.')->controller(SecurityPrivateKeyController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::post('/generate', 'generate')->name('generate');
+            Route::post('/cleanup', 'cleanup')->name('cleanup');
+            Route::post('/inspect', 'inspect')->name('inspect');
+            Route::get('/{key_uuid}/editor', 'editor')->name('editor');
+            Route::post('/{key_uuid}', 'update')->name('update');
+            Route::post('/{key_uuid}/delete', 'destroy')->name('destroy');
+            Route::post('/{key_uuid}/reveal', 'reveal')->name('reveal');
+            Route::post('/{key_uuid}/rotate', 'rotate')->name('rotate');
+        });
         // The key page was merged into the list; keep old bookmarks working.
         Route::get('/security/private-key/{private_key_uuid}', fn () => redirect()->route('security.private-key.index'))
             ->name('security.private-key.show');
         // Route::get('/security/private-key/new', SecurityPrivateKeyCreate::class)->name('security.private-key.create');
 
-        Route::get('/security/cloud-tokens', CloudTokens::class)->name('security.cloud-tokens');
-        Route::get('/security/integration-tokens', IntegrationTokens::class)->name('security.integration-tokens');
-        Route::get('/security/cloud-tokens/{cloud_token_uuid}', SecurityCloudProviderTokenShow::class)->name('security.cloud-tokens.show');
-        Route::get('/security/cloud-init-scripts', CloudInitScripts::class)->name('security.cloud-init-scripts');
-        Route::get('/security/cloud-init-scripts/{cloud_init_script_uuid}', SecurityCloudInitScriptShow::class)->name('security.cloud-init-scripts.show');
+        Route::ui('/security/cloud-tokens', CloudTokens::class, [SecurityCloudTokenController::class, 'index'])->name('security.cloud-tokens');
+        Route::ui('/security/integration-tokens', IntegrationTokens::class, [SecurityIntegrationTokenController::class, 'index'])->name('security.integration-tokens');
+        Route::ui('/security/cloud-tokens/{cloud_token_uuid}', SecurityCloudProviderTokenShow::class, [SecurityCloudTokenController::class, 'show'])->name('security.cloud-tokens.show');
+        Route::ui('/security/cloud-init-scripts', CloudInitScripts::class, [SecurityCloudInitScriptController::class, 'index'])->name('security.cloud-init-scripts');
+        Route::ui('/security/cloud-init-scripts/{cloud_init_script_uuid}', SecurityCloudInitScriptShow::class, [SecurityCloudInitScriptController::class, 'show'])->name('security.cloud-init-scripts.show');
+        Route::prefix('security/cloud-tokens')->name('security.cloud-tokens.')->controller(SecurityCloudTokenController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::post('/{token_uuid}', 'update')->name('update');
+            Route::post('/{token_uuid}/validate', 'check')->name('validate');
+            Route::post('/{token_uuid}/delete', 'destroy')->name('destroy');
+        });
+        Route::prefix('security/integration-tokens')->name('security.integration-tokens.')->controller(SecurityIntegrationTokenController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::post('/{token_uuid}', 'update')->name('update');
+            Route::post('/{token_uuid}/zones', 'refreshZones')->name('zones');
+            Route::post('/{token_uuid}/delete', 'destroy')->name('destroy');
+        });
+        Route::prefix('security/cloud-init-scripts')->name('security.cloud-init-scripts.')->controller(SecurityCloudInitScriptController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::post('/{script_uuid}', 'update')->name('update');
+            Route::post('/{script_uuid}/delete', 'destroy')->name('destroy');
+        });
     });
-    Route::get('/security/api-tokens', ApiTokens::class)->name('security.api-tokens');
+    Route::ui('/security/api-tokens', ApiTokens::class, [SecurityApiTokenController::class, 'index'])->name('security.api-tokens');
+    Route::prefix('security/api-tokens')->name('security.api-tokens.')->controller(SecurityApiTokenController::class)->group(function () {
+        Route::post('/', 'store')->name('store');
+        Route::post('/{token_id}', 'update')->whereNumber('token_id')->name('update');
+        Route::post('/{token_id}/pause', 'pause')->whereNumber('token_id')->name('pause');
+        Route::post('/{token_id}/roll', 'roll')->whereNumber('token_id')->name('roll');
+        Route::post('/{token_id}/revoke', 'revoke')->whereNumber('token_id')->name('revoke');
+    });
 });
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('/select-team', SelectTeam::class)->name('team.select');
+    Route::ui('/select-team', SelectTeam::class, [SelectTeamController::class, 'show'])->name('team.select');
+    Route::post('/select-team', [SelectTeamController::class, 'store'])->name('team.select.store');
 });
 
 // Called by the terminal server when a PTY ends, also after a logout. The secret session id authenticates it.
@@ -776,12 +1195,32 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
             'sources' => $sources,
         ]);
     })->name('source.all');
-    Route::get('/source/github/{github_app_uuid}', GitHubChange::class)->name('source.github.show');
-    Route::get('/source/github/{github_app_uuid}/danger', GitHubChange::class)->name('source.github.danger');
-    Route::get('/source/github/{github_app_uuid}/permissions', GitHubChange::class)->name('source.github.permissions');
-    Route::get('/source/github/{github_app_uuid}/resources', GitHubChange::class)->name('source.github.resources');
-    Route::get('/source/gitlab/{gitlab_app_uuid}', GitLabChange::class)->name('source.gitlab.show');
-    Route::get('/source/gitea/{gitea_app_uuid}', GiteaChange::class)->name('source.gitea.show');
+    Route::ui('/source/github/{github_app_uuid}', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.show');
+    Route::ui('/source/github/{github_app_uuid}/danger', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.danger');
+    Route::ui('/source/github/{github_app_uuid}/permissions', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.permissions');
+    Route::ui('/source/github/{github_app_uuid}/resources', GitHubChange::class, [GithubAppController::class, 'show'])->name('source.github.resources');
+    // The actions of the Svelte GitHub App page (Livewire\Source\Github\Change). POST: SwitchToResourceTeam does not switch.
+    Route::prefix('/source/github/{github_app_uuid}')->name('source.github.')->controller(GithubAppController::class)->group(function () {
+        Route::post('/save', 'save')->name('save');
+        Route::post('/check-permissions', 'checkPermissions')->name('check-permissions');
+        Route::post('/test-connection', 'testConnection')->name('test-connection');
+        Route::post('/sync-name', 'syncName')->name('sync-name');
+        Route::post('/manual', 'manual')->name('manual');
+        Route::delete('/', 'destroy')->name('delete');
+    });
+    Route::ui('/source/gitlab/{gitlab_app_uuid}', GitLabChange::class, [GitOAuthSourceController::class, 'showGitlab'])->name('source.gitlab.show');
+    Route::ui('/source/gitea/{gitea_app_uuid}', GiteaChange::class, [GitOAuthSourceController::class, 'showGitea'])->name('source.gitea.show');
+    // The actions of the Svelte GitLab and Gitea pages (Livewire\Source\Gitlab\Change, Livewire\Source\Gitea\Change).
+    foreach (['gitlab', 'gitea'] as $gitOAuthSource) {
+        Route::prefix("/source/{$gitOAuthSource}/{{$gitOAuthSource}_app_uuid}")->name("source.{$gitOAuthSource}.")->controller(GitOAuthSourceController::class)
+            ->group(function () {
+                Route::post('/save', 'save')->name('save');
+                Route::post('/system-wide', 'systemWide')->name('system-wide');
+                Route::post('/redirect-uri', 'redirectUri')->name('redirect-uri');
+                Route::post('/test-connection', 'testConnection')->name('test-connection');
+                Route::delete('/', 'destroy')->name('delete');
+            });
+    }
 });
 
 Route::middleware(['auth'])->group(function () {

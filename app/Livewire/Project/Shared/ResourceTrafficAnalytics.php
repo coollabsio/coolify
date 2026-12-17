@@ -2,12 +2,10 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Enums\TrafficIpMode;
+use App\Actions\Traffic\LoadResourceTrafficAnalytics;
 use App\Livewire\Concerns\BuildsTrafficChartPayload;
 use App\Models\Application;
 use App\Models\Service;
-use App\Services\SentinelTrafficClient;
-use App\Services\TrafficAnalyticsAggregator;
 use App\Services\TrafficResource;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -124,26 +122,15 @@ abstract class ResourceTrafficAnalytics extends Component
         try {
             $this->authorize('view', $this->resourceModel());
 
-            $resource = $this->trafficResource();
-            [$from, $to] = SentinelTrafficClient::rangeWindow($this->range);
-            $server = $resource->server();
-            $client = app(SentinelTrafficClient::class, ['server' => $server]);
-            $ipMode = $server ? TrafficIpMode::forServer($server) : TrafficIpMode::Full;
-            $this->ipMode = $ipMode->value;
-
-            // Sentinel's resource scope merges every key exactly in one docker exec. A Sentinel
-            // before 1.0.2 falls back to all keys of the resource, merged here (approximate).
-            $aggregator = new TrafficAnalyticsAggregator($ipMode->breakdownDimensions($this->breakdownDimensions));
-            $aggregator->collectResource($client, $resource->uuid(), $from, $to, $this->range, fn (string $appKey) => $resource->domainForKey($appKey));
-
-            $result = $aggregator->overview();
-            $this->overview = $result['overview']->toArray();
+            $result = LoadResourceTrafficAnalytics::run($this->resourceModel(), $this->range, $this->breakdownDimensions);
+            $this->ipMode = $result['ipMode'];
+            $this->overview = $result['overview'];
             $this->latencyApproximate = $result['latencyApproximate'];
             $this->uniquesApproximate = $result['uniquesApproximate'];
-            $this->topPaths = $aggregator->topPaths();
-            $this->breakdowns = $aggregator->breakdowns();
-            $this->attribution = $aggregator->attribution();
-            $this->series = $aggregator->series();
+            $this->topPaths = $result['topPaths'];
+            $this->breakdowns = $result['breakdowns'];
+            $this->attribution = $result['attribution'];
+            $this->series = $result['series'];
 
             $this->dispatch("refreshChartData-{$this->chartId}-status", $this->chartPayload());
         } catch (\Throwable $e) {

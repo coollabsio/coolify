@@ -9,6 +9,7 @@
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import TeamLayout, { type TeamLayoutProps } from '@/components/team/TeamLayout.svelte';
 
     type Settings = {
         name: string;
@@ -19,11 +20,12 @@
     };
     type Team = Settings & { id: number; avatarUrl: string | null; initial: string };
 
-    let { team, values, canUpdate, errors = {} }: {
+    let { team, values, canUpdate, teamLayout, errors = {} }: {
         team: Team;
         /** The submitted values after a failed save (the Livewire properties keep them). */
         values: Partial<Record<keyof Settings, unknown>> | null;
         canUpdate: boolean;
+        teamLayout: TeamLayoutProps;
         errors?: Record<string, string>;
     } = $props();
 
@@ -140,78 +142,72 @@
     }
 </script>
 
-<section class="w-full max-w-none">
-    <header class="settings-mobile-header xl:hidden">
-        <h1 class="settings-mobile-title">Team</h1>
-        <p class="settings-mobile-description">Manage your team, members, and access settings.</p>
-    </header>
-    <div class="min-w-0">
-        <div class="flex flex-col gap-6">
-            <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form">
-                <UnsavedBar {dirty} saving={busy} onsave={submit} />
-                <SettingsSection title="General" description="Manage this team's identity and shared API access.">
-                    <div class="grid gap-4 lg:grid-cols-2">
-                        <div class="lg:col-span-2">
-                            <div class="mb-2 text-sm font-medium leading-4">Avatar</div>
-                            <div class="flex items-center gap-4">
-                                {#if team.avatarUrl}
-                                    <img src={team.avatarUrl} alt={team.name} class="size-16 rounded-xl! text-2xl shrink-0 rounded-md object-cover">
-                                {:else}
-                                    <span class="size-16 rounded-xl! text-2xl flex shrink-0 items-center justify-center rounded-md bg-neutral-200 font-semibold text-neutral-700 dark:bg-white/[0.1] dark:text-fg">
-                                        {team.initial}
-                                    </span>
-                                {/if}
-                                {#if canUpdate}
-                                    <div class="flex min-w-0 flex-1 flex-col gap-2">
-                                        <div class="flex flex-wrap gap-2">
-                                            <input bind:this={avatarInput} type="file" onchange={prepareAvatar} accept="image/jpeg,image/png,image/webp" class="hidden">
-                                            <Button onclick={() => avatarInput?.click()} disabled={processing}>
-                                                <span>{processing ? 'Uploading…' : 'Browse…'}</span>
-                                            </Button>
-                                            {#if team.avatarUrl}
-                                                <Button onclick={removeAvatar} disabled={processing} isError>Remove</Button>
-                                            {/if}
-                                        </div>
-                                        <p class="text-xs text-neutral-500 dark:text-fg-dim">JPG, PNG, or WebP. Shown in the team switcher.</p>
-                                        {#if uploadError}
-                                            <p class="text-xs text-red-500">{uploadError}</p>
+<TeamLayout layout={teamLayout}>
+    <div class="flex flex-col gap-6">
+        <form onsubmit={(event) => { event.preventDefault(); submit(); }} class="application-settings-form">
+            <UnsavedBar {dirty} saving={busy} onsave={submit} />
+            <SettingsSection title="General" description="Manage this team's identity and shared API access.">
+                <div class="grid gap-4 lg:grid-cols-2">
+                    <div class="lg:col-span-2">
+                        <div class="mb-2 text-sm font-medium leading-4">Avatar</div>
+                        <div class="flex items-center gap-4">
+                            {#if team.avatarUrl}
+                                <img src={team.avatarUrl} alt={team.name} class="size-16 rounded-xl! text-2xl shrink-0 rounded-md object-cover">
+                            {:else}
+                                <span class="size-16 rounded-xl! text-2xl flex shrink-0 items-center justify-center rounded-md bg-neutral-200 font-semibold text-neutral-700 dark:bg-white/[0.1] dark:text-fg">
+                                    {team.initial}
+                                </span>
+                            {/if}
+                            {#if canUpdate}
+                                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                                    <div class="flex flex-wrap gap-2">
+                                        <input bind:this={avatarInput} type="file" onchange={prepareAvatar} accept="image/jpeg,image/png,image/webp" class="hidden">
+                                        <Button onclick={() => avatarInput?.click()} disabled={processing}>
+                                            <span>{processing ? 'Uploading…' : 'Browse…'}</span>
+                                        </Button>
+                                        {#if team.avatarUrl}
+                                            <Button onclick={removeAvatar} disabled={processing} isError>Remove</Button>
                                         {/if}
                                     </div>
-                                {/if}
-                            </div>
-                        </div>
-                        <Input id="name" label="Name" required disabled={!canUpdate || busy} bind:value={form.name} dirty={isDirty('name')} error={errors.name} />
-                        <Input id="description" label="Description" disabled={!canUpdate || busy} bind:value={form.description} dirty={isDirty('description')} error={errors.description} />
-                        <div class="lg:col-span-2">
-                            <Listbox id="is_mcp_server_enabled" label="MCP server"
-                                helper="Controls whether this team's API tokens can use the instance MCP endpoint."
-                                disabled={!canUpdate} bind:value={mcp} onchange={setBool('is_mcp_server_enabled')} error={errors.is_mcp_server_enabled}
-                                options={[
-                                    { value: 'false', label: 'Disabled for this team' },
-                                    { value: 'true', label: 'Enabled for this team' },
-                                ]} />
-                        </div>
-                        <div class="lg:col-span-2">
-                            <Listbox id="is_build_server_fallback_enabled" label="Build server fallback"
-                                helper="Controls what happens when an application is configured to use a dedicated build server, but no usable build server is available."
-                                disabled={!canUpdate} bind:value={fallback} onchange={setBool('is_build_server_fallback_enabled')} error={errors.is_build_server_fallback_enabled}
-                                options={[
-                                    { value: 'true', label: 'Build on the deployment server' },
-                                    { value: 'false', label: 'Fail the deployment' },
-                                ]} />
-                        </div>
-                        <div class="lg:col-span-2">
-                            <Listbox id="is_two_factor_required" label="Two-factor authentication"
-                                helper="When required, members without two-factor authentication must configure it before they can use this team."
-                                disabled={!canUpdate} bind:value={twoFactor} onchange={setBool('is_two_factor_required')} error={errors.is_two_factor_required}
-                                options={[
-                                    { value: 'false', label: 'Optional for members' },
-                                    { value: 'true', label: 'Required for all members' },
-                                ]} />
+                                    <p class="text-xs text-neutral-500 dark:text-fg-dim">JPG, PNG, or WebP. Shown in the team switcher.</p>
+                                    {#if uploadError}
+                                        <p class="text-xs text-red-500">{uploadError}</p>
+                                    {/if}
+                                </div>
+                            {/if}
                         </div>
                     </div>
-                </SettingsSection>
-            </form>
-        </div>
+                    <Input id="name" label="Name" required disabled={!canUpdate || busy} bind:value={form.name} dirty={isDirty('name')} error={errors.name} />
+                    <Input id="description" label="Description" disabled={!canUpdate || busy} bind:value={form.description} dirty={isDirty('description')} error={errors.description} />
+                    <div class="lg:col-span-2">
+                        <Listbox id="is_mcp_server_enabled" label="MCP server"
+                            helper="Controls whether this team's API tokens can use the instance MCP endpoint."
+                            disabled={!canUpdate} bind:value={mcp} onchange={setBool('is_mcp_server_enabled')} error={errors.is_mcp_server_enabled}
+                            options={[
+                                { value: 'false', label: 'Disabled for this team' },
+                                { value: 'true', label: 'Enabled for this team' },
+                            ]} />
+                    </div>
+                    <div class="lg:col-span-2">
+                        <Listbox id="is_build_server_fallback_enabled" label="Build server fallback"
+                            helper="Controls what happens when an application is configured to use a dedicated build server, but no usable build server is available."
+                            disabled={!canUpdate} bind:value={fallback} onchange={setBool('is_build_server_fallback_enabled')} error={errors.is_build_server_fallback_enabled}
+                            options={[
+                                { value: 'true', label: 'Build on the deployment server' },
+                                { value: 'false', label: 'Fail the deployment' },
+                            ]} />
+                    </div>
+                    <div class="lg:col-span-2">
+                        <Listbox id="is_two_factor_required" label="Two-factor authentication"
+                            helper="When required, members without two-factor authentication must configure it before they can use this team."
+                            disabled={!canUpdate} bind:value={twoFactor} onchange={setBool('is_two_factor_required')} error={errors.is_two_factor_required}
+                            options={[
+                                { value: 'false', label: 'Optional for members' },
+                                { value: 'true', label: 'Required for all members' },
+                            ]} />
+                    </div>
+                </div>
+            </SettingsSection>
+        </form>
     </div>
-</section>
+</TeamLayout>

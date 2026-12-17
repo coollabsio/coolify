@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Docker\ListLogContainers;
 use App\Models\Application;
 use App\Models\Service;
 use App\Models\StandaloneClickhouse;
@@ -112,55 +113,13 @@ class Logs extends Component
 
     private function getContainersForServer($server)
     {
-        if (! $server->isFunctional()) {
-            return [];
-        }
-
-        try {
-            if ($server->isSwarm()) {
-                $containers = collect([
-                    [
-                        'ID' => $this->resource->uuid,
-                        'Names' => $this->resource->uuid.'_'.$this->resource->uuid,
-                    ],
-                ]);
-
-                return $containers->toArray();
-            }
-
-            // Docker labels differ by resource type:
-            // applications → coolify.applicationUuid, services → coolify.serviceUuid, databases → coolify.databaseUuid
-            $containers = match (true) {
-                $this->resource instanceof Application => getCurrentApplicationContainerStatus(
-                    $server,
-                    $this->resource,
-                    includePullrequests: true
-                ),
-                $this->resource instanceof Service => getCurrentServiceContainerStatus(
-                    $server,
-                    $this->resource
-                ),
-                default => getCurrentDatabaseContainerStatus(
-                    $server,
-                    $this->resource
-                ),
-            };
-
-            if ($containers && $containers->count() > 0) {
-                // The page state goes to the browser, so keep only what the log selection reads.
-                return $containers->sort()
-                    ->filter(fn ($container): bool => is_array($container))
-                    ->map(fn (array $container): array => RuntimeLogTargets::containerFields($container))
-                    ->toArray();
-            }
-
-            return [];
-        } catch (\Exception $e) {
+        $result = ListLogContainers::run($server, $this->resource);
+        if ($result['error'] !== null) {
             // Keep the error for this server so the page does not report it as "no containers".
-            $this->serverErrors[$server->id] = $e->getMessage();
-
-            return [];
+            $this->serverErrors[$server->id] = $result['error'];
         }
+
+        return $result['containers'];
     }
 
     public function mount()

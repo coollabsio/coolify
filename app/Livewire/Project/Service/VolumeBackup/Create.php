@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Service\VolumeBackup;
 
+use App\Actions\VolumeBackup\CreateVolumeBackupSchedule;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\Service;
@@ -70,26 +71,8 @@ class Create extends Component
         }
 
         try {
-            $backup = $target->scheduledBackups()->firstOrNew();
-            $backup->fill([
-                'team_id' => $this->service->environment->project->team_id,
-                'frequency' => $this->frequency,
-                'enabled' => true,
-            ]);
-            $changedFields = auditChangedFields($backup);
-            $backup->save();
-            if ($backup->wasRecentlyCreated || $changedFields !== []) {
-                auditLog('ui.volume_backup.schedule_set', [
-                    'team_id' => $backup->team_id,
-                    'resource_type' => 'service',
-                    'resource_uuid' => $this->service->uuid,
-                    'resource_name' => $this->service->name,
-                    'storage_uuid' => $target->uuid,
-                    'backup_uuid' => $backup->uuid,
-                    'created' => $backup->wasRecentlyCreated,
-                    ...($backup->wasRecentlyCreated ? [] : ['changed_fields' => $changedFields]),
-                ]);
-            }
+            $backup = CreateVolumeBackupSchedule::run($this->service, $target, $this->frequency);
+
             $this->dispatch('success', $backup->wasRecentlyCreated ? 'Scheduled storage backup created.' : 'Scheduled storage backup updated.');
             redirectRoute($this, 'project.service.volume-backups.show', [
                 'project_uuid' => $this->service->project()->uuid,
@@ -109,27 +92,7 @@ class Create extends Component
 
     private function availableTargets(): Collection
     {
-        $resources = $this->service->applications()->get()->concat($this->service->databases()->get());
-        $targets = collect();
-
-        foreach ($resources as $resource) {
-            $label = str($resource->name)->headline();
-            $targets->push(...$resource->persistentStorages()->reorder('name')->get()->map(fn (LocalPersistentVolume $volume): array => [
-                'key' => 'volume:'.$volume->id,
-                'type' => $label,
-                'name' => str($volume->name)->after($this->service->uuid.'_')->value(),
-            ]));
-            $targets->push(...$resource->fileStorages()
-                ->where('is_directory', true)
-                ->where('is_host_file', false)
-                ->reorder('fs_path')
-                ->get()
-                ->map(fn (LocalFileVolume $directory): array => [
-                    'key' => 'directory:'.$directory->id,
-                    'type' => $label,
-                    'name' => $directory->fs_path.' (directory)',
-                ]));
-        }
+        $targets = CreateVolumeBackupSchedule::targets($this->service);
 
         return $this->targetLocked
             ? $targets->where('key', $this->selectedTargetKey)->values()
@@ -153,16 +116,6 @@ class Create extends Component
 
     private function selectedTarget(): LocalPersistentVolume|LocalFileVolume|null
     {
-        [$type, $id] = array_pad(explode(':', (string) $this->targetKey, 2), 2, null);
-        if (! ctype_digit((string) $id) || ! in_array($type, ['volume', 'directory'], true)) {
-            return null;
-        }
-
-        $target = ($type === 'volume' ? LocalPersistentVolume::query() : LocalFileVolume::query())->find((int) $id);
-        if (! $target || ($type === 'directory' && (! $target->is_directory || $target->is_host_file))) {
-            return null;
-        }
-
-        return $target->resource?->service_id === $this->service->id ? $target : null;
+        return CreateVolumeBackupSchedule::target($this->service, $this->targetKey);
     }
 }

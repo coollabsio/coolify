@@ -2,7 +2,7 @@
 
 namespace App\Livewire;
 
-use App\Models\Team;
+use App\Actions\Team\SwitchCurrentTeam;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
@@ -28,15 +28,9 @@ class SelectTeam extends Component
 
     public function selectTeam(int $teamId)
     {
-        $user = auth()->user();
-        if (! $user->teams->contains('id', $teamId)) {
+        if (! app(SwitchCurrentTeam::class)->handle(auth()->user(), $teamId)) {
             return;
         }
-        $team = Team::find($teamId);
-        if (! $team) {
-            return;
-        }
-        refreshSession($team);
 
         return redirect()->route('dashboard');
     }

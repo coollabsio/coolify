@@ -19,7 +19,7 @@ export type Nav = {
     sections: { label: string; items: NavItem[] }[];
     activeSubmenu: string | null;
     admin: { label: string; icon: string; href: string; active: boolean } | null;
-    subscription: { href: string; active: boolean; canDeleteTeam: boolean } | null;
+    subscription: { href: string; active: boolean; canDeleteTeam: boolean; isTeamOwner: boolean } | null;
 };
 
 /** A resource menu (Blade: registerMainNavContext). The page portals its items into #main-nav-context-{depth}. */
@@ -46,6 +46,8 @@ export type BreadcrumbSwitcher = {
     status: { ok: boolean; okText: string; failText: string; failTone: 'error' | 'warning'; event: string | null } | null;
     /** 'plain': the project/environment switchers of top-breadcrumb.blade.php (no search box, no status, "Switch <singular>"). */
     variant?: 'resource' | 'plain';
+    /** The id of an element after the switcher (Blade $meta slot) that the page teleports its own content into. */
+    metaSlot?: string | null;
 };
 
 /** The `breadcrumbs` prop: App\Support\ShellBreadcrumbs, or the page's own prop of the same shape. */

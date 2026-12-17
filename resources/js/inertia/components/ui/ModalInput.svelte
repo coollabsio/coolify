@@ -15,6 +15,8 @@
         fixedHeight?: boolean;
         /** A click on `content` opens the dialog. */
         contentClicks?: boolean;
+        /** See Modal.svelte. */
+        focusFirstField?: boolean;
         /** The open state (wireOpen). */
         open?: boolean;
         /** Runs when the dialog closes (closeEvent, default modalClosed). */
@@ -45,6 +47,7 @@
         isLarge = false,
         fixedHeight = false,
         contentClicks = true,
+        focusFirstField = true,
         open = $bindable(false),
         onclose,
         content,
@@ -76,6 +79,6 @@
 {/snippet}
 
 <Modal bind:open {title} {subtitle} {closeOutside} {isFullWidth} {isLarge} {fixedHeight}
-    triggerClicks={content ? contentClicks : !disabled} trigger={button} {headerActions} {footer}>
+    triggerClicks={content ? contentClicks : !disabled} {focusFirstField} trigger={button} {headerActions} {footer}>
     {@render children()}
 </Modal>

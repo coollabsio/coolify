@@ -76,6 +76,9 @@
                     <span>{ok ? switcher.status.okText : switcher.status.failText}</span>
                 </span>
             {/if}
+            {#if switcher.metaSlot}
+                <div id={switcher.metaSlot} class="contents"></div>
+            {/if}
         </div>
     {/if}
 

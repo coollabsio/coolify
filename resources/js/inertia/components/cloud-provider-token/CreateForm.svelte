@@ -10,9 +10,22 @@
     import { useForm } from '@inertiajs/svelte';
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
+    import Listbox from '@/components/ui/Listbox.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
 
-    let { url, teamId, provider, onadded }: { url: string; teamId: number | null; provider: CloudProvider; onadded?: () => void } = $props();
+    let { url, teamId, provider: lockedProvider, providerLocked = true, onadded }: {
+        url: string;
+        teamId: number | null;
+        /** The provider of the token; with `providerLocked` false, the first choice of the Provider listbox. */
+        provider: CloudProvider;
+        /** false: the Provider listbox of the Keys & Tokens page (Blade: no :provider), and the form sends `provider`. */
+        providerLocked?: boolean;
+        onadded?: () => void;
+    } = $props();
+
+    // svelte-ignore state_referenced_locally
+    let selectedProvider = $state<CloudProvider>(lockedProvider);
+    const provider = $derived(providerLocked ? lockedProvider : selectedProvider);
 
     const providerName = $derived(provider === 'digitalocean' ? 'DigitalOcean' : provider.charAt(0).toUpperCase() + provider.slice(1));
     const providerConsoleUrl = $derived(
@@ -30,7 +43,7 @@
 
     function submit(event: SubmitEvent): void {
         event.preventDefault();
-        form.transform((data) => ({ ...data, teamId })).post(url, {
+        form.transform((data) => (providerLocked ? { ...data, teamId } : { ...data, provider, teamId })).post(url, {
             preserveScroll: true,
             preserveState: true,
             onSuccess: (page) => {
@@ -50,9 +63,18 @@
 
 <div class="w-full">
     <form class="application-settings-form flex w-full flex-col gap-4" onsubmit={submit}>
-        <!-- The locked provider (Blade: <input type="hidden" wire:model="provider">). Being the first input, it also
-             takes the first-field focus of the dialog, so no visible field is focused when the dialog opens. -->
-        <input type="hidden" name="provider" value={provider} />
+        {#if !providerLocked}
+            <Listbox required id="provider" label="Provider" bind:value={selectedProvider} error={(form.errors as Record<string, string | undefined>).provider} options={[
+                { value: 'hetzner', label: 'Hetzner' },
+                { value: 'digitalocean', label: 'DigitalOcean' },
+                { value: 'vultr', label: 'Vultr' },
+                { value: 'hostinger', label: 'Hostinger' },
+            ]} />
+        {:else}
+            <!-- The locked provider (Blade: <input type="hidden" wire:model="provider">). Being the first input, it also
+                 takes the first-field focus of the dialog, so no visible field is focused when the dialog opens. -->
+            <input type="hidden" name="provider" value={provider} />
+        {/if}
         <div
             class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-dim">
             Create the token in the

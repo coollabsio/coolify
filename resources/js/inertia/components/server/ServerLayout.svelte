@@ -13,6 +13,8 @@
         activeSubMenu?: string | null;
         /** The page body: one grid cell next to the (hidden) in-page sidebar, like the Blade pages. */
         children: Snippet;
+        /** livewire/server/canvas.blade.php: a full-height column (navbar, sidebar, then the canvas), without the settings grid. */
+        canvas?: boolean;
     };
 </script>
 
@@ -35,7 +37,7 @@
     import { listenTeamEvent, requestJson, teleport } from './api';
     import type { ServerLayoutStatus } from './types';
 
-    let { serverLayout: layout, activeMenu, activeSubMenu = null, children }: ServerLayoutProps = $props();
+    let { serverLayout: layout, activeMenu, activeSubMenu = null, children, canvas = false }: ServerLayoutProps = $props();
 
     // The live state; a new `serverLayout` prop (page visit or partial reload) replaces it.
     let liveStatus = $state<ServerLayoutStatus | null>(null);
@@ -78,6 +80,24 @@
         }
         const timer = setTimeout(() => (sentinelOutOfSync = true), current.sentinelExpiresInMilliseconds);
         return () => clearTimeout(timer);
+    });
+
+    // @sentinel-status-changed.window of the sidebar: a page (Server/Sentinel.svelte) restarted Sentinel.
+    $effect(() => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const onSentinelStatusChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ outOfSync: boolean; expiresInMilliseconds: number }>).detail;
+            clearTimeout(timer);
+            sentinelOutOfSync = detail.outOfSync;
+            if (!detail.outOfSync) {
+                timer = setTimeout(() => (sentinelOutOfSync = true), detail.expiresInMilliseconds);
+            }
+        };
+        window.addEventListener('sentinel-status-changed', onSentinelStatusChanged);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('sentinel-status-changed', onSentinelStatusChanged);
+        };
     });
 
     async function refreshStatus(): Promise<ServerLayoutStatus | null> {
@@ -333,7 +353,7 @@
     </nav>
 {/snippet}
 
-<div>
+<div class={canvas ? 'flex h-full flex-col' : undefined}>
     <nav class="w-full max-w-none pb-3 lg:pb-0">
         <div use:teleport={'resource-star-slot-mobile'}>{@render star('mobile')}</div>
 
@@ -471,7 +491,7 @@
         </div>
     </nav>
 
-    <div class="server-settings-workspace application-settings-workspace mt-4 grid w-full max-w-none min-w-0 gap-8 lg:mt-0 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8">
+    {#snippet workspace()}
         <!-- Rendered twice like the Blade sidebar: in the page (CSS hides it; it keeps the command palette items),
              and teleported into the main sidebar. -->
         <aside class="application-settings-navigation in-main-nav min-w-0" data-settings-search-items={JSON.stringify(layout.searchItems)}>
@@ -481,5 +501,12 @@
             {@render menu('main-nav')}
         </div>
         {@render children()}
-    </div>
+    {/snippet}
+    {#if canvas}
+        {@render workspace()}
+    {:else}
+        <div class="server-settings-workspace application-settings-workspace mt-4 grid w-full max-w-none min-w-0 gap-8 lg:mt-0 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8">
+            {@render workspace()}
+        </div>
+    {/if}
 </div>

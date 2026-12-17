@@ -5,6 +5,18 @@
  */
 const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/**
+ * True when `node` is inside another modal dialog that opened after `container` (later in the DOM, for example a
+ * port warning over an open form dialog). Like focus-trap's trap stack, the lower trap then leaves the focus alone;
+ * two traps that both pull the focus back would call each other without end.
+ */
+export function isInLaterDialog(container: Element, node: Node | null): boolean {
+    const dialog = node instanceof Element ? node.closest('[aria-modal="true"]') : null;
+
+    return dialog !== null && !container.contains(dialog) && !dialog.contains(container)
+        && (container.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+}
+
 export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boolean } = {}): () => void {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const undos: (() => void)[] = [];
@@ -45,7 +57,7 @@ export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boo
 
     const tabbables = () => Array.from(el.querySelectorAll<HTMLElement>(TABBABLE)).filter((node) => node.offsetParent !== null || node === document.activeElement);
     const onKeydown = (event: KeyboardEvent) => {
-        if (event.key !== 'Tab') {
+        if (event.key !== 'Tab' || isInLaterDialog(el, document.activeElement)) {
             return;
         }
         const nodes = tabbables();
@@ -64,7 +76,7 @@ export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boo
         }
     };
     const onFocusIn = (event: FocusEvent) => {
-        if (!el.contains(event.target as Node)) {
+        if (!el.contains(event.target as Node) && !isInLaterDialog(el, event.target as Node)) {
             tabbables()[0]?.focus();
         }
     };

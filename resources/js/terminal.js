@@ -168,7 +168,12 @@ function logTerminal(level, message, ...context) {
     console[level](message, ...context);
 }
 
-export function initializeTerminalComponent() {
+/**
+ * Registers the Alpine data of the terminal (livewire/project/shared/terminal.blade.php). The Svelte terminal
+ * (inertia/components/terminal/TerminalSession.svelte) passes `register` to get the same factory without Alpine.
+ * As an `alpine:init` listener, the argument is the event.
+ */
+export function initializeTerminalComponent(register) {
     function terminalData() {
         return {
             fullscreen: false,
@@ -1770,5 +1775,9 @@ export function initializeTerminalComponent() {
         };
     }
 
+    if (typeof register === 'function') {
+        register(terminalData);
+        return;
+    }
     window.Alpine.data('terminalData', terminalData);
 }

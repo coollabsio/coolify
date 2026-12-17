@@ -2,8 +2,7 @@
 
 namespace App\Livewire\Server;
 
-use App\Actions\Server\StartLogDrain;
-use App\Actions\Server\StopLogDrain;
+use App\Actions\Server\SaveServerLogDrains;
 use App\Models\Server;
 use App\Models\ServerSetting;
 use App\Rules\ValidFluentBitConfig;
@@ -139,22 +138,7 @@ class LogDrains extends Component
     {
         if ($toModel) {
             $this->customValidation();
-            if ($type === 'newrelic') {
-                $this->syncDataNewRelic($toModel);
-            } elseif ($type === 'axiom') {
-                $this->syncDataAxiom($toModel);
-            } elseif ($type === 'custom') {
-                $this->syncDataCustom($toModel);
-            } elseif ($type === 'cloudwatch') {
-                $this->syncDataCloudwatch($toModel);
-            } else {
-                $this->syncDataNewRelic($toModel);
-                $this->syncDataAxiom($toModel);
-                $this->syncDataCustom($toModel);
-                $this->syncDataCloudwatch($toModel);
-            }
-            $this->auditLogDrain('updated');
-            $this->server->settings->save();
+            SaveServerLogDrains::run($this->server, collect(SaveServerLogDrains::COLUMNS)->keys()->mapWithKeys(fn (string $field): array => [$field => $this->{$field}])->all());
         } else {
             if ($type === 'newrelic') {
                 $this->syncDataNewRelic($toModel);
@@ -241,13 +225,7 @@ class LogDrains extends Component
             $this->authorize('update', $this->server);
             $this->syncData(true);
             $this->auditLogDrain('updated');
-            if ($this->server->isLogDrainEnabled()) {
-                StartLogDrain::run($this->server);
-                $this->dispatch('success', 'Log drain service started.');
-            } else {
-                StopLogDrain::run($this->server);
-                $this->dispatch('success', 'Log drain service stopped.');
-            }
+            $this->dispatch('success', SaveServerLogDrains::applyRuntime($this->server));
         } catch (ValidationException $e) {
             return $this->handleValidationError($e);
         } catch (\Throwable $e) {
@@ -281,13 +259,7 @@ class LogDrains extends Component
             $this->syncData(true);
             $this->auditLogDrain($this->{$enabledProperty} ? 'enabled' : 'disabled', $type);
 
-            if ($this->server->isLogDrainEnabled()) {
-                StartLogDrain::run($this->server);
-                $this->dispatch('success', 'Log drain service started.');
-            } else {
-                StopLogDrain::run($this->server);
-                $this->dispatch('success', 'Log drain service stopped.');
-            }
+            $this->dispatch('success', SaveServerLogDrains::applyRuntime($this->server));
         } catch (ValidationException $e) {
             // Validation runs before anything is saved, so keep the typed values and show the errors under the fields.
             $this->handleValidationError($e);
@@ -351,12 +323,7 @@ class LogDrains extends Component
 
     private function auditLogDrain(string $action, ?string $type = null): void
     {
-        auditLog("ui.server.log_drain.{$action}", [
-            'team_id' => $this->server->team_id,
-            'server_uuid' => $this->server->uuid,
-            'server_name' => $this->server->name,
-            'provider' => $type,
-        ]);
+        SaveServerLogDrains::audit($this->server, $action, $type);
     }
 
     private function validateLogDrainSettings(string $type): void

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Shared\LoadResourceMetrics;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
 
@@ -22,14 +23,12 @@ class Metrics extends Component
     public function loadData()
     {
         try {
-            $this->resource->prefetchMetrics(['cpu', 'memory'], $this->interval);
-            $cpuMetrics = $this->resource->getCpuMetrics($this->interval);
-            $memoryMetrics = $this->resource->getMemoryMetrics($this->interval);
+            $metrics = LoadResourceMetrics::run($this->resource, $this->interval);
             $this->dispatch("refreshChartData-{$this->chartId}-cpu", [
-                'seriesData' => $cpuMetrics,
+                'seriesData' => $metrics['cpu'],
             ]);
             $this->dispatch("refreshChartData-{$this->chartId}-memory", [
-                'seriesData' => $memoryMetrics,
+                'seriesData' => $metrics['memory'],
             ]);
         } catch (\Throwable $e) {
             return handleError($e, $this);

@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
-use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\Team;
 use App\Models\WebhookNotificationSettings;
-use App\Notifications\Test;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -14,7 +14,7 @@ use Livewire\Component;
 
 class Webhook extends Component
 {
-    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
+    use AuthorizesRequests, TogglesNotificationEvents;
 
     public Team $team;
 
@@ -110,9 +110,7 @@ class Webhook extends Component
             $this->settings->traefik_outdated_webhook_notifications = $this->traefikOutdatedWebhookNotifications;
             $this->settings->image_vulnerabilities_webhook_notifications = $this->imageVulnerabilitiesWebhookNotifications;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'webhook');
             refreshSession();
         } else {
             $this->webhookEnabled = $this->settings->webhook_enabled;
@@ -216,10 +214,8 @@ class Webhook extends Component
         try {
             $this->authorize('sendTest', $this->settings);
 
-            $this->throttleTestNotification('webhook', function () {
-                $this->team->notify(new Test(channel: 'webhook'));
-                $this->dispatch('success', 'Test notification sent.');
-            });
+            $result = SendTestNotification::run($this->team, $this->settings, 'webhook');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -228,12 +224,5 @@ class Webhook extends Component
     public function render()
     {
         return view('livewire.notifications.webhook');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.webhook.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

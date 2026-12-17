@@ -11,12 +11,12 @@ use App\Actions\Settings\ConfigureInstanceBackup;
 use App\Http\Controllers\Controller;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Models\InstanceSettings;
-use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\Server;
 use App\Models\StandalonePostgresql;
 use App\Services\FileDownloadStorageService;
+use App\Support\DatabaseBackupScheduleForm;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -354,39 +354,7 @@ class BackupController extends Controller
      */
     private function scheduleProps(ScheduledDatabaseBackup $backup): array
     {
-        $availableIds = SaveDatabaseBackupSchedule::availableS3StorageIds($backup);
-        $selectedIds = $backup->selectedS3Storages()->pluck('id');
-
-        return [
-            'uuid' => $backup->uuid,
-            'enabled' => (bool) $backup->enabled,
-            'frequency' => (string) $backup->frequency,
-            'timezone' => (string) data_get($backup->server(), 'settings.server_timezone', 'Instance timezone'),
-            'database_backup_retention_amount_locally' => (int) $backup->database_backup_retention_amount_locally,
-            'database_backup_retention_days_locally' => (int) $backup->database_backup_retention_days_locally,
-            'database_backup_retention_max_storage_locally' => (float) $backup->database_backup_retention_max_storage_locally,
-            'database_backup_retention_amount_s3' => (int) $backup->database_backup_retention_amount_s3,
-            'database_backup_retention_days_s3' => (int) $backup->database_backup_retention_days_s3,
-            'database_backup_retention_max_storage_s3' => (float) $backup->database_backup_retention_max_storage_s3,
-            'save_s3' => (bool) $backup->save_s3,
-            'disable_local_backup' => (bool) ($backup->disable_local_backup ?? false),
-            's3_storage_ids' => ($selectedIds->isNotEmpty() ? $selectedIds : $availableIds->take(1))->map(fn ($id): int => (int) $id)->values()->all(),
-            'databases_to_backup' => $backup->databases_to_backup,
-            'dump_all' => (bool) $backup->dump_all,
-            'timeout' => (int) $backup->timeout,
-            'missing_backup_notification_days' => (int) $backup->missing_backup_notification_days,
-            // BackupEdit::$availableS3Storages
-            's3Storages' => S3Storage::query()->whereKey($availableIds->all())->orderBy('name')->get()
-                ->map(fn (S3Storage $storage): array => [
-                    'value' => $storage->id,
-                    'label' => $storage->name.($storage->is_usable ? '' : ' (unavailable)'),
-                ])->values()->all(),
-            'canManageBackups' => auth()->user()->can('manageBackups', $backup->database),
-            'canDelete' => auth()->user()->can('delete', $backup->database),
-            // BackupNowButton: the instance database counts as running (SettingsBackup::mount()).
-            'isRunning' => str($backup->database->status)->startsWith('running'),
-            's3Downloads' => FileDownloadStorageService::configuredStorage() !== null,
-        ];
+        return DatabaseBackupScheduleForm::props($backup);
     }
 
     /**
@@ -396,14 +364,7 @@ class BackupController extends Controller
      */
     private function scheduleInput(Request $request): array
     {
-        $fields = array_keys(SaveDatabaseBackupSchedule::rules());
-        $input = collect($request->only($fields))->all();
-        $input['s3_storage_ids'] = is_array($request->input('s3_storage_ids')) ? array_values($request->input('s3_storage_ids')) : [];
-        foreach (['enabled', 'save_s3', 'disable_local_backup', 'dump_all'] as $key) {
-            $input[$key] = filter_var($request->input($key), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        }
-
-        return $input;
+        return DatabaseBackupScheduleForm::input($request);
     }
 
     /**

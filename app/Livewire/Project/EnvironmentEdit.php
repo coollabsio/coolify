@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project;
 
+use App\Actions\Project\UpdateEnvironment;
 use App\Models\Application;
 use App\Models\Project;
 use App\Support\ValidationPatterns;
@@ -55,8 +56,7 @@ class EnvironmentEdit extends Component
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
-            $this->validate();
-            $this->environment->update([
+            UpdateEnvironment::run($this->environment, [
                 'name' => $this->name,
                 'description' => $this->description,
             ]);

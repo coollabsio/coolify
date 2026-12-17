@@ -76,6 +76,14 @@ function allowedPathsForUnsubscribedAccounts()
 {
     return [
         'subscription/new',
+        // The endpoints of the Svelte version of subscription/new and admin (Web\Subscription\SubscriptionController,
+        // Web\Admin\AdminController), like livewire/update for the Livewire version.
+        'subscription/status',
+        'subscription/checkout',
+        'subscription/portal', 'subscription/delete-team',
+        'admin/search',
+        'admin/switch-user',
+        'admin/back',
         'login',
         'logout',
         'force-password-reset',

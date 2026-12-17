@@ -25,9 +25,8 @@ class ProjectController extends Controller
     public function index(): Response|SymfonyResponse
     {
         // Like Livewire\Project\Index::mount(): the canvas opens again when the user left the list on it.
-        // An Inertia visit gets a 409 with the location, so the browser loads the Livewire canvas in full.
         if ($this->prefersCanvasView('projects')) {
-            return Inertia::location(route('project.canvas.index'));
+            return redirect()->route('project.canvas.index');
         }
 
         $user = auth()->user();

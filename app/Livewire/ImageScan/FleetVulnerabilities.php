@@ -2,14 +2,12 @@
 
 namespace App\Livewire\ImageScan;
 
-use App\Enums\SecurityStatusType;
-use App\Services\ImageScan\FleetExport;
+use App\Services\ImageScan\FleetListing;
 use App\Services\ImageScan\TeamVulnerabilities;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -131,11 +129,7 @@ class FleetVulnerabilities extends Component
      */
     private function normalizeFilters(): void
     {
-        $strings = fn (mixed $values): array => array_values(array_unique(array_filter(is_array($values) ? $values : [], 'is_string')));
-
-        $this->servers = $strings($this->servers);
-        $this->projects = $strings($this->projects);
-        $this->statuses = array_values(array_intersect($strings($this->statuses), TeamVulnerabilities::STATUS_ORDER));
+        ['servers' => $this->servers, 'projects' => $this->projects, 'statuses' => $this->statuses] = FleetListing::normalize($this->servers, $this->projects, $this->statuses);
     }
 
     public function toggleServer(string $uuid): void
@@ -177,44 +171,15 @@ class FleetVulnerabilities extends Component
     }
 
     /**
-     * The resources in scope (server and project filters), the ones the table shows (status filter, or the search
-     * matches) on all its pages, and the filter options.
-     *
-     * @return array{fleet: TeamVulnerabilities, inScope: Collection<int, array<string, mixed>>, notScanned: Collection<int, array<string, mixed>>, rows: Collection<int, array<string, mixed>>, searching: bool, serverOptions: array<string, string>, projectOptions: array<string, string>}
+     * The list of the current filters. Server and project filters without an option are dropped, like before.
      */
-    private function listing(): array
+    private function fleetListing(): FleetListing
     {
         $this->normalizeFilters();
-        $fleet = $this->fleet(currentTeam()->id);
-        $entries = $fleet->entries;
+        $listing = new FleetListing($this->fleet(currentTeam()->id), $this->search, $this->servers, $this->projects, $this->statuses, $this->showNotChecked);
+        ['servers' => $this->servers, 'projects' => $this->projects] = $listing->listing();
 
-        $serverOptions = $entries->pluck('server')->filter()->unique('id')
-            ->mapWithKeys(fn ($server) => [$server->uuid => $server->name])->sort(SORT_NATURAL | SORT_FLAG_CASE)->all();
-        $projectOptions = $entries->pluck('project')->filter()->unique('id')
-            ->mapWithKeys(fn ($project) => [$project->uuid => $project->name])->sort(SORT_NATURAL | SORT_FLAG_CASE)->all();
-        $this->servers = array_values(array_intersect($this->servers, array_keys($serverOptions)));
-        $this->projects = array_values(array_intersect($this->projects, array_keys($projectOptions)));
-
-        $inScope = $entries->filter(fn (array $entry): bool => ($this->servers === [] || in_array($entry['server']?->uuid, $this->servers, true))
-            && ($this->projects === [] || in_array($entry['project']?->uuid, $this->projects, true)))->values();
-        $filtered = $inScope->filter(fn (array $entry): bool => $this->statuses === []
-            ? $this->showNotChecked || $entry['security']->status !== SecurityStatusType::NotChecked
-            : in_array($entry['security']->status->value, $this->statuses, true))->values();
-
-        $searching = trim($this->search) !== '';
-        $rows = $searching
-            ? $fleet->search($filtered->filter(fn (array $entry): bool => $entry['scanned'])->values(), $this->search)
-            : self::byStatus($filtered);
-
-        return [
-            'fleet' => $fleet,
-            'inScope' => $inScope,
-            'notScanned' => $inScope->filter(fn (array $entry): bool => $entry['security']->status === SecurityStatusType::NotChecked),
-            'rows' => $rows,
-            'searching' => $searching,
-            'serverOptions' => $serverOptions,
-            'projectOptions' => $projectOptions,
-        ];
+        return $listing;
     }
 
     /**
@@ -224,13 +189,8 @@ class FleetVulnerabilities extends Component
     {
         abort_unless($format === 'markdown', 404);
         $this->skipRender();
-        ['rows' => $rows, 'searching' => $searching] = $this->listing();
-        $count = number_format($rows->count()).' '.str('resource')->plural($rows->count());
-        $title = $searching
-            ? 'Resources with '.trim($this->search)." ({$count})"
-            : 'Security of '.currentTeam()->name." ({$count})";
 
-        return FleetExport::markdown($title, FleetExport::entries($rows, $searching, TeamVulnerabilities::STATE_LABELS), $searching);
+        return $this->fleetListing()->markdown(currentTeam());
     }
 
     /**
@@ -239,57 +199,19 @@ class FleetVulnerabilities extends Component
     public function downloadList(string $format): StreamedResponse
     {
         abort_unless(in_array($format, ['csv', 'json'], true), 404);
-        ['rows' => $rows, 'searching' => $searching] = $this->listing();
-        $entries = FleetExport::entries($rows, $searching, TeamVulnerabilities::STATE_LABELS);
-        $team = currentTeam();
-        $content = $format === 'csv'
-            ? FleetExport::csv($entries, $searching)
-            : FleetExport::json(['team' => (string) $team->name, 'search' => $searching ? trim($this->search) : null], $entries);
-        $name = (Str::slug((string) $team->name) ?: 'team').'-security-'.now()->toDateString().'.'.$format;
 
-        return response()->streamDownload(function () use ($content): void {
-            echo $content;
-        }, $name, ['Content-Type' => $format === 'csv' ? 'text/csv; charset=UTF-8' : 'application/json']);
+        return $this->fleetListing()->download(currentTeam(), $format);
     }
 
     public function render(): View
     {
-        [
-            'fleet' => $fleet,
-            'inScope' => $inScope,
-            'notScanned' => $notScanned,
-            'rows' => $rows,
-            'searching' => $searching,
-            'serverOptions' => $serverOptions,
-            'projectOptions' => $projectOptions,
-        ] = $this->listing();
-        $user = auth()->user();
-        $team = currentTeam();
-        $entries = $fleet->entries;
-
-        $statusCounts = $inScope->countBy(fn (array $entry): string => $entry['security']->status->value);
-        $statusOptions = collect(TeamVulnerabilities::STATUS_ORDER)
-            ->mapWithKeys(fn (string $status): array => [$status => TeamVulnerabilities::statusLabel(SecurityStatusType::from($status)).' ('.number_format($statusCounts[$status] ?? 0).')'])
-            ->all();
-
-        $notScannedServers = $notScanned->pluck('server')->filter()->unique('id')->count();
+        $data = $this->fleetListing()->viewData(currentTeam());
+        $rows = $data['rows'];
+        unset($data['rows'], $data['servers'], $data['projects']);
 
         return view('livewire.image-scan.fleet-vulnerabilities', [
             'items' => $this->paginate($rows),
-            'shownCount' => $rows->count(),
-            'searching' => $searching,
-            'notScannedLine' => $notScanned->isEmpty() ? null : self::notScannedSentence($notScanned->count(), $notScannedServers),
-            // The toggle only matters while no status filter is set.
-            'notCheckedToggle' => $notScanned->isEmpty() || $this->statuses !== [] || $searching ? null : ($this->showNotChecked ? 'Hide them' : 'Show them'),
-            'hidesNotChecked' => $this->statuses === [] && ! $this->showNotChecked && $notScanned->isNotEmpty(),
-            'searchCapped' => $searching && $fleet->searchWasCapped(),
-            'serversNotScanning' => $user->isAdminOfTeam($team->id) ? TeamVulnerabilities::serversNotScanning($team->id) : 0,
-            'serverOptions' => $serverOptions,
-            'projectOptions' => $projectOptions,
-            'statusOptions' => $statusOptions,
-            'hasFilters' => $this->servers !== [] || $this->projects !== [] || $this->statuses !== [],
-            'hasResources' => $entries->isNotEmpty(),
-            'stateLabels' => TeamVulnerabilities::STATE_LABELS,
+            ...$data,
         ]);
     }
 
@@ -299,12 +221,7 @@ class FleetVulnerabilities extends Component
      */
     public static function notScannedSentence(int $resources, int $servers): string
     {
-        $subject = $resources.' '.str('resource')->plural($resources);
-        if ($servers > 0) {
-            $subject .= ' on '.$servers.' '.str('server')->plural($servers);
-        }
-
-        return $subject.($resources === 1 ? ' was' : ' were').' not scanned, so Coolify cannot tell.';
+        return FleetListing::notScannedSentence($resources, $servers);
     }
 
     /**
@@ -327,12 +244,7 @@ class FleetVulnerabilities extends Component
      */
     public static function byStatus(Collection $entries): Collection
     {
-        $rank = array_flip(TeamVulnerabilities::STATUS_ORDER);
-
-        return $entries
-            ->sort(fn (array $a, array $b): int => ($rank[$a['security']->status->value] <=> $rank[$b['security']->status->value])
-                ?: strnatcasecmp((string) $a['resource']->name, (string) $b['resource']->name))
-            ->values();
+        return FleetListing::byStatus($entries);
     }
 
     /**

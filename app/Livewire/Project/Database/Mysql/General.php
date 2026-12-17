@@ -6,8 +6,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneMysql;
-use App\Rules\DockerImageFormat;
-use App\Support\ValidationPatterns;
+use App\Support\DatabaseGeneralSettings;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -52,69 +51,18 @@ class General extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
-            'mysqlRootPassword' => ValidationPatterns::databasePasswordRules(
-                enforcePattern: $this->mysqlRootPassword !== $this->database->mysql_root_password,
-            ),
-            'mysqlUser' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->mysqlUser !== $this->database->mysql_user,
-            ),
-            'mysqlPassword' => ValidationPatterns::databasePasswordRules(
-                enforcePattern: $this->mysqlPassword !== $this->database->mysql_password,
-            ),
-            'mysqlDatabase' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->mysqlDatabase !== $this->database->mysql_database,
-            ),
-            'mysqlConf' => 'nullable',
-            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
-            'portsMappings' => ValidationPatterns::portMappingRules(),
-            'isPublic' => 'nullable|boolean',
-            'publicPort' => 'nullable|required_if:isPublic,true|integer|min:1|max:65535',
-            'publicPortTimeout' => 'nullable|integer|min:1',
-            'isLogDrainEnabled' => 'nullable|boolean',
-            'customDockerRunOptions' => 'nullable',
-        ];
+        return DatabaseGeneralSettings::rules($this->database, $this->all());
     }
 
     protected function messages(): array
     {
-        return array_merge(
-            ValidationPatterns::combinedMessages(),
-            ValidationPatterns::portMappingMessages(),
-            [
-                'name.required' => 'The Name field is required.',
-                ...ValidationPatterns::databasePasswordMessages('mysqlRootPassword', 'Root Password'),
-                ...ValidationPatterns::databaseIdentifierMessages('mysqlUser', 'MySQL User'),
-                ...ValidationPatterns::databasePasswordMessages('mysqlPassword', 'MySQL Password'),
-                ...ValidationPatterns::databaseIdentifierMessages('mysqlDatabase', 'MySQL Database'),
-                'image.required' => 'The Docker Image field is required.',
-                'publicPort.required_if' => 'The Public Port is required when the database is public.',
-                'publicPort.integer' => 'The Public Port must be an integer.',
-                'publicPort.min' => 'The Public Port must be at least 1.',
-                'publicPort.max' => 'The Public Port must not exceed 65535.',
-                'publicPortTimeout.integer' => 'The Public Port Timeout must be an integer.',
-                'publicPortTimeout.min' => 'The Public Port Timeout must be at least 1.',
-            ]
-        );
+        return DatabaseGeneralSettings::messages($this->database);
     }
 
-    protected $validationAttributes = [
-        'name' => 'Name',
-        'description' => 'Description',
-        'mysqlRootPassword' => 'Root Password',
-        'mysqlUser' => 'User',
-        'mysqlPassword' => 'Password',
-        'mysqlDatabase' => 'Database',
-        'mysqlConf' => 'MySQL Configuration',
-        'image' => 'Image',
-        'portsMappings' => 'Port Mapping',
-        'isPublic' => 'Is Public',
-        'publicPort' => 'Public Port',
-        'publicPortTimeout' => 'Public Port Timeout',
-        'customDockerRunOptions' => 'Custom Docker Run Options',
-    ];
+    protected function validationAttributes(): array
+    {
+        return DatabaseGeneralSettings::attributes($this->database);
+    }
 
     public function mount()
     {
@@ -138,21 +86,7 @@ class General extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->database->name = $this->name;
-            $this->database->description = $this->description;
-            $this->database->mysql_root_password = $this->mysqlRootPassword;
-            $this->database->mysql_user = $this->mysqlUser;
-            $this->database->mysql_password = $this->mysqlPassword;
-            $this->database->mysql_database = $this->mysqlDatabase;
-            $this->database->mysql_conf = $this->mysqlConf;
-            $this->database->image = $this->image;
-            $this->database->ports_mappings = $this->portsMappings;
-            $this->database->is_public = $this->isPublic;
-            $this->database->public_port = $this->publicPort ?: null;
-            $this->database->public_port_timeout = $this->publicPortTimeout ?: null;
-            $this->database->is_log_drain_enabled = $this->isLogDrainEnabled;
-            $this->database->custom_docker_run_options = $this->customDockerRunOptions;
-            $this->database->save();
+            DatabaseGeneralSettings::write($this->database, $this->all());
             $this->dispatch('name-changed', uuid: $this->database->uuid, name: $this->database->name);
         } else {
             $canSeeCredentials = auth()->user()?->can('update', $this->database) ?? false;

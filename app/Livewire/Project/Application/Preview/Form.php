@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Application\Preview;
 
+use App\Actions\Application\Preview\UpdatePreviewUrlTemplate;
 use App\Models\Application;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -33,8 +34,7 @@ class Form extends Component
             $this->authorize('update', $this->application);
             $this->resetErrorBag();
             $this->validate();
-            $this->application->preview_url_template = str_replace(' ', '', $this->previewUrlTemplate);
-            $this->application->save();
+            UpdatePreviewUrlTemplate::run($this->application, $this->previewUrlTemplate);
             $this->dispatch('success', 'Preview url template updated.');
             $this->generateRealUrl();
         } catch (\Throwable $e) {
@@ -46,9 +46,8 @@ class Form extends Component
     {
         try {
             $this->authorize('update', $this->application);
-            $this->application->preview_url_template = '{{pr_id}}.{{domain}}';
+            UpdatePreviewUrlTemplate::run($this->application, null);
             $this->previewUrlTemplate = $this->application->preview_url_template;
-            $this->application->save();
             $this->generateRealUrl();
             $this->dispatch('success', 'Preview url template updated.');
         } catch (\Throwable $e) {

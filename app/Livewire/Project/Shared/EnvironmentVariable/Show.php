@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\Shared\EnvironmentVariable;
 
+use App\Actions\EnvironmentVariable\DeleteEnvironmentVariable;
+use App\Actions\EnvironmentVariable\LockEnvironmentVariable;
 use App\Events\ApplicationConfigurationChanged;
 use App\Models\Application;
 use App\Models\EnvironmentVariable as ModelsEnvironmentVariable;
@@ -351,12 +353,7 @@ class Show extends Component
     {
         $this->authorize('update', $this->env);
 
-        $this->env->is_shown_once = true;
-        if ($this->isSharedVariable) {
-            unset($this->env->is_required);
-        }
-        $this->serialize();
-        $this->env->save();
+        LockEnvironmentVariable::run($this->env);
         $this->refresh();
         $this->dispatch('refreshEnvs')->to(All::class);
     }
@@ -471,21 +468,15 @@ class Show extends Component
         try {
             $this->authorize('delete', $this->env);
 
-            // A Compose variable must keep one row, but an extra copy of it can go.
-            $isDuplicate = ! $this->isSharedVariable && $this->env->sameKeyVariables()->exists();
-            if (! $isDuplicate && ($this->type === 'service' || $this->type === 'application' && $this->env->resourceable?->docker_compose)) {
-                [$isUsed, $reason] = $this->isEnvironmentVariableUsedInDockerCompose($this->env->key, $this->env->resourceable?->docker_compose);
+            [$type, $message] = DeleteEnvironmentVariable::run($this->env, $this->type);
+            if ($type === 'error') {
+                $this->dispatch('error', $message);
 
-                if ($isUsed) {
-                    $this->dispatch('error', "Cannot delete environment variable '{$this->env->key}' <br><br>Please remove it from the Docker Compose file first.");
-
-                    return;
-                }
+                return;
             }
 
-            $this->env->delete();
             $this->dispatch('environmentVariableDeleted');
-            $this->dispatch('success', 'Environment variable deleted successfully.');
+            $this->dispatch('success', $message);
         } catch (\Exception $e) {
             return handleError($e);
         }

@@ -71,11 +71,7 @@ class IntegrationTokenForm extends Component
 
     protected function messages(): array
     {
-        return [
-            'capabilities.required' => 'Select at least one capability.',
-            'capabilities.min' => 'Select at least one capability.',
-            'token.regex' => 'Use a Doppler service token (dp.st.*) or service account token (dp.sa.*).',
-        ];
+        return CreateIntegrationToken::messages();
     }
 
     public function addToken(IntegrationTokenValidator $validator): void

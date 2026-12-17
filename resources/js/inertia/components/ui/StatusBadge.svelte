@@ -13,6 +13,9 @@
         spinning = false,
         class: className = '',
         title = undefined,
+        tooltip = null,
+        as = 'span',
+        onclick = undefined,
     }: {
         label?: string | null;
         status?: string | null;
@@ -23,6 +26,11 @@
         class?: string;
         /** The title attribute (a tooltip). */
         title?: string;
+        /** The data-tooltip attribute (the icon tooltip). */
+        tooltip?: string | null;
+        /** as="button" of the Blade component: a hover background outside the box, and `onclick`. */
+        as?: 'span' | 'button';
+        onclick?: (event: MouseEvent) => void;
     } = $props();
 
     const dotClasses: Record<StatusBadgeType, string> = {
@@ -39,9 +47,33 @@
 
     const dot = $derived(dotClasses[type] ?? dotClasses.neutral);
     const text = $derived([label, status].filter(Boolean).join(' '));
+    const baseClasses = $derived(['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size]]);
+    const interactiveClasses = 'relative isolate before:absolute before:-inset-x-1.5 before:-inset-y-1 before:-z-10 before:rounded-md before:transition-colors hover:before:bg-neutral-100 dark:hover:before:bg-white/[0.07]';
 </script>
 
-<span {title} class={['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size], className]}>
+{#snippet content()}
+    {#if spinning}
+        <svg class="loading-indicator size-3 shrink-0 animate-spin text-neutral-500 dark:text-fg-dim" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle class="opacity-20" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
+            <path class="opacity-80" d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+    {:else}
+        <span class="relative flex size-1.5 shrink-0">
+            {#if pulse}
+                <span class="absolute inline-flex size-full rounded-full opacity-75 motion-safe:animate-ping {dot}"></span>
+            {/if}
+            <span class="relative inline-flex size-1.5 rounded-full {dot}"></span>
+        </span>
+    {/if}
+    <span class="truncate">{text}</span>
+{/snippet}
+
+{#if as === 'button'}
+    <button type="button" {title} {onclick} data-tooltip={tooltip ?? undefined} class={[baseClasses, interactiveClasses, className]}>
+        {@render content()}
+    </button>
+{:else}
+<span {title} data-tooltip={tooltip ?? undefined} class={['inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg', sizeClasses[size], className]}>
     {#if spinning}
         <svg class="loading-indicator size-3 shrink-0 animate-spin text-neutral-500 dark:text-fg-dim" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <circle class="opacity-20" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
@@ -57,3 +89,4 @@
     {/if}
     <span class="truncate">{text}</span>
 </span>
+{/if}

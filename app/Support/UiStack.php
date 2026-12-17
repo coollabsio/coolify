@@ -67,11 +67,22 @@ final class UiStack
     {
         $uris = [];
         foreach (RouteFacade::getRoutes()->getRoutes() as $route) {
-            if ($route->getAction('ui') !== null && self::for($request, $route) === self::SVELTE) {
+            if ($route->getAction('ui') !== null && self::for($request, $route) === self::SVELTE && self::hasSvelteVersion($route)) {
                 $uris[] = '/'.ltrim($route->uri(), '/');
             }
         }
 
         return $uris;
+    }
+
+    /**
+     * A page controller can serve only some of its routes in Svelte (the resource configuration sections): a static
+     * hasSvelteVersion(Route) on the controller says which. Links to the others load in full.
+     */
+    private static function hasSvelteVersion(Route $route): bool
+    {
+        $controller = $route->getAction('ui')['inertia'][0] ?? null;
+
+        return ! (is_string($controller) && method_exists($controller, 'hasSvelteVersion')) || $controller::hasSvelteVersion($route);
     }
 }

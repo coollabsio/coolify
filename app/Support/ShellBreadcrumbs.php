@@ -3,6 +3,9 @@
 namespace App\Support;
 
 use App\Models\S3Storage;
+use App\Models\Server;
+use App\Models\StandaloneDocker;
+use App\Models\SwarmDocker;
 use Illuminate\Http\Request;
 
 /**
@@ -43,6 +46,68 @@ final class ShellBreadcrumbs
                         'failText' => 'Not usable',
                         'failTone' => 'error',
                         'event' => 'storage-status-changed',
+                    ],
+                ];
+            }
+        }
+
+        $destinationUuid = $request->route('destination_uuid');
+        if (is_string($destinationUuid) && currentTeam()) {
+            $destinations = Server::isUsable()
+                ->with(['standaloneDockers', 'swarmDockers'])
+                ->get()
+                ->flatMap(fn (Server $server) => $server->standaloneDockers->concat($server->swarmDockers))
+                ->sortBy('name')
+                ->values();
+            $current = $destinations->firstWhere('uuid', $destinationUuid);
+            if ($current) {
+                $switchers[] = [
+                    'title' => 'Destinations',
+                    'label' => $current->name,
+                    'uuid' => $current->uuid,
+                    'items' => $destinations->map(fn (StandaloneDocker|SwarmDocker $destination): array => [
+                        'label' => $destination->name,
+                        'uuid' => $destination->uuid,
+                        'href' => route('destination.show', ['destination_uuid' => $destination->uuid]),
+                        'active' => $destination->getMorphClass() === $current->getMorphClass() && $destination->uuid === $current->uuid,
+                    ])->values()->all(),
+                    'status' => [
+                        'ok' => $current instanceof StandaloneDocker,
+                        'okText' => 'Docker',
+                        'failText' => 'Deprecated',
+                        'failTone' => 'warning',
+                        'event' => null,
+                    ],
+                ];
+            }
+        }
+
+        // The source pages (top-breadcrumb.blade.php $currentSource).
+        $sourceUuid = $request->route('github_app_uuid') ?? $request->route('gitlab_app_uuid') ?? $request->route('gitea_app_uuid');
+        if (is_string($sourceUuid) && ($team = currentTeam())) {
+            $sources = $team->sources()->sortBy('name')->values();
+            $current = $sources->firstWhere('uuid', $sourceUuid);
+            if ($current) {
+                $switchers[] = [
+                    'title' => 'Sources',
+                    'label' => $current->name ?: 'Source',
+                    'uuid' => $current->uuid,
+                    'items' => $sources->map(fn (\App\Models\GithubApp|\App\Models\GitlabApp|\App\Models\GiteaApp $source): array => [
+                        'label' => $source->name ?: class_basename($source),
+                        'uuid' => $source->uuid,
+                        'href' => match (true) {
+                            $source instanceof \App\Models\GithubApp => route('source.github.show', ['github_app_uuid' => $source->uuid]),
+                            $source instanceof \App\Models\GiteaApp => route('source.gitea.show', ['gitea_app_uuid' => $source->uuid]),
+                            default => route('source.gitlab.show', ['gitlab_app_uuid' => $source->uuid]),
+                        },
+                        'active' => $source->getMorphClass() === $current->getMorphClass() && $source->uuid === $current->uuid,
+                    ])->values()->all(),
+                    'status' => [
+                        'ok' => $current instanceof \App\Models\GithubApp ? filled($current->installation_id) : filled($current->access_token),
+                        'okText' => 'Connected',
+                        'failText' => 'Setup incomplete',
+                        'failTone' => 'warning',
+                        'event' => null,
                     ],
                 ];
             }

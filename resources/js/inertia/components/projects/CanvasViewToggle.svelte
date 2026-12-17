@@ -6,7 +6,13 @@
 
     type ViewMode = 'table' | 'grid';
 
-    let { viewMode, canvasUrl = null, onchange }: { viewMode: ViewMode; canvasUrl?: string | null; onchange: (mode: ViewMode) => void } = $props();
+    let { viewMode, canvasUrl = null, showViews = true, onchange }: {
+        viewMode: ViewMode;
+        canvasUrl?: string | null;
+        /** False: only the canvas link (Blade :views="[]"). */
+        showViews?: boolean;
+        onchange: (mode: ViewMode) => void;
+    } = $props();
 
     const views: [ViewMode, string, string][] = [
         ['table', 'Table view', 'unordered-list'],
@@ -17,6 +23,7 @@
 </script>
 
 <div class="view-toggle">
+    {#if showViews}
     <span class="flex w-7.5 shrink-0">
         {#each views as [mode, label, icon] (mode)}
             <button type="button" onclick={() => onchange(mode)} style:display={viewMode !== mode ? null : 'none'}
@@ -26,6 +33,7 @@
             </button>
         {/each}
     </span>
+    {/if}
     {#if canvasUrl}
         <AppLink href={canvasUrl}
             class="{canvasItem} {idle}" title="Canvas view (beta): see everything and how it connects">

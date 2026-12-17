@@ -2,10 +2,9 @@
 
 namespace App\Livewire\Project\Service;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
+use App\Actions\ResourceStorage\FileStorageMount;
 use App\Models\Application;
 use App\Models\LocalFileVolume;
-use App\Models\ScheduledVolumeBackup;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
@@ -24,7 +23,6 @@ use Livewire\Component;
 
 class FileStorage extends Component
 {
-    use AuditsStorageChanges;
     use AuthorizesRequests;
 
     public LocalFileVolume $fileStorage;
@@ -80,77 +78,16 @@ class FileStorage extends Component
     #[On('refreshVolumeBackups')]
     public function refreshBackupStatus(): void
     {
-        $backup = $this->fileStorage->is_directory
-            ? $this->fileStorage->scheduledBackups()->first()
-            : null;
-
-        $this->hasEnabledBackup = $backup?->enabled ?? false;
-        $this->backupUrl = null;
-
-        if (! $this->hasEnabledBackup) {
-            return;
-        }
-
-        if ($this->resource instanceof ServiceDatabase) {
-            $this->backupUrl = route('project.service.database.backups', [
-                'project_uuid' => $this->resource->service->project()->uuid,
-                'environment_uuid' => $this->resource->service->environment->uuid,
-                'service_uuid' => $this->resource->service->uuid,
-                'stack_service_uuid' => $this->resource->uuid,
-            ]);
-
-            return;
-        }
-
-        if (! $this->resource instanceof Application) {
-            $this->hasEnabledBackup = false;
-
-            return;
-        }
-
-        $parameters = [
-            'project_uuid' => $this->resource->project()->uuid,
-            'environment_uuid' => $this->resource->environment->uuid,
-            'application_uuid' => $this->resource->uuid,
-        ];
-        $hasOtherBackups = ScheduledVolumeBackup::query()
-            ->forApplication($this->resource)
-            ->where('id', '!=', $backup->id)
-            ->exists();
-
-        $this->backupUrl = $hasOtherBackups
-            ? route('project.application.backup.index', [...$parameters, 'search' => $this->fileStorage->fs_path])
-            : route('project.application.backup.show', [...$parameters, 'backup_uuid' => $backup->uuid]);
+        $status = FileStorageMount::make()->backupStatus($this->resource, $this->fileStorage);
+        $this->hasEnabledBackup = $status['hasEnabledBackup'];
+        $this->backupUrl = $status['backupUrl'];
     }
 
-    /**
-     * @return array<int, string> Names of the file storage fields the save changed.
-     */
-    private function syncData(bool $toModel = false): array
+    private function syncData(): void
     {
-        if ($toModel) {
-            if ($this->fileStorage->is_too_large) {
-                return [];
-            }
-            $this->validate();
-
-            // Sync to model
-            $this->fileStorage->content = $this->content;
-            $this->fileStorage->is_based_on_git = $this->isBasedOnGit;
-            $this->fileStorage->is_preview_suffix_enabled = $this->isPreviewSuffixEnabled;
-
-            $changedFields = auditChangedFields($this->fileStorage);
-            $this->fileStorage->save();
-
-            return $changedFields;
-        } else {
-            // Sync from model
-            $this->content = auth()->user()?->can('update', $this->resource) ? $this->fileStorage->content : null;
-            $this->isBasedOnGit = $this->fileStorage->is_based_on_git;
-            $this->isPreviewSuffixEnabled = $this->fileStorage->is_preview_suffix_enabled ?? true;
-        }
-
-        return [];
+        $this->content = auth()->user()?->can('update', $this->resource) ? $this->fileStorage->content : null;
+        $this->isBasedOnGit = $this->fileStorage->is_based_on_git;
+        $this->isPreviewSuffixEnabled = $this->fileStorage->is_preview_suffix_enabled ?? true;
     }
 
     /**
@@ -162,16 +99,11 @@ class FileStorage extends Component
         $this->authorize('update', $this->resource);
 
         $variablePath = $this->fileStorage->variable_fs_path;
-        if (blank($variablePath)) {
-            $this->dispatch('error', 'This storage already uses the path of its variable.');
+        if ($error = FileStorageMount::make()->useVariablePath($this->resource, $this->fileStorage)) {
+            $this->dispatch('error', $error);
 
             return;
         }
-        $this->fileStorage->fs_path = $variablePath;
-        $this->fileStorage->variable_fs_path = null;
-        $changedFields = auditChangedFields($this->fileStorage);
-        $this->fileStorage->save();
-        $this->auditFileStorageUpdate($changedFields, 'switched_to_variable_path');
         $this->fs_path = $variablePath;
         $this->dispatch('success', 'The storage uses the path of its variable from the next deployment.');
     }
@@ -181,21 +113,8 @@ class FileStorage extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if ($this->fileStorage->is_host_file) {
-                throw new \Exception('Host file mounts are bind-only and cannot be converted.');
-            }
-
-            $this->fileStorage->deleteStorageOnServer();
-            $this->fileStorage->is_directory = true;
-            $this->fileStorage->content = null;
-            $this->fileStorage->is_based_on_git = false;
-            $changedFields = auditChangedFields($this->fileStorage);
-            $this->fileStorage->saveStorageOnServer();
-            $this->fileStorage->save();
-            $this->auditFileStorageUpdate($changedFields, 'converted_to_directory');
+            FileStorageMount::make()->convert($this->resource, $this->fileStorage, toDirectory: true);
         } catch (\Throwable $e) {
-            $this->fileStorage->refresh();
-
             return handleError($e, $this);
         } finally {
             $this->dispatch('storageCountsChanged')->to(Storage::class);
@@ -207,11 +126,7 @@ class FileStorage extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if ($this->fileStorage->is_host_file) {
-                throw new \Exception('Host file mounts are bind-only and cannot be loaded from the server.');
-            }
-
-            $this->fileStorage->loadStorageOnServer();
+            FileStorageMount::make()->loadFromServer($this->fileStorage);
             $this->syncData();
             $this->dispatch('success', 'File storage loaded from server.');
         } catch (\Throwable $e) {
@@ -226,27 +141,8 @@ class FileStorage extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if ($this->fileStorage->scheduledBackups()->exists()) {
-                throw new \RuntimeException('Delete this directory backup schedule and its archives before converting it to a file.');
-            }
-
-            if ($this->fileStorage->is_host_file) {
-                throw new \Exception('Host file mounts are bind-only and cannot be converted.');
-            }
-
-            $this->fileStorage->deleteStorageOnServer();
-            $this->fileStorage->is_directory = false;
-            $this->fileStorage->content = null;
-            if (data_get($this->resource, 'settings.is_preserve_repository_enabled')) {
-                $this->fileStorage->is_based_on_git = true;
-            }
-            $changedFields = auditChangedFields($this->fileStorage);
-            $this->fileStorage->saveStorageOnServer();
-            $this->fileStorage->save();
-            $this->auditFileStorageUpdate($changedFields, 'converted_to_file');
+            FileStorageMount::make()->convert($this->resource, $this->fileStorage, toDirectory: false);
         } catch (\Throwable $e) {
-            $this->fileStorage->refresh();
-
             return handleError($e, $this);
         } finally {
             $this->dispatch('storageCountsChanged')->to(Storage::class);
@@ -268,21 +164,7 @@ class FileStorage extends Component
         }
 
         try {
-            $message = 'File deleted.';
-            if ($this->fileStorage->is_directory) {
-                $message = 'Directory deleted.';
-            } elseif ($this->fileStorage->is_host_file) {
-                $message = 'Host file mount removed.';
-            }
-            $deletedFromServer = $this->canDeleteFromServer() && in_array('permanently_delete', $selectedActions, true);
-            if ($deletedFromServer) {
-                $message = $this->fileStorage->is_directory ? 'Directory deleted from the server.' : 'File deleted from the server.';
-                $this->fileStorage->deleteStorageOnServer();
-            }
-            $this->fileStorage->delete();
-            $this->auditStorageChange($this->resource, 'deleted', $this->fileStorage, [
-                'deleted_from_server' => $deletedFromServer,
-            ]);
+            $message = FileStorageMount::make()->remove($this->resource, $this->fileStorage, $selectedActions);
             $this->dispatch('configurationChanged');
             $this->dispatch('success', $message);
         } catch (\Throwable $e) {
@@ -310,24 +192,14 @@ class FileStorage extends Component
             return;
         }
 
-        $original = $this->fileStorage->getRawOriginal();
         try {
             $this->validate();
             if ($this->fileStorage->is_directory) {
                 $this->content = null;
             }
-            // Sync component properties to model
-            $this->fileStorage->content = $this->content;
-            $this->fileStorage->is_based_on_git = $this->isBasedOnGit;
-            $this->fileStorage->is_preview_suffix_enabled = $this->isPreviewSuffixEnabled;
-            $changedFields = auditChangedFields($this->fileStorage);
-            $this->fileStorage->save();
-            $this->fileStorage->saveStorageOnServer();
-            $this->auditFileStorageUpdate($changedFields);
+            FileStorageMount::make()->save($this->resource, $this->fileStorage, $this->content, $this->isBasedOnGit, $this->isPreviewSuffixEnabled);
             $this->dispatch('success', 'File updated.');
         } catch (\Throwable $e) {
-            $this->fileStorage->setRawAttributes($original);
-            $this->fileStorage->save();
             $this->syncData();
 
             return handleError($e, $this);
@@ -348,57 +220,15 @@ class FileStorage extends Component
 
             return;
         }
-        $this->auditFileStorageUpdate($this->syncData(true));
+        $this->validate();
+        FileStorageMount::make()->saveSettings($this->resource, $this->fileStorage, $this->content, $this->isBasedOnGit, $this->isPreviewSuffixEnabled);
         $this->dispatch('success', 'File updated.');
-    }
-
-    /**
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditFileStorageUpdate(array $changedFields, ?string $operation = null): void
-    {
-        if ($changedFields === []) {
-            return;
-        }
-
-        $this->auditStorageChange($this->resource, 'updated', $this->fileStorage, array_filter([
-            'changed_fields' => $changedFields,
-            'operation' => $operation,
-        ], fn ($value) => $value !== null));
-    }
-
-    /**
-     * Only mounts inside the resource directory are ever deleted on the server.
-     */
-    private function canDeleteFromServer(): bool
-    {
-        return ! $this->fileStorage->is_host_file && ! $this->fileStorage->isOutsideResourceDirectory();
     }
 
     public function render()
     {
-        $kind = $this->fileStorage->is_directory ? 'directory' : 'file';
-        $deletionActions = [
-            $this->fileStorage->is_host_file
-                ? 'The mount will be removed from the container.'
-                : "The selected {$kind} will be permanently deleted from the container.",
-        ];
-        $deletionCheckboxes = [];
-
-        if ($this->canDeleteFromServer()) {
-            $deletionCheckboxes[] = [
-                'id' => 'permanently_delete',
-                'label' => $this->fileStorage->is_directory
-                    ? 'The selected directory and all its contents will be permanently deleted from the server.'
-                    : 'The selected file will be permanently deleted from the server.',
-            ];
-        } else {
-            $deletionActions[] = "Only the mount configuration will be removed. The {$kind} at {$this->fileStorage->fs_path} is not deleted on the server.";
-        }
-
         return view('livewire.project.service.file-storage', [
-            'deletionCheckboxes' => $deletionCheckboxes,
-            'deletionActions' => $deletionActions,
+            ...FileStorageMount::make()->deletionTexts($this->fileStorage),
             'isYamlFile' => str($this->fileStorage->fs_path)->lower()->endsWith(['.yml', '.yaml']),
         ]);
     }

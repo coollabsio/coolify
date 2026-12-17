@@ -2,12 +2,12 @@
 
 namespace App\Livewire\SharedVariables\Environment;
 
+use App\Actions\Shared\CreateSharedVariable;
+use App\Actions\Shared\SaveSharedVariablesDevView;
 use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Application;
 use App\Models\Project;
-use App\Models\SharedEnvironmentVariable;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 class Show extends Component
@@ -34,19 +34,7 @@ class Show extends Component
         try {
             $this->authorize('update', $this->environment);
 
-            $found = $this->environment->environment_variables()->where('key', $data['key'])->first();
-            if ($found) {
-                throw new \Exception('Variable already exists.');
-            }
-            $this->environment->environment_variables()->create([
-                'key' => $data['key'],
-                'value' => $data['value'],
-                'is_multiline' => $data['is_multiline'],
-                'is_literal' => $data['is_literal'],
-                'comment' => $data['comment'] ?? null,
-                'type' => 'environment',
-                'team_id' => $this->project->team_id,
-            ]);
+            CreateSharedVariable::run($this->environment, 'environment', $data);
             $this->environment->refresh();
             $this->getDevView();
         } catch (\Throwable $e) {
@@ -91,93 +79,21 @@ class Show extends Component
         // Parse before the save, so that an invalid "# coolify:" line changes nothing and keeps the edited text.
         try {
             $this->authorize('update', $this->environment);
-            $variables = parseEnvDevView($this->variables, SharedEnvironmentVariable::DEV_VIEW_FLAG_DEFAULTS);
+            $variables = SaveSharedVariablesDevView::make()->parse($this->variables);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
 
         try {
-            $this->handleBulkSubmit($variables);
+            if (SaveSharedVariablesDevView::run($this->environment, 'environment', $variables)) {
+                $this->dispatch('success', 'Environment variables updated.');
+            }
             $this->getDevView();
         } catch (\Throwable $e) {
             return handleError($e, $this);
         } finally {
             $this->refreshEnvs();
         }
-    }
-
-    private function handleBulkSubmit(array $variables)
-    {
-        $changesMade = false;
-
-        DB::transaction(function () use ($variables, &$changesMade) {
-            // Delete removed variables
-            $deletedCount = $this->deleteRemovedVariables($variables);
-            if ($deletedCount > 0) {
-                $changesMade = true;
-            }
-
-            // Update or create variables
-            $updatedCount = $this->updateOrCreateVariables($variables);
-            if ($updatedCount > 0) {
-                $changesMade = true;
-            }
-        });
-
-        // Only dispatch success after transaction has committed
-        if ($changesMade) {
-            $this->dispatch('success', 'Environment variables updated.');
-        }
-    }
-
-    private function deleteRemovedVariables($variables)
-    {
-        $variablesToDelete = $this->environment->environment_variables()->whereNotIn('key', array_keys($variables))->get();
-
-        if ($variablesToDelete->isEmpty()) {
-            return 0;
-        }
-
-        // Delete each model, so the audit log records each deletion.
-        $variablesToDelete->each->delete();
-
-        return $variablesToDelete->count();
-    }
-
-    private function updateOrCreateVariables($variables)
-    {
-        $count = 0;
-        foreach ($variables as $key => $data) {
-            $value = is_array($data) ? ($data['value'] ?? '') : $data;
-
-            $found = $this->environment->environment_variables()->where('key', $key)->first();
-
-            if ($found) {
-                if (! $found->is_shown_once && ! $found->is_multiline && formatEnvValueForDevView($found->value) !== null) {
-                    if ($found->value !== $value) {
-                        $found->value = $value;
-                    }
-                    $found->fill($data['settings']);
-                    if ($found->isDirty()) {
-                        $found->save();
-                        $count++;
-                    }
-                }
-            } else {
-                $this->environment->environment_variables()->create([
-                    'key' => $key,
-                    'value' => $value,
-                    'is_multiline' => false,
-                    'is_literal' => false,
-                    ...$data['settings'],
-                    'type' => 'environment',
-                    'team_id' => $this->project->team_id,
-                ]);
-                $count++;
-            }
-        }
-
-        return $count;
     }
 
     public function refreshEnvs()

@@ -2,16 +2,15 @@
 
 namespace App\Traits;
 
+use App\Actions\Project\NewResource\PersistNewApplication;
+use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
 use App\Models\Application;
-use App\Models\ApplicationSetting;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\PrivateKey;
 use App\Models\Project;
-use App\Rules\ValidGitBranch;
-use App\Services\RepositoryDetector;
 use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -82,13 +81,7 @@ trait HasRepositoryDetection
 
             return;
         }
-        Validator::make([
-            'branch' => $application->git_branch,
-            'base_directory' => $this->base_directory ?? '/',
-        ], [
-            'branch' => ['required', new ValidGitBranch],
-            'base_directory' => ['required', 'string', 'regex:~^/?(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]*$~', 'not_regex:~(^|/)\.\.?(/|$)~'],
-        ])->validate();
+        ScanRepository::validate($application->git_branch, $this->base_directory ?? '/');
 
         $destination = find_resource_destination_for_current_team(data_get($this->query, 'destination'));
         if (! $destination) {
@@ -107,8 +100,7 @@ trait HasRepositoryDetection
         $this->detectionFailed = false;
         $this->applyDetectionResult(RepositoryDetectionResult::none());
         try {
-            $detector = new RepositoryDetector($application, $this->base_directory ?? '/', $destination->server);
-            $this->applyDetectionResult($detector->detect());
+            $this->applyDetectionResult(ScanRepository::run($application, $this->base_directory ?? '/', $destination->server));
         } catch (\Throwable $e) {
             // The exception can contain the clone command with a Git token, so do not log the message.
             Log::debug('Repository detection failed', ['exception' => $e::class]);
@@ -123,20 +115,7 @@ trait HasRepositoryDetection
      */
     protected function unsavedApplicationForDetection(string $repository, string $branch, GithubApp|GitlabApp|GiteaApp|null $source = null, ?PrivateKey $privateKey = null): Application
     {
-        $application = (new Application)->forceFill([
-            'git_repository' => $repository,
-            'git_branch' => $branch,
-            'git_commit_sha' => 'HEAD',
-            'private_key_id' => $privateKey?->id,
-        ]);
-        $application->setRelation('settings', (new ApplicationSetting)->forceFill([
-            'is_git_shallow_clone_enabled' => true,
-            'is_git_submodules_enabled' => false,
-        ]));
-        $application->setRelation('source', $source);
-        $application->setRelation('private_key', $privateKey);
-
-        return $application;
+        return ScanRepository::unsavedApplication($repository, $branch, $source, $privateKey);
     }
 
     protected function importDetectedEnvironmentVariables(Application $application): void
@@ -144,24 +123,7 @@ trait HasRepositoryDetection
         if (! $this->envImported || empty($this->envExampleVars)) {
             return;
         }
-        Validator::make(['variables' => $this->envExampleVars], [
-            'variables' => ['array'],
-            'variables.*' => ['nullable', 'string'],
-        ])->validate();
-        $application->getConnection()->transaction(function () use ($application): void {
-            foreach ($this->envExampleVars as $key => $value) {
-                if (! preg_match('/^[A-Z_][A-Z0-9_]*$/i', (string) $key)) {
-                    continue;
-                }
-                // The created hook of the application can already have added a default for this key.
-                $application->environment_variables()->updateOrCreate(['key' => $key], [
-                    'value' => $value,
-                    'resourceable_type' => $application->getMorphClass(),
-                    'resourceable_id' => $application->id,
-                    'is_preview' => false,
-                ]);
-            }
-        });
+        PersistNewApplication::importEnvironmentVariables($application, $this->envExampleVars);
     }
 
     protected function applyDetectionResult(RepositoryDetectionResult $result): void
@@ -199,15 +161,7 @@ trait HasRepositoryDetection
 
         if ($result->hasEnvFiles()) {
             $this->detectedEnvFiles = array_keys($result->envFiles);
-            $this->parsedEnvFiles = [];
-            foreach ($result->envFiles as $filename => $content) {
-                $parsed = $content !== null ? parseEnvFormatToArray($content) : [];
-                // parseEnvFormatToArray returns ['KEY' => ['value' => ..., 'comment' => ...]].
-                // Flatten to a plain ['KEY' => 'value'] map for the import form.
-                $this->parsedEnvFiles[$filename] = collect($parsed)
-                    ->map(fn ($item) => is_array($item) ? (string) ($item['value'] ?? '') : (string) $item)
-                    ->all();
-            }
+            $this->parsedEnvFiles = ScanRepository::parsedEnvFiles($result);
             $this->selectedEnvFile = $this->detectedEnvFiles[0];
             $this->envExampleVars = $this->parsedEnvFiles[$this->selectedEnvFile] ?? [];
         }

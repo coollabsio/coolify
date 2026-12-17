@@ -2,9 +2,7 @@
 
 namespace App\Livewire\Server;
 
-use App\Enums\GithubRunnerStatus;
-use App\Jobs\CleanupGithubRunnerJob;
-use App\Models\GithubRunnerExecution;
+use App\Actions\Server\GithubRunners\CancelGithubRunnerExecution;
 use App\Models\Server;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -38,14 +36,8 @@ class GithubRunnerExecutions extends Component
         $this->authorize('update', $this->server);
 
         try {
-            $execution = $this->query()->whereKey($executionId)->firstOrFail();
-            if (! $execution->isActive()) {
+            if (! CancelGithubRunnerExecution::run($this->server, $executionId)) {
                 return;
-            }
-            $hadServer = $execution->server_id !== null;
-            $execution->finish(GithubRunnerStatus::Cancelled, 'Cancelled by a user.');
-            if ($hadServer) {
-                CleanupGithubRunnerJob::dispatch($execution->id);
             }
             unset($this->executions);
             $this->dispatch('success', 'Runner cancelled.');
@@ -56,17 +48,7 @@ class GithubRunnerExecutions extends Component
 
     private function query(): Builder
     {
-        $githubAppId = $this->server->githubRunnerConfig()->value('github_app_id');
-
-        return GithubRunnerExecution::query()->where(function (Builder $query) use ($githubAppId) {
-            $query->where('server_id', $this->server->id);
-            if ($githubAppId) {
-                $query->orWhere(fn (Builder $queued) => $queued
-                    ->whereNull('server_id')
-                    ->where('status', GithubRunnerStatus::Queued)
-                    ->where('github_app_id', $githubAppId));
-            }
-        });
+        return CancelGithubRunnerExecution::query($this->server);
     }
 
     public function render()

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Notifications;
 
+use App\Actions\Notifications\SaveNotificationSettings;
 use App\Livewire\Concerns\ManagesSmtpServers;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\EmailNotificationSettings;
@@ -555,15 +556,7 @@ class Email extends Component
      */
     protected function saveEmailSettings(): void
     {
-        $changedFields = array_keys($this->settings->getDirty());
-        $this->settings->save();
+        SaveNotificationSettings::run($this->settings, $this->team, 'email', ['smtp_password', 'resend_api_key']);
         $this->emailProvider = $this->activeEmailProvider();
-
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.email.updated', [
-                'team_id' => $this->team->id,
-                'changed_fields' => array_values(array_diff($changedFields, ['smtp_password', 'resend_api_key'])),
-            ]);
-        }
     }
 }

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Team;
 use App\Services\AvatarStorageService;
 use App\Services\TeamAvatarStorageService;
+use App\Support\TeamLayout;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -51,6 +52,7 @@ class TeamController extends Controller
             ],
             'values' => $values === [] ? null : $values,
             'canUpdate' => Gate::allows('update', $team),
+            'teamLayout' => TeamLayout::props(auth()->user(), $team),
         ];
         if ($errors !== []) {
             $props['errors'] = $errors;

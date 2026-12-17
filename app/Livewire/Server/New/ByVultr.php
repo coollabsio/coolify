@@ -2,8 +2,7 @@
 
 namespace App\Livewire\Server\New;
 
-use App\Enums\ProxyTypes;
-use App\Jobs\ValidateNewCloudServerJob;
+use App\Actions\Server\NewServer\ProvisionVultrServer;
 use App\Livewire\Server\New\Concerns\AuthorizesCloudProviderAccess;
 use App\Livewire\Server\New\Concerns\SetsImageScanning;
 use App\Models\CloudInitScript;
@@ -11,13 +10,8 @@ use App\Models\CloudProviderToken;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
-use App\Rules\ValidCloudInitYaml;
-use App\Rules\ValidHostname;
-use App\Services\VultrService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -155,21 +149,7 @@ class ByVultr extends Component
         ];
 
         if ($this->current_step === 2) {
-            $rules = array_merge($rules, [
-                'server_name' => ['required', 'string', 'max:253', new ValidHostname],
-                'selected_region' => 'required|string',
-                'selected_plan' => 'required|string',
-                'selected_os_id' => 'required|integer',
-                'private_key_id' => 'required|integer|exists:private_keys,id,team_id,'.currentTeam()->id,
-                'selectedVultrSshKeyIds' => 'nullable|array',
-                'selectedVultrSshKeyIds.*' => 'string',
-                'enable_ipv6' => 'required|boolean',
-                'disable_public_ipv4' => 'required|boolean',
-                'cloud_init_script' => ['nullable', 'string', new ValidCloudInitYaml],
-                'save_cloud_init_script' => 'boolean',
-                'cloud_init_script_name' => 'nullable|string|max:255',
-                'selected_cloud_init_script_id' => ['nullable', 'integer', Rule::exists('cloud_init_scripts', 'id')->where('team_id', currentTeam()->id)],
-            ]);
+            $rules = array_merge($rules, ProvisionVultrServer::rules(currentTeam()->id));
         }
 
         return $rules;
@@ -347,77 +327,17 @@ class ByVultr extends Component
         $this->provider_data_error = null;
 
         try {
-            $vultrService = new VultrService($token);
-
-            $this->regions = collect($vultrService->getRegions())
-                ->sortBy('id')
-                ->values()
-                ->toArray();
-
-            $this->plans = collect($vultrService->getPlans())
-                ->sortBy('monthly_cost')
-                ->values()
-                ->toArray();
-
-            $this->operatingSystems = collect($vultrService->getOperatingSystems())
-                ->sortBy('name')
-                ->values()
-                ->toArray();
-
-            $this->vultrSshKeys = $vultrService->getSshKeys();
+            $providerData = ProvisionVultrServer::providerData($token);
+            $this->regions = $providerData['regions'];
+            $this->plans = $providerData['plans'];
+            $this->operatingSystems = $providerData['operatingSystems'];
+            $this->vultrSshKeys = $providerData['sshKeys'];
             $this->loading_data = false;
         } catch (\Throwable $e) {
             $this->loading_data = false;
-            $this->provider_data_error = $this->providerDataErrorMessage('Vultr', $e, 'error');
+            $this->provider_data_error = ProvisionVultrServer::providerDataError($e);
             $this->dispatch('error', $this->provider_data_error);
         }
-    }
-
-    private function providerDataErrorMessage(string $providerName, \Throwable $e, string $jsonMessageKey): string
-    {
-        $details = $e->getMessage();
-
-        if ($e instanceof RequestException && $e->response) {
-            $details = data_get($e->response->json(), $jsonMessageKey) ?: $e->response->body() ?: $details;
-        }
-
-        $prefix = "{$providerName} API error: ";
-
-        return str_starts_with($details, $prefix) ? $details : $prefix.$details;
-    }
-
-    private function createVultrServer(VultrService $vultrService): array
-    {
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id);
-        $publicKey = $privateKey->getPublicKey();
-        $existingKey = $this->findMatchingSshKey($vultrService->getSshKeys(), $publicKey);
-
-        if ($existingKey) {
-            $sshKeyId = $existingKey['id'];
-        } else {
-            $uploadedKey = $vultrService->uploadSshKey($privateKey->name, $publicKey);
-            $sshKeyId = $uploadedKey['id'];
-        }
-
-        $sshKeys = array_values(array_unique(array_merge([$sshKeyId], $this->selectedVultrSshKeyIds)));
-        $normalizedServerName = strtolower(trim($this->server_name));
-
-        $params = [
-            'region' => $this->selected_region,
-            'plan' => $this->selected_plan,
-            'os_id' => $this->selected_os_id,
-            'label' => $normalizedServerName,
-            'hostname' => $normalizedServerName,
-            'sshkey_id' => $sshKeys,
-            'enable_ipv6' => $this->enable_ipv6,
-            'disable_public_ipv4' => $this->disable_public_ipv4,
-        ];
-
-        if (! empty($this->cloud_init_script)) {
-            $params['user_data'] = $this->cloud_init_script;
-        }
-
-        return $vultrService->createInstance($params);
     }
 
     public function submit(): mixed
@@ -427,10 +347,6 @@ class ByVultr extends Component
             return null;
         }
 
-        $vultrService = null;
-        $vultrInstanceId = null;
-        $server = null;
-
         try {
             $this->authorize('create', Server::class);
 
@@ -438,63 +354,24 @@ class ByVultr extends Component
                 return $this->dispatch('error', 'You have reached the server limit for your subscription.');
             }
 
-            if ($this->save_cloud_init_script && ! empty($this->cloud_init_script) && ! empty($this->cloud_init_script_name)) {
+            $input = [
+                'server_name' => $this->server_name,
+                'selected_region' => $this->selected_region,
+                'selected_plan' => $this->selected_plan,
+                'selected_os_id' => $this->selected_os_id,
+                'private_key_id' => $this->private_key_id,
+                'selectedVultrSshKeyIds' => $this->selectedVultrSshKeyIds,
+                'enable_ipv6' => $this->enable_ipv6,
+                'disable_public_ipv4' => $this->disable_public_ipv4,
+                'cloud_init_script' => $this->cloud_init_script,
+                'save_cloud_init_script' => $this->save_cloud_init_script,
+                'cloud_init_script_name' => $this->cloud_init_script_name,
+            ];
+            if (ProvisionVultrServer::savesCloudInitScript($input)) {
                 $this->authorize('create', CloudInitScript::class);
-
-                $cloudInitScript = CloudInitScript::create([
-                    'team_id' => currentTeam()->id,
-                    'name' => $this->cloud_init_script_name,
-                    'script' => $this->cloud_init_script,
-                ]);
-
-                auditLog('ui.cloud_init_script.created', [
-                    'team_id' => currentTeam()->id,
-                    'cloud_init_script_id' => $cloudInitScript->id,
-                    'cloud_init_script_name' => $cloudInitScript->name,
-                ]);
             }
 
-            $vultrService = new VultrService($this->getVultrToken());
-            $vultrInstance = $this->createVultrServer($vultrService);
-            $vultrInstanceId = (string) $vultrInstance['id'];
-            $ipAddress = $vultrService->getPublicIp($vultrInstance, $this->disable_public_ipv4, $this->enable_ipv6) ?? Server::PLACEHOLDER_IP;
-
-            $server = DB::transaction(function () use ($ipAddress, $vultrInstanceId, $vultrInstance): Server {
-                $server = Team::createServerWithinLimit(currentTeam()->id, [
-                    'name' => strtolower(trim($this->server_name)),
-                    'ip' => $ipAddress,
-                    'user' => 'root',
-                    'port' => 22,
-                    'team_id' => currentTeam()->id,
-                    'private_key_id' => $this->private_key_id,
-                    'cloud_provider_token_id' => $this->selected_token_id,
-                    'vultr_instance_id' => $vultrInstanceId,
-                    'vultr_instance_status' => $vultrInstance['status'] ?? null,
-                ]);
-
-                $server->proxy->set('status', 'exited');
-                $server->proxy->set('type', ProxyTypes::TRAEFIK->value);
-                $server->save();
-                $this->applyImageScanning($server);
-
-                return $server;
-            });
-
-            try {
-                $vultrInstance = $vultrService->waitForPublicIp($vultrInstance, $this->disable_public_ipv4, $this->enable_ipv6);
-                $assignedIpAddress = $vultrService->getPublicIp($vultrInstance, $this->disable_public_ipv4, $this->enable_ipv6);
-                if ($assignedIpAddress && $assignedIpAddress !== $server->ip) {
-                    $server->update([
-                        'ip' => $assignedIpAddress,
-                        'vultr_instance_status' => $vultrInstance['status'] ?? $server->vultr_instance_status,
-                    ]);
-                }
-            } catch (\Throwable $e) {
-                // Non-fatal: the server page polling backfills the IP later.
-                report($e);
-            }
-
-            ValidateNewCloudServerJob::dispatch($server);
+            $server = ProvisionVultrServer::run($input, $this->selected_token_id, $this->getVultrToken(), currentTeam()->id, $this->scan_images === 'on');
 
             if ($this->from_onboarding) {
                 currentTeam()->update([
@@ -505,22 +382,7 @@ class ByVultr extends Component
 
             return redirectRoute($this, 'server.show', [$server->uuid]);
         } catch (\Throwable $e) {
-            $this->deleteUntrackedInstance($vultrService, $vultrInstanceId, $server);
-
             return handleError($e, $this);
-        }
-    }
-
-    private function deleteUntrackedInstance(?VultrService $vultrService, ?string $vultrInstanceId, ?Server $server): void
-    {
-        if (! $vultrService || ! $vultrInstanceId || $server) {
-            return;
-        }
-
-        try {
-            $vultrService->deleteInstance($vultrInstanceId);
-        } catch (\Throwable $e) {
-            report($e);
         }
     }
 
@@ -529,33 +391,14 @@ class ByVultr extends Component
         return view('livewire.server.new.by-vultr');
     }
 
-    private function findMatchingSshKey(array $sshKeys, string $publicKey): ?array
-    {
-        $normalizedPublicKey = $this->normalizePublicKey($publicKey);
-
-        foreach ($sshKeys as $sshKey) {
-            if ($this->normalizePublicKey($sshKey['ssh_key'] ?? '') === $normalizedPublicKey) {
-                return $sshKey;
-            }
-        }
-
-        return null;
-    }
-
-    private function normalizePublicKey(string $publicKey): string
-    {
-        $parts = preg_split('/\s+/', trim($publicKey));
-
-        return implode(' ', array_slice($parts ?: [], 0, 2));
-    }
-
     private function hasValidPublicNetworkConfiguration(): bool
     {
-        if (! $this->disable_public_ipv4 || $this->enable_ipv6) {
+        $error = ProvisionVultrServer::publicNetworkError($this->disable_public_ipv4, $this->enable_ipv6);
+        if ($error === null) {
             return true;
         }
 
-        $this->addError('enable_ipv6', 'Enable IPv6 when disabling public IPv4.');
+        $this->addError('enable_ipv6', $error);
 
         return false;
     }

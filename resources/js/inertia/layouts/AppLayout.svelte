@@ -4,7 +4,7 @@
     // Pages portal into the slots below: #page-toolbar-slot, #resource-action-hud-slot, #server-topbar-context,
     // #configuration-warning-hud-slot, #server-timing-hud-slot, #main-nav-context-{depth}, #main-nav-active-children,
     // and the mobile ones (#resource-star-slot-mobile, #configuration-warning-hud-slot-mobile, #server-timing-hud-slot-mobile).
-    import { router } from '@inertiajs/svelte';
+    import { page, router } from '@inertiajs/svelte';
     import { onMount, tick, type Snippet } from 'svelte';
     import LayoutPopups from '@/components/shell/LayoutPopups/LayoutPopups.svelte';
     import DeploymentsIndicator from '@/components/shell/DeploymentsIndicator/DeploymentsIndicator.svelte';
@@ -24,6 +24,8 @@
     const signedIn = $derived(shellProps().auth.user !== null);
     // Null unless the user is an instance admin of a self-hosted instance.
     const upgrade = $derived(shellProps().upgrade);
+    // DeploymentsIndicator::mount(): request()->route('application_uuid') (only the application routes have it).
+    const currentApplicationUuid = $derived(page.url.match(/\/environment\/[^/?#]+\/application\/([^/?#]+)/)?.[1] ?? null);
 
     let header = $state<HTMLElement>();
     let resourceActions = $state<HTMLElement>();
@@ -134,7 +136,7 @@
                 <!-- Page toolbars (the canvases) dock here on desktop. -->
                 <div id="page-toolbar-slot" class="flex shrink-0 items-center empty:hidden"></div>
                 <div id="configuration-warning-hud-slot" class="relative flex shrink-0 items-center gap-1"></div>
-                <DeploymentsIndicator variant="topbar" />
+                <DeploymentsIndicator variant="topbar" {currentApplicationUuid} />
                 <!-- Resource actions dock here on desktop. -->
                 <div id="resource-action-hud-slot" bind:this={resourceActions} class="hidden shrink-0 items-center xl:flex"></div>
             </div>
@@ -171,7 +173,7 @@
                 <div id="configuration-warning-hud-slot-mobile" class="relative shrink-0"></div>
                 <!-- Resource and server pages put their star button here. -->
                 <div id="resource-star-slot-mobile" class="flex shrink-0 items-center empty:hidden"></div>
-                <DeploymentsIndicator variant="mobile" />
+                <DeploymentsIndicator variant="mobile" {currentApplicationUuid} />
                 {#if upgrade}
                     <UpgradeButton {upgrade} />
                 {/if}

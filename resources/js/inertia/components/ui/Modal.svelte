@@ -2,6 +2,7 @@
     // components/modal-input.blade.php: a trigger and a dialog that opens on a click on it.
     import type { Snippet } from 'svelte';
     import { onDestroy, tick, untrack } from 'svelte';
+    import { isInLaterDialog } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
     import Reicon from './Reicon.svelte';
 
@@ -14,6 +15,7 @@
         isLarge = false,
         fixedHeight = false,
         triggerClicks = true,
+        focusFirstField = true,
         trigger,
         headerActions,
         footer,
@@ -28,6 +30,11 @@
         fixedHeight?: boolean;
         /** contentClicks of modal-input: false renders the trigger without opening the dialog on a click on it. */
         triggerClicks?: boolean;
+        /**
+         * Focus the first field when the dialog opens (the $watch of modal-input). False focuses the first tabbable
+         * element instead, like x-trap alone: a wireOpen dialog that is already open when the page loads.
+         */
+        focusFirstField?: boolean;
         /** The element that opens the dialog (the content slot of modal-input). Without it, only `open` opens the dialog. */
         trigger?: Snippet;
         headerActions?: Snippet;
@@ -97,7 +104,11 @@
      */
     function trap(container: HTMLElement): () => void {
         const previousFocus = document.activeElement as HTMLElement | null;
-        container.querySelector<HTMLElement>('input, textarea, select')?.focus();
+        if (focusFirstField) {
+            container.querySelector<HTMLElement>('input, textarea, select')?.focus();
+        } else {
+            tabbables(container)[0]?.focus();
+        }
 
         const undoInert: Array<() => void> = [];
         for (let element: HTMLElement = container; element.parentElement && element !== document.body; element = element.parentElement) {
@@ -123,7 +134,7 @@
         // focus-trap moves a focus that lands outside the dialog to its first tabbable element. A submit button
         // that becomes disabled leaves the focus on <body>, as on the Livewire page.
         const onFocusIn = (event: FocusEvent): void => {
-            if (event.target instanceof Node && !container.contains(event.target)) {
+            if (event.target instanceof Node && !container.contains(event.target) && !isInLaterDialog(container, event.target)) {
                 tabbables(container)[0]?.focus();
             }
         };

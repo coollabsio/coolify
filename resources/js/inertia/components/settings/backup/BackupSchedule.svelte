@@ -47,12 +47,20 @@
         isRunning: boolean;
         s3Downloads: boolean;
     };
+
+    /** What the optional `selection` snippet gets: the form, and the save of the whole form (instantSave()). */
+    export type BackupScheduleSelectionContext = {
+        form: BackupScheduleFields;
+        save: () => Promise<void>;
+        isFieldDirty: (key: keyof BackupScheduleFields) => boolean;
+    };
 </script>
 
 <script lang="ts">
     // livewire/project/database/backup-edit/general.blade.php (with s3 and retention) for the instance database
     // (database_id 0: no database selection), and livewire/project/database/backup-now-button.blade.php.
     import { page, router, useForm } from '@inertiajs/svelte';
+    import type { Snippet } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -61,7 +69,12 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
 
-    let { backup, urls }: { backup: BackupScheduleProps; urls: BackupPageUrls } = $props();
+    let { backup, urls, selection }: {
+        backup: BackupScheduleProps;
+        urls: Pick<BackupPageUrls, 'schedule' | 'toggle' | 'toggleS3' | 'backupNow' | 'storages'>;
+        /** The database selection of a team database (backup-edit/general.blade.php), above the schedule fields. */
+        selection?: Snippet<[BackupScheduleSelectionContext]>;
+    } = $props();
 
     const fieldsOf = (source: BackupScheduleFields): BackupScheduleFields => ({
         enabled: source.enabled,
@@ -189,6 +202,7 @@
             {/snippet}
 
             <div class="space-y-5">
+                {@render selection?.({ form, save: () => post(urls.schedule), isFieldDirty })}
                 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <Input label="Frequency" id="frequency" error={errors.frequency} required bind:value={form.frequency} dirty={isFieldDirty('frequency')} />
                     <Input label="Timezone" id="timezone" disabled value={backup.timezone}

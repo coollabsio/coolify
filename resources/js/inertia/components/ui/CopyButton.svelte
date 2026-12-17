@@ -8,8 +8,8 @@
         label = 'Copy to clipboard',
         class: className = '',
     }: {
-        /** The text, or a function that returns it at the time of the click. */
-        value: string | null | (() => string | null);
+        /** The text, or a function that returns it (or a promise of it) at the time of the click. */
+        value: string | null | (() => string | null | Promise<string | null>);
         label?: string;
         class?: string;
     } = $props();
@@ -18,7 +18,7 @@
     let button = $state<HTMLButtonElement>();
 
     async function copy(): Promise<void> {
-        const text = typeof value === 'function' ? value() : value;
+        const text = typeof value === 'function' ? await value() : value;
         if (text === null || text === undefined) {
             toast('warning', 'Value is not available.');
             return;

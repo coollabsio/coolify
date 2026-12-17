@@ -2,7 +2,7 @@
 
 namespace App\Traits;
 
-use App\Helpers\SslHelper;
+use App\Actions\Database\RegenerateDatabaseSslCertificate;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Contracts\View\View;
@@ -124,48 +124,12 @@ trait HasDatabaseStatusInfo
         try {
             $this->authorize('update', $this->database);
 
-            $existingCert = $this->database->sslCertificates()->first();
-
-            if (! $existingCert) {
-                $this->dispatch('error', 'No existing SSL certificate found for this database.');
-
-                return;
-            }
-
-            $server = $this->database->destination->server;
-            $caCert = $server->sslCertificates()->where('is_ca_certificate', true)->first();
-
-            if (! $caCert) {
-                $server->generateCaCertificate();
-                $caCert = $server->sslCertificates()->where('is_ca_certificate', true)->first();
-            }
-
-            if (! $caCert) {
-                $this->dispatch('error', 'No CA certificate found for this database. Please generate a CA certificate for this server in the server/advanced page.');
+            $error = RegenerateDatabaseSslCertificate::run($this->database);
+            if ($error !== null) {
+                $this->dispatch('error', $error);
 
                 return;
             }
-
-            SslHelper::generateSslCertificate(
-                commonName: $existingCert->common_name,
-                subjectAlternativeNames: $existingCert->subject_alternative_names ?? [],
-                resourceType: $existingCert->resource_type,
-                resourceId: $existingCert->resource_id,
-                serverId: $existingCert->server_id,
-                caCert: $caCert->ssl_certificate,
-                caKey: $caCert->ssl_private_key,
-                configurationDir: $existingCert->configuration_dir,
-                mountPath: $existingCert->mount_path,
-                isPemKeyFileRequired: $existingCert->requiresPemKeyFile(),
-            );
-
-            auditLog('ui.database.ssl_certificate_regenerated', [
-                'team_id' => $server->team_id,
-                'database_uuid' => $this->database->uuid,
-                'database_name' => $this->database->name,
-                'database_type' => $this->database->type(),
-                'server_uuid' => $server->uuid,
-            ]);
 
             $this->refresh();
             $this->dispatch('success', 'SSL certificates regenerated. Restart database to apply changes.');

@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Server;
 
+use App\Actions\Server\RunSentinelCommand;
+use App\Actions\Server\UpdateSentinelSettings;
 use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -54,14 +56,13 @@ class Sentinel extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->server->settings->is_metrics_enabled = $this->isMetricsEnabled;
-            $this->server->settings->sentinel_token = $this->sentinelToken;
-            $this->server->settings->sentinel_custom_url = $this->sentinelCustomUrl;
-            $this->server->settings->is_sentinel_debug_enabled = $this->isSentinelDebugEnabled;
-            $changedFields = auditChangedFields($this->server->settings);
-            $this->server->settings->save();
 
-            return $changedFields;
+            return UpdateSentinelSettings::run($this->server, [
+                'isMetricsEnabled' => $this->isMetricsEnabled,
+                'sentinelToken' => $this->sentinelToken,
+                'sentinelCustomUrl' => $this->sentinelCustomUrl,
+                'isSentinelDebugEnabled' => $this->isSentinelDebugEnabled,
+            ]);
         } else {
             $this->isMetricsEnabled = $this->server->settings->is_metrics_enabled;
             $this->sentinelToken = $this->server->settings->sentinel_token;
@@ -127,9 +128,7 @@ class Sentinel extends Component
         try {
             $this->authorize('manageSentinel', $this->server);
             $this->setSentinelRestarting();
-            $customImage = isDev() ? $this->sentinelCustomDockerImage : null;
-            $this->server->restartSentinel($customImage);
-            auditLog('ui.server.sentinel.restarted', $this->auditContext());
+            RunSentinelCommand::run($this->server, RunSentinelCommand::RESTART, $this->sentinelCustomDockerImage);
             $this->dispatch('info', 'Restarting Sentinel.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -141,8 +140,7 @@ class Sentinel extends Component
         try {
             $this->authorize('manageSentinel', $this->server);
             $this->setSentinelRestarting();
-            $this->server->settings->generateSentinelToken();
-            auditLog('ui.server.sentinel.token_regenerated', $this->auditContext());
+            RunSentinelCommand::run($this->server, RunSentinelCommand::REGENERATE_TOKEN);
             $this->dispatch('success', 'Token regenerated. Restarting Sentinel.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -154,14 +152,12 @@ class Sentinel extends Component
         try {
             $this->authorize('manageSentinel', $this->server);
 
-            $this->server->settings->restoreDefaultSentinelConfiguration();
-
-            $this->sentinelCustomDockerImage = null;
-            $this->syncData();
-            $this->dispatch('sentinel-defaults-restored');
-            $this->setSentinelRestarting();
-            $this->server->restartSentinel();
-            auditLog('ui.server.sentinel.defaults_restored', $this->auditContext());
+            RunSentinelCommand::run($this->server, RunSentinelCommand::RESTORE_DEFAULTS, beforeRestart: function (): void {
+                $this->sentinelCustomDockerImage = null;
+                $this->syncData();
+                $this->dispatch('sentinel-defaults-restored');
+                $this->setSentinelRestarting();
+            });
             $this->dispatch('success', 'Default Sentinel configuration restored. Restarting Sentinel.');
         } catch (\Throwable $e) {
             handleError($e, $this);

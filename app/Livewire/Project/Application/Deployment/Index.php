@@ -2,9 +2,8 @@
 
 namespace App\Livewire\Project\Application\Deployment;
 
-use App\Enums\ApplicationDeploymentStatus;
+use App\Actions\Application\LoadDeploymentHistoryFilters;
 use App\Models\Application;
-use App\Models\ApplicationDeploymentQueue;
 use App\Traits\ListensToTeamChannel;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -121,8 +120,7 @@ class Index extends Component
         if ($this->embedded) {
             $this->defaultTake = 3;
         }
-        $this->loadPullRequestOptions();
-        $this->loadDeploymentFilterOptions();
+        $this->loadFilterOptions();
         $this->current_url = route('project.application.deployment.index', [
             'project_uuid' => $project->uuid,
             'environment_uuid' => $environment->uuid,
@@ -240,111 +238,14 @@ class Index extends Component
         $this->currentPage = intval($this->skip / $this->defaultTake) + 1;
     }
 
-    private function loadPullRequestOptions(): void
+    private function loadFilterOptions(): void
     {
-        $pullRequestIds = ApplicationDeploymentQueue::query()
-            ->where('application_id', $this->application->id)
-            ->where('pull_request_id', '>', 0)
-            ->distinct()
-            ->pluck('pull_request_id')
-            ->merge($this->application->previews()->pluck('pull_request_id'))
-            ->map(fn ($pullRequestId) => (string) $pullRequestId)
-            ->unique()
-            ->sortByDesc(fn (string $pullRequestId) => (int) $pullRequestId)
-            ->values();
-
-        if ($this->pull_request_id && ! $pullRequestIds->contains($this->pull_request_id)) {
-            $pullRequestIds->prepend($this->pull_request_id);
-        }
-
-        $this->pullRequestOptions = collect([
-            ['value' => '', 'label' => 'All deployments'],
-        ])
-            ->concat($pullRequestIds->map(fn ($pullRequestId) => [
-                'value' => $pullRequestId,
-                'label' => "Pull request #{$pullRequestId}",
-            ]))
-            ->all();
-    }
-
-    private function loadDeploymentFilterOptions(): void
-    {
-        $statuses = ApplicationDeploymentQueue::query()
-            ->where('application_id', $this->application->id)
-            ->distinct()
-            ->pluck('status');
-
-        $statusLabels = [
-            ApplicationDeploymentStatus::FINISHED->value => 'Success',
-            ApplicationDeploymentStatus::FAILED->value => 'Failed',
-            ApplicationDeploymentStatus::IN_PROGRESS->value => 'In progress',
-            ApplicationDeploymentStatus::QUEUED->value => 'Queued',
-            ApplicationDeploymentStatus::CANCELLED_BY_USER->value => 'Cancelled',
-            ApplicationDeploymentStatus::SKIPPED->value => 'Skipped',
-        ];
-
-        $this->statusFilterOptions = collect($statusLabels)
-            ->filter(fn (string $label, string $status) => $statuses->contains($status))
-            ->map(fn (string $label, string $status) => [
-                'value' => "status:{$status}",
-                'label' => $label,
-            ])
-            ->values()
-            ->all();
-
-        $sourceKeys = ApplicationDeploymentQueue::query()
-            ->where('application_id', $this->application->id)
-            ->selectRaw("
-                CASE
-                    WHEN pull_request_id > 0 THEN 'pull-request'
-                    WHEN is_webhook THEN 'webhook'
-                    WHEN rollback THEN 'rollback'
-                    WHEN is_mcp THEN 'mcp'
-                    WHEN is_api THEN 'api'
-                    ELSE 'manual'
-                END AS source_key
-            ")
-            ->distinct()
-            ->pluck('source_key');
-
-        $sourceLabels = [
-            'manual' => 'Manual',
-            'pull-request' => 'Pull requests',
-            'webhook' => 'Webhooks',
-            'api' => 'API',
-            'mcp' => 'MCP',
-            'rollback' => 'Rollbacks',
-        ];
-
-        $this->sourceFilterOptions = collect($sourceLabels)
-            ->filter(fn (string $label, string $source) => $sourceKeys->contains($source))
-            ->map(fn (string $label, string $source) => [
-                'value' => "source:{$source}",
-                'label' => $label,
-            ])
-            ->values()
-            ->all();
-
-        $servers = ApplicationDeploymentQueue::query()
-            ->where('application_id', $this->application->id)
-            ->whereNotNull('server_id')
-            ->select(['server_id', 'server_name'])
-            ->distinct()
-            ->orderBy('server_name')
-            ->get()
-            ->unique('server_id');
-
-        $this->serverFilterOptions = $servers
-            ->map(function (ApplicationDeploymentQueue $deployment): array {
-                $serverId = (int) $deployment->server_id;
-
-                return [
-                    'value' => "server:{$serverId}",
-                    'label' => $deployment->server_name ?: "Server #{$serverId}",
-                ];
-            })
-            ->values()
-            ->all();
+        [
+            'pullRequestOptions' => $this->pullRequestOptions,
+            'statusFilterOptions' => $this->statusFilterOptions,
+            'sourceFilterOptions' => $this->sourceFilterOptions,
+            'serverFilterOptions' => $this->serverFilterOptions,
+        ] = LoadDeploymentHistoryFilters::run($this->application, $this->pull_request_id);
     }
 
     private function resetPagination(): void

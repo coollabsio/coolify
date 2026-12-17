@@ -27,7 +27,7 @@ use InvalidArgumentException;
  * actions, and the running digest. Buttons are only offered when the user may run them; the Livewire actions authorize
  * again.
  *
- * @phpstan-type ButtonData array{label: string, title: string, submit: string, actions: list<string>, warning: string}
+ * @phpstan-type ButtonData array{label: string, title: string, submit: string, call: array{method: string, args: list<string>}, actions: list<string>, warning: string}
  * @phpstan-type ActionData array{key: string, type: string, sentence: string, copy: ?string, button: ?ButtonData}
  * @phpstan-type WhyData array{title: string, display_id: string, link: ?string, score: string, cvss: ?string, cvssNote: ?string, severity: string, signal: ?string, exploited: bool, package: string, version: string}
  * @phpstan-type ImageRow array{key: string, name: ?string, ref: string, status: string, checking: bool, badge: ?string, badgeType: string, open: bool, sentence: string, attackNote: ?string, advice: ?string, lines: list<string>, primary: ?ActionData, mergedWith: ?string, why: list<WhyData>, whyMore: int, provenance: ?string, others: list<ActionData>, moreActions: int, versionNotes: list<array{text: string, link: ?string}>, filter: ?string, override: ?array{service: string, from: string, to: string}}
@@ -553,6 +553,7 @@ final class SecurityCard
                 'label' => 'Rebuild',
                 'title' => 'Rebuild without cache?',
                 'submit' => 'rebuild',
+                'call' => ['method' => 'rebuild', 'args' => []],
                 'actions' => ["Rebuild commit {$commit} without cache.", 'Redeploy the app.'],
                 'warning' => "Coolify rebuilds commit {$commit} without cache and redeploys it.",
             ];
@@ -586,6 +587,7 @@ final class SecurityCard
                 'label' => 'Pull latest and restart',
                 'title' => "Pull the newest build of {$image}?",
                 'submit' => $submit,
+                'call' => ['method' => 'updateImage', 'args' => [$ref, $ownerUuid]],
                 'actions' => ["Pull the build of {$image} that Coolify scanned.", $restart],
                 'warning' => "Coolify pulls exactly the build that it scanned, not a build pushed after the check. The settings keep {$image}, so later restarts pull its newest build as usual.",
             ];
@@ -602,6 +604,7 @@ final class SecurityCard
             'label' => "Update to {$tag}",
             'title' => "Update to {$tag}?",
             'submit' => $submit,
+            'call' => ['method' => 'updateImage', 'args' => [$ref, $ownerUuid]],
             'actions' => [...$changes, $restart],
             'warning' => self::updateWarning($resource, $image, $ref),
         ];
@@ -641,6 +644,7 @@ final class SecurityCard
             'label' => "Update to {$tag}",
             'title' => "Update to {$tag}?",
             'submit' => 'updateImages('.self::quote(self::key($action)).')',
+            'call' => ['method' => 'updateImages', 'args' => [self::key($action)]],
             'actions' => [...array_values($changes), self::restartLine($resource, $owners)],
             'warning' => self::updateWarning($resource, '', ''),
         ];

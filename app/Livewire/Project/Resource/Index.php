@@ -2,11 +2,10 @@
 
 namespace App\Livewire\Project\Resource;
 
+use App\Actions\Project\ListEnvironmentResources;
 use App\Livewire\Concerns\RemembersCanvasView;
-use App\Models\Application;
 use App\Models\Environment;
 use App\Models\Project;
-use App\Services\ImageScan\ResourceScans;
 use App\Services\ImageScan\VulnerabilityMarkers;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Blade;
@@ -108,68 +107,10 @@ class Index extends Component
             'services',
         ]);
 
-        // Eager load relationships for applications
-        $this->applications = $this->environment->applications()->with([
-            'tags',
-            'destination.server.settings',
-            'settings',
-        ])->get()->sortBy('name');
-        $projectUuid = $this->project->uuid;
-        $environmentUuid = $this->environment->uuid;
-        $this->applications = $this->applications->map(function ($application) use ($projectUuid, $environmentUuid) {
-            $application->hrefLink = route('project.application.configuration', [
-                'project_uuid' => $projectUuid,
-                'environment_uuid' => $environmentUuid,
-                'application_uuid' => $application->uuid,
-            ]);
-
-            return $application;
-        });
-        $this->applications = $this->applications->sortBy('name');
-
-        // Load all database resources in a single query per type
-        $databaseTypes = [
-            'postgresqls' => 'postgresqls',
-            'redis' => 'redis',
-            'mongodbs' => 'mongodbs',
-            'mysqls' => 'mysqls',
-            'mariadbs' => 'mariadbs',
-            'keydbs' => 'keydbs',
-            'dragonflies' => 'dragonflies',
-            'clickhouses' => 'clickhouses',
-            'sqlites' => 'sqlites',
-        ];
-
-        foreach ($databaseTypes as $property => $relation) {
-            $this->{$property} = $this->environment->{$relation}()->with([
-                'tags',
-                'destination.server.settings',
-            ])->get()->sortBy('name');
-            $this->{$property} = $this->{$property}->map(function ($db) use ($projectUuid, $environmentUuid) {
-                $db->hrefLink = route('project.database.configuration', [
-                    'project_uuid' => $projectUuid,
-                    'database_uuid' => $db->uuid,
-                    'environment_uuid' => $environmentUuid,
-                ]);
-
-                return $db;
-            });
+        // The resources per type, with their links (shared with the Svelte page).
+        foreach (ListEnvironmentResources::run($this->environment, $this->project->uuid) as $property => $resources) {
+            $this->{$property} = $resources;
         }
-
-        // Load services with their tags and server
-        $this->services = $this->environment->services()->with([
-            'tags',
-            'destination.server.settings',
-        ])->get()->sortBy('name');
-        $this->services = $this->services->map(function ($service) use ($projectUuid, $environmentUuid) {
-            $service->hrefLink = route('project.service.configuration', [
-                'project_uuid' => $projectUuid,
-                'environment_uuid' => $environmentUuid,
-                'service_uuid' => $service->uuid,
-            ]);
-
-            return $service;
-        });
     }
 
     public function render()
@@ -208,31 +149,8 @@ class Index extends Component
     private function toSearchableArray(Collection $items, string $type, string $typeLabel): array
     {
         return $items->map(fn ($item) => [
-            'uuid' => $item->uuid,
-            'name' => $item->name,
-            'type' => $type,
-            'typeLabel' => $typeLabel,
-            'fqdn' => $item instanceof Application ? (implode(',', $item->publicUrls()) ?: null) : ($item->fqdn ?? null),
-            'description' => $item->description ?? null,
-            'status' => $item->status ?? '',
-            'restartLimitReached' => method_exists($item, 'stoppedAfterRestartLimit') && $item->stoppedAfterRestartLimit(),
-            'restartCount' => method_exists($item, 'stoppedAfterRestartLimit') && $item->stoppedAfterRestartLimit()
-                ? max($item->restart_count ?? 0, $item->max_restart_count ?? 0)
-                : ($item->restart_count ?? 0),
-            'maxRestartCount' => $item->max_restart_count ?? 0,
-            'server_status' => $item->server_status ?? null,
-            'hrefLink' => $item->hrefLink ?? '',
+            ...ListEnvironmentResources::row($item, $type, $typeLabel, $this->markers),
             'logoHtml' => Blade::render('<x-resource-logo :resource="$resource" />', ['resource' => $item]),
-            'destination' => [
-                'server' => [
-                    'name' => $item->destination?->server?->name ?? 'Unknown',
-                ],
-            ],
-            'tags' => $item->tags->map(fn ($tag) => [
-                'id' => $tag->id,
-                'name' => $tag->name,
-            ])->values()->toArray(),
-            'security' => $this->markers[ResourceScans::key($item)] ?? null,
         ])->values()->toArray();
     }
 }

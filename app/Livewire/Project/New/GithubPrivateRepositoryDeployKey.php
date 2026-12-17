@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Actions\Project\NewResource\PersistNewApplication;
+use App\Actions\Project\NewResource\ResolveGitRepository;
 use App\Models\Application;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -10,14 +12,11 @@ use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
-use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 use Livewire\Component;
-use Spatie\Url\Url;
 
 class GithubPrivateRepositoryDeployKey extends Component
 {
@@ -55,8 +54,6 @@ class GithubPrivateRepositoryDeployKey extends Component
     public $build_pack = 'railpack';
 
     public bool $show_is_static = true;
-
-    private object $repository_url_parsed;
 
     private GithubApp|GitlabApp|GiteaApp|string $git_source = 'other';
 
@@ -150,13 +147,16 @@ class GithubPrivateRepositoryDeployKey extends Component
 
     protected function applicationForDetection(): Application
     {
+        $this->authorize('useTeamCredentials');
+        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id);
+        $this->authorize('useAsDeployKey', $privateKey);
         $this->get_git_source();
 
         return $this->unsavedApplicationForDetection(
             $this->git_repository,
             $this->branch ?? 'main',
             $this->git_source instanceof GithubApp || $this->git_source instanceof GitlabApp || $this->git_source instanceof GiteaApp ? $this->git_source : null,
-            PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id),
+            $privateKey,
         );
     }
 
@@ -226,16 +226,12 @@ class GithubPrivateRepositoryDeployKey extends Component
             if ($this->build_pack === 'dockercompose') {
                 $application_init['docker_compose_location'] = $this->docker_compose_location;
             }
-            $application = new Application($application_init);
-            $application->save();
-            $application->settings->is_static = $this->is_static;
-            $application->settings->save();
-
-            $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
-            $application->fqdn = $fqdn;
-            $application->name = generate_random_name($application->uuid);
-            $application->save();
-            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
+            $application = PersistNewApplication::run(
+                $application_init,
+                $destination->server,
+                $this->is_static,
+                fn (Application $application): string => generate_random_name($application->uuid),
+            );
 
             $this->importDetectedEnvironmentVariables($application);
 
@@ -251,50 +247,7 @@ class GithubPrivateRepositoryDeployKey extends Component
 
     private function get_git_source()
     {
-        // Validate repository URL before parsing
-        $validator = validator(['repository_url' => $this->repository_url], [
-            'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
-        ]);
-
-        if ($validator->fails()) {
-            throw new \RuntimeException('Invalid repository URL: '.$validator->errors()->first('repository_url'));
-        }
-
-        if (($scp = parseScpStyleGitUrl($this->repository_url)) !== null) {
-            $this->git_host = $scp['host'];
-            $this->git_repository = $this->repository_url;
-            $this->git_source = 'other';
-
-            return;
-        }
-
-        // Keep ssh:// URLs as-is so a custom SSH port is preserved for deployments.
-        if (str_starts_with($this->repository_url, 'ssh://')) {
-            $this->git_host = parse_url($this->repository_url, PHP_URL_HOST);
-            $this->git_repository = $this->repository_url;
-            $this->git_source = 'other';
-
-            return;
-        }
-
-        $this->repository_url_parsed = Url::fromString($this->repository_url);
-        $this->git_host = $this->repository_url_parsed->getHost();
-        $this->git_repository = $this->repository_url_parsed->getSegment(1).'/'.$this->repository_url_parsed->getSegment(2);
-
-        if ($this->git_host === 'github.com') {
-            $this->git_source = GithubApp::query()->whereKey(0)->where('is_public', true)->first();
-
-            return;
-        }
-        if (str($this->repository_url)->startsWith('http')) {
-            $this->git_host = $this->repository_url_parsed->getHost();
-            $this->git_repository = $this->repository_url_parsed->getSegment(1).'/'.$this->repository_url_parsed->getSegment(2);
-            // Convert to SSH format for deploy key usage
-            $this->git_repository = Str::finish("git@$this->git_host:$this->git_repository", '.git');
-        } else {
-            // If it's already in SSH format, just use it as-is
-            $this->git_repository = $this->repository_url;
-        }
-        $this->git_source = 'other';
+        ['git_source' => $this->git_source, 'git_host' => $this->git_host, 'git_repository' => $this->git_repository]
+            = ResolveGitRepository::make()->deployKeySource($this->repository_url);
     }
 }

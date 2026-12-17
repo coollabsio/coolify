@@ -5,6 +5,7 @@
     import { tick, untrack } from 'svelte';
     import Icon from '@/components/ui/Reicon.svelte';
     import UserMenu from './UserMenu.svelte';
+    import NavbarDeleteTeam from '@/components/subscription/NavbarDeleteTeam.svelte';
     import { shell, shellProps, toggleSidebar, visit, type NavItem } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
 
@@ -306,8 +307,11 @@
                     <span class={['menu-item-label', collapsedHidden]}>Subscription</span>
                 </a>
             </li>
-            <!-- TODO(svelte-shell): <livewire:navbar-delete-team /> (canDeleteTeam) is not ported. Svelte pages
-                 are not reachable without a subscription, so the Livewire shell still shows it. -->
+            {#if nav.subscription.canDeleteTeam}
+                <li class="mt-2">
+                    <NavbarDeleteTeam isOwner={nav.subscription.isTeamOwner} teamName={shellProps().auth.team?.name ?? ''} />
+                </li>
+            {/if}
         {/if}
     </ul>
     <!-- Sidebar footer (desktop only). It stays visible; only the menu above it scrolls. -->

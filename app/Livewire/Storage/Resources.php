@@ -2,13 +2,10 @@
 
 namespace App\Livewire\Storage;
 
-use App\Models\Application;
+use App\Actions\Storage\ReplaceBackupS3Storage;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledVolumeBackup;
-use App\Models\Service;
-use App\Models\ServiceApplication;
-use App\Models\ServiceDatabase;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -50,9 +47,7 @@ class Resources extends Component
             ->whereKey($backupId)
             ->firstOrFail();
 
-        $changedFields = $this->replaceStorage($backup, null);
-
-        $this->auditDatabaseBackupUpdated($backup, $changedFields);
+        ReplaceBackupS3Storage::run($this->storage, $backup, null);
         unset($this->selectedStorages[$backupId]);
 
         $this->dispatch('success', 'Storage removed.', $backup->save_s3
@@ -87,9 +82,7 @@ class Resources extends Component
 
         $this->authorize('update', $newStorage);
 
-        $changedFields = $this->replaceStorage($backup, $newStorage->id);
-
-        $this->auditDatabaseBackupUpdated($backup, $changedFields);
+        ReplaceBackupS3Storage::run($this->storage, $backup, $newStorage);
         unset($this->selectedStorages[$backupId]);
 
         $this->dispatch('success', 'Backup moved.', "Moved to {$newStorage->name}.");
@@ -103,9 +96,7 @@ class Resources extends Component
             ->whereKey($backupId)
             ->firstOrFail();
 
-        $changedFields = $this->replaceStorage($backup, null);
-
-        $this->auditVolumeBackupUpdated($backup, $changedFields);
+        ReplaceBackupS3Storage::run($this->storage, $backup, null);
         unset($this->selectedVolumeStorages[$backupId]);
 
         $this->dispatch('success', 'Storage removed.', $backup->save_s3
@@ -141,9 +132,7 @@ class Resources extends Component
 
         $this->authorize('update', $newStorage);
 
-        $changedFields = $this->replaceStorage($backup, $newStorage->id);
-
-        $this->auditVolumeBackupUpdated($backup, $changedFields);
+        ReplaceBackupS3Storage::run($this->storage, $backup, $newStorage);
         unset($this->selectedVolumeStorages[$backupId]);
 
         $this->dispatch('success', 'Backup moved.', "Moved to {$newStorage->name}.");
@@ -159,85 +148,7 @@ class Resources extends Component
      */
     private function backupsUsingStorage(Builder $query): Builder
     {
-        return $query->usingS3Storage($this->storage->id);
-    }
-
-    /**
-     * Replaces this storage in the destinations of a schedule, or removes it when no replacement is given. S3 backups
-     * turn off when no destination remains.
-     *
-     * @return array<int, string> Names of the changed backup fields.
-     */
-    private function replaceStorage(ScheduledDatabaseBackup|ScheduledVolumeBackup $backup, ?int $newStorageId): array
-    {
-        $storageIds = $backup->selectedS3Storages()
-            ->pluck('id')
-            ->map(fn (int $id): ?int => $id === $this->storage->id ? $newStorageId : $id)
-            ->filter()
-            ->unique()
-            ->values();
-        $previousPrimaryId = $backup->s3_storage_id;
-
-        $backup->syncS3Storages($storageIds->all());
-
-        $changedFields = ['s3_storages'];
-        if ($backup->s3_storage_id !== $previousPrimaryId) {
-            $changedFields[] = 's3_storage_id';
-        }
-        if ($storageIds->isEmpty() && $backup->save_s3) {
-            $backup->update(['save_s3' => false]);
-            $changedFields[] = 'save_s3';
-        }
-
-        return $changedFields;
-    }
-
-    /**
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditDatabaseBackupUpdated(ScheduledDatabaseBackup $backup, array $changedFields): void
-    {
-        if ($changedFields === []) {
-            return;
-        }
-
-        $database = $backup->database;
-        auditLog('ui.database.backup_schedule_updated', [
-            'team_id' => $this->storage->team_id,
-            'database_uuid' => $database?->uuid,
-            'database_name' => $database?->name,
-            'backup_uuid' => $backup->uuid,
-            'changed_fields' => $changedFields,
-        ]);
-    }
-
-    /**
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditVolumeBackupUpdated(ScheduledVolumeBackup $backup, array $changedFields): void
-    {
-        if ($changedFields === []) {
-            return;
-        }
-
-        $resource = $backup->targetResource();
-        if ($resource instanceof ServiceApplication || $resource instanceof ServiceDatabase) {
-            $resource = $resource->service;
-        }
-
-        auditLog('ui.volume_backup.schedule_set', [
-            'team_id' => $this->storage->team_id,
-            'resource_type' => match (true) {
-                $resource instanceof Application => 'application',
-                $resource instanceof Service => 'service',
-                default => 'database',
-            },
-            'resource_uuid' => $resource?->uuid,
-            'resource_name' => $resource?->name,
-            'storage_uuid' => $backup->backupable?->uuid,
-            'backup_uuid' => $backup->uuid,
-            'changed_fields' => $changedFields,
-        ]);
+        return ReplaceBackupS3Storage::backupsUsingStorage($this->storage, $query);
     }
 
     public function render()

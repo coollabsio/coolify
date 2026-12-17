@@ -85,7 +85,10 @@ async function capture(browser: Browser, route: ParityRoute, stack: Stack, theme
         });
         // Inertia <Link> writes absolute hrefs; Blade writes relative ones. Both go to the same page.
         const origin = new URL(page.url()).origin;
-        const aria = (await page.locator('main').ariaSnapshot()).replaceAll(`/url: ${origin}/`, '/url: /');
+        let aria = (await page.locator('main').ariaSnapshot()).replaceAll(`/url: ${origin}/`, '/url: /');
+        for (const pattern of route.ariaMask ?? []) {
+            aria = aria.replace(new RegExp(pattern, 'g'), '<masked>');
+        }
         return { png, aria };
     } finally {
         await context.close();

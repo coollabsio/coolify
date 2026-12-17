@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Environment;
 use App\Models\Project;
 
 /**
@@ -33,5 +34,31 @@ final class ProjectBreadcrumbs
                 'variant' => 'plain',
             ]],
         ];
+    }
+
+    /**
+     * The project switcher, then the environment switcher of components/top-breadcrumb.blade.php (pages with an
+     * environment in the route), with the environments of the project.
+     *
+     * @return array{context: null, switchers: list<array{title: string, label: string, uuid: string, items: list<array{label: string, uuid: string, href: string, active: bool}>, status: null, variant: 'plain'}>}
+     */
+    public static function forEnvironment(Project $project, Environment $environment): array
+    {
+        $breadcrumbs = self::forProject($project);
+        $breadcrumbs['switchers'][] = [
+            'title' => 'Environments',
+            'label' => $environment->name,
+            'uuid' => $environment->uuid,
+            'items' => $project->environments()->get()->map(fn (Environment $item): array => [
+                'label' => $item->name,
+                'uuid' => $item->uuid,
+                'href' => route('project.resource.index', ['project_uuid' => $project->uuid, 'environment_uuid' => $item->uuid], absolute: false),
+                'active' => $item->uuid === $environment->uuid,
+            ])->values()->all(),
+            'status' => null,
+            'variant' => 'plain',
+        ];
+
+        return $breadcrumbs;
     }
 }

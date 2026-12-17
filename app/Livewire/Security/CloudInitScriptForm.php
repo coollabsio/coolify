@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Security;
 
+use App\Actions\CloudInitScript\SaveCloudInitScript;
 use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\CloudInitScript;
-use App\Rules\ValidCloudInitYaml;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -41,19 +41,12 @@ class CloudInitScriptForm extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => 'required|string|max:255',
-            'script' => ['required', 'string', new ValidCloudInitYaml],
-        ];
+        return SaveCloudInitScript::rules();
     }
 
     protected function messages(): array
     {
-        return [
-            'name.required' => 'Script name is required.',
-            'name.max' => 'Script name cannot exceed 255 characters.',
-            'script.required' => 'Cloud-init script content is required.',
-        ];
+        return SaveCloudInitScript::messages();
     }
 
     public function save()
@@ -66,16 +59,7 @@ class CloudInitScriptForm extends Component
                 $cloudInitScript = CloudInitScript::ownedByCurrentTeam()->findOrFail($this->scriptId);
                 $this->authorize('update', $cloudInitScript);
 
-                $cloudInitScript->update([
-                    'name' => $this->name,
-                    'script' => $this->script,
-                ]);
-
-                auditLog('ui.cloud_init_script.updated', [
-                    'team_id' => currentTeam()->id,
-                    'cloud_init_script_id' => $cloudInitScript->id,
-                    'cloud_init_script_name' => $cloudInitScript->name,
-                ]);
+                SaveCloudInitScript::run($cloudInitScript, $this->name, $this->script, currentTeam()->id);
 
                 $message = 'Cloud-init script updated successfully.';
             } else {
@@ -83,17 +67,7 @@ class CloudInitScriptForm extends Component
                 $this->authorize('create', CloudInitScript::class);
                 $teamId = $this->mountedTeamId();
 
-                $cloudInitScript = CloudInitScript::create([
-                    'team_id' => $teamId,
-                    'name' => $this->name,
-                    'script' => $this->script,
-                ]);
-
-                auditLog('ui.cloud_init_script.created', [
-                    'team_id' => $teamId,
-                    'cloud_init_script_id' => $cloudInitScript->id,
-                    'cloud_init_script_name' => $cloudInitScript->name,
-                ]);
+                SaveCloudInitScript::run(null, $this->name, $this->script, $teamId);
 
                 $message = 'Cloud-init script created successfully.';
             }

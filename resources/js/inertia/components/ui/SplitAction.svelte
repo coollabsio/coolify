@@ -15,11 +15,11 @@
         /** Attributes of the main button (onclick, disabled, class, ...). */
         mainProps?: HTMLButtonAttributes;
         children?: Snippet<[() => void]>;
+        /** The menu is open (bind it to open the menu from the main button, like @click="open = ! open"). */
+        open?: boolean;
     };
 
-    let { id, class: className = '', main, mainProps = {}, children: menu }: SplitActionProps = $props();
-
-    let open = $state(false);
+    let { id, class: className = '', main, mainProps = {}, children: menu, open = $bindable(false) }: SplitActionProps = $props();
     let root = $state<HTMLDivElement>();
 
     const close = (): void => {

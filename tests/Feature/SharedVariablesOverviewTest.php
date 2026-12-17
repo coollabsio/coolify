@@ -89,3 +89,20 @@ test('the overview page shows only the current team and never the values', funct
         ->assertDontSee('OTHER_TEAM_KEY')
         ->assertDontSee('secret-value');
 });
+
+test('a shared variable with an array key or value is rejected with 422', function () {
+    $admin = User::factory()->create();
+    $this->team->members()->attach($admin->id, ['role' => 'admin']);
+    $variable = overviewShared(['key' => 'API_URL', 'type' => 'project', 'project_id' => $this->project->id, 'team_id' => $this->team->id]);
+    $this->actingAs($admin);
+    session(['currentTeam' => $this->team]);
+    $countBefore = SharedEnvironmentVariable::query()->count();
+
+    $this->postJson("/shared-variables/project/{$this->project->uuid}", ['key' => ['API_URL'], 'value' => 'x'])
+        ->assertUnprocessable()->assertJsonValidationErrors('key');
+    $this->postJson("/shared-variables/variables/{$variable->id}/update", ['key' => 'API_URL', 'value' => ['x']])
+        ->assertUnprocessable()->assertJsonValidationErrors('value');
+
+    expect(SharedEnvironmentVariable::query()->count())->toBe($countBefore)
+        ->and($variable->fresh()->value)->toBe('secret-value');
+});
