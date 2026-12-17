@@ -39,17 +39,16 @@ services:
             for _ in $(seq 1 120); do
               sleep 5
               if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
-                return 0
-              fi
-              if coolify_cql cassandra cassandra 'SELECT release_version FROM system.local'; then
-                if [ "$user" = cassandra ]; then
-                  coolify_cql cassandra cassandra "ALTER ROLE cassandra WITH PASSWORD = '$cql_password'"
-                else
-                  coolify_cql cassandra cassandra "CREATE ROLE IF NOT EXISTS \"$cql_user\" WITH PASSWORD = '$cql_password' AND SUPERUSER = true AND LOGIN = true" && coolify_cql "$user" "$password" 'DROP ROLE cassandra'
-                fi
-                if coolify_cql "$user" "$password" 'SELECT release_version FROM system.local'; then
+                # Also drops a default role that an earlier start created the admin role for but did not remove.
+                if [ "$user" = cassandra ] || coolify_cql "$user" "$password" 'DROP ROLE IF EXISTS cassandra'; then
                   echo 'Coolify: the admin role is ready.'
                   return 0
+                fi
+              elif coolify_cql cassandra cassandra 'SELECT release_version FROM system.local'; then
+                if [ "$user" = cassandra ]; then
+                  coolify_cql cassandra cassandra "ALTER ROLE cassandra WITH PASSWORD = '$cql_password'" || true
+                else
+                  coolify_cql cassandra cassandra "CREATE ROLE IF NOT EXISTS \"$cql_user\" WITH PASSWORD = '$cql_password' AND SUPERUSER = true AND LOGIN = true" || true
                 fi
               fi
             done
