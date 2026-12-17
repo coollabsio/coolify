@@ -26,6 +26,7 @@
 
     let element: HTMLDivElement;
     let chart: ApexChart | null = null;
+    let destroyed = false;
     let tip: HTMLDivElement | null = null;
 
     const accent = (): string => color || cssVar(colorVar) || '#3b82f6';
@@ -86,40 +87,43 @@
         }
     };
 
-    onMount(() => {
-        const o = opts(values, categories);
-        chart = createChart(element, {
-            chart: { type: 'area', height: 36, sparkline: { enabled: true }, animations: { enabled: false }, background: 'transparent' },
-            series: o.series,
-            colors: o.colors,
-            stroke: o.stroke,
-            fill: o.fill,
-            markers: { size: 0, hover: { size: 5, sizeOffset: 2 } },
-            yaxis: o.yaxis,
-            xaxis: { type: 'datetime', labels: { show: false }, axisBorder: { show: false }, axisTicks: { show: false } },
-            grid: { padding: { left: 4, right: 4, top: 0, bottom: 0 } },
-            tooltip: {
-                enabled: o.tooltip.enabled,
-                shared: true,
-                intersect: false,
-                fixed: { enabled: false },
-                x: { show: false },
-                marker: { show: false },
-                custom: ({ series, dataPointIndex, w }: ApexTooltipContext) => {
-                    const value = series[0][dataPointIndex];
-                    const timestamp = w.globals.seriesX[0][dataPointIndex];
-                    showTip(`<div class='apexcharts-tooltip-custom'>
-                        <div class='apexcharts-tooltip-custom-value'>${label}: <span class='apexcharts-tooltip-value-bold'>${formatValue(value)}</span></div>
-                        ${chartWindow().chartTooltipTime(timestamp, { seconds: false })}
-                    </div>`, w.globals.translateX + w.globals.seriesXvalues[0][dataPointIndex]);
-
-                    return '';
-                },
-            },
-        });
-        chart?.render();
+    onMount(async () => {
         element.addEventListener('mouseleave', hideTip);
         window.addEventListener('scroll', hideTip, { capture: true, passive: true });
+        chart = await createChart(element, () => {
+            const o = opts(values, categories);
+
+            return {
+                chart: { type: 'area', height: 36, sparkline: { enabled: true }, animations: { enabled: false }, background: 'transparent' },
+                series: o.series,
+                colors: o.colors,
+                stroke: o.stroke,
+                fill: o.fill,
+                markers: { size: 0, hover: { size: 5, sizeOffset: 2 } },
+                yaxis: o.yaxis,
+                xaxis: { type: 'datetime', labels: { show: false }, axisBorder: { show: false }, axisTicks: { show: false } },
+                grid: { padding: { left: 4, right: 4, top: 0, bottom: 0 } },
+                tooltip: {
+                    enabled: o.tooltip.enabled,
+                    shared: true,
+                    intersect: false,
+                    fixed: { enabled: false },
+                    x: { show: false },
+                    marker: { show: false },
+                    custom: ({ series, dataPointIndex, w }: ApexTooltipContext) => {
+                        const value = series[0][dataPointIndex];
+                        const timestamp = w.globals.seriesX[0][dataPointIndex];
+                        showTip(`<div class='apexcharts-tooltip-custom'>
+                            <div class='apexcharts-tooltip-custom-value'>${label}: <span class='apexcharts-tooltip-value-bold'>${formatValue(value)}</span></div>
+                            ${chartWindow().chartTooltipTime(timestamp, { seconds: false })}
+                        </div>`, w.globals.translateX + w.globals.seriesXvalues[0][dataPointIndex]);
+
+                        return '';
+                    },
+                },
+            };
+        }, () => !destroyed);
+        chart?.render();
     });
 
     // Livewire.on(event): a new payload updates the spark without a re-render.
@@ -135,6 +139,7 @@
     });
 
     onDestroy(() => {
+        destroyed = true;
         chart?.destroy();
         tip?.remove();
         window.removeEventListener('scroll', hideTip, { capture: true });

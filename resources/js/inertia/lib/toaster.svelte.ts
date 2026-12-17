@@ -1,4 +1,5 @@
 import { tick } from 'svelte';
+import { sanitizeHTML } from '@/lib/sanitize';
 import type { TemplateToastType } from '@/lib/toast';
 
 /**
@@ -31,10 +32,8 @@ export type ToastItem = {
 
 export const toaster = $state<{ toasts: ToastItem[]; position: ToastPosition }>({ toasts: [], position: 'bottom-right' });
 
-/** layouts/base.blade.php: DOMPurify with the allowed HTML of the Blade toast. */
-export function sanitize(html: string): string {
-    return html ? (window.sanitizeHTML?.(html) ?? '') : '';
-}
+/** DOMPurify with the allowed HTML of the Blade toast. */
+export { sanitizeHTML as sanitize } from '@/lib/sanitize';
 
 function find(id: string): ToastItem | undefined {
     return toaster.toasts.find((item) => item.id === id);
@@ -49,7 +48,7 @@ function addToast(message: string, options: ToastOptions = {}): void {
         message,
         description: options.description ?? '',
         type: options.type ?? 'default',
-        html: options.html ? sanitize(options.html) : '',
+        html: options.html ? sanitizeHTML(options.html) : '',
         timeout: undefined,
         persistent: options.persistent === true,
         copied: false,

@@ -1,12 +1,14 @@
-// The Svelte side of the Livewire terminal components (Project\Shared\Terminal): the `$wire` that the Alpine data
-// of resources/js/terminal.js reads, the state of the mode selector, and the session start through JSON endpoints
-// (Web\Terminal\*) instead of Livewire events.
+// The link between a terminal page and its TerminalSession: the mode state of the container (Terminal::$terminalMode,
+// $hasShell, $attachAvailable), the connection state, and the session start through the JSON endpoints
+// (Web\Terminal\*). The session registers its TerminalController here; the page and the toolbar call the bridge.
+import type { TerminalController } from '../../../terminal-core';
 import { requestJson } from '@/components/server/api';
-import { toast } from '@/lib/toast';
 
 export type TerminalConfig = { protocol: string; host: string; port: string };
 
 export type TerminalMode = 'shell' | 'attach';
+
+export type TerminalModeDetail = { attachAvailable: boolean; hasShell: boolean; mode: TerminalMode };
 
 /** The answer of a session start (ContainerTerminalController::issue()). */
 export type TerminalAnswer = {
@@ -21,8 +23,6 @@ export type TerminalAnswer = {
 /** Same text as Terminal::NOT_ALLOWED_MESSAGE for a refused request. */
 const NOT_ALLOWED = 'You are not allowed to open a terminal for this resource.';
 
-type Listener = (payload: unknown) => void;
-
 export class TerminalBridge {
     terminalMode = $state<TerminalMode>('shell');
     hasShell = $state(true);
@@ -30,40 +30,38 @@ export class TerminalBridge {
     /** Terminal::$isTerminalConnected: a session runs, so the page keeps the login session alive. */
     connected = $state(false);
 
-    #listeners = new Map<string, Set<Listener>>();
+    /** The toolbar: the mode of the session that just got its token. */
+    onModeApplied: ((detail: TerminalModeDetail) => void) | null = null;
+    /** The toolbar: a session start was requested. */
+    onStarting: (() => void) | null = null;
+    /** The server page: the WebSocket (re)opened. */
+    onWebSocketReady: (() => void) | null = null;
 
-    /** `$wire.on()`: Livewire calls the listener with the event parameters. */
-    on(event: string, listener: Listener): () => void {
-        const listeners = this.#listeners.get(event) ?? new Set<Listener>();
-        listeners.add(listener);
-        this.#listeners.set(event, listeners);
+    #session: TerminalController | null = null;
 
-        return () => listeners.delete(listener);
+    /** TerminalSession registers its controller on mount; returns the unregister. */
+    attach(session: TerminalController): () => void {
+        this.#session = session;
+
+        return () => {
+            if (this.#session === session) {
+                this.#session = null;
+            }
+        };
     }
 
-    emit(event: string, payload: unknown): void {
-        this.#listeners.get(event)?.forEach((listener) => listener(payload));
-    }
-
-    /** `$wire.dispatch()`: the toast events of layouts/base.blade.php and the connection state of Terminal. */
-    dispatch(event: string, ...params: unknown[]): void {
-        if (event === 'error') {
-            toast('error', 'Error', String(params[0] ?? ''));
-        } else if (event === 'terminalConnected') {
-            this.connected = true;
-        } else if (event === 'terminalDisconnected') {
-            this.connected = false;
-        }
+    modeApplied(): void {
+        this.onModeApplied?.({ attachAvailable: this.attachAvailable, hasShell: this.hasShell, mode: this.terminalMode });
     }
 
     /**
      * Terminal::sendTerminalCommand() through `url`: updates the mode state first (Livewire updates the properties
-     * before the events of the response), then sends the token or the failure to the terminal.
+     * before the events of the response), then gives the token or the failure to the terminal.
      */
     async start(url: string, data: Record<string, unknown>): Promise<TerminalAnswer | null> {
         const answer = await requestJson<TerminalAnswer>(url, { method: 'POST', data });
         if (!answer) {
-            this.emit('terminal-session-failed', { message: NOT_ALLOWED });
+            this.#session?.failTerminalSessionStart(NOT_ALLOWED);
             return null;
         }
         if (answer.hasShell !== null) {
@@ -76,21 +74,33 @@ export class TerminalBridge {
             this.terminalMode = answer.mode;
         }
         if (answer.error !== null || !answer.token) {
-            this.emit('terminal-session-failed', { message: answer.error ?? '' });
+            this.#session?.failTerminalSessionStart(answer.error ?? '');
         } else {
-            this.emit('send-terminal-token', [answer.token]);
+            this.#session?.receiveToken(answer.token);
         }
 
         return answer;
     }
 
+    /** The `terminal-starting` window event of the Livewire pages: a target or a mode was chosen. */
+    beginSessionStart(): void {
+        this.#session?.beginTerminalSessionStart();
+        this.#session?.setTerminalTheme(localStorage.getItem('coolify-console-theme') ?? 'system');
+        this.onStarting?.();
+    }
+
+    /** The `terminal-theme-change` window event of the Livewire pages. */
+    setTheme(theme: string): void {
+        this.#session?.setTerminalTheme(theme);
+    }
+
     /** ExecuteContainerCommand::$dispatch('terminal-should-focus'). */
     focus(): void {
-        this.emit('terminal-should-focus', {});
+        this.#session?.focusWhenReady();
     }
 
     /** Terminal::AUTO_START_CANCELLED_EVENT: the page shows a picker, so the terminal stops waiting. */
     cancelAutoStart(): void {
-        this.emit('terminal-auto-start-cancelled', {});
+        this.#session?.cancelTerminalAutoStart();
     }
 }

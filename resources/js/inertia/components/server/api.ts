@@ -1,4 +1,5 @@
 import { toast } from '@/lib/toast';
+import { getEcho } from '@/lib/echo';
 
 /** The answer of a server JSON endpoint: the body, or null after an error (the error toast is shown). */
 export async function requestJson<T>(url: string, { method = 'GET', data }: { method?: 'GET' | 'POST'; data?: Record<string, unknown> } = {}): Promise<T | null> {
@@ -57,7 +58,7 @@ export function teleport(node: HTMLElement, id: string): { destroy(): void } {
  * (lib/realtime.ts onTeamEvent reloads props instead). Returns the cleanup; use it in an $effect.
  */
 export function listenTeamEvent(teamId: number | undefined, event: string, callback: (payload: Record<string, unknown>) => void): () => void {
-    const echo = window.Echo;
+    const echo = getEcho();
     if (teamId === undefined || !echo) {
         return () => {};
     }

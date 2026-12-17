@@ -39,7 +39,7 @@
     // Terminal::$currentIdentifier: the container that the mode switch reconnects to.
     let lastContainer: string | null = null;
 
-    const toolbar = new ConsoleToolbar((mode) => {
+    const toolbar = new ConsoleToolbar(bridge, (mode) => {
         if (lastContainer) {
             void bridge.start(terminal.urls.connect, { target: lastContainer, mode });
         }
@@ -103,7 +103,7 @@
 
     /** selectTarget() of the Blade view, then Index::updatedSelectedUuid() / connectToContainer(). */
     async function selectTarget(target: Target): Promise<void> {
-        window.dispatchEvent(new CustomEvent('terminal-starting'));
+        bridge.beginSessionStart();
         currentTargetLabel = target.label;
         targetChosen = true;
         targetOpen = false;

@@ -42,6 +42,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { submitConfirmation, type ConfirmationPayload, type ConfirmationResult } from '@/lib/confirmation';
     import { toast, type ToastType } from '@/lib/toast';
+    import { getEcho } from '@/lib/echo';
 
     let { initial, urls, s3Downloads }: { initial: ExecutionsPage; urls: BackupPageUrls; s3Downloads: boolean } = $props();
 
@@ -90,7 +91,7 @@
 
     // BackupCreated on the team channel (refreshBackupExecutions()).
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const channel = teamId !== undefined ? window.Echo?.private(`team.${teamId}`) : undefined;
+    const channel = teamId !== undefined ? getEcho()?.private(`team.${teamId}`) : undefined;
     const onBackupCreated = () => void load();
     channel?.listen('.BackupCreated', onBackupCreated);
 

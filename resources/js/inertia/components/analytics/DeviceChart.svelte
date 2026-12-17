@@ -7,12 +7,13 @@
 
     let element: HTMLDivElement;
     let chart: ApexChart | null = null;
+    let destroyed = false;
     const palette = ['#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#10b981', '#14b8a6', '#6b7280'];
     // ApexCharts writes legend text with innerHTML; device labels come from request data.
     const legend = () => ({ position: 'bottom', labels: { colors: textColor }, formatter: (seriesName: string) => escapeHtml(seriesName) });
 
-    onMount(() => {
-        chart = createChart(element, {
+    onMount(async () => {
+        chart = await createChart(element, () => ({
             chart: { type: 'donut', height: 240, background: 'transparent', animations: { enabled: false } },
             series: series.map((value) => Math.trunc(value)),
             labels: [...labels],
@@ -33,7 +34,7 @@
                 },
             },
             noData: { text: 'Loading devices…', style: { color: textColor } },
-        });
+        }), () => !destroyed);
         chart?.render();
     });
 
@@ -49,7 +50,10 @@
         chart?.updateSeries(nextSeries);
     });
 
-    onDestroy(() => chart?.destroy());
+    onDestroy(() => {
+        destroyed = true;
+        chart?.destroy();
+    });
 </script>
 
 <div bind:this={element} id="{chartId}-device" class="min-h-[240px] w-full"></div>

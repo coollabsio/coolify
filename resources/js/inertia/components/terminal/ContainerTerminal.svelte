@@ -41,7 +41,7 @@
     // Terminal::$currentIdentifier: the container that the mode switch reconnects to.
     let lastTarget: string | null = null;
 
-    const toolbar = new ConsoleToolbar((mode) => {
+    const toolbar = new ConsoleToolbar(bridge, (mode) => {
         if (lastTarget) {
             void connect(lastTarget, mode);
         }
@@ -59,15 +59,14 @@
             }
             // x-on:terminal-websocket-ready.window: connect to the server once the websocket is open.
             let connected = false;
-            const onReady = () => {
+            bridge.onWebSocketReady = () => {
                 if (!connected) {
                     connected = true;
                     void connectToServer();
                 }
             };
-            window.addEventListener('terminal-websocket-ready', onReady);
 
-            return () => window.removeEventListener('terminal-websocket-ready', onReady);
+            return () => (bridge.onWebSocketReady = null);
         }
         void loadContainers();
     });
@@ -105,7 +104,7 @@
     }
 
     function selectContainer(value: string): void {
-        window.dispatchEvent(new CustomEvent('terminal-starting'));
+        bridge.beginSessionStart();
         selectedContainer = value;
         targetChosen = true;
         containerOpen = false;

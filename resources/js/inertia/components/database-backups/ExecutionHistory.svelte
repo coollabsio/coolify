@@ -22,6 +22,7 @@
     import { toast } from '@/lib/toast';
     import S3StorageLabel from './S3StorageLabel.svelte';
     import type { DatabaseBackupsCan, DatabaseBackupsUrls, ExecutionRow, ExecutionsPage } from './types';
+    import { getEcho } from '@/lib/echo';
 
     let { initial, can, urls }: { initial: ExecutionsPage; can: DatabaseBackupsCan; urls: DatabaseBackupsUrls } = $props();
 
@@ -78,7 +79,7 @@
 
     // BackupCreated on the team channel ($refresh).
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const channel = teamId !== undefined ? window.Echo?.private(`team.${teamId}`) : undefined;
+    const channel = teamId !== undefined ? getEcho()?.private(`team.${teamId}`) : undefined;
     const onBackupCreated = () => void load({ quiet: true });
     channel?.listen('.BackupCreated', onBackupCreated);
 

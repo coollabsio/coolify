@@ -151,7 +151,8 @@
         <livewire:dashboard.active-deployments />
 
         @if ($hasTrafficAnalytics)
-            <livewire:dashboard.traffic-analytics />
+            {{-- on-load: the placeholder is display:contents, so x-intersect would never fire. --}}
+            <livewire:dashboard.traffic-analytics lazy="on-load" />
         @endif
         </div>
 

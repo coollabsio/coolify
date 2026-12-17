@@ -1,6 +1,7 @@
 /**
- * The ApexCharts globals that layouts/base.blade.php loads for every page (js/apexcharts.js, window.chartTooltipTime,
- * window.syncChartTooltips, renderChartLegend). Svelte pages use them like the Blade chart scripts.
+ * ApexCharts from npm, loaded on the first chart of a page (its own chunk), and the chart globals of
+ * layouts/base.blade.php that Svelte pages use like the Blade chart scripts (window.chartTooltipTime,
+ * window.syncChartTooltips).
  */
 export type ApexChart = {
     el: HTMLElement;
@@ -18,10 +19,8 @@ export type ApexTooltipContext = {
 };
 
 type ChartWindow = Window & {
-    ApexCharts?: new (element: HTMLElement, options: Record<string, unknown>) => ApexChart;
     chartTooltipTime: (timestamp: number, options?: { seconds?: boolean }) => string;
     syncChartTooltips?: (group: string, charts: ApexChart[]) => void;
-    renderChartLegend?: (element: HTMLElement | null, items: { name: string; color: string; data: [number, number | null][]; formatter: (value: number) => string }[]) => void;
 };
 
 export const chartWindow = (): ChartWindow => window as unknown as ChartWindow;
@@ -29,10 +28,19 @@ export const chartWindow = (): ChartWindow => window as unknown as ChartWindow;
 /** Chart text follows the CSS text color (textColor of layouts/base.blade.php). */
 export const textColor = 'currentColor';
 
-export function createChart(element: HTMLElement, options: Record<string, unknown>): ApexChart | null {
-    const Apex = chartWindow().ApexCharts;
+type ApexChartsConstructor = new (element: HTMLElement, options: Record<string, unknown>) => ApexChart;
 
-    return Apex ? new Apex(element, options) : null;
+let apexCharts: Promise<ApexChartsConstructor> | null = null;
+
+/**
+ * Creates a chart once ApexCharts has loaded, or null when `alive()` says that the component was destroyed in the
+ * meantime. `options` is read after the load, so it sees the current props.
+ */
+export async function createChart(element: HTMLElement, options: () => Record<string, unknown>, alive: () => boolean): Promise<ApexChart | null> {
+    apexCharts ??= import('apexcharts').then((module) => module.default as unknown as ApexChartsConstructor);
+    const Apex = await apexCharts;
+
+    return alive() ? new Apex(element, options()) : null;
 }
 
 export const cssVar = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

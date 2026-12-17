@@ -4,8 +4,12 @@ import IconTooltip from '@/components/ui/IconTooltip.svelte';
 import Toaster from '@/components/ui/Toaster.svelte';
 import AppLayout from '@/layouts/AppLayout.svelte';
 import '../page-globals.js';
+import { getEcho } from '@/lib/echo';
 import { isSveltePath, keepSvelteUi, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
 import { showFlashToast } from '@/lib/toast';
+
+// The environment canvas (resources/js/canvas), which the Livewire page mounts too, reads window.Echo.
+Object.defineProperty(window, 'Echo', { configurable: true, get: () => getEcho() ?? undefined });
 
 const pages = import.meta.glob<ResolvedComponent>('./pages/**/*.svelte');
 

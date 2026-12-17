@@ -1,6 +1,6 @@
 <script lang="ts">
     /**
-     * A smooth area chart over time (ApexCharts, loaded globally by layouts/base.blade.php): the chart of the Blade
+     * A smooth area chart over time (ApexCharts, loaded with the first chart by analytics/apex.ts): the chart of the Blade
      * metric pages (chartOptions() of livewire/server/charts.blade.php). It renders on the next frame, so a grid cell
      * has its width, and joins the tooltip sync group `group` (window.syncChartTooltips).
      *
@@ -50,56 +50,64 @@
     });
 
     onMount(() => {
-        const initial = series;
-        chart = createChart(element, {
-            chart: {
-                height,
-                type: 'area',
-                toolbar: { show: false },
-                zoom: { enabled: false },
-                animations: { enabled: true },
-                background: 'transparent',
-            },
-            // The names of the initial series; the data comes with the first update.
-            series: (initial ?? [{ name: '', color: '', data: [] }]).map((item) => ({ name: item.name, data: [] })),
-            colors: (initial ?? []).map((item) => item.color),
-            stroke: { curve: 'smooth', width: 2 },
-            fill: { type: 'gradient', gradient: { opacityFrom: 0.28, opacityTo: 0.02, stops: [0, 90, 100] } },
-            dataLabels: { enabled: false },
-            grid: { borderColor: 'rgba(128, 128, 128, 0.14)', strokeDashArray: 4 },
-            legend: { show: false },
-            xaxis: { type: 'datetime', labels: { datetimeUTC: false, style: { colors: textColor } } },
-            yaxis: yaxis(),
-            noData: { text: loadingText, style: { color: textColor } },
-            tooltip: {
-                shared: false,
-                intersect: false,
-                followCursor: false,
-                fixed: { enabled: false },
-                marker: { show: false },
-                custom: ({ series: values, seriesIndex, dataPointIndex, w }: ApexTooltipContext) => {
-                    const timestamp = w.globals.seriesX[seriesIndex][dataPointIndex];
-                    const lines = values.map((points, index) => (points[dataPointIndex] === undefined
-                        ? ''
-                        : `<div class="apexcharts-tooltip-custom-value">${w.globals.seriesNames?.[index] ?? ''}: <span class="apexcharts-tooltip-value-bold">${formatter(points[dataPointIndex])}</span></div>`));
+        let destroyed = false;
+        let frame = 0;
+        void createChart(element, () => {
+            const initial = series;
 
-                    return `<div class="apexcharts-tooltip-custom">${lines.join('')}${chartWindow().chartTooltipTime(timestamp)}</div>`;
+            return {
+                chart: {
+                    height,
+                    type: 'area',
+                    toolbar: { show: false },
+                    zoom: { enabled: false },
+                    animations: { enabled: true },
+                    background: 'transparent',
                 },
-            },
-        });
-        // Defer to the next frame so a grid cell is laid out before ApexCharts measures it.
-        const frame = requestAnimationFrame(() => {
-            if (!chart) {
-                return;
-            }
-            chart.render();
-            if (group) {
-                chartWindow().syncChartTooltips?.(group, [chart]);
-            }
-            rendered = true;
+                // The names of the initial series; the data comes with the first update.
+                series: (initial ?? [{ name: '', color: '', data: [] }]).map((item) => ({ name: item.name, data: [] })),
+                colors: (initial ?? []).map((item) => item.color),
+                stroke: { curve: 'smooth', width: 2 },
+                fill: { type: 'gradient', gradient: { opacityFrom: 0.28, opacityTo: 0.02, stops: [0, 90, 100] } },
+                dataLabels: { enabled: false },
+                grid: { borderColor: 'rgba(128, 128, 128, 0.14)', strokeDashArray: 4 },
+                legend: { show: false },
+                xaxis: { type: 'datetime', labels: { datetimeUTC: false, style: { colors: textColor } } },
+                yaxis: yaxis(),
+                noData: { text: loadingText, style: { color: textColor } },
+                tooltip: {
+                    shared: false,
+                    intersect: false,
+                    followCursor: false,
+                    fixed: { enabled: false },
+                    marker: { show: false },
+                    custom: ({ series: values, seriesIndex, dataPointIndex, w }: ApexTooltipContext) => {
+                        const timestamp = w.globals.seriesX[seriesIndex][dataPointIndex];
+                        const lines = values.map((points, index) => (points[dataPointIndex] === undefined
+                            ? ''
+                            : `<div class="apexcharts-tooltip-custom-value">${w.globals.seriesNames?.[index] ?? ''}: <span class="apexcharts-tooltip-value-bold">${formatter(points[dataPointIndex])}</span></div>`));
+
+                        return `<div class="apexcharts-tooltip-custom">${lines.join('')}${chartWindow().chartTooltipTime(timestamp)}</div>`;
+                    },
+                },
+            };
+        }, () => !destroyed).then((created) => {
+            chart = created;
+            // Defer to the next frame so a grid cell is laid out before ApexCharts measures it.
+            frame = requestAnimationFrame(() => {
+                if (!chart) {
+                    return;
+                }
+                chart.render();
+                if (group) {
+                    chartWindow().syncChartTooltips?.(group, [chart]);
+                }
+                rendered = true;
+            });
         });
 
         return () => {
+            destroyed = true;
             cancelAnimationFrame(frame);
             chart?.destroy();
             chart = null;

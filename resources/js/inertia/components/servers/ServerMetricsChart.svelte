@@ -9,13 +9,7 @@
     // Loads at once, every 60 s while the tab is visible, and when the tab was hidden for 60 s or more.
     // Each chart sends its own request (Livewire: #[Isolate]), so a slow server does not delay the others.
     import { onMount } from 'svelte';
-
-    type ApexChart = { render(): Promise<void>; updateSeries(series: { name: string; data: MetricPoint[] }[]): void; destroy(): void };
-    type TooltipContext = { series: number[][]; seriesIndex: number; dataPointIndex: number; w: { globals: { seriesX: number[][] } } };
-    type ChartWindow = Window & {
-        ApexCharts: new (element: HTMLElement, options: Record<string, unknown>) => ApexChart;
-        chartTooltipTime: (timestamp: number) => string;
-    };
+    import { chartWindow, createChart, type ApexChart, type ApexTooltipContext } from '@/components/analytics/apex';
 
     let {
         uuid,
@@ -32,8 +26,9 @@
     let element: HTMLDivElement;
 
     onMount(() => {
-        const chartWindow = window as unknown as ChartWindow;
-        const chart = new chartWindow.ApexCharts(element, {
+        let destroyed = false;
+        let chart: ApexChart | null = null;
+        const ready = createChart(element, () => ({
             chart: {
                 height: '100%',
                 type: 'area',
@@ -79,7 +74,7 @@
                 shared: true,
                 intersect: false,
                 marker: { show: false },
-                custom: ({ series, seriesIndex, dataPointIndex, w }: TooltipContext) => {
+                custom: ({ series, seriesIndex, dataPointIndex, w }: ApexTooltipContext) => {
                     const cpu = series[0][dataPointIndex];
                     const memory = series[1][dataPointIndex];
                     const timestamp = w.globals.seriesX[seriesIndex][dataPointIndex];
@@ -90,14 +85,15 @@
                     return `<div class="apexcharts-tooltip-custom">
                                     <div class="apexcharts-tooltip-custom-value" style="display:flex;align-items:center">${dot('rgb(30, 144, 255)')}CPU: <span class="apexcharts-tooltip-value-bold" style="margin-left:4px">${formatPercent(cpu)}</span></div>
                                     <div class="apexcharts-tooltip-custom-value" style="display:flex;align-items:center">${dot('rgb(168, 85, 247)')}Memory: <span class="apexcharts-tooltip-value-bold" style="margin-left:4px">${formatPercent(memory)}</span></div>
-                                    ${chartWindow.chartTooltipTime(timestamp)}
+                                    ${chartWindow().chartTooltipTime(timestamp)}
                                 </div>`;
                 },
             },
+        }), () => !destroyed).then((created) => {
+            chart = created;
+            chart?.render();
         });
-        chart.render();
 
-        let destroyed = false;
         const loadData = async (): Promise<void> => {
             try {
                 const response = await fetch(url, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
@@ -106,7 +102,11 @@
                     return;
                 }
                 const metrics = (await response.json()) as DashboardMetrics;
-                chart.updateSeries([
+                await ready;
+                if (destroyed) {
+                    return;
+                }
+                chart?.updateSeries([
                     { name: 'CPU', data: metrics.cpu ?? [] },
                     { name: 'Memory', data: metrics.memory ?? [] },
                 ]);
@@ -140,7 +140,7 @@
             destroyed = true;
             window.clearInterval(refreshInterval);
             document.removeEventListener('visibilitychange', visibilityHandler);
-            chart.destroy();
+            chart?.destroy();
         };
     });
 </script>

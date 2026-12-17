@@ -79,10 +79,10 @@ export function resolveTerminalCloseOutcome({ code, sessionPending, reconnectAtt
 }
 
 /**
- * Session-start state for the terminal Alpine component (`terminalData()` spreads it in).
+ * Session-start state of the terminal controller (terminal-core.js mixes it in).
  *
  * The host provides `starting`, `terminalActive`, `connectionError`, `authRejected`,
- * `pendingCommand`, `sessionStartTimeoutId`, `$wire`, and `ensureWebSocketConnection()`.
+ * `pendingCommand`, `sessionStartTimeoutId`, `notifyError()`, and `ensureWebSocketConnection()`.
  * Only one session-start timer exists at a time: every start clears the previous timer.
  */
 export const terminalSessionStartMethods = {
@@ -104,7 +104,7 @@ export const terminalSessionStartMethods = {
         }
 
         this.connectionError = message;
-        this.$wire.dispatch('error', message);
+        this.notifyError(message);
     },
 
     /** Called whenever a new terminal session is requested (target chosen or token issued). */

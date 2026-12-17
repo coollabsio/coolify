@@ -10,6 +10,7 @@
 
     let element: HTMLDivElement;
     let chart: ApexChart | null = null;
+    let destroyed = false;
     const accent = (): string => cssVar('--chart-status-3xx') || '#3b82f6';
     const gridColor = (): string => cssVar('--chart-geo-empty') || 'rgba(128,128,128,0.15)';
     const compactNumber = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
@@ -17,8 +18,8 @@
     const timeFormat = (range: string): string => (range === '24h' ? 'HH:mm' : 'dd MMM');
     const points = (data: ChartPayload) => (data.timeSeries.categories || []).map((c, i) => ({ x: c, y: (data.timeSeries.requests && data.timeSeries.requests[i]) || 0 }));
 
-    onMount(() => {
-        chart = createChart(element, {
+    onMount(async () => {
+        chart = await createChart(element, () => ({
             chart: { height: 220, type: 'area', toolbar: { show: false }, zoom: { enabled: false }, animations: { enabled: false }, background: 'transparent' },
             series: [{ name: 'Requests', data: points(payload) }],
             colors: [accent()],
@@ -44,7 +45,7 @@
                     </div>`;
                 },
             },
-        });
+        }), () => !destroyed);
         chart?.render();
     });
 
@@ -64,7 +65,10 @@
         chart?.updateSeries([{ name: 'Requests', data: points(next) }]);
     });
 
-    onDestroy(() => chart?.destroy());
+    onDestroy(() => {
+        destroyed = true;
+        chart?.destroy();
+    });
 </script>
 
 <div class="relative w-full">

@@ -435,16 +435,18 @@
         <script defer data-domain="app.coolify.io" src="https://analytics.coollabs.io/js/plausible.js"></script>
     @endif
     @auth
+@if ($inertia)
+        {{-- Svelte pages bundle Echo, ApexCharts, and DOMPurify (resources/js/inertia/lib/echo.ts, lib/sanitize.ts,
+             components/analytics/apex.ts). lib/echo.ts reads the Reverb settings of the inline setup below from this tag. --}}
+        <meta name="coolify-realtime" data-key="{{ config('constants.pusher.app_key') }}" data-host="{{ config('constants.pusher.host') }}" data-port="{{ getRealtime() }}">
+@else
         <script type="text/javascript" src="{{ URL::asset('js/echo.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/pusher.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/apexcharts.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
+@endif
     @endauth
-    @if ($inertia && ! auth()->check())
-        {{-- The Svelte toast sanitizes its HTML with DOMPurify on the signed-out pages too. --}}
-        <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
-    @endif
-</head>
+    </head>
 @section('body')
 
 <body class="dark:text-inherit text-black">
@@ -477,6 +479,7 @@
             }
         });
 
+@unless ($inertia)
         // Global HTML sanitization function using DOMPurify
         window.sanitizeHTML = function (html) {
             if (!html) return '';
@@ -538,6 +541,7 @@
             }
             return DOMPurify.sanitize(html, config);
         };
+@endunless
 
         // Initialize theme if not set
         if (!('theme' in localStorage)) {
@@ -595,6 +599,7 @@
             }));
         }
         @auth
+@unless ($inertia)
             window.Pusher = Pusher;
             const EchoConstructor = typeof Echo === 'function' ? Echo : Echo.default;
             window.Echo = new EchoConstructor({
@@ -623,6 +628,7 @@
                 // Maximum number of reconnection attempts
                 maxAttempts: 15
             });
+@endunless
         @endauth
         let checkHealthInterval = null;
         let checkIfIamDeadInterval = null;

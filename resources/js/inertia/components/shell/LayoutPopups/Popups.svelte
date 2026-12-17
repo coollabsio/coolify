@@ -5,6 +5,7 @@
     import { alpineFade } from '@/lib/transitions';
     import { visit } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
+    import { connectionState, getEcho } from '@/lib/echo';
     import Reicon from '@/components/ui/Reicon.svelte';
     import Banner from '@/components/ui/Banner.svelte';
     import Popup from './Popup.svelte';
@@ -81,11 +82,11 @@
         if (!realtimeDismissed) {
             let checkNumber = 1;
             checkPusherInterval = setInterval(() => {
-                const echo = window.Echo as { connector?: { pusher?: { connection?: { state?: string } } } } | undefined;
-                if (!echo) {
+                const state = connectionState();
+                if (state === null) {
                     return;
                 }
-                if (echo.connector?.pusher?.connection?.state === 'connected') {
+                if (state === 'connected') {
                     showRealtime = false;
                     return;
                 }
@@ -100,7 +101,7 @@
         }
 
         // GET /realtime broadcasts App\Events\TestEvent to the team (Controller::realtime_test).
-        const channel = teamId !== null ? window.Echo?.private(`team.${teamId}`) : undefined;
+        const channel = teamId !== null ? getEcho()?.private(`team.${teamId}`) : undefined;
         const onTestEvent = () => toast('success', 'Success', 'Realtime events configured!');
         channel?.listen('TestEvent', onTestEvent);
 

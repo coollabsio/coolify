@@ -37,6 +37,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
+    import { getEcho } from '@/lib/echo';
 
     type ViewMode = 'table' | 'grid';
     type FilterKey = 'typeFilters' | 'tagFilters' | 'serverFilters' | 'statusFilters';
@@ -258,7 +259,7 @@
     }
     const auth = $derived(page.props.auth as { user?: { id: number } | null; team?: { id: number } | null } | undefined);
     $effect(() => {
-        const echo = window.Echo;
+        const echo = getEcho();
         const teamId = auth?.team?.id;
         const userId = auth?.user?.id;
         if (!echo) {

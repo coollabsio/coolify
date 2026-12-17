@@ -1,5 +1,6 @@
 import { router, page } from '@inertiajs/svelte';
 import { onDestroy } from 'svelte';
+import { getEcho } from '@/lib/echo';
 
 /**
  * Reloads the given props when the server broadcasts `event` on the private channel of the current team
@@ -8,7 +9,7 @@ import { onDestroy } from 'svelte';
  */
 export function onTeamEvent(event: string, only: string[]): void {
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const echo = window.Echo;
+    const echo = getEcho();
     if (teamId === undefined || !echo) {
         return;
     }

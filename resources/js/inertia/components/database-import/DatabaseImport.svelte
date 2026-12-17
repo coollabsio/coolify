@@ -11,6 +11,7 @@
     import { requestJson } from '@/components/server/api';
     import ImportForm from './ImportForm.svelte';
     import type { DatabaseImportState } from './types';
+    import { getEcho } from '@/lib/echo';
 
     let { url }: { url: string } = $props();
 
@@ -29,7 +30,7 @@
     });
 
     const auth = (page.props.auth ?? {}) as { user?: { id: number } | null; team?: { id: number } | null };
-    const echo = window.Echo;
+    const echo = getEcho();
     if (echo) {
         const reload = () => load();
         const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;

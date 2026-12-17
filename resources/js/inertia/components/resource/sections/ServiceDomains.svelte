@@ -21,6 +21,7 @@
     import Dialog from './domains/Dialog.svelte';
     import DomainRow from './domains/DomainRow.svelte';
     import { emptyParts, partsForServer, partsUrl, type ServiceDomainRow as Row, type ServiceDomainsSectionProps } from './domains/types';
+    import { getEcho } from '@/lib/echo';
 
     let { sectionProps }: { resource: SectionResource; sectionProps: ServiceDomainsSectionProps } = $props();
 
@@ -215,7 +216,7 @@
 
     // Livewire DnsRecordConfigurationFinished listener (echo-private:team.{id}): the browser passes the payload on.
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const echo = window.Echo;
+    const echo = getEcho();
     if (teamId !== undefined && echo) {
         const channel = echo.private(`team.${teamId}`);
         const listener = (event: unknown): void => void client.dnsRecordConfigurationFinished(event);
