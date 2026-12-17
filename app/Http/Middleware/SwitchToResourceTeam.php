@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Models\Team;
+use App\Support\InertiaPrefetch;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -62,6 +63,9 @@ class SwitchToResourceTeam
         if (! is_null($teamId)
             && $teamId !== data_get(session('currentTeam'), 'id')
             && $user->teams->contains('id', $teamId)) {
+            if (InertiaPrefetch::requested($request)) {
+                return InertiaPrefetch::loadInFull($request);
+            }
             refreshSession(Team::find($teamId));
         }
 

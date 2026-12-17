@@ -58,6 +58,8 @@ router.on('navigate', (event) => {
 router.on('before', (event) => {
     if (event.detail.visit.method !== 'get') {
         event.detail.visit.showProgress = false;
+        // A save can change what a prefetched page shows (lib/shell.svelte.ts visit()).
+        router.flushAll();
     }
 });
 

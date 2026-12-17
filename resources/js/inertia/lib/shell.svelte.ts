@@ -104,31 +104,61 @@ export function isSveltePath(pathname: string): boolean {
  */
 export function visit(node: HTMLAnchorElement, navigate: boolean = true): { update(value: boolean): void; destroy(): void } {
     let enabled = navigate;
-    const onClick = (event: MouseEvent) => {
-        if (!enabled || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-            return;
-        }
-        if (node.target && node.target !== '_self') {
-            return;
+    let hoverTimer: number | undefined;
+
+    /** The URL of a Svelte page that an Inertia visit can open, else null. */
+    const inertiaUrl = (): URL | null => {
+        if (!enabled || (node.target && node.target !== '_self')) {
+            return null;
         }
         const url = new URL(node.href, window.location.href);
-        if (url.origin !== window.location.origin || !isSveltePath(url.pathname)) {
+        return url.origin === window.location.origin && isSveltePath(url.pathname) ? url : null;
+    };
+
+    const onClick = (event: MouseEvent) => {
+        clearTimeout(hoverTimer);
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+        }
+        const url = inertiaUrl();
+        if (!url) {
             return;
         }
         event.preventDefault();
         router.visit(url.href);
     };
+
+    // Load the page while the pointer rests on the link (Inertia <Link prefetch>), so the click shows it at
+    // once. The click uses the response, also one that is still loading. The short cache keeps the data fresh.
+    const onPointerEnter = () => {
+        const url = inertiaUrl();
+        if (url && url.href !== new URL(page.url, window.location.href).href) {
+            hoverTimer = window.setTimeout(() => router.prefetch(url.href, {}, { cacheFor: PREFETCH_CACHE_MS }), PREFETCH_HOVER_DELAY_MS);
+        }
+    };
+    const onPointerLeave = () => clearTimeout(hoverTimer);
+
     node.addEventListener('click', onClick);
+    node.addEventListener('mouseenter', onPointerEnter);
+    node.addEventListener('mouseleave', onPointerLeave);
 
     return {
         update(value: boolean) {
             enabled = value;
         },
         destroy() {
+            clearTimeout(hoverTimer);
             node.removeEventListener('click', onClick);
+            node.removeEventListener('mouseenter', onPointerEnter);
+            node.removeEventListener('mouseleave', onPointerLeave);
         },
     };
 }
+
+/** Inertia's default hover delay. */
+const PREFETCH_HOVER_DELAY_MS = 75;
+/** Long enough for hover-then-click; short enough that a change made elsewhere shows on the next visit. */
+const PREFETCH_CACHE_MS = 5000;
 
 /**
  * Calls `handler` for a click outside `node` (Alpine: @click.outside), and when the page URL changes.

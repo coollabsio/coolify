@@ -28,12 +28,12 @@ use App\Models\SwarmDocker;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Support\InertiaPrefetch;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -42,6 +42,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
  * The Svelte (Inertia) version of the "New resource" page (Livewire\Project\Resource\Create) and every form that it
@@ -70,11 +71,14 @@ class ResourceCreateController extends Controller
     /**
      * Same as Livewire Create::mount() and, for the picker, Select::mount() and Select::loadServers().
      */
-    public function show(Request $request, string $project_uuid, string $environment_uuid): Response|RedirectResponse
+    public function show(Request $request, string $project_uuid, string $environment_uuid): Response|SymfonyResponse
     {
         $type = str($this->queryString($request, 'type'));
         $destinationUuid = $this->queryString($request, 'destination');
         $databaseImage = $this->queryString($request, 'database_image');
+        if (InertiaPrefetch::requested($request) && session()->has(LivewireResourceCreate::CHOSEN_CREATION_SESSION_KEY)) {
+            return InertiaPrefetch::loadInFull($request);
+        }
         $chosenCreation = session()->pull(LivewireResourceCreate::CHOSEN_CREATION_SESSION_KEY);
         if (filled($databaseImage) && Validator::make(['database_image' => $databaseImage], ['database_image' => new DockerImageFormat])->fails()) {
             abort(422, 'The database image format is invalid.');
