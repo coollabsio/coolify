@@ -466,7 +466,9 @@
                 SANITIZE_NAMED_PROPS: true,
                 // Keeps template-like text, such as a Compose variable. Alpine and Livewire do not run text, and the lists above and the hook below remove every directive.
                 SAFE_FOR_TEMPLATES: false,
-                ALLOWED_URI_REGEXP: URL_RE
+                ALLOWED_URI_REGEXP: URL_RE,
+                // ALLOWED_URI_REGEXP also checks attributes that DOMPurify does not count as URI-safe: target="_blank" would go.
+                ADD_URI_SAFE_ATTR: ['target', 'rel']
             };
 
             // One-time hook registration (idempotent pattern)
