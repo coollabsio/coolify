@@ -1,0 +1,7 @@
+---
+type: fixed
+---
+Broken layout of the `Traffic analytics` card on the `Dashboard` in the narrow side column of wide screens
+
+- The header wraps, and the cards use two columns when the column is narrow
+- The card no longer shows a description under its title
