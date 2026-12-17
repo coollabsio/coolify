@@ -379,10 +379,12 @@ Write a file with `scripts/change.sh` and its flags:
 ```bash
 scripts/change.sh --type fixed --summary 'Ignored concurrent build limit of build servers' --detail 'Each build counts on the server that runs it'
 scripts/change.sh --type changed --breaking --summary 'Required the `delete` ability for every delete through the API'
+scripts/change.sh --type security --prerelease --summary 'Updated cloudflared from `2026.12.0` to `2026.12.2`'   # only in the next prerelease
 scripts/change.sh --notes   # the entries of the next release
 ```
 
 - Write one file for each change. When a commit changes something that an unreleased change file describes, edit that file instead of adding a second one.
+- A file with a `version:` line was published in that prerelease. Keep the line. When a later change updates what the file says, edit it to the final state, which the stable release lists. Describe the change since the prerelease in a new file with `--prerelease`, which only the next prerelease lists. For example, a version bump changes `from 1.0 to 1.1` to `from 1.0 to 1.2` in the published file, and a new `--prerelease` file says `from 1.1 to 1.2`.
 - Pass `--commit <commit>` only to describe a commit that exists already.
 - Pass `--order <number>` only when the user asks to put a change at the top of its section. The lowest number comes first.
 - Tests, documentation, refactors, and CI, scripts, or release tooling that users do not see need no file. Use `maintenance` only for a change that matters to people who build or release Coolify.

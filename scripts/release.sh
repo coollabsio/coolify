@@ -66,7 +66,10 @@ check_repository() {
 	read -r behind ahead <<< "$counts"
 	[ "$behind$ahead" = 00 ] || die "$branch is $ahead commit(s) ahead of and $behind behind origin/$branch, expected it in sync"
 	ok "$branch is clean and in sync with origin/$branch"
-	entries="$(git ls-files "$CHANGE_DIRECTORY" | wc -l | tr -d ' ')"
+	entries="$(note_files | wc -l | tr -d ' ')"
+	if [ "$entries" = 0 ] && [ "$channel" = preview ] && [ -n "$(git ls-files "$CHANGE_DIRECTORY")" ]; then
+		die "every change file names the prerelease that published it, describe the changes since then first with scripts/change.sh"
+	fi
 	[ "$entries" != 0 ] || die "$CHANGE_DIRECTORY has no change files, describe the changes first with scripts/change.sh"
 	ok "$CHANGE_DIRECTORY lists $BOLD$entries$RESET change(s), the notes of this release"
 }
@@ -171,8 +174,29 @@ update_changelog() {
 	ok "CHANGELOG.md lists the changes under $BOLD${heading:-## [Unreleased]}$RESET"
 }
 
+# Prints the change files of this release. A prerelease lists only those without a version, so its notes
+# hold the changes since the last prerelease. A stable release lists all of them except the files with
+# `prerelease: true`, which describe a change only for the prereleases, because the entry that a prerelease
+# published already holds the final state.
+note_files() {
+	local file
+	for file in "$CHANGE_DIRECTORY"/*.md; do
+		[ -e "$file" ] || continue
+		if [ "$channel" = stable ]; then
+			! grep -qx 'prerelease: true' "$file" || continue
+		else
+			! grep -q '^version: ' "$file" || continue
+		fi
+		printf '%s\n' "$file"
+	done
+}
+
 print_notes() {
-	local section entries
+	local section entries files=() file
+	while IFS= read -r file; do
+		files+=("$file")
+	done < <(note_files)
+	[ "${#files[@]}" != 0 ] || die "$CHANGE_DIRECTORY has no change files for this release"
 	for section in "${SECTIONS[@]}"; do
 		entries="$(awk -v section="$section" '
 			function add(i) {
@@ -205,7 +229,7 @@ print_notes() {
 				for (i = 0; i < count; i++) printf "%s", ordered[i]
 				printf "%s%s", entries, bumps
 			}
-		' "$CHANGE_DIRECTORY"/*.md)"
+		' "${files[@]}")"
 		[ -z "$entries" ] || printf '### %s\n\n%s\n\n' "$section" "$entries"
 	done
 }

@@ -75,12 +75,13 @@ Ignored concurrent build limit of build servers
 - A freed build server slot starts the waiting deployments of other servers
 ```
 
-- `scripts/change.sh` writes a file, it asks for what its flags leave out, and `--notes` prints the entries of the next release
+- `scripts/change.sh` writes a file, it asks for what its flags leave out, and `--notes` prints the entries of the next release, on `next` and the release branches only the files without a version
 - A section lists the entries that have an `order` first, the lowest at the top, then the other entries in the order of their file names, and the version bumps, whose summary ends in `from <version> to <version>`, last
 - `scripts/change.sh --order <number>` sets the order, use it for the most important changes of a release
 - `scripts/release.sh` preselects the version the files need and writes them into `CHANGELOG.md`, the release workflow reads its notes from there
-- A prerelease writes the files under `## [Unreleased]`, keeps them and adds its version to the files that have none
-- A stable release writes the files under `## [v4.6.1] - <date>` and removes them
+- A prerelease writes the files that have no version under `## [Unreleased]`, keeps them and adds its version to them, so the notes of each prerelease list only the changes since the prerelease before it
+- A file with a version was published in that prerelease. When a later change updates what it says, edit it to the final state and keep its version, and describe the change since the prerelease in a new file with `scripts/change.sh --prerelease`. The next prerelease lists the new file, and the stable release leaves it out, so its notes have one entry with the final state
+- A stable release writes the files without `prerelease: true` under `## [v4.6.1] - <date>` and removes all files
 - `scripts/undo-release.sh` brings the files back as they were
 
 ## Backport a fix
