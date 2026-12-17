@@ -5,6 +5,7 @@
     import Button from '@/components/ui/Button.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import ActivityLog from './ActivityLog.svelte';
+    import ValidationMessage, { type ValidationSegment } from './ValidationMessage.svelte';
     import CheckpointItem, { type CheckpointStatus } from './CheckpointItem.svelte';
     import { requestJson, showToasts, type ServerToast } from './api';
 
@@ -13,7 +14,7 @@
         passed: boolean;
         dockerInstalled: boolean | null;
         composeInstalled: boolean | null;
-        error: string | null;
+        error: ValidationSegment[] | null;
         next: string | null;
         tries: number;
         installation: { step: string; activityId: number } | null;
@@ -50,7 +51,7 @@
     let docker = $state<boolean | null>(null);
     let compose = $state<boolean | null>(null);
     let dockerVersion = $state<boolean | null>(null);
-    let error = $state<string | null>(null);
+    let error = $state<ValidationSegment[] | null>(null);
     let isInstalling = $state(false);
     let installationStep = $state('Prerequisites');
     let installationUrl = $state<string | null>(null);
@@ -190,8 +191,7 @@
                     <Reicon name="alert-circle" class="size-3.5 shrink-0" />
                     Validation failed
                 </div>
-                <!-- Trusted HTML of RunServerValidationStep (the SSH error is escaped there). -->
-                <div class="font-mono text-[12px] leading-5 whitespace-pre-line">{@html error}</div>
+                <div class="font-mono text-[12px] leading-5 whitespace-pre-line"><ValidationMessage segments={error} /></div>
             </div>
             <Button authDisabled={!canUpdate} disabled={!canUpdate} onclick={() => start(0)}>
                 <Reicon name="refresh" class="size-3.5" />

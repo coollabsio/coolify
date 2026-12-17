@@ -458,7 +458,7 @@
             {#if twoFactor.setup}
                 <div class="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
                     <div class="flex aspect-square items-center justify-center rounded-[10px] border border-neutral-200 bg-white p-5 dark:border-white/[0.07]">
-                        {@html twoFactor.setup.qrCodeSvg}
+                        <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(twoFactor.setup.qrCodeSvg)}`} alt="Two-factor authentication QR code" />
                     </div>
                     <div class="space-y-4">
                         <div>

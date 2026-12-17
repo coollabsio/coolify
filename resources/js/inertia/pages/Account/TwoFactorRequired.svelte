@@ -51,7 +51,7 @@
         {:else if setup}
             <div
                 class="flex items-center justify-center rounded-[10px] border border-neutral-200 bg-white p-5 dark:border-white/[0.07]">
-                {@html setup.qrCodeSvg}
+                <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(setup.qrCodeSvg)}`} alt="Two-factor authentication QR code" />
             </div>
             <p class="text-sm text-neutral-500 dark:text-fg-dim">
                 Scan the QR code, then enter the current code from your authenticator.

@@ -14,6 +14,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Server;
 use App\Models\Team;
 use App\Services\ServerTransfer\ServerTransferClaimer;
+use App\Support\HtmlSegments;
 use App\Support\ServerLayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -97,8 +98,8 @@ class ServerShowController extends Controller
                     'uuid' => $gpu['uuid'] ?? '',
                 ], $gpus))] : null,
                 'nvidiaContainerToolkit' => (bool) data_get($metadata, 'nvidia_container_toolkit'),
-                // Trusted HTML, like {!! $server->validation_logs !!} of the Blade view.
-                'validationLogs' => $server->validation_logs ?: null,
+                // {!! $server->validation_logs !!} of the Blade view, as text segments.
+                'validationLogs' => $server->validation_logs ? HtmlSegments::fromHtml($server->validation_logs) : null,
                 'transfer' => $server->isTransferredAway() ? [
                     'target' => data_get($metadata, 'transfer.target_instance_url') ?: 'another Coolify instance',
                     'transferredAt' => $transferredAt ? Carbon::parse($transferredAt)->toDayDateTimeString().' UTC' : 'the transfer',
@@ -232,7 +233,7 @@ class ServerShowController extends Controller
             $error = 'This server was transferred to another Coolify instance and cannot be revalidated here.';
             $server->update(['validation_logs' => $error, 'is_validating' => false]);
 
-            return response()->json(['error' => $error, 'next' => null, 'toasts' => [['error', 'Cannot revalidate', $error]]]);
+            return response()->json(['error' => HtmlSegments::fromHtml($error), 'next' => null, 'toasts' => [['error', 'Cannot revalidate', $error]]]);
         }
         if ($step !== 'connection' && ! Cache::has($passedKey)) {
             return response()->json(['message' => 'Validate the connection first.'], 409);
@@ -285,8 +286,8 @@ class ServerShowController extends Controller
             },
             'dockerInstalled' => isset($result['docker_installed']) ? (bool) $result['docker_installed'] : null,
             'composeInstalled' => isset($result['docker_compose_installed']) ? (bool) $result['docker_compose_installed'] : null,
-            // Trusted HTML of the action (the SSH error is escaped there).
-            'error' => $result['error'],
+            // The HTML error of the action ({!! $error !!} of the Blade view), as text segments.
+            'error' => $result['error'] !== null ? HtmlSegments::fromHtml($result['error']) : null,
             'next' => $next,
             'tries' => $result['tries'] ?? $tries,
             'installation' => $activity ? [

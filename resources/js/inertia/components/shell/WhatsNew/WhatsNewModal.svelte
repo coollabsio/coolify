@@ -3,6 +3,7 @@
     // modal renders after the openWhatsNewModal() round trip, and starts with an empty search on page 1 each time.
     import Reicon from '@/components/ui/Reicon.svelte';
     import { portal } from '@/lib/portal';
+    import { sanitizeHTML } from '@/lib/sanitize';
     import { toast } from '@/lib/toast';
     import { type ChangelogEntry, type WhatsNewData, fetchLatest, loadWhatsNew, markAllAsRead, markAsRead, unreadCount } from './whatsNew.svelte';
 
@@ -203,9 +204,9 @@
                                             </button>
                                         {/if}
                                     </div>
-                                    <!-- The changelog of the instance (ChangelogService renders its Markdown); the Livewire modal uses x-html. -->
+                                    <!-- The changelog of the instance (ChangelogService renders its Markdown); the Livewire modal uses x-html. Sanitized as defense in depth. -->
                                     <div class="max-w-none text-sm leading-6 text-neutral-600 dark:text-fg-dim [&_a]:font-medium [&_a]:text-accent [&_code]:rounded [&_code]:bg-neutral-100 [&_code]:px-1 [&_code]:py-0.5 dark:[&_code]:bg-white/[0.06] [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-black dark:[&_h2]:text-fg [&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-black dark:[&_h3]:text-fg [&_li]:my-1 [&_ul]:ml-5 [&_ul]:list-disc">
-                                        {@html entry.content_html}
+                                        {@html sanitizeHTML(entry.content_html, { changelog: true })}
                                     </div>
                                 </article>
                             {/each}

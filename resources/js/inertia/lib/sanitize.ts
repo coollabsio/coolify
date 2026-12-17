@@ -20,6 +20,8 @@ const config: Config = {
     // Keeps template-like text, such as a Compose variable. The lists above and the hook below remove every directive.
     SAFE_FOR_TEMPLATES: false,
     ALLOWED_URI_REGEXP: URL_RE,
+    // ALLOWED_URI_REGEXP also checks attributes that DOMPurify does not count as URI-safe: target="_blank" would go.
+    ADD_URI_SAFE_ATTR: ['target', 'rel'],
 };
 
 let hooked = false;
@@ -46,7 +48,10 @@ function addHook(): void {
     hooked = true;
 }
 
-export function sanitizeHTML(html: string): string {
+/** The Markdown block tags of the WhatsNew changelog (ChangelogService), on top of the toast tags. */
+const changelogConfig: Config = { ...config, ALLOWED_TAGS: [...(config.ALLOWED_TAGS as string[]), 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'hr'] };
+
+export function sanitizeHTML(html: string, { changelog = false }: { changelog?: boolean } = {}): string {
     if (!html) {
         return '';
     }
@@ -54,5 +59,5 @@ export function sanitizeHTML(html: string): string {
         addHook();
     }
 
-    return DOMPurify.sanitize(html, config) as string;
+    return DOMPurify.sanitize(html, changelog ? changelogConfig : config) as string;
 }
