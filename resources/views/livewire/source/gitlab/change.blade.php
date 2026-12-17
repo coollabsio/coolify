@@ -17,7 +17,7 @@
                 </p>
             </div>
             <div class="flex shrink-0 flex-wrap items-center gap-2 sm:ml-auto">
-                @can('view', $gitlab_app)
+                @can('update', $gitlab_app)
                     <x-forms.button type="button" wire:click.prevent="testConnection">
                         Test connection
                     </x-forms.button>
