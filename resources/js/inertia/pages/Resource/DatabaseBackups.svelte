@@ -6,6 +6,7 @@
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
     import type { ResourceLayoutData } from '@/components/resource/types';
     import { sectionRequest } from '@/components/resource/section';
+    import DatabaseImport from '@/components/database-import/DatabaseImport.svelte';
     import ExecutionHistory from '@/components/database-backups/ExecutionHistory.svelte';
     import ScheduleDialog from '@/components/database-backups/ScheduleDialog.svelte';
     import ScheduleList from '@/components/database-backups/ScheduleList.svelte';
@@ -19,7 +20,6 @@
         ScheduleRow,
     } from '@/components/database-backups/types';
     import Button from '@/components/ui/Button.svelte';
-    import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -133,23 +133,7 @@
 
 {#snippet summaryActions()}
     <ModalInput title="Import backup" buttonTitle="Import backup">
-        <div>
-            {#if importState.unsupported}
-                <Empty title="Restore is not supported"
-                    description="This database type does not currently support backup imports."
-                    iconName="database" size="sm" />
-            {:else if importState.running}
-                <Empty title="Import a backup"
-                    description="The import form is not available in this version of the page yet."
-                    iconName="database" size="sm">
-                    <a class="button" href={importState.livewireUrl}>Open the import</a>
-                </Empty>
-            {:else}
-                <Empty title="Start the database first"
-                    description="The database must be running before Coolify can restore a backup."
-                    iconName="database" size="sm" />
-            {/if}
-        </div>
+        <DatabaseImport url={importState.url} />
     </ModalInput>
     <ModalInput title="New Scheduled Backup" isHighlightedButton buttonTitle="+ Add" bind:open={createOpen}>
         <form class="application-settings-form flex w-full flex-col gap-4" onsubmit={createSchedule}>

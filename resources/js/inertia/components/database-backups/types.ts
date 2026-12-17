@@ -74,4 +74,5 @@ export type DatabaseBackupsUrls = {
     cleanupDeleted: string;
 };
 
-export type ImportState = { unsupported: boolean; running: boolean; livewireUrl: string };
+/** The state endpoint of components/database-import/DatabaseImport.svelte. */
+export type ImportState = { url: string };

@@ -330,6 +330,10 @@ export const routes: ParityRoute[] = [
     { name: 'application-backup-danger', path: `${fixture.resources.applicationPath}/backups/visual-fixture-app-volume-backup/danger` },
     { name: 'service-backups', path: `${fixture.resources.servicePath}/storage-backups` },
     { name: 'service-backups-schedule', path: `${fixture.resources.servicePath}/storage-backups?backup_uuid=visual-fixture-service-volume-backup` },
+    // The database rows of the service backups page (w5-service-db-schedules, VisualFixtureSeeder::seedServiceDatabaseBackups()):
+    // a service with a PostgreSQL database and one database schedule; ?backup_uuid= opens its dialog (BackupEdit).
+    { name: 'service-db-backups', path: '/project/project/environment/visual-fixture-production/service/visual-fixture-service-db/storage-backups' },
+    { name: 'service-db-backups-schedule', path: '/project/project/environment/visual-fixture-production/service/visual-fixture-service-db/storage-backups?backup_uuid=visual-fixture-service-db-backup' },
     // Environment variables (w4b-envvars, VisualFixtureSeeder::seedEnvironmentVariables()): production and preview
     // variables of the fixture application, and the Redis credentials of the fixture Redis.
     { name: 'application-environment-variables', path: `${fixture.resources.applicationPath}/environment-variables` },

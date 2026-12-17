@@ -10,6 +10,7 @@ use App\Actions\VolumeBackup\QueueVolumeBackup;
 use App\Actions\VolumeBackup\RetryVolumeBackupRecovery;
 use App\Actions\VolumeBackup\SaveVolumeBackupSchedule;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Database\DatabaseBackupsController;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\ResourceConfigurationController;
 use App\Http\Controllers\Web\Resource\ResourceLayout;
@@ -169,10 +170,24 @@ class VolumeBackupController extends Controller
     public function serviceIndex(Request $request): Response
     {
         $resolved = ConfigurationResource::fromRequest($request);
+        $this->authorize('view', $resolved->resource);
+
+        return $this->renderServiceIndex($resolved, $request, $request->string('backup_uuid')->toString());
+    }
+
+    /**
+     * The backups page of the service with the dialog of $backupUuid ('' for none). The form endpoints of a service
+     * database schedule (Web\Database\DatabaseBackupsController) answer with it too, with the field errors of the
+     * save in `errors`.
+     *
+     * @param  array<string, string>  $errors
+     */
+    public function renderServiceIndex(ConfigurationResource $resolved, Request $request, string $backupUuid, array $errors = []): Response
+    {
         $service = $resolved->resource;
-        $this->authorize('view', $service);
         $teamId = $service->team()?->id;
-        $backupUuid = $request->string('backup_uuid')->toString();
+        $canUpdate = Gate::allows('update', $service);
+        $databaseTargets = $service->databases->filter(fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable());
 
         return Inertia::render('Resource/ServiceBackups', [
             ...$this->frame($resolved, $request, 'project.service.volume-backups.index'),
@@ -198,9 +213,26 @@ class VolumeBackupController extends Controller
                     ...$backups->map(fn (ScheduledVolumeBackup $backup): array => VolumeBackupRows::scheduleRow($backup, $teamId))->all(),
                 ];
             },
-            'canUpdate' => Gate::allows('update', $service),
-            'hasDatabaseTargets' => $service->databases->contains(fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable()),
-            'create' => Gate::allows('update', $service) ? $this->createProps($resolved) : null,
+            'canUpdate' => $canUpdate,
+            // Livewire Project\Database\CreateScheduledBackup of the service: the databases with a backup solution.
+            'databaseCreate' => $canUpdate && $databaseTargets->isNotEmpty() ? [
+                'options' => $databaseTargets->map(fn (ServiceDatabase $database): array => [
+                    'value' => $database->uuid,
+                    'label' => $database->human_name ?: $database->name,
+                ])->values()->all(),
+                'url' => route('database.backups.schedules.create', ['uuid' => '__database__'], absolute: false),
+            ] : null,
+            'create' => $canUpdate ? $this->createProps($resolved) : null,
+            // Livewire Project\Service\ImportBackup (mount() authorizes `update`): the databases that can restore a
+            // backup, and the state endpoint of components/database-import/DatabaseImport.svelte for each.
+            'import' => $canUpdate ? [
+                'options' => $service->databases
+                    ->filter(fn (ServiceDatabase $database): bool => str($database->databaseType())->contains(['mysql', 'mariadb', 'postgres', 'mongo']))
+                    ->map(fn (ServiceDatabase $database): array => ['value' => $database->uuid, 'label' => $database->human_name ?: $database->name])
+                    ->values()
+                    ->all(),
+                'url' => route('database.import.state', ['kind' => 'service-database', 'uuid' => '__database__'], absolute: false),
+            ] : null,
             'runUrl' => route('project.service.volume-backups.run-schedule', $resolved->routeParameters(), absolute: false),
             'executions' => fn (): array => ServiceBackupExecutions::page($service, 1, 10, 'started_desc'),
             'executionUrls' => [
@@ -209,25 +241,25 @@ class VolumeBackupController extends Controller
                 'downloadStatus' => route('resource.volume-backups.download-status', ['type' => 'service', 'uuid' => $service->uuid], absolute: false),
             ],
             'schedule' => fn (): ?array => $backupUuid === '' ? null : $this->serviceSchedule($resolved, $backupUuid),
+            // The dialog of a database schedule (BackupEdit), the `backup` prop of the schedule form of
+            // components/settings/backup/BackupSchedule.svelte; `schedule` is null then.
+            'backup' => fn (): ?array => $backupUuid === '' ? null : $this->serviceDatabaseSchedule($resolved, $backupUuid),
+            'errors' => (object) $errors,
         ]);
     }
 
     /**
-     * Index::openSchedule(): the schedule of the dialog, a database schedule or a storage schedule of the service.
+     * Index::openSchedule() of a storage schedule of the service: the schedule of the dialog, or null for a database
+     * schedule (serviceDatabaseSchedule()).
      *
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
-    private function serviceSchedule(ConfigurationResource $resolved, string $backupUuid): array
+    private function serviceSchedule(ConfigurationResource $resolved, string $backupUuid): ?array
     {
         $service = $resolved->resource;
         $this->authorize('update', $service);
-        $databaseBackup = self::serviceDatabaseBackup($service, $backupUuid);
-        if ($databaseBackup) {
-            return [
-                'kind' => 'database',
-                'uuid' => $databaseBackup->uuid,
-                'subtitle' => ($databaseBackup->database->human_name ?: $databaseBackup->database->name).' · '.$databaseBackup->frequency.' schedule',
-            ];
+        if (self::serviceDatabaseBackup($service, $backupUuid)) {
+            return null;
         }
 
         $backup = $this->findBackup($resolved, $backupUuid);
@@ -237,6 +269,29 @@ class VolumeBackupController extends Controller
             'uuid' => $backup->uuid,
             'subtitle' => $backup->targetName().' · '.$backup->frequency.' schedule',
             ...$this->scheduleProps($resolved, $backup, 'general'),
+        ];
+    }
+
+    /**
+     * Index::openSchedule() of a database schedule of the service (BackupEdit, whose mount() authorizes `view` on the
+     * database): the props of the schedule dialog, or null for a storage schedule.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function serviceDatabaseSchedule(ConfigurationResource $resolved, string $backupUuid): ?array
+    {
+        $service = $resolved->resource;
+        $this->authorize('update', $service);
+        $databaseBackup = self::serviceDatabaseBackup($service, $backupUuid);
+        if (! $databaseBackup) {
+            return null;
+        }
+        $database = $databaseBackup->database;
+        $this->authorize('view', $database);
+
+        return [
+            ...DatabaseBackupsController::scheduleDialog($database, $databaseBackup->uuid),
+            'databaseName' => (string) ($database->human_name ?: $database->name),
         ];
     }
 

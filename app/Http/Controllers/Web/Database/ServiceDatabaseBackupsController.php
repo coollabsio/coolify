@@ -18,6 +18,8 @@ class ServiceDatabaseBackupsController extends Controller
     {
         $parameters = collect($request->route()->parameters())->except('backup_uuid')->all();
         $serviceParameters = collect($parameters)->only(['project_uuid', 'environment_uuid', 'service_uuid'])->all();
+        // A full load with ?ui=svelte stays on the Svelte pages (like VolumeBackupController::serviceShow()).
+        $query = $request->query('ui') === 'svelte' ? ['ui' => 'svelte'] : [];
 
         $project = currentTeam()
             ?->projects()
@@ -34,10 +36,10 @@ class ServiceDatabaseBackupsController extends Controller
 
         $database = $service->databases()->whereUuid($parameters['stack_service_uuid'])->first();
         if (! $database) {
-            return redirect()->route('project.service.configuration', $serviceParameters);
+            return redirect()->route('project.service.configuration', [...$serviceParameters, ...$query]);
         }
         if (! $database->isBackupSolutionAvailable() && ! $database->is_migrated) {
-            return redirect()->route('project.service.index', $parameters);
+            return redirect()->route('project.service.index', [...$parameters, ...$query]);
         }
 
         $backupUuid = $request->route('backup_uuid');
@@ -45,6 +47,6 @@ class ServiceDatabaseBackupsController extends Controller
             $database->scheduledBackups()->where('uuid', $backupUuid)->firstOrFail();
         }
 
-        return redirect()->route('project.service.volume-backups.index', $serviceParameters);
+        return redirect()->route('project.service.volume-backups.index', [...$serviceParameters, ...$query]);
     }
 }

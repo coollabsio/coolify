@@ -13,6 +13,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\ResourceLayout;
 use App\Http\Controllers\Web\Resource\SectionResponse;
+use App\Http\Controllers\Web\Resource\VolumeBackups\VolumeBackupController;
 use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Environment;
 use App\Models\Project;
@@ -20,13 +21,10 @@ use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
-use App\Models\StandaloneDragonfly;
-use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
 use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
-use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Services\FileDownloadStorageService;
 use App\Support\DatabaseBackupScheduleForm;
@@ -49,8 +47,8 @@ use Inertia\Response;
  * The Svelte (Inertia) version of the backups page of a standalone database (Livewire Project\Database\Backup\Index)
  * with the components it embeds: ScheduledBackups (the schedules, "Back up now", the database type of a migrated
  * database), CreateScheduledBackup, the schedule dialog (BackupEdit with its general and danger sections, and
- * BackupNowButton), ExecutionHistory (the executions of every schedule), and Import (its states; the restore form is
- * Livewire only).
+ * BackupNowButton), ExecutionHistory (the executions of every schedule), and Import (components/database-import,
+ * DatabaseImportController).
  *
  * The endpoints are under resources/backups/database/{uuid}, not under the project route: SwitchToResourceTeam must
  * not switch the session team on the polls, and like a mounted Livewire component they keep working on the database
@@ -58,6 +56,11 @@ use Inertia\Response;
  * endpoint authorizes the ability of the Livewire method it replaces on that database. The endpoints of the schedule
  * form (BackupSchedule.svelte) answer with the page props `backup` and `errors` like Web\Settings\BackupController;
  * the others answer JSON.
+ *
+ * The endpoints also serve the databases of a service (ServiceDatabase: Livewire BackupEdit and
+ * CreateScheduledBackup in the backups page of the service, pages/Resource/ServiceBackups.svelte). The policies of a
+ * service database are those of its service (ServiceDatabasePolicy), and the form endpoints answer with the backups
+ * page of the service (VolumeBackupController::renderServiceIndex()).
  */
 class DatabaseBackupsController extends Controller
 {
@@ -225,6 +228,10 @@ class DatabaseBackupsController extends Controller
     public function create(Request $request, string $uuid): JsonResponse
     {
         $database = $this->database($uuid, 'manageBackups');
+        if ($database instanceof ServiceDatabase && ! $database->isBackupSolutionAvailable()) {
+            // CreateScheduledBackup of a service offers only the databases with a backup solution.
+            return response()->json(['message' => 'Select a database owned by this service.', 'errors' => ['selectedDatabaseUuid' => ['Select a database owned by this service.']]], 422);
+        }
         if (! $database->isBackupSolutionAvailable()) {
             return SectionResponse::error('Scheduled backups are not supported for this database type.');
         }
@@ -241,6 +248,17 @@ class DatabaseBackupsController extends Controller
             $backup = CreateDatabaseBackupSchedule::run($database, $frequency);
         } catch (\Throwable $e) {
             return SectionResponse::error($e->getMessage());
+        }
+
+        if ($database instanceof ServiceDatabase) {
+            $service = $database->service;
+
+            return response()->json(['redirect' => route('project.service.volume-backups.index', [
+                'project_uuid' => $service->project()->uuid,
+                'environment_uuid' => $service->environment->uuid,
+                'service_uuid' => $service->uuid,
+                'backup_uuid' => $backup->uuid,
+            ], absolute: false)]);
         }
 
         return response()->json(['redirect' => route('project.database.backup.index', [
@@ -314,9 +332,11 @@ class DatabaseBackupsController extends Controller
 
     /**
      * "Back up now" of the schedule list (ScheduledBackups::backupNow(), JSON) and of the schedule dialog
-     * (BackupNowButton, the page props). A standalone database shows the run in the executions on the same page.
+     * (BackupNowButton, the page props). A standalone database shows the run in the executions on the same page; a
+     * service database goes to the backups page of the service without the dialog (ManagesDatabaseBackup redirects
+     * to the executions route of the service database, which redirects there).
      */
-    public function backupNow(Request $request, string $uuid, string $backup_uuid): Response|JsonResponse
+    public function backupNow(Request $request, string $uuid, string $backup_uuid): Response|JsonResponse|RedirectResponse
     {
         [$resolved, $backup] = $this->schedule($uuid, $backup_uuid, 'manageBackups');
         try {
@@ -328,6 +348,11 @@ class DatabaseBackupsController extends Controller
 
         if (! $request->header('X-Inertia')) {
             return SectionResponse::toasts([[$type, ucfirst($type), e($message)]]);
+        }
+        if ($error === null && $resolved->type === 'service') {
+            Inertia::flash('toast', ['type' => $type, 'title' => ucfirst($type), 'description' => e($message)]);
+
+            return redirect()->route('project.service.volume-backups.index', $resolved->routeParameters());
         }
 
         return $this->respond($request, $resolved, $backup, $type, $message);
@@ -342,13 +367,13 @@ class DatabaseBackupsController extends Controller
         [$resolved, $backup] = $this->schedule($uuid, $backup_uuid, 'delete');
         $request->validate(['selectedActions' => ['array']]);
         ensurePasswordConfirmation($request->input('password'));
-        $database = $resolved->resource;
+        $database = $backup->database;
         $selectedActions = (array) $request->input('selectedActions', []);
 
         try {
             DeleteScheduledDatabaseBackup::run(
                 $backup,
-                $database->destination?->server,
+                $database instanceof ServiceDatabase ? $database->service?->destination?->server : $database->destination?->server,
                 deleteLocalBackups: in_array('delete_associated_backups_locally', $selectedActions, true),
                 deleteS3Backups: in_array('delete_associated_backups_s3', $selectedActions, true),
             );
@@ -362,7 +387,16 @@ class DatabaseBackupsController extends Controller
             'backup_uuid' => $backup_uuid,
         ]);
 
-        return response()->json(['redirect' => route('project.database.backup.index', $resolved->routeParameters(), absolute: false)]);
+        // A service database: BackupEdit redirects to its backups route, which redirects to the page of the service.
+        return response()->json(['redirect' => route($this->pageRoute($resolved), $resolved->routeParameters(), absolute: false)]);
+    }
+
+    /**
+     * The backups page of the database of an endpoint: its own page, or the backups page of its service.
+     */
+    private function pageRoute(ConfigurationResource $resolved): string
+    {
+        return $resolved->type === 'service' ? 'project.service.volume-backups.index' : 'project.database.backup.index';
     }
 
     /**
@@ -403,11 +437,15 @@ class DatabaseBackupsController extends Controller
     private function respond(Request $request, ConfigurationResource $resolved, ScheduledDatabaseBackup $backup, string $type, string $message, array $errors = []): Response
     {
         Inertia::flash('toast', ['type' => $type, 'title' => ucfirst($type), 'description' => e($message)]);
-        $pageUrl = route('project.database.backup.index', $resolved->routeParameters(), absolute: false);
+        $pageUrl = route($this->pageRoute($resolved), $resolved->routeParameters(), absolute: false);
         $referer = (string) $request->headers->get('referer');
         $query = parse_url($referer, PHP_URL_HOST) === $request->getHost() && parse_url($referer, PHP_URL_PATH) === $pageUrl
             ? parse_url($referer, PHP_URL_QUERY) : null;
         Inertia::resolveUrlUsing(fn (): string => $pageUrl.($query ? '?'.$query : ''));
+
+        if ($resolved->type === 'service') {
+            return app(VolumeBackupController::class)->renderServiceIndex($resolved, $request, $backup->uuid, $errors);
+        }
 
         return $this->render($resolved, $request, $backup->uuid, $errors);
     }
@@ -440,12 +478,11 @@ class DatabaseBackupsController extends Controller
             ],
             'schedules' => fn (): array => $this->schedules($database),
             'executions' => fn (): array => $this->executionsPage($database, null),
+            // The state endpoint of components/database-import/DatabaseImport.svelte.
             'import' => fn (): array => [
-                'unsupported' => $this->importUnsupported($database),
-                'running' => str($database->status)->startsWith('running'),
-                'livewireUrl' => route($routeName, $resolved->routeParameters(), absolute: false).'?ui=livewire',
+                'url' => route('database.import.state', ['kind' => 'database', 'uuid' => $database->uuid], absolute: false),
             ],
-            'backup' => fn (): ?array => $this->scheduleDialog($database, $selectedBackupUuid),
+            'backup' => fn (): ?array => self::scheduleDialog($database, $selectedBackupUuid),
             'urls' => fn (): array => [
                 'create' => route('database.backups.schedules.create', $layoutParameters, absolute: false),
                 'customType' => route('database.backups.custom-type', $layoutParameters, absolute: false),
@@ -514,7 +551,7 @@ class DatabaseBackupsController extends Controller
      *
      * @return array<string, mixed>|null
      */
-    private function scheduleDialog(Model $database, ?string $backupUuid): ?array
+    public static function scheduleDialog(Model $database, ?string $backupUuid): ?array
     {
         if ($backupUuid === null) {
             return null;
@@ -527,7 +564,7 @@ class DatabaseBackupsController extends Controller
 
         return [
             ...DatabaseBackupScheduleForm::props($backup),
-            'selection' => $this->selection($backup),
+            'selection' => self::selection($backup),
             'deleteCheckboxes' => [
                 ['id' => 'delete_associated_backups_locally', 'label' => __('database.delete_backups_locally')],
                 ['id' => 'delete_associated_backups_s3', 'label' => 'All backups will be permanently deleted (associated with this backup job) from every S3 storage of this schedule.'],
@@ -548,7 +585,7 @@ class DatabaseBackupsController extends Controller
      *
      * @return array{kind: 'list'|'input', label: string, helper: string}|null
      */
-    private function selection(ScheduledDatabaseBackup $backup): ?array
+    private static function selection(ScheduledDatabaseBackup $backup): ?array
     {
         $database = $backup->database;
         $isServiceSqlDatabase = $database instanceof ServiceDatabase
@@ -569,22 +606,6 @@ class DatabaseBackupsController extends Controller
                 'helper' => 'Comma-separated file names inside the data volume. Leave empty to back up every configured file.'],
             default => null,
         };
-    }
-
-    /**
-     * Import::isUnsupportedResource().
-     */
-    private function importUnsupported(Model $database): bool
-    {
-        if ($database instanceof StandaloneRedis || $database instanceof StandaloneKeydb
-            || $database instanceof StandaloneDragonfly || $database instanceof StandaloneClickhouse) {
-            return true;
-        }
-        if ($database instanceof ServiceDatabase) {
-            return Str::contains($database->databaseType(), ['redis', 'keydb', 'dragonfly', 'clickhouse']);
-        }
-
-        return false;
     }
 
     /**
@@ -690,16 +711,36 @@ class DatabaseBackupsController extends Controller
      */
     private function database(string $uuid, string $ability): Model
     {
-        $database = $this->resolved($uuid)->resource;
+        [, $database] = $this->lookup($uuid);
         $this->authorize($ability, $database);
 
         return $database;
     }
 
-    private function resolved(string $uuid): ConfigurationResource
+    /**
+     * The page of the database (the standalone database, or the service of a service database) and the database. A
+     * service database is found only in a service of a team of the user, like ConfigurationResource::fromUuid().
+     *
+     * @return array{0: ConfigurationResource, 1: Model}
+     */
+    private function lookup(string $uuid): array
     {
+        $user = auth()->user();
         try {
-            return ConfigurationResource::fromUuid('database', $uuid, auth()->user());
+            $resolved = ConfigurationResource::fromUuid('database', $uuid, $user);
+
+            return [$resolved, $resolved->resource];
+        } catch (ModelNotFoundException) {
+        }
+
+        $teamIds = $user->teams()->pluck('teams.id');
+        $database = ServiceDatabase::query()
+            ->where('uuid', $uuid)
+            ->whereHas('service.environment.project', fn ($project) => $project->whereIn('team_id', $teamIds))
+            ->first();
+        abort_unless($database !== null, 404);
+        try {
+            return [ConfigurationResource::fromUuid('service', $database->service->uuid, $user), $database];
         } catch (ModelNotFoundException) {
             abort(404);
         }
@@ -714,9 +755,9 @@ class DatabaseBackupsController extends Controller
      */
     private function schedule(string $uuid, string $backupUuid, string $ability): array
     {
-        $resolved = $this->resolved($uuid);
-        $this->authorize($ability, $resolved->resource);
-        $backup = $resolved->resource->scheduledBackups()->where('uuid', $backupUuid)->first();
+        [$resolved, $database] = $this->lookup($uuid);
+        $this->authorize($ability, $database);
+        $backup = $database->scheduledBackups()->where('uuid', $backupUuid)->first();
         abort_unless($backup !== null, 404);
 
         return [$resolved, $backup];

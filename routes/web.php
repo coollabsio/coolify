@@ -31,6 +31,7 @@ use App\Http\Controllers\Web\Boarding\OnboardingController;
 use App\Http\Controllers\Web\Canvas\CanvasController as WebCanvasController;
 use App\Http\Controllers\Web\Dashboard\DashboardController;
 use App\Http\Controllers\Web\Database\DatabaseBackupsController;
+use App\Http\Controllers\Web\Database\DatabaseImportController;
 use App\Http\Controllers\Web\Database\ServiceDatabaseBackupsController;
 use App\Http\Controllers\Web\Destination\DestinationShowController;
 use App\Http\Controllers\Web\DestinationController;
@@ -882,6 +883,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // pages/Resource/DatabaseBackups.svelte. Not under project/{project_uuid}: SwitchToResourceTeam must not switch
     // the session team on the polls of the executions.
     DatabaseBackupsController::routes();
+    // components/database-import (backup import of standalone and service databases). Not under project/{project_uuid}.
+    DatabaseImportController::routes();
 
     Route::prefix('resources/layout/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service'])->name('resource.layout.')->controller(ResourceLayoutController::class)->group(function () {
         Route::get('/status', 'status')->name('status');

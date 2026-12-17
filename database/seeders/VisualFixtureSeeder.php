@@ -36,6 +36,7 @@ use App\Models\Server;
 use App\Models\ServerSetting;
 use App\Models\Service;
 use App\Models\ServiceApplication;
+use App\Models\ServiceDatabase;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\SslCertificate;
 use App\Models\StandaloneClickhouse;
@@ -106,6 +107,7 @@ class VisualFixtureSeeder extends Seeder
         $this->seedVolumeBackups();
         $this->seedPersistentStorage();
         $this->seedDatabaseBackups();
+        $this->seedServiceDatabaseBackups();
         $this->seedSharedVariables();
         $this->seedApplicationBuildPacks();
         $this->seedEnvironmentVariables();
@@ -1012,6 +1014,60 @@ class VisualFixtureSeeder extends Seeder
         ] as $state => $execution) {
             $record = ScheduledDatabaseBackupExecution::query()->firstOrNew(['uuid' => "visual-fixture-postgres-execution-{$state}"]);
             $record->forceFill([...$execution, 'uuid' => "visual-fixture-postgres-execution-{$state}", 'scheduled_database_backup_id' => $backup->id,
+                'local_storage_deleted' => false, 'updated_at' => $execution['finished_at']]);
+            $record->timestamps = false;
+            $record->saveQuietly();
+        }
+    }
+
+    /**
+     * The database rows of the backups page of a service (w5-service-db-schedules): a service with a PostgreSQL
+     * database (exited, never deployed) and a disabled daily schedule on it with a finished and a failed execution at
+     * fixed times. No archive exists on a server.
+     */
+    private function seedServiceDatabaseBackups(): void
+    {
+        $environment = Environment::query()->where('uuid', 'visual-fixture-production')->firstOrFail();
+        $compose = "services:\n  postgres:\n    image: 'postgres:17-alpine'\n";
+        $service = $this->upsertQuietly(Service::class, 'visual-fixture-service-db', [
+            'destination_type' => StandaloneDocker::class,
+            'destination_id' => 0,
+            'name' => 'visual-fixture-service-db',
+            'description' => 'Service with a database of the visual fixture',
+            'environment_id' => $environment->id,
+            'server_id' => 0,
+            'docker_compose_raw' => $compose,
+            'docker_compose' => $compose,
+        ]);
+        $database = $this->upsertQuietly(ServiceDatabase::class, 'visual-fixture-service-db-postgres', [
+            'name' => 'postgres',
+            'image' => 'postgres:17-alpine',
+            'status' => 'exited',
+            'service_id' => $service->id,
+        ]);
+        $backup = $this->upsertQuietly(ScheduledDatabaseBackup::class, 'visual-fixture-service-db-backup', [
+            'team_id' => self::TEAM_ID,
+            'enabled' => false,
+            'save_s3' => false,
+            'frequency' => 'daily',
+            'database_type' => $database->getMorphClass(),
+            'database_id' => $database->id,
+            's3_storage_id' => null,
+            'databases_to_backup' => 'postgres',
+            'dump_all' => false,
+            'timeout' => 3600,
+        ]);
+        $backup->s3Storages()->sync([]);
+        foreach ([
+            'success' => ['status' => 'success', 'size' => '2097152', 'database_name' => 'postgres', 'message' => null,
+                'filename' => '/data/coolify/backups/databases/root-team-0/visual-fixture-service-db/pg-dump-postgres-1767346200.dmp',
+                'created_at' => '2026-01-02 09:30:00', 'finished_at' => '2026-01-02 09:30:42'],
+            'failed' => ['status' => 'failed', 'size' => null, 'database_name' => 'postgres', 'filename' => null,
+                'message' => 'pg_dump: error: connection to server failed: the database is not running.',
+                'created_at' => '2026-01-01 09:30:00', 'finished_at' => '2026-01-01 09:30:05'],
+        ] as $state => $execution) {
+            $record = ScheduledDatabaseBackupExecution::query()->firstOrNew(['uuid' => "visual-fixture-service-db-execution-{$state}"]);
+            $record->forceFill([...$execution, 'uuid' => "visual-fixture-service-db-execution-{$state}", 'scheduled_database_backup_id' => $backup->id,
                 'local_storage_deleted' => false, 'updated_at' => $execution['finished_at']]);
             $record->timestamps = false;
             $record->saveQuietly();

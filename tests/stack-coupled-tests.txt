@@ -127,7 +127,6 @@ tests/Unit/GitSubmoduleCredentialTest.php reflection
 tests/Unit/HealthCheckCommandInjectionTest.php reflection
 tests/Unit/HostDockerPullConfigTest.php reflection
 tests/Unit/PreviewDeploymentStaticBuildpackTest.php reflection
-tests/Unit/Project/Database/ImportCheckFileButtonTest.php reflection
 tests/Unit/ProxyPortCheckScriptTest.php reflection
 tests/Unit/RemoteOutputSizeLimitsTest.php reflection
 tests/Unit/RepositoryDetectorTest.php reflection
