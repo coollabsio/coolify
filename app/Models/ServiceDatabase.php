@@ -180,10 +180,11 @@ class ServiceDatabase extends BaseModel
 
     /**
      * Set the status of the database containers of Compose applications from the status of the
-     * application container of the same Compose service. A database without a container is exited.
+     * application containers of the same Compose service. A running replica makes the database running,
+     * because the backup uses any running replica. A database without a container is exited.
      *
      * @param  Collection<int, int|string>  $applicationIds  applications whose containers were all checked
-     * @param  Collection<int|string, Collection<string, string>>  $containerStatusesByApplicationId  Compose service name => container status, per application id
+     * @param  Collection<int|string, Collection<string, string>>  $containerStatusesByApplicationId  composeContainerStatusKey() => container status, per application id
      */
     public static function syncApplicationDatabaseStatuses(Collection $applicationIds, Collection $containerStatusesByApplicationId): void
     {
@@ -195,7 +196,12 @@ class ServiceDatabase extends BaseModel
             ->whereIn('application_id', $applicationIds)
             ->get(['id', 'application_id', 'name', 'status'])
             ->each(function (ServiceDatabase $database) use ($containerStatusesByApplicationId): void {
-                $status = $containerStatusesByApplicationId->get($database->application_id)?->get($database->name) ?? 'exited';
+                $replicaStatuses = collect($containerStatusesByApplicationId->get($database->application_id))
+                    ->filter(fn (string $status, string $key): bool => $key === $database->name || str_starts_with($key, "{$database->name}#"))
+                    ->sortKeys();
+                $status = $replicaStatuses->first(fn (string $status): bool => str_starts_with($status, 'running'))
+                    ?? $replicaStatuses->first()
+                    ?? 'exited';
                 if ($database->status !== $status) {
                     $database->update(['status' => $status]);
                 }

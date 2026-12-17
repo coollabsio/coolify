@@ -201,3 +201,39 @@ it('sets the database status from a Sentinel push of the application container',
     (new PushServerUpdateJob($this->server, ['containers' => [$sentinelContainer('web', 'running'), $sentinelContainer('db', 'exited')]]))->handle();
     expect($this->database->fresh()->status)->toBe('exited');
 });
+
+it('sets the database status to running when only a later replica of the Compose service runs', function () {
+    $this->database->update(['status' => 'exited']);
+    $labels = fn (string $number) => [
+        'coolify.managed' => 'true',
+        'coolify.applicationUuid' => $this->application->uuid,
+        'coolify.pullRequestId' => '0',
+        'com.docker.compose.service' => 'db',
+        'com.docker.compose.container-number' => $number,
+    ];
+    $dockerContainer = fn (string $number, string $state) => [
+        'Name' => "/db-{$this->application->uuid}-{$number}",
+        'State' => ['Status' => $state, 'Health' => ['Status' => 'healthy']],
+        'RestartCount' => 0,
+        'Config' => ['Labels' => $labels($number)],
+    ];
+    $sentinelContainer = fn (string $number, string $state) => [
+        'name' => "db-{$this->application->uuid}-{$number}",
+        'state' => $state,
+        'health_status' => 'healthy',
+        'labels' => $labels($number),
+    ];
+
+    GetContainersStatus::run($this->server->fresh(), collect([$dockerContainer('2', 'running')]), collect());
+    expect($this->database->fresh()->status)->toBe('running:healthy');
+
+    $this->database->update(['status' => 'exited']);
+    (new PushServerUpdateJob($this->server, ['containers' => [$sentinelContainer('2', 'running')]]))->handle();
+    expect($this->database->fresh()->status)->toBe('running:healthy');
+
+    (new PushServerUpdateJob($this->server, ['containers' => [$sentinelContainer('1', 'exited'), $sentinelContainer('2', 'running')]]))->handle();
+    expect($this->database->fresh()->status)->toBe('running:healthy');
+
+    (new PushServerUpdateJob($this->server, ['containers' => [$sentinelContainer('2', 'exited')]]))->handle();
+    expect($this->database->fresh()->status)->toStartWith('exited');
+});
