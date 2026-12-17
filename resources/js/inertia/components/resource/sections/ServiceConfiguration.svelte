@@ -192,7 +192,7 @@
             {/if}
             <a class="button" target="_blank" href={sectionProps.documentationUrl}>
                 Documentation
-                <Reicon name="external-link" class="size-4" />
+                <Reicon name="external-link" />
             </a>
         {/snippet}
 

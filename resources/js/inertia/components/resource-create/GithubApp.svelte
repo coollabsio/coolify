@@ -154,7 +154,7 @@
                         disabled={loadingAppId === ghapp.id}
                         onclick={() => loadRepositories(ghapp.id)}>
                         <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                            <Reicon name="sources" class="size-4" />
+                            <Reicon name="sources" />
                         </div>
                         <div class="min-w-0 flex-1">
                             <div class="truncate text-sm font-semibold text-black dark:text-fg">

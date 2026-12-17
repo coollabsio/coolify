@@ -204,57 +204,55 @@
     </div>
 
     <div class="application-settings-form flex min-w-0 flex-col gap-6">
-        <SettingsSection title="Backups" helper="Manage database, persistent volume, and directory backup schedules for this service.">
-            {#snippet actions()}
-                {#if canUpdate}
-                    <ModalInput title="Import backup" buttonTitle="Import backup">
-                        <div class="flex flex-col gap-6">
-                            {#if !importProps || importProps.options.length === 0}
-                                <Empty title="No compatible databases"
-                                    description="This service does not contain a database that supports backup imports."
-                                    iconName="database" size="sm" />
-                            {:else}
-                                {#if importProps.options.length > 1}
-                                    <div class="max-w-sm">
-                                        <Listbox id="selectedDatabaseUuid" label="Database" required placeholder="Select a database"
-                                            options={importProps.options} bind:value={importDatabaseUuid} />
-                                    </div>
-                                {/if}
-                                {#if importDatabaseUuid}
-                                    {#key importDatabaseUuid}
-                                        <DatabaseImport url={importProps.url.replace('__database__', encodeURIComponent(importDatabaseUuid))} />
-                                    {/key}
-                                {/if}
-                            {/if}
-                        </div>
-                    </ModalInput>
-                    <div class="relative">
-                        <Button class="button-highlighted" onclick={() => (dropdownOpen = !dropdownOpen)} aria-haspopup="menu" aria-expanded={dropdownOpen}>
-                            <Reicon name="plus" class="size-3.5" />
-                            Add backup
-                            <Reicon name="chevron-down" class="size-3 opacity-55" />
-                        </Button>
-                        {#if dropdownOpen}
-                            <!-- svelte-ignore a11y_no_static_element_interactions -->
-                            <div class="fixed inset-0 z-[89]" onclick={() => (dropdownOpen = false)} onkeydown={() => {}}></div>
-                            <div role="menu" class="listbox-panel left-0! right-auto! z-[90]! w-52! min-w-52! sm:left-auto! sm:right-0!">
-                                <button type="button" role="menuitem" class="listbox-option justify-start! gap-2.5!"
-                                    onclick={() => { dropdownOpen = false; createOpen = true; }}>
-                                    <Reicon name="storages" class="size-3.5" />
-                                    Storage backup
-                                </button>
-                                {#if databaseCreate}
-                                    <button type="button" role="menuitem" class="listbox-option justify-start! gap-2.5!"
-                                        onclick={() => { dropdownOpen = false; databaseCreateOpen = true; }}>
-                                        <Reicon name="database" class="size-3.5" />
-                                        Database backup
-                                    </button>
-                                {/if}
+        {#snippet backupActions()}
+            <ModalInput title="Import backup" buttonTitle="Import backup">
+                <div class="flex flex-col gap-6">
+                    {#if !importProps || importProps.options.length === 0}
+                        <Empty title="No compatible databases"
+                            description="This service does not contain a database that supports backup imports."
+                            iconName="database" size="sm" />
+                    {:else}
+                        {#if importProps.options.length > 1}
+                            <div class="max-w-sm">
+                                <Listbox id="selectedDatabaseUuid" label="Database" required placeholder="Select a database"
+                                    options={importProps.options} bind:value={importDatabaseUuid} />
                             </div>
+                        {/if}
+                        {#if importDatabaseUuid}
+                            {#key importDatabaseUuid}
+                                <DatabaseImport url={importProps.url.replace('__database__', encodeURIComponent(importDatabaseUuid))} />
+                            {/key}
+                        {/if}
+                    {/if}
+                </div>
+            </ModalInput>
+            <div class="relative">
+                <Button class="button-highlighted" onclick={() => (dropdownOpen = !dropdownOpen)} aria-haspopup="menu" aria-expanded={dropdownOpen}>
+                    <Reicon name="plus" class="size-3.5" />
+                    Add backup
+                    <Reicon name="chevron-down" class="size-3 opacity-55" />
+                </Button>
+                {#if dropdownOpen}
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <div class="fixed inset-0 z-[89]" onclick={() => (dropdownOpen = false)} onkeydown={() => {}}></div>
+                    <div role="menu" class="listbox-panel left-0! right-auto! z-[90]! w-52! min-w-52! sm:left-auto! sm:right-0!">
+                        <button type="button" role="menuitem" class="listbox-option justify-start! gap-2.5!"
+                            onclick={() => { dropdownOpen = false; createOpen = true; }}>
+                            <Reicon name="storages" class="size-3.5" />
+                            Storage backup
+                        </button>
+                        {#if databaseCreate}
+                            <button type="button" role="menuitem" class="listbox-option justify-start! gap-2.5!"
+                                onclick={() => { dropdownOpen = false; databaseCreateOpen = true; }}>
+                                <Reicon name="database" class="size-3.5" />
+                                Database backup
+                            </button>
                         {/if}
                     </div>
                 {/if}
-            {/snippet}
+            </div>
+        {/snippet}
+        <SettingsSection actions={canUpdate ? backupActions : undefined} title="Backups" helper="Manage database, persistent volume, and directory backup schedules for this service.">
 
             <div class="grid gap-4 sm:grid-cols-3">
                 {@render stat('Schedules', backups.length)}

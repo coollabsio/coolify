@@ -3,8 +3,8 @@
 namespace App\Livewire\Server;
 
 use App\Actions\Server\BuildServerListRows;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Server;
+use App\Support\RemembersCanvasView;
 use Illuminate\Database\Eloquent\Collection;
 use Livewire\Component;
 

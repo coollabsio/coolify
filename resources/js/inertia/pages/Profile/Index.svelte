@@ -160,14 +160,8 @@
 
     $effect(() => {
         if (emailModalOpen && emailPanel) {
-            const release = trapFocus(emailPanel);
-            // Alpine's trap keeps the focus that $nextTick gave the field; lib/focusTrap focuses the first
-            // tabbable element after 15 ms, so the field takes the focus back after it.
-            const timer = window.setTimeout(() => newEmailInput?.focus(), 20);
-            return () => {
-                window.clearTimeout(timer);
-                release();
-            };
+            // Alpine's trap keeps the focus that $nextTick gave the field.
+            return trapFocus(emailPanel, { initialFocus: () => newEmailInput });
         }
     });
 
@@ -388,7 +382,7 @@
                         </p>
                     </div>
                     <button type="button" onclick={closeEmailModal} class="icon-button shrink-0" aria-label="Close">
-                        <Reicon name="x" class="size-4" />
+                        <Reicon name="x" />
                     </button>
                 </header>
 

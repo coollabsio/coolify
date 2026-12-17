@@ -34,21 +34,21 @@
 
 <ResourceLayout {layout}>
     <div class="application-settings-form flex min-w-0 flex-col gap-6">
-        <SettingsSection title="Storage backups"
-            helper="Schedule backups for persistent volumes and directory mounts attached to this application.">
-            {#snippet actions()}
+        {#snippet createActions()}
+            <ModalInput title="New scheduled backup">
+                {#snippet content()}
+                    <button type="button" class="button button-highlighted">
+                        <Reicon name="plus" class="size-3.5" />
+                        Add
+                    </button>
+                {/snippet}
                 {#if create}
-                    <ModalInput title="New scheduled backup">
-                        {#snippet content()}
-                            <button type="button" class="button button-highlighted">
-                                <Reicon name="plus" class="size-3.5" />
-                                Add
-                            </button>
-                        {/snippet}
-                        <CreateSchedule {create} />
-                    </ModalInput>
+                    <CreateSchedule {create} />
                 {/if}
-            {/snippet}
+            </ModalInput>
+        {/snippet}
+        <SettingsSection actions={create ? createActions : undefined} title="Storage backups"
+            helper="Schedule backups for persistent volumes and directory mounts attached to this application.">
 
             <div class="grid gap-4 sm:grid-cols-3">
                 {@render stat('Schedules', backups.length)}

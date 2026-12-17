@@ -139,19 +139,18 @@
         </SettingsSection>
 
         {#if sectionProps.showHostKeys}
-            <SettingsSection id="ssh-host-keys" title="SSH host keys" flush
+            <!-- Blade leaves the actions slot out for a user who cannot update; an empty one adds a gap on mobile. -->
+            {#snippet hostKeyActions()}
+                <button type="button" class="button" onclick={() => (editManually = !editManually)} aria-expanded={editManually} aria-controls="manual-host-keys">
+                    <Reicon name="edit" class="size-3.5" />
+                    Edit manually
+                </button>
+                <Button loading={busy === 'fetchHostKeys'} onclick={() => run('fetchHostKeys')}>
+                    Fetch current host key
+                </Button>
+            {/snippet}
+            <SettingsSection id="ssh-host-keys" title="SSH host keys" flush actions={canUpdate ? hostKeyActions : undefined}
                 description="The host keys that git over SSH accepts for self-hosted Git hosts. On the first deployment, Coolify saves the key that the host sends, and later deployments fail if the key changes. To accept a new key (also of a submodule host), click Fetch current host key, compare the fingerprint with the fingerprint from the administrator of the Git host, and click Accept. GitHub, GitLab.com, and Bitbucket Cloud always accept their published keys. If GitHub or Bitbucket Cloud changes its keys, click Fetch current host key to read the new keys from their official HTTPS endpoint. If GitLab.com changes its keys, click Fetch current host key and compare the fingerprint with the keys on docs.gitlab.com.">
-                {#snippet actions()}
-                    {#if canUpdate}
-                        <button type="button" class="button" onclick={() => (editManually = !editManually)} aria-expanded={editManually} aria-controls="manual-host-keys">
-                            <Reicon name="edit" class="size-3.5" />
-                            Edit manually
-                        </button>
-                        <Button loading={busy === 'fetchHostKeys'} onclick={() => run('fetchHostKeys')}>
-                            Fetch current host key
-                        </Button>
-                    {/if}
-                {/snippet}
                 {#if fetched.lines.length > 0}
                     <Callout type="warning" title="Compare these fingerprints before you accept them" class="mb-4">
                         <p>These are the keys that the Git host sends now. Accept them only if the fingerprint is the same
@@ -181,7 +180,7 @@
                                 {#each sectionProps.fingerprints as fingerprint (fingerprint.id)}
                                     <li class="grid min-h-14 {fingerprintGrid} items-center gap-3 px-4 py-2.5 transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
                                         <div class="flex min-w-0 items-center gap-3">
-                                            <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim"><Reicon name="keys" class="size-4" /></div>
+                                            <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim"><Reicon name="keys" /></div>
                                             <div class="min-w-0">
                                                 <span class="break-all text-[13px] font-semibold text-black dark:text-fg">{fingerprint.host}</span>
                                                 {#if fingerprint.published}
@@ -228,15 +227,13 @@
             </SettingsSection>
         {/if}
         {#if sectionProps.showHttpsCredentials}
-            <SettingsSection title="HTTPS credentials"
+            {#snippet httpsCredentialActions()}
+                <Button isError loading={busy === 'removeGitHttpsCredential'} onclick={() => run('removeGitHttpsCredential', {}, true)}>
+                    Remove credentials
+                </Button>
+            {/snippet}
+            <SettingsSection title="HTTPS credentials" actions={sectionProps.hasGitHttpsPassword && canUpdate ? httpsCredentialActions : undefined}
                 description="The username and password or access token Coolify uses to clone a private repository from a custom Git host (Azure DevOps, Bitbucket, Gitea, and others) over HTTP(S). Coolify sends them only to the host of the repository URL and never shows the saved password or token.">
-                {#snippet actions()}
-                    {#if sectionProps.hasGitHttpsPassword && canUpdate}
-                        <Button isError loading={busy === 'removeGitHttpsCredential'} onclick={() => run('removeGitHttpsCredential', {}, true)}>
-                            Remove credentials
-                        </Button>
-                    {/if}
-                {/snippet}
                 <div class="grid gap-4 lg:grid-cols-2">
                     <Input id="gitHttpsUsername" label="Username" autocomplete="off" disabled={!canUpdate}
                         helper="Some hosts accept any username with an access token (for example Azure DevOps)."
@@ -259,7 +256,7 @@
                 <div class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                     <div class="flex min-w-0 items-center gap-3">
                         <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                            <Reicon name="keys" class="size-4" />
+                            <Reicon name="keys" />
                         </div>
                         <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{sectionProps.privateKey.name}</span>
                     </div>
@@ -269,7 +266,7 @@
                     <div class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                         <div class="flex min-w-0 items-center gap-3">
                             <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                <Reicon name="keys" class="size-4" />
+                                <Reicon name="keys" />
                             </div>
                             <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{key.name}</span>
                         </div>

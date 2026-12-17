@@ -50,7 +50,7 @@
             <div class="flex min-w-0 items-center gap-2">
                     {#if row.faviconUrl}
                         <span class="relative size-4 shrink-0" aria-hidden="true">
-                            <Reicon name="globe" class={['domain-favicon-fallback size-4 text-neutral-400 dark:text-fg-faint', faviconLoaded && 'hidden']} />
+                            <Reicon name="globe" class={['domain-favicon-fallback text-neutral-400 dark:text-fg-faint', faviconLoaded && 'hidden']} />
                             {#if !faviconFailed}
                                 <img src={row.faviconUrl} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" use:favicon
                                     onload={() => (faviconLoaded = true)} onerror={() => (faviconFailed = true)}
@@ -83,7 +83,7 @@
                 <span aria-label="Internal port {row.internalPort}">{row.internalPort}</span>
             {:else}
                 <span role="img" aria-label="No internal port" title="No internal port. Set Ports Exposes or a per-domain internal port so the proxy can route this domain." class="text-red-500 dark:text-red-400">
-                    <Reicon name="alert-triangle" class="size-4" />
+                    <Reicon name="alert-triangle" />
                 </span>
             {/if}
         </div>
@@ -91,7 +91,7 @@
             <span class="service-domain-detail-label">Search indexing</span>
             <span role="img" aria-label={row.isNoindexed ? 'Search indexing blocked' : 'Search indexing allowed'}
                 title={row.isNoindexed ? 'Search indexing blocked' : 'Search indexing allowed'}>
-                <Reicon name={row.isNoindexed ? 'x' : 'check'} class="size-4" />
+                <Reicon name={row.isNoindexed ? 'x' : 'check'} />
             </span>
         </div>
 

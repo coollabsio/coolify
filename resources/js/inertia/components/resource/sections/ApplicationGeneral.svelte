@@ -342,7 +342,7 @@
                         <AppLink class="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
                             aria-label={domainsLabel} href={p.urls.domains}>
                             <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-neutral-200/70 text-neutral-600 dark:bg-white/[0.07] dark:text-fg-dim">
-                                <Reicon name="globe" class="size-4" />
+                                <Reicon name="globe" />
                             </div>
                             <div class="min-w-0">
                                 <p class="text-sm font-medium text-black dark:text-fg">
@@ -365,7 +365,7 @@
                         </AppLink>
                         <AppLink class="button relative z-10 ml-auto shrink-0" aria-label={domainsLabel} href={p.urls.domains}>
                             {p.publicAccess.domainCount > 0 ? 'Manage domains' : 'Add domain'}
-                            <Reicon name="arrow-right" class="size-4" />
+                            <Reicon name="arrow-right" />
                         </AppLink>
                     </div>
                 </section>

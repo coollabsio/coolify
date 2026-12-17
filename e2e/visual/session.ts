@@ -16,6 +16,9 @@ export const visualActor: Actor = (() => {
 
 export const visualAuthFile = authFile(visualActor === 'root' ? 'visual.json' : `visual-${visualActor}.json`);
 
+/** The saved session of a fixture user of a `session` route (routes.ts), written by auth.setup.ts. */
+export const fixtureSessionFile = (session: 'twofactor' | 'unverified'): string => authFile(`visual-session-${session}.json`);
+
 /** Login of the actor: root from ROOT_USER_EMAIL/ROOT_USER_PASSWORD, the others from the seeder. */
 export const actorCredentials = (rootEmail: () => string, rootPassword: () => string): { email: string; password: string } =>
     visualActor === 'root' ? { email: rootEmail(), password: rootPassword() } : { email: `${visualActor}@example.com`, password: 'password' };

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Livewire\Concerns;
+namespace App\Support;
 
 use Illuminate\Support\Facades\Cookie;
 use Livewire\Attributes\Renderless;

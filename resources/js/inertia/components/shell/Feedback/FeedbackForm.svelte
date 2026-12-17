@@ -60,7 +60,7 @@
 <div class="flex w-full flex-col gap-4">
     <div class="flex items-start gap-3 rounded-lg bg-neutral-100 px-3 py-2.5 text-sm text-neutral-600 dark:bg-white/[0.04] dark:text-fg-dim">
         <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-neutral-500 shadow-[0_0_0_1px_var(--coollabs-hairline)] dark:bg-raised dark:text-fg-dim">
-            <Reicon name="feedback" class="size-4" />
+            <Reicon name="feedback" />
         </div>
         <div class="min-w-0">
             <p class="font-medium text-black dark:text-fg">Tell us what you need</p>

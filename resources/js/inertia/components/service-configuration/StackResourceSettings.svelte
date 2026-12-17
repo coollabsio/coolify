@@ -208,7 +208,7 @@
                         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <p class="text-sm text-neutral-500 dark:text-fg-dim">{domainSummary}</p>
                             <AppLink class="button shrink-0" href={settings.domainsUrl}>
-                                <Reicon name="globe" class="size-4" />
+                                <Reicon name="globe" />
                                 Manage domains
                             </AppLink>
                         </div>

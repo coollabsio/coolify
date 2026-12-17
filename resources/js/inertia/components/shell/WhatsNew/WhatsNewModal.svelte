@@ -156,14 +156,14 @@
                 <button onclick={close}
                     class="absolute right-2 top-2 flex size-7 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 hover:bg-neutral-100 hover:text-black focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
                     aria-label="Close What's new">
-                    <Reicon name="x" class="size-4" />
+                    <Reicon name="x" />
                 </button>
             </header>
 
             <div class="application-settings-section-body flex min-h-0 flex-1 flex-col !p-0">
                 <div class="flex shrink-0 items-center gap-3 border-b border-neutral-200 p-3 dark:border-white/[0.06]">
                     <div class="relative w-full max-w-sm">
-                        <Reicon name="search" class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
+                        <Reicon name="search" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
                         <input bind:value={search} oninput={() => (page = 1)} type="search" placeholder="Search updates" class="input !pl-9" />
                     </div>
                     <span class="ml-auto hidden text-xs text-neutral-500 sm:block dark:text-fg-faint">{`${filteredEntries.length} ${filteredEntries.length === 1 ? 'update' : 'updates'}`}</span>

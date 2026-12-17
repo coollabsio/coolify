@@ -53,7 +53,7 @@
                     <div class="flex min-w-0 items-start gap-3">
                         <div class={['toast-icon flex size-8 shrink-0 items-center justify-center rounded-lg', iconColors[toast.type]]}>
                             {#if icons[toast.type]}
-                                <Reicon name={icons[toast.type]} class="size-4" />
+                                <Reicon name={icons[toast.type]} />
                             {/if}
                         </div>
 

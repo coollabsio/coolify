@@ -39,7 +39,7 @@
                                                 class="group flex min-h-24 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:no-underline hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]"
                                                 href={environment.url}>
                                                 <div class="flex items-start gap-3">
-                                                    <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim"><Reicon name="layers" class="size-4" /></div>
+                                                    <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim"><Reicon name="layers" /></div>
                                                     <div class="min-w-0 flex-1 self-center"><h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">{environment.name}</h3>{#if environment.description}<p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">{environment.description}</p>{/if}</div>
                                                 </div>
                                             </AppLink>
@@ -57,7 +57,7 @@
                             {#if matchesSearch(search, [environment.name, environment.description, project.name])}
                                 <AppLink href={environment.url}
                                     class="flex min-h-14 items-center gap-3 border-b border-neutral-200 px-4 py-2.5 last:border-b-0 hover:bg-neutral-50 hover:no-underline dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
-                                    <Reicon name="layers" class="size-4 shrink-0 text-neutral-500 dark:text-fg-dim" />
+                                    <Reicon name="layers" class="shrink-0 text-neutral-500 dark:text-fg-dim" />
                                     <div class="min-w-0 flex-1"><div class="truncate text-[13px] font-medium">{environment.name}</div><div class="truncate text-[11px] text-neutral-500 dark:text-fg-faint">{environment.description ?? ''}</div></div>
                                     <span class="shrink-0 text-[11px] text-neutral-500 dark:text-fg-dim">{project.name}</span>
                                 </AppLink>

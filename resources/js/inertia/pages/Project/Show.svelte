@@ -128,7 +128,7 @@
                             class="flex size-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
                             title="Project settings"
                             aria-label="Open settings for {project.name}">
-                            <Reicon name="settings" class="size-4" />
+                            <Reicon name="settings" />
                         </AppLink>
                     {/if}
                 </div>
@@ -239,7 +239,7 @@
                             <div class="flex items-start gap-3">
                                 <div
                                     class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                    <Reicon name="layers" class="size-4" />
+                                    <Reicon name="layers" />
                                 </div>
                                 <div class="min-w-0 flex-1">
                                     <h2
@@ -294,7 +294,7 @@
                         <div class="flex min-w-0 items-center gap-3">
                             <div
                                 class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                                <Reicon name="layers" class="size-4" />
+                                <Reicon name="layers" />
                             </div>
                             <AppLink href={environment.href}
                                 class="relative truncate text-[13px] font-semibold text-black hover:underline dark:text-fg">{environment.name}</AppLink>

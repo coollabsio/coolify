@@ -59,7 +59,7 @@
                         <div class="flex items-start gap-3">
                             <span
                                 class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                <Reicon name="keys" class="size-4" />
+                                <Reicon name="keys" />
                             </span>
                             <div class="min-w-0 flex-1">
                                 <h3 class="truncate text-[13px]! font-semibold! text-black dark:text-fg">

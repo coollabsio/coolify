@@ -98,7 +98,7 @@
                     <Input id="search" bind:value={search} label="Name or email" placeholder="Search for a user…" />
                 </div>
                 <Button type="submit" loading={searching}>
-                    <Reicon name="search" class="size-4" />
+                    <Reicon name="search" />
                     Search
                 </Button>
             </form>

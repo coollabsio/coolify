@@ -7,7 +7,7 @@
     // routes, like the Blade view, so Fortify's redirects and password confirmation work the same.
     import AuthAlert from '@/components/auth/AuthAlert.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
-    import CsrfField from '@/components/auth/CsrfField.svelte';
+    import CsrfField from '@/components/ui/CsrfField.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import CopyInput from '@/components/ui/CopyInput.svelte';

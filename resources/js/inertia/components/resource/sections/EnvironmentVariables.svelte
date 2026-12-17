@@ -262,14 +262,12 @@
 {/snippet}
 
 <div class="flex flex-col gap-4">
-    <SettingsSection id="environment-variables-section" title="Environment variables" helper="Environment variables (secrets) for this resource.">
-        {#snippet actions()}
-            {#if sectionProps.canManage}
-                <Button onclick={switchView} disabled={switching}>
-                    {sectionProps.view === 'normal' ? 'Developer view' : 'Normal view'}
-                </Button>
-            {/if}
-        {/snippet}
+    {#snippet switchViewActions()}
+        <Button onclick={switchView} disabled={switching}>
+            {sectionProps.view === 'normal' ? 'Developer view' : 'Normal view'}
+        </Button>
+    {/snippet}
+    <SettingsSection actions={sectionProps.canManage ? switchViewActions : undefined} id="environment-variables-section" title="Environment variables" helper="Environment variables (secrets) for this resource.">
         {#if sectionProps.view === 'normal'}
             <div class="flex w-full flex-col gap-4">
                 {#if sectionProps.isApplication}

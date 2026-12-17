@@ -61,7 +61,7 @@
 
 <div class={['relative rounded-lg border px-3 py-2.5', style.shell, className]}>
     <div class="flex items-start gap-2.5">
-        <Reicon name={style.icon} class={['mt-0.5 size-4 shrink-0', style.iconClass]} />
+        <Reicon name={style.icon} class={['mt-0.5 shrink-0', style.iconClass]} />
         <div class={['min-w-0 flex-1', dismissible && 'pr-7']}>
             <div class="text-[12px] font-semibold {style.titleClass}">{title}</div>
             <div class="mt-0.5 text-[12px] leading-5 {style.textClass}">{@render children?.()}</div>

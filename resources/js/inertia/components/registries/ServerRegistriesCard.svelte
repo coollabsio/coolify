@@ -134,7 +134,7 @@
 {:else}
     <div class="overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
         <div class="flex items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.05]">
-            <Reicon name="servers" class="size-4 shrink-0 text-neutral-500 dark:text-fg-dim" />
+            <Reicon name="servers" class="shrink-0 text-neutral-500 dark:text-fg-dim" />
             <AppLink href={server.href} class="min-w-0 truncate text-[13px] font-semibold text-black hover:underline dark:text-fg">
                 {server.name}
             </AppLink>

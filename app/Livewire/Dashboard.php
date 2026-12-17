@@ -3,13 +3,13 @@
 namespace App\Livewire;
 
 use App\Actions\Dashboard\LoadDashboard;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\TeamInvitation;
 use App\Services\Access\AccessResolver;
 use App\Services\ImageScan\TeamVulnerabilities;
+use App\Support\RemembersCanvasView;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;

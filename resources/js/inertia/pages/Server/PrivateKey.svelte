@@ -158,7 +158,7 @@
                     <div class="flex min-w-0 items-start gap-3">
                         <div
                             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                            <Reicon name="keys" class="size-4" />
+                            <Reicon name="keys" />
                         </div>
                         <div class="min-w-0 self-center">
                             <div class="flex flex-wrap items-center gap-2">

@@ -98,7 +98,7 @@
                                     onclick={() => (flow.upgradeError ? flow.closeErrorModal() : (flow.modalOpen = false))}
                                     class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
                                     aria-label="Close">
-                                    <Reicon name="x" class="size-4" />
+                                    <Reicon name="x" />
                                 </button>
                             {/if}
                         </header>
@@ -129,10 +129,10 @@
                                             </svg>
                                         {/if}
                                         {#if flow.upgradeComplete}
-                                            <Reicon name="check-circle" class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                            <Reicon name="check-circle" class="shrink-0 text-emerald-600 dark:text-emerald-400" />
                                         {/if}
                                         {#if flow.upgradeError}
-                                            <Reicon name="alert-circle" class="size-4 shrink-0 text-red-600 dark:text-red-400" />
+                                            <Reicon name="alert-circle" class="shrink-0 text-red-600 dark:text-red-400" />
                                         {/if}
                                         <span class="min-w-0 text-[13px] leading-5 text-neutral-700 dark:text-fg">{flow.currentStatus}</span>
                                     </div>
@@ -174,7 +174,7 @@
                                     <!-- components/callout.blade.php, type warning -->
                                     <div class="relative rounded-lg border px-3 py-2.5 border-warning-700/25 bg-warning-700/[0.07] dark:border-warning-400/20 dark:bg-warning-400/[0.06] ">
                                         <div class="flex items-start gap-2.5">
-                                            <Reicon name="alert-triangle" class="mt-0.5 size-4 shrink-0 text-warning-700 dark:text-warning-400" />
+                                            <Reicon name="alert-triangle" class="mt-0.5 shrink-0 text-warning-700 dark:text-warning-400" />
                                             <div class="min-w-0 flex-1 ">
                                                 <div class="text-[12px] font-semibold text-warning-900 dark:text-warning-400">Caution</div>
                                                 <div class="mt-0.5 text-[12px] leading-5 text-warning-900/75 dark:text-warning-400/70">

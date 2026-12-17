@@ -252,7 +252,7 @@
             'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 dark:hover:bg-white/[0.05]',
             starred ? 'text-warning' : 'text-neutral-400 hover:text-black dark:text-fg-faint dark:hover:text-fg',
         ]}>
-        <Reicon name={starred ? 'star-filled' : 'star'} class="size-4" />
+        <Reicon name={starred ? 'star-filled' : 'star'} />
     </button>
 {/snippet}
 

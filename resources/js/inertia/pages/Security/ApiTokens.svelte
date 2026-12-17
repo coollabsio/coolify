@@ -256,15 +256,13 @@
             </Callout>
         {/if}
 
-        <SettingsSection title="Issued tokens" flush>
-            {#snippet actions()}
-                {#if canCreate}
-                    <button type="button" class="button button-highlighted" onclick={() => (createOpen = true)}>
-                        <Reicon name="plus" class="size-3.5" />
-                        New token
-                    </button>
-                {/if}
-            {/snippet}
+        {#snippet newTokenActions()}
+            <button type="button" class="button button-highlighted" onclick={() => (createOpen = true)}>
+                <Reicon name="plus" class="size-3.5" />
+                New token
+            </button>
+        {/snippet}
+        <SettingsSection actions={canCreate ? newTokenActions : undefined} title="Issued tokens" flush>
             <div>
                 {#if tokens.length > 1}
                     <div class="flex items-center gap-2 border-b border-neutral-200 p-3 dark:border-white/[0.08]">

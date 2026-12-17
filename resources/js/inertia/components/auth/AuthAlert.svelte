@@ -22,7 +22,7 @@
 </script>
 
 <div role={type === 'error' ? 'alert' : 'status'} class="flex items-start gap-3 rounded-lg border px-3 py-2.5 text-sm {styles[type]}">
-    <Reicon name={icons[type]} class="mt-0.5 size-4 shrink-0" />
+    <Reicon name={icons[type]} class="mt-0.5 shrink-0" />
     <div class="min-w-0 flex-1 leading-5">
         {@render children()}
     </div>

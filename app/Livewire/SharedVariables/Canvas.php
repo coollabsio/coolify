@@ -3,12 +3,12 @@
 namespace App\Livewire\SharedVariables;
 
 use App\Actions\Shared\CreateSharedVariable;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
 use App\Services\SharedVariableCanvas;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;

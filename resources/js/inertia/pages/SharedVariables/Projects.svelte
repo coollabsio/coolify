@@ -37,7 +37,7 @@
                                         {#if project.iconUrl}
                                             <img src={project.iconUrl} alt="{project.name} icon" class="h-full w-full rounded-lg object-cover">
                                         {:else}
-                                            <Reicon name="projects" class="size-4" />
+                                            <Reicon name="projects" />
                                         {/if}
                                     </div>
                                     <div class="min-w-0 flex-1 self-center">
@@ -63,7 +63,7 @@
                                 {#if project.iconUrl}
                                     <img src={project.iconUrl} alt="{project.name} icon" class="size-4 shrink-0 rounded object-cover">
                                 {:else}
-                                    <Reicon name="projects" class="size-4 shrink-0 text-neutral-500 dark:text-fg-dim" />
+                                    <Reicon name="projects" class="shrink-0 text-neutral-500 dark:text-fg-dim" />
                                 {/if}
                                 <div class="min-w-0 flex-1"><div class="truncate text-[13px] font-medium">{project.name}</div><div class="truncate text-[11px] text-neutral-500 dark:text-fg-faint">{project.description ?? ''}</div></div>
                                 <span class="shrink-0 text-[11px] text-neutral-500 dark:text-fg-dim">{project.variables} {plural(project.variables)}</span>

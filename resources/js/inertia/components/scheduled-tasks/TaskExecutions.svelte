@@ -91,7 +91,7 @@
                     {#if execution.status === 'running'}
                         <Loading class="size-4" />
                     {:else}
-                        <Reicon name="browser-terminal" class="size-4" />
+                        <Reicon name="browser-terminal" />
                     {/if}
                 </div>
                 <div class="min-w-0 flex-1">

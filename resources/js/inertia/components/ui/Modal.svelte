@@ -2,7 +2,7 @@
     // components/modal-input.blade.php: a trigger and a dialog that opens on a click on it.
     import type { Snippet } from 'svelte';
     import { onDestroy, tick, untrack } from 'svelte';
-    import { isInLaterDialog } from '@/lib/focusTrap';
+    import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
     import Reicon from './Reicon.svelte';
 
@@ -71,7 +71,11 @@
         backdrop.getAnimations().forEach((animation) => animation.cancel());
         backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: easeOut });
         dialog.animate([{ opacity: 0, transform: 'scale(0.95)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 200, easing: easeOut });
-        releaseTrap ??= trap(dialog);
+        // x-trap.inert.noscroll of modal-input.blade.php, and its $watch that focuses the first field.
+        const container = dialog;
+        releaseTrap ??= trapFocus(container, {
+            initialFocus: focusFirstField ? () => container.querySelector<HTMLElement>('input, textarea, select') : undefined,
+        });
     }
 
     async function hide(): Promise<void> {
@@ -91,85 +95,7 @@
         }
     }
 
-    function tabbables(container: HTMLElement): HTMLElement[] {
-        return [...container.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
-            .filter((element) => element.getClientRects().length > 0);
-    }
-
-    /**
-     * x-trap.inert.noscroll of modal-input.blade.php (Alpine focus plugin with focus-trap): focus the first field,
-     * hide the rest of the page from assistive technology (aria-hidden on every sibling up to <body>), lock the
-     * page scroll on <html>, and move the focus back into the dialog when it moves to the page. Returns the undo,
-     * which also returns the focus.
-     */
-    function trap(container: HTMLElement): () => void {
-        const previousFocus = document.activeElement as HTMLElement | null;
-        if (focusFirstField) {
-            container.querySelector<HTMLElement>('input, textarea, select')?.focus();
-        } else {
-            tabbables(container)[0]?.focus();
-        }
-
-        const undoInert: Array<() => void> = [];
-        for (let element: HTMLElement = container; element.parentElement && element !== document.body; element = element.parentElement) {
-            for (const sibling of element.parentElement.children) {
-                if (sibling !== element) {
-                    const hadAriaHidden = sibling.hasAttribute('aria-hidden');
-                    sibling.setAttribute('aria-hidden', 'true');
-                    undoInert.push(() => hadAriaHidden || sibling.removeAttribute('aria-hidden'));
-                }
-            }
-        }
-
-        const html = document.documentElement;
-        const { overflow, paddingRight } = html.style;
-        const scrollbarWidth = window.innerWidth - html.clientWidth;
-        const scrollbarGutter = getComputedStyle(html).scrollbarGutter;
-        html.style.overflow = 'hidden';
-        const keepsGutter = Boolean(scrollbarGutter) && scrollbarGutter !== 'auto';
-        if (!keepsGutter) {
-            html.style.paddingRight = `${scrollbarWidth}px`;
-        }
-
-        // focus-trap moves a focus that lands outside the dialog to its first tabbable element. A submit button
-        // that becomes disabled leaves the focus on <body>, as on the Livewire page.
-        const onFocusIn = (event: FocusEvent): void => {
-            if (event.target instanceof Node && !container.contains(event.target) && !isInLaterDialog(container, event.target)) {
-                tabbables(container)[0]?.focus();
-            }
-        };
-        document.addEventListener('focusin', onFocusIn, true);
-
-        return () => {
-            document.removeEventListener('focusin', onFocusIn, true);
-            while (undoInert.length) {
-                undoInert.pop()?.();
-            }
-            html.style.overflow = overflow;
-            if (!keepsGutter) {
-                html.style.paddingRight = paddingRight;
-            }
-            previousFocus?.focus?.();
-        };
-    }
-
     onDestroy(() => releaseTrap?.());
-
-    function trapTab(event: KeyboardEvent): void {
-        if (event.key !== 'Tab' || !dialog) {
-            return;
-        }
-        const focusable = tabbables(dialog);
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first?.focus();
-        }
-    }
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (open = false)} />
@@ -188,7 +114,7 @@
         <div class="relative flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4"
             onmousedown={(event) => (backdropPressed = closeOutside && event.target === event.currentTarget)}
             onclick={(event) => { if (backdropPressed && event.target === event.currentTarget) open = false; }}>
-            <div bind:this={dialog} onkeydown={trapTab}
+            <div bind:this={dialog}
                 role="dialog" aria-modal="true" aria-label={title} tabindex="-1"
                 class={[
                     'application-settings-form application-settings-section relative flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden',
@@ -210,7 +136,7 @@
                     {/if}
                     <button type="button" onclick={() => (open = false)} aria-label="Close"
                         class="order-2 sm:order-none flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
-                        <Reicon name="x" class="size-4" />
+                        <Reicon name="x" />
                     </button>
                 </header>
                 <div class={['application-settings-section-body min-h-0 flex-1 overflow-y-auto', headerActions && 'mt-2 sm:mt-0']}>

@@ -388,7 +388,7 @@
                                         <div class="data-table-row file-table-grid">
                                             <div class="flex items-center">
                                                 <Reicon name={entry.type === 'dir' ? 'folder-filled' : 'file'}
-                                                    class="size-4 {entry.type === 'dir' ? 'text-coollabs dark:text-neutral-200' : 'text-coollabs-subtle opacity-70'}" />
+                                                    class={entry.type === 'dir' ? 'text-coollabs dark:text-neutral-200' : 'text-coollabs-subtle opacity-70'} />
                                             </div>
                                             <div class="min-w-0">
                                                 {#if entry.type === 'dir'}

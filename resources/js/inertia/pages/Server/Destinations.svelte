@@ -87,7 +87,7 @@
                         class="flex items-center gap-4 border-b border-neutral-200 px-4 py-3 transition-colors last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.08] dark:hover:bg-white/[0.03]">
                         <div
                             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                            <Reicon name="destinations" class="size-4" />
+                            <Reicon name="destinations" />
                         </div>
                         <div class="min-w-0 flex-1">
                             <p class="truncate text-sm font-medium text-neutral-950 dark:text-fg">

@@ -309,7 +309,7 @@
             <div class="mt-4 grid gap-3 sm:grid-cols-2">
                 <button type="button" onclick={() => (restoreType = 'file')} class={sourceCardClass(restoreType === 'file')}>
                     <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 dark:bg-white/[0.06]">
-                        <Reicon name="file" class="size-4" />
+                        <Reicon name="file" />
                     </span>
                     <span>
                         <span class="block text-[13px] font-semibold">File</span>
@@ -321,7 +321,7 @@
                 {#if form.storages.length > 0}
                     <button type="button" onclick={() => (restoreType = 's3')} class={sourceCardClass(restoreType === 's3')}>
                         <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 dark:bg-white/[0.06]">
-                            <Reicon name="storages" class="size-4" />
+                            <Reicon name="storages" />
                         </span>
                         <span>
                             <span class="block text-[13px] font-semibold">Storage</span>

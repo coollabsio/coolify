@@ -46,7 +46,7 @@
             stroke: { width: flat ? 1 : 1.5, curve: 'smooth' },
             fill: { type: 'gradient', gradient: { opacityFrom: flat ? 0 : 0.35, opacityTo: 0 } },
             tooltip: { enabled: !flat },
-            yaxis: { labels: { show: false }, ...(flat ? { min: -1, max: 1 } : {}) },
+            yaxis: { show: false, labels: { show: false }, ...(flat ? { min: -1, max: 1 } : {}) },
         };
     }
 

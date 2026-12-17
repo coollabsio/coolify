@@ -124,7 +124,7 @@
                     <div class="flex items-start gap-3">
                         <div
                             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                            <Reicon name="storages" class="size-4" />
+                            <Reicon name="storages" />
                         </div>
                         <div>
                             <p class="text-sm font-medium text-neutral-950 dark:text-fg">Scheduled maintenance</p>

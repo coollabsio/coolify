@@ -88,7 +88,7 @@
                         class="group flex w-full items-center gap-3 border-b border-neutral-200 px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-neutral-50 dark:border-white/[0.06] dark:hover:bg-white/[0.025]"
                         onclick={() => setPrivateKey(key.id)}>
                         <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                            <Reicon name="keys" class="size-4" />
+                            <Reicon name="keys" />
                         </div>
                         <div class="min-w-0 flex-1">
                             <div class="truncate text-sm font-semibold text-black dark:text-fg">{key.name}</div>

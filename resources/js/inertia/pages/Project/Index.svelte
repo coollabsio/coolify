@@ -216,7 +216,7 @@
                                     {#if project.iconUrl}
                                         <img src={project.iconUrl} alt={`${project.name} icon`} class="h-full w-full rounded-lg object-cover">
                                     {:else}
-                                        <Reicon name="projects" class="size-4" />
+                                        <Reicon name="projects" />
                                     {/if}
                                 </div>
                                 <div class="min-w-0 flex-1 self-center">
@@ -279,7 +279,7 @@
                                 {#if project.iconUrl}
                                     <img src={project.iconUrl} alt={`${project.name} icon`} class="h-full w-full rounded-lg object-cover">
                                 {:else}
-                                    <Reicon name="projects" class="size-4" />
+                                    <Reicon name="projects" />
                                 {/if}
                             </div>
                             <AppLink href={project.href}

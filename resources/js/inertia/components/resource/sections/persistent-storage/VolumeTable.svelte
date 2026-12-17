@@ -405,7 +405,7 @@
                 <h3>Change the volume name?</h3>
                 <button type="button" aria-label="Close" onclick={cancelRename}
                     class="flex size-7 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
-                    <Reicon name="x" class="size-4" />
+                    <Reicon name="x" />
                 </button>
             </header>
             <div class="application-settings-section-body">

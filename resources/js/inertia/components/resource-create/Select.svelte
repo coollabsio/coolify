@@ -330,7 +330,7 @@
 
 {#snippet docsLink(href: string | null | undefined)}
     <a class="icon-button" title="Documentation" aria-label="Documentation" href={href ?? ""} target="_blank" rel="noopener noreferrer" onclick={(event) => event.stopPropagation()}>
-        <Reicon name="documentation" class="size-4" />
+        <Reicon name="documentation" />
     </a>
 {/snippet}
 
@@ -503,7 +503,7 @@
                     class="application-settings-section">
                     <div class="application-settings-section-header">
                         <div class="flex items-center gap-2">
-                            <Reicon name="globe" class="size-4 text-neutral-400 dark:text-fg-faint" />
+                            <Reicon name="globe" class="text-neutral-400 dark:text-fg-faint" />
                             <h2>Applications</h2>
                         </div>
                     </div>
@@ -564,7 +564,7 @@
                     class="application-settings-section">
                     <div class="application-settings-section-header">
                         <div class="flex items-center gap-2">
-                            <Reicon name="database" class="size-4 text-neutral-400 dark:text-fg-faint" />
+                            <Reicon name="database" class="text-neutral-400 dark:text-fg-faint" />
                             <h2>Databases</h2>
                         </div>
                     </div>
@@ -593,7 +593,7 @@
                                     {@render docsLink(databaseLinks[database.id]?.docs)}
                                     <a href={databaseLinks[database.id]?.website} target="_blank" rel="noopener noreferrer"
                                         class="icon-button" title="Website" aria-label="Website" onclick={(event) => event.stopPropagation()}>
-                                        <Reicon name="globe" class="size-4" />
+                                        <Reicon name="globe" />
                                     </a>
                                     {@render configure()}
                                 {/snippet}
@@ -607,7 +607,7 @@
                     class="application-settings-section">
                     <div class="application-settings-section-header">
                         <div class="flex items-center gap-2">
-                            <Reicon name="layers" class="size-4 text-neutral-400 dark:text-fg-faint" />
+                            <Reicon name="layers" class="text-neutral-400 dark:text-fg-faint" />
                             <h2>Services</h2>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
@@ -654,11 +654,11 @@
                                     <a href={docLinkCache[service.name] || coolifyDocsUrl(service)} target="_blank"
                                         rel="noopener noreferrer" onmouseenter={() => resolveDocLink(service)} onclick={(event) => event.stopPropagation()}
                                         class={['icon-button', docCheckInProgress[service.name] && 'opacity-60']} title="Documentation" aria-label="Documentation">
-                                        <Reicon name="documentation" class="size-4" />
+                                        <Reicon name="documentation" />
                                     </a>
                                     <a style={hidden(service.website)} href={service.website}
                                         target="_blank" rel="noopener noreferrer" class="icon-button" title="Website" aria-label="Website" onclick={(event) => event.stopPropagation()}>
-                                        <Reicon name="globe" class="size-4" />
+                                        <Reicon name="globe" />
                                     </a>
                                     {@render configure()}
                                 {/snippet}
@@ -687,7 +687,7 @@
                     <button type="button" onclick={() => chooseServer(item.id)}
                         class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
                         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                            <Reicon name="servers" class="size-4" />
+                            <Reicon name="servers" />
                         </span>
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">
@@ -711,7 +711,7 @@
                 {#each select.buildServers as buildServer (buildServer.id)}
                     <div class="flex min-h-14 items-center gap-3 px-4 py-3 opacity-55">
                         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                            <Reicon name="servers" class="size-4" />
+                            <Reicon name="servers" />
                         </span>
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{buildServer.name}</span>
@@ -734,7 +734,7 @@
                         <button type="button" onclick={() => chooseDestination(swarmDocker.uuid)}
                             class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
                             <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                                <Reicon name="destinations" class="size-4" />
+                                <Reicon name="destinations" />
                             </span>
                             <span class="min-w-0 flex-1">
                                 <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{swarmDocker.name}</span>
@@ -749,7 +749,7 @@
                         <button type="button" onclick={() => chooseDestination(standaloneDocker.uuid)}
                             class="group flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025]">
                             <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                                <Reicon name="destinations" class="size-4" />
+                                <Reicon name="destinations" />
                             </span>
                             <span class="min-w-0 flex-1">
                                 <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{standaloneDocker.name}</span>

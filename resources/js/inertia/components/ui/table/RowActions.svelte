@@ -13,7 +13,7 @@
 <Dropdown panelClass="w-44!" role="menu">
     {#snippet trigger(open)}
         <button type="button" class="icon-button" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
-            <Reicon name="dots-horizontal" class="size-4" />
+            <Reicon name="dots-horizontal" />
         </button>
     {/snippet}
     {#snippet children(close)}

@@ -50,7 +50,7 @@
                     <div class="flex items-start justify-between gap-2">
                         <div
                             class="flex size-8 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                            <Reicon name={icon} class="size-4" />
+                            <Reicon name={icon} />
                         </div>
                         <span class="text-[22px] leading-7 font-semibold tabular-nums text-black dark:text-fg">{counts.variables}</span>
                     </div>
@@ -70,7 +70,7 @@
 
         {#if missing > 0}
             <div class="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-[12px] text-neutral-700 dark:text-fg-dim" role="note">
-                <Reicon name="alert-triangle" class="mt-px size-4 shrink-0 text-warning" />
+                <Reicon name="alert-triangle" class="mt-px shrink-0 text-warning" />
                 <p>
                     {missing} {plural('reference', missing)} in resource variables
                     {missing === 1 ? 'points' : 'point'} to a shared variable that does not exist. Open a scope canvas to find

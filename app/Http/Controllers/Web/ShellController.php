@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Actions\Application\ListActiveDeployments;
 use App\Actions\Team\SwitchCurrentTeam;
 use App\Http\Controllers\Controller;
-use App\Livewire\Concerns\RemembersCanvasView;
+use App\Support\RemembersCanvasView;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

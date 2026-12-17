@@ -75,7 +75,7 @@
         {#each sectionProps.assigned as tag (tag.id)}
             <div class="flex min-h-12 items-center gap-3 border-b border-neutral-200 px-4 py-2.5 last:border-b-0 dark:border-white/[0.07]">
                 <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 ring-1 ring-neutral-200 dark:bg-white/[0.05] dark:text-fg-dim dark:ring-white/[0.07]">
-                    <Reicon name="tags" class="size-4" />
+                    <Reicon name="tags" />
                 </div>
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-black dark:text-fg">
                     {tag.name}

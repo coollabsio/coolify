@@ -172,7 +172,7 @@
         {#if validationComplete}
             <div class="mt-auto flex shrink-0 items-center justify-between gap-3 rounded-[10px] border border-emerald-500/20 bg-emerald-500/[0.06] px-4 py-3">
                 <div class="flex items-center gap-2 text-[13px] font-medium text-emerald-700 dark:text-emerald-300">
-                    <Reicon name="check-circle" class="size-4 shrink-0" />
+                    <Reicon name="check-circle" class="shrink-0" />
                     Validation complete
                 </div>
                 <Button onclick={() => onclose?.()}>Close</Button>

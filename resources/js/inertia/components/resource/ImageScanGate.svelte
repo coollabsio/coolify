@@ -75,7 +75,7 @@
                 class="surface-popover z-[1100] w-[calc(100vw-2rem)] max-w-sm rounded-lg p-3 text-left">
                 <div class="flex items-start gap-2.5">
                     <span class={['flex size-7 shrink-0 items-center justify-center rounded-md', isBlocked ? 'bg-red-100 text-red-700 dark:bg-error/10 dark:text-error' : 'bg-amber-100 text-amber-700 dark:bg-warning/10 dark:text-warning']}>
-                        <Reicon name="shield-alert" class="size-4" />
+                        <Reicon name="shield-alert" />
                     </span>
                     <div class="min-w-0 flex-1 whitespace-normal">
                         <p class="text-[13px] font-semibold leading-4 text-neutral-950 dark:text-fg">{headline}</p>

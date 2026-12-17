@@ -97,7 +97,7 @@
                     <h3 id="{uid}-title" class="min-w-0 flex-1 truncate">{title}</h3>
                     <button type="button" onclick={() => (open = false)}
                         class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
-                        <Reicon name="x" class="size-4" />
+                        <Reicon name="x" />
                     </button>
                 </header>
                 <div class="application-settings-section-body min-h-0 flex-1 overflow-y-auto">

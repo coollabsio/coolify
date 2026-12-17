@@ -6,7 +6,7 @@
     // livewire/force-password-reset.blade.php (Livewire\ForcePasswordReset).
     import { router } from '@inertiajs/svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
-    import CsrfField from '@/components/auth/CsrfField.svelte';
+    import CsrfField from '@/components/ui/CsrfField.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
     import SubmitButton from '@/components/auth/SubmitButton.svelte';
     import Input from '@/components/ui/Input.svelte';

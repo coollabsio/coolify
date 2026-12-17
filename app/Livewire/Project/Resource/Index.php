@@ -3,10 +3,10 @@
 namespace App\Livewire\Project\Resource;
 
 use App\Actions\Project\ListEnvironmentResources;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Services\ImageScan\VulnerabilityMarkers;
+use App\Support\RemembersCanvasView;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Blade;
 use Livewire\Component;

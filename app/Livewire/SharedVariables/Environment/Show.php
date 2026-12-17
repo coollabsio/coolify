@@ -4,9 +4,9 @@ namespace App\Livewire\SharedVariables\Environment;
 
 use App\Actions\Shared\CreateSharedVariable;
 use App\Actions\Shared\SaveSharedVariablesDevView;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Application;
 use App\Models\Project;
+use App\Support\RemembersCanvasView;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 

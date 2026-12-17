@@ -270,7 +270,7 @@
                         <div class="data-table-row service-domains-overview-grid">
                             <div class="flex min-w-0 flex-col gap-1">
                                 <div class="flex min-w-0 items-center gap-2">
-                                    <Reicon name="globe" class="size-4 shrink-0 text-neutral-400 dark:text-fg-faint" />
+                                    <Reicon name="globe" class="shrink-0 text-neutral-400 dark:text-fg-faint" />
                                     <a href={row.display} target="_blank" rel="noopener noreferrer"
                                         class="min-w-0 flex-1 truncate text-[13px] text-black underline decoration-neutral-300 underline-offset-2 hover:decoration-coollabs sm:truncate dark:text-fg dark:decoration-white/20 dark:hover:decoration-brand-light"
                                         title={row.display}>{row.display}</a>
@@ -291,14 +291,14 @@
                                     <span aria-label="Internal port {row.internalPort}">{row.internalPort}</span>
                                 {:else}
                                     <span role="img" aria-label="No internal port" title="No internal port. Set Ports Exposes or a per-domain internal port so the proxy can route this domain." class="text-red-500 dark:text-red-400">
-                                        <Reicon name="alert-triangle" class="size-4" />
+                                        <Reicon name="alert-triangle" />
                                     </span>
                                 {/if}
                             </div>
                             <div class="service-domain-detail">
                                 <span class="service-domain-detail-label">Search indexing</span>
                                 <span role="img" aria-label="Search indexing blocked" title="Search indexing blocked">
-                                    <Reicon name="x" class="size-4" />
+                                    <Reicon name="x" />
                                 </span>
                             </div>
 
@@ -372,7 +372,7 @@
                     <header>
                         <h3 id="preview-{preview.id}-domain-settings-title">Domain settings</h3>
                         <button type="button" onclick={closeEdit} class="icon-button" aria-label="Close">
-                            <Reicon name="x" class="size-4" />
+                            <Reicon name="x" />
                         </button>
                     </header>
                     <div class="application-settings-section-body">
@@ -418,7 +418,7 @@
                 <header>
                     <h3 id="preview-{preview.id}-use-a-different-port-title">Use a different port?</h3>
                     <button type="button" onclick={() => (portWarning = null)} class="icon-button" aria-label="Close">
-                        <Reicon name="x" class="size-4" />
+                        <Reicon name="x" />
                     </button>
                 </header>
                 <div class="application-settings-section-body">

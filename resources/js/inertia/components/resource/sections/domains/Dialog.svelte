@@ -60,7 +60,7 @@
         <header class={headerClass}>
             <h3 id={titleId} class={centered ? undefined : 'min-w-0 flex-1 truncate'}>{title}</h3>
             <button type="button" onclick={onclose} class={centered ? 'icon-button' : 'icon-button shrink-0'} aria-label="Close">
-                <Reicon name="x" class="size-4" />
+                <Reicon name="x" />
             </button>
         </header>
         {@render children()}

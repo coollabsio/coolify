@@ -44,7 +44,7 @@
         <button type="button" aria-label="Configuration changes not applied" aria-haspopup="dialog" aria-expanded={mobile ? warningOpenMobile : warningOpen}
             onclick={() => (mobile ? (warningOpenMobile = !warningOpenMobile) : (warningOpen = !warningOpen))}
             class="flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-amber-700 transition-colors hover:bg-amber-100 dark:text-warning dark:hover:bg-warning/10">
-            <Reicon name="alert-triangle" class="size-4" />
+            <Reicon name="alert-triangle" />
             <span class="hidden text-xs font-medium lg:inline">Changes pending</span>
         </button>
 
@@ -53,7 +53,7 @@
                 class="surface-popover fixed top-14 left-1/2 z-[1100] w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 rounded-lg p-3 lg:absolute lg:top-full lg:right-0 lg:left-auto lg:mt-2 lg:translate-x-0">
                 <div class="flex items-start gap-2.5">
                     <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-warning/10 dark:text-warning">
-                        <Reicon name="alert-triangle" class="size-4" />
+                        <Reicon name="alert-triangle" />
                     </span>
                     <div class="min-w-0 flex-1">
                         <p class="text-[13px] font-semibold leading-4 text-neutral-950 dark:text-fg">
@@ -105,7 +105,7 @@
                 {checker.missingVariables.length === 1 ? 'Required environment variable missing' : 'Required environment variables missing'}
             {/snippet}
             {#snippet icon()}
-                <Reicon name="alert-triangle" class="size-4" />
+                <Reicon name="alert-triangle" />
             {/snippet}
             {#snippet description()}
                 <span>

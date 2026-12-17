@@ -136,7 +136,7 @@
                     </span>
                     {#if canUpdate}
                         <button type="button" class="icon-button" title="Check now" onclick={checkAll} disabled={checking}>
-                            <Reicon name="refresh" class="size-4" />
+                            <Reicon name="refresh" />
                         </button>
                     {/if}
                 {:else}
@@ -179,7 +179,7 @@
                                             <div class="relative" use:clickOutside={() => menu === item.key && (menu = null)}>
                                                 <button type="button" class="icon-button" title="More actions" aria-haspopup="menu"
                                                     aria-expanded={menu === item.key} onclick={() => (menu = menu === item.key ? null : item.key)}>
-                                                    <Reicon name="dots-horizontal" class="size-4" />
+                                                    <Reicon name="dots-horizontal" />
                                                 </button>
                                                 {#if menu === item.key}
                                                     <div transition:alpineFade={{ duration: 150 }} role="menu"

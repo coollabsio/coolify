@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type BrowserContextOptions } from '@playwright/test';
-import { routes, type ParityRoute } from './routes.js';
-import { actorDir, FIXED_NOW, pinBrowserState, visualActor, visualAuthFile, type Theme } from './session.js';
+import { selectedRoutes, type ParityRoute } from './routes.js';
+import { actorDir, FIXED_NOW, fixtureSessionFile, pinBrowserState, visualActor, visualAuthFile, type Theme } from './session.js';
 
 /**
  * Proves that the Svelte version of each page in routes.ts looks like its Livewire version: the full-page
@@ -25,26 +25,29 @@ const viewports: Viewport[] = [
     { name: 'mobile', options: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
 ];
 
-function selectedRoutes(): ParityRoute[] {
-    const only = process.env.UI_PARITY_ROUTE;
-    if (!only) {
-        return routes;
-    }
-    const match = routes.filter((route) => route.name === only);
-    if (match.length === 0) {
-        throw new Error(`UI_PARITY_ROUTE=${only} is not in e2e/visual/routes.ts (${routes.map((route) => route.name).join(', ')})`);
-    }
-    return match;
-}
-
 function withStack(routePath: string, stack: Stack): string {
     return `${routePath}${routePath.includes('?') ? '&' : '?'}ui=${stack}`;
+}
+
+/** The saved session of the route: none for a guest, a fixture user (auth.setup.ts), or the actor. */
+function storageStateOf(route: ParityRoute): string | undefined {
+    if (route.session === 'guest') {
+        return undefined;
+    }
+    if (!route.session) {
+        return visualAuthFile;
+    }
+    const file = fixtureSessionFile(route.session);
+    if (!fs.existsSync(file)) {
+        throw new Error(`No ${route.session} session (${file}): the login of the fixture user failed. Run ./scripts/dev exec php artisan db:seed --class=VisualFixtureSeeder.`);
+    }
+    return file;
 }
 
 async function capture(browser: Browser, route: ParityRoute, stack: Stack, theme: Theme, viewport: Viewport) {
     const context = await browser.newContext({
         ...viewport.options,
-        storageState: visualAuthFile,
+        storageState: storageStateOf(route),
         colorScheme: theme,
         deviceScaleFactor: 1,
         locale: 'en-US',
@@ -101,7 +104,8 @@ async function capture(browser: Browser, route: ParityRoute, stack: Stack, theme
             // "Go back" of the error pages (resources/views/errors/) is the previous URL of the session.
             aria = aria.replace(/(link "Go back":\n\s+- \/url: ).*/, '$1<previous>');
         }
-        for (const pattern of route.ariaMask ?? []) {
+        // The live server usage of the dashboard, which a non-root actor also reaches through a redirect.
+        for (const pattern of ['CPU \\d+% Mem \\d+%', ...(route.ariaMask ?? [])]) {
             aria = aria.replace(new RegExp(pattern, 'g'), '<masked>');
         }
         return { png, aria, outcome: `${status} ${finalPath}` };
@@ -117,7 +121,7 @@ test.beforeAll(({}, testInfo) => {
     }
 });
 
-for (const route of selectedRoutes()) {
+for (const route of selectedRoutes(visualActor)) {
     test.describe(route.name, () => {
         for (const theme of themes) {
             for (const viewport of viewports) {

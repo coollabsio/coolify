@@ -114,6 +114,7 @@ class VisualFixtureSeeder extends Seeder
         $this->seedEnvironmentVariables();
         $this->seedApplicationSourceVariants();
         $this->seedRoleUsers();
+        $this->seedAuthUsers();
     }
 
     /**
@@ -131,6 +132,39 @@ class VisualFixtureSeeder extends Seeder
             $user->forceFill(['email_verified_at' => self::CREATED_AT])->saveQuietly();
             $user->teams()->syncWithoutDetaching([self::TEAM_ID => ['role' => $role]]);
             $user->teams()->updateExistingPivot(self::TEAM_ID, ['role' => $role]);
+        }
+    }
+
+    /**
+     * The users of the auth parity routes (`session` in e2e/visual/routes.ts), members of the root team with password
+     * `password`: `twofactor@example.com` has confirmed two-factor authentication (a fixed fake secret), so its login
+     * stops at the two-factor challenge, and `unverified@example.com` has no verified email, so its login lands on
+     * /verify (dev runs in cloud mode).
+     */
+    private function seedAuthUsers(): void
+    {
+        $users = [
+            'twofactor' => ['Visual Two-Factor', [
+                'email_verified_at' => self::CREATED_AT,
+                'two_factor_secret' => encrypt('VISUALFIXTURETOTPSECRETFAKE2345'),
+                'two_factor_recovery_codes' => encrypt(json_encode(['visual-fixture-recovery-1', 'visual-fixture-recovery-2'])),
+                'two_factor_confirmed_at' => self::CREATED_AT,
+            ]],
+            'unverified' => ['Visual Unverified', [
+                'email_verified_at' => null,
+                'two_factor_secret' => null,
+                'two_factor_recovery_codes' => null,
+                'two_factor_confirmed_at' => null,
+            ]],
+        ];
+        foreach ($users as $key => [$name, $state]) {
+            $user = User::withoutEvents(fn () => User::query()->updateOrCreate(
+                ['email' => "{$key}@example.com"],
+                ['name' => $name, 'password' => bcrypt('password'), 'force_password_reset' => false, 'current_team_id' => self::TEAM_ID],
+            ));
+            $user->forceFill($state)->saveQuietly();
+            $user->teams()->syncWithoutDetaching([self::TEAM_ID => ['role' => 'member']]);
+            $user->teams()->updateExistingPivot(self::TEAM_ID, ['role' => 'member']);
         }
     }
 

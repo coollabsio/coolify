@@ -3,8 +3,8 @@
 namespace App\Livewire\Project;
 
 use App\Actions\Project\ListProjects;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Project;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 

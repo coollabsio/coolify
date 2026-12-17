@@ -189,7 +189,7 @@
                     <div class="flex min-w-0 items-start gap-3">
                         <div
                             class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                            <Reicon name="keys" class="size-4" />
+                            <Reicon name="keys" />
                         </div>
                         <div class="min-w-0">
                             {#each hostKey.fingerprints as fingerprint (fingerprint)}
@@ -247,7 +247,7 @@
                 <div class="flex items-start gap-3">
                     <div
                         class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                        <Reicon name="browser-terminal" class="size-4" />
+                        <Reicon name="browser-terminal" />
                     </div>
                     <div>
                         <p class="text-sm font-medium text-neutral-950 dark:text-fg">

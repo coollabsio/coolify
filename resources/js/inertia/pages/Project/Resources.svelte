@@ -296,7 +296,7 @@
         <span role="img" aria-label={security.label} data-tooltip={security.tooltip || undefined} data-tooltip-wrap
             class={['inline-flex shrink-0 items-center gap-1 text-xs font-medium leading-none text-neutral-700 dark:text-white relative', security.tooltip && 'cursor-help']}>
             <span class={['contents', security.status === 'update_now' ? 'text-error' : 'text-neutral-500 dark:text-fg-dim']}>
-                <Reicon name="shield-alert" class="size-4 shrink-0" />
+                <Reicon name="shield-alert" class="shrink-0" />
             </span>
             <span aria-hidden="true">{security.text}</span>
         </span>
@@ -327,7 +327,7 @@
                             class="flex size-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"
                             title="Environment settings"
                             aria-label="Open settings for {environment.name}">
-                            <Reicon name="settings" class="size-4" />
+                            <Reicon name="settings" />
                         </AppLink>
                     {/if}
                 </div>

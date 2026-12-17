@@ -146,6 +146,34 @@ export function keepSvelteUiOnForms(): void {
 }
 
 /**
+ * Keeps each page in its stack on Back and Forward across a full page load. An Inertia visit leaves a history entry
+ * without `?ui=`, and the browser loads it in full again when the user comes back from another document (a Livewire
+ * page, `?ui=livewire`, a page after a form post); without `?ui=svelte` that load shows the default stack. So the
+ * entry that this page leaves gets `?ui=svelte` (like the first page of a full load), and its page state lets Inertia
+ * restore the props and the scroll.
+ * layouts/base.blade.php loads the other entries of this page in Svelte when a Livewire page gets them.
+ * An entry of a Livewire page (wire:navigate) that this page gets loads in full, so it shows in Livewire again.
+ * Call it before createInertiaApp, so that its popstate listener runs before the one of Inertia.
+ */
+export function keepSvelteUiInHistory(): void {
+    window.addEventListener('pagehide', () => {
+        const state = window.history.state;
+        const href = keepSvelteUi(window.location.href);
+        if (typeof state?.page?.url === 'string' && href !== window.location.href) {
+            // Inertia pushes a new entry when the page of the entry has another URL than the address bar.
+            const url = new URL(href);
+            window.history.replaceState({ ...state, page: { ...state.page, url: url.pathname + url.search + url.hash } }, '', href);
+        }
+    });
+    window.addEventListener('popstate', (event) => {
+        if (event.state?.alpine) {
+            event.stopImmediatePropagation();
+            window.location.reload();
+        }
+    });
+}
+
+/**
  * Keeps the Svelte UI for every link that the browser opens itself: `navigate: false` links (Terminal), plain
  * links, and a link opened in a new tab (middle click, Ctrl/Cmd click, the context menu). A link that visit()
  * opens with an Inertia visit (defaultPrevented) keeps its URL.

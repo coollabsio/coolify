@@ -531,7 +531,7 @@
                                     <label for={`select-package-${update.package}`} class="flex min-w-0 cursor-pointer items-center gap-2">
                                         {#if update.risk}
                                             <span class="shrink-0" data-tooltip={riskLabels[update.risk] ?? ''}>
-                                                <Reicon name="alert-triangle" class="size-4 text-red-500" />
+                                                <Reicon name="alert-triangle" class="text-red-500" />
                                                 <span class="sr-only">{riskLabels[update.risk] ?? ''}</span>
                                             </span>
                                         {/if}

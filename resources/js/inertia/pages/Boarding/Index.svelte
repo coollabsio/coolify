@@ -263,7 +263,7 @@
                             <div class="flex min-h-14 items-center gap-3 px-4 py-3">
                                 <span
                                     class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                                    <Reicon name={item.icon} class="size-4" />
+                                    <Reicon name={item.icon} />
                                 </span>
                                 <span class="min-w-0">
                                     <span class="block text-[13px] font-semibold">{item.title}</span>
@@ -467,7 +467,7 @@
                             onclick={() => post('private-key-type', { type: 'own' })}>
                             <span
                                 class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                                <Reicon name="keys" class="size-4" />
+                                <Reicon name="keys" />
                             </span>
                             <span class="min-w-0">
                                 <span class="block text-[13px] font-semibold">Use existing key</span>
@@ -481,7 +481,7 @@
                             onclick={() => post('private-key-type', { type: 'create' })}>
                             <span
                                 class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
-                                <Reicon name="plus" class="size-4" />
+                                <Reicon name="plus" />
                             </span>
                             <span class="min-w-0">
                                 <span class="block text-[13px] font-semibold">Generate new key</span>

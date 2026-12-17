@@ -7,6 +7,6 @@
 </script>
 
 <div class="auth-guidance">
-    <Reicon name={icon} class="mt-0.5 size-4 shrink-0" />
+    <Reicon name={icon} class="mt-0.5 shrink-0" />
     {@render children()}
 </div>

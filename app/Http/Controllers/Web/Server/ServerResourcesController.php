@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Web\Server;
 
 use App\Http\Controllers\Controller;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\ImageScan\ResourceScans;
 use App\Services\ImageScan\VulnerabilityMarkers;
+use App\Support\RemembersCanvasView;
 use App\Support\ServerLayout;
 use App\Support\ValidationPatterns;
 use Illuminate\Http\JsonResponse;

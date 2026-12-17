@@ -4,10 +4,10 @@ namespace App\Http\Controllers\Web\Project;
 
 use App\Actions\Project\ListEnvironmentResources;
 use App\Http\Controllers\Controller;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Support\ProjectBreadcrumbs;
+use App\Support\RemembersCanvasView;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

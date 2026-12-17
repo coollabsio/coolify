@@ -131,7 +131,7 @@
                                 <div class="flex min-w-0 items-center gap-3">
                                     <div
                                         class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                        <Reicon name="keys" class="size-4" />
+                                        <Reicon name="keys" />
                                     </div>
                                     <div class="flex min-w-0 flex-1 items-center gap-2">
                                         <h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
@@ -170,7 +170,7 @@
                             <div class="flex items-start gap-3">
                                 <div
                                     class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-400 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                                    <Reicon name="keys" class="size-4" />
+                                    <Reicon name="keys" />
                                 </div>
                                 <div class="min-w-0 flex-1">
                                     <h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">

@@ -232,7 +232,7 @@
         {#if project.iconUrl}
             <img src={project.iconUrl} alt={`${project.name} icon`} class="h-full w-full rounded-lg object-cover">
         {:else}
-            <Reicon name="projects" class="size-4" />
+            <Reicon name="projects" />
         {/if}
     </div>
 {/snippet}
@@ -293,12 +293,12 @@
                             <button type="button" title="Drag to change the order" aria-label={`Move ${star.name}`}
                                 onpointerdown={(event) => startDrag(event, star.starId)}
                                 class="relative z-10 -mx-1.5 flex h-8 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black active:cursor-grabbing dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
-                                <Reicon name="grip-vertical" class="size-4" />
+                                <Reicon name="grip-vertical" />
                             </button>
                             <div
                                 class="resource-glyph flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
                                 {#if star.isServer}
-                                    <Reicon name="servers" class="size-4" />
+                                    <Reicon name="servers" />
                                 {:else}
                                     <ResourceLogo logo={star.logo} icon={star.icon} />
                                 {/if}
@@ -314,7 +314,7 @@
                             <button type="button" onclick={() => unstar(star.starId)}
                                 title="Remove from the dashboard" aria-label={`Unstar ${star.name}`}
                                 class="relative z-10 flex size-6.5 shrink-0 items-center justify-center rounded-md text-warning transition-colors hover:bg-neutral-100 dark:hover:bg-white/[0.06]">
-                                <Reicon name="star-filled" class="size-4" />
+                                <Reicon name="star-filled" />
                             </button>
                         </article>
                     {/each}
@@ -494,7 +494,7 @@
                                         <div class="relative z-10 flex min-w-0 items-start gap-3">
                                             <div
                                                 class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
-                                                <Reicon name="servers" class="size-4" />
+                                                <Reicon name="servers" />
                                             </div>
                                             <div class="min-w-0 flex-1 self-center">
                                                 <h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
@@ -511,7 +511,7 @@
                                                     class={['flex size-6 shrink-0 items-center justify-center rounded-md',
                                                         server.statusType === 'warning' && 'text-orange-500 dark:text-warning',
                                                         server.statusType === 'error' && 'text-red-500 dark:text-red-400']}>
-                                                    <Reicon name="alert-triangle" class="size-4" />
+                                                    <Reicon name="alert-triangle" />
                                                 </span>
                                             {/if}
                                         </div>
@@ -535,7 +535,7 @@
                                         <div class="flex min-w-0 items-center gap-3">
                                             <div
                                                 class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
-                                                <Reicon name="servers" class="size-4" />
+                                                <Reicon name="servers" />
                                             </div>
                                             <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
                                                 {server.name}

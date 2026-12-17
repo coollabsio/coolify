@@ -64,7 +64,7 @@
                                 <div class="flex items-start">
                                     <span
                                         class="flex size-8 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                        <Reicon name="servers" class="size-4" />
+                                        <Reicon name="servers" />
                                     </span>
                                 </div>
                                 <div class="mt-auto pt-5">

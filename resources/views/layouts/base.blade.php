@@ -351,6 +351,34 @@
     {{-- Svelte (Inertia) pages set $inertia (inertia.blade.php). They load no Livewire and no Alpine, so they skip
          app.js and the Alpine parts of this layout. Their bundle has the same toasts, tooltip, and page globals. --}}
     @php($inertia = $inertia ?? false)
+@unless ($inertia)
+    <script data-navigate-once>
+        // A history entry that an Inertia visit of the Svelte UI made (its state holds the Inertia page) shows the
+        // Svelte version. Back or Forward to it can load this Livewire page instead: the full load of the entry has
+        // no ?ui= (the default stack), or Chrome keeps it in this document and Livewire ignores its state, which
+        // leaves this page on the screen. Load it again with ?ui=svelte in place of the entry.
+        // keepSvelteUiInHistory() in resources/js/inertia/lib/shell.svelte.ts handles the entry that the user leaves.
+        (function () {
+            const isSvelteEntry = (state) => Boolean(state && state.page && state.page.component);
+            const loadInSvelte = () => {
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('ui')) {
+                    window.location.reload();
+                    return;
+                }
+                url.searchParams.set('ui', 'svelte');
+                window.location.replace(url.href);
+            };
+            if (isSvelteEntry(window.history.state)) {
+                const url = new URL(window.location.href);
+                if (!url.searchParams.has('ui')) {
+                    loadInSvelte();
+                }
+            }
+            window.addEventListener('popstate', (event) => isSvelteEntry(event.state) && loadInSvelte());
+        })();
+    </script>
+@endunless
     @vite([...($inertia ? [] : ['resources/js/app.js']), 'resources/css/app.css'])
     @yield('head')
     <script>

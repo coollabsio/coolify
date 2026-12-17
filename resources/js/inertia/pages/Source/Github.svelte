@@ -315,7 +315,7 @@
                                 <div class="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
                                     <div class="flex items-start gap-3">
                                         <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
-                                            <Reicon name="alert-triangle" class="size-4" />
+                                            <Reicon name="alert-triangle" />
                                         </div>
                                         <p class="max-w-xl text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">
                                             Repository access has not been installed yet. Complete this step before attaching the

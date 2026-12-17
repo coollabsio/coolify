@@ -36,7 +36,7 @@
                 <span class="min-w-0 flex-1 truncate text-[13px] font-semibold text-black dark:text-fg">
                     {team.name}
                 </span>
-                <Reicon name="arrow-right" class="size-4 shrink-0 text-neutral-400 dark:text-fg-faint" />
+                <Reicon name="arrow-right" class="shrink-0 text-neutral-400 dark:text-fg-faint" />
             </button>
         {/each}
     </div>

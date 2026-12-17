@@ -16,7 +16,7 @@
 {#if marker && iconTones[marker.status] && marker.text}
     <span role="img" aria-label={marker.label} data-tooltip={marker.tooltip || undefined} data-tooltip-wrap={marker.tooltip ? '' : undefined}
         class={['inline-flex shrink-0 items-center gap-1 text-xs font-medium leading-none text-neutral-700 dark:text-white', marker.tooltip && 'cursor-help']}>
-        <Reicon name="shield-alert" class="size-4 shrink-0 {iconTones[marker.status]}" />
+        <Reicon name="shield-alert" class="shrink-0 {iconTones[marker.status]}" />
         <span aria-hidden="true">{marker.text}</span>
     </span>
 {/if}

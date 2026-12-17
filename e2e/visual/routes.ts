@@ -15,7 +15,16 @@ export type ParityRoute = {
     maxDiffPixels?: number;
     /** Per-pixel color distance (0..1) that still counts as equal. Default 0. */
     threshold?: number;
+    /**
+     * The browser session of the route, instead of the session of the actor (VISUAL_ACTOR): `guest` has no session,
+     * and the others are the fixture users of VisualFixtureSeeder::seedAuthUsers(), logged in by auth.setup.ts.
+     * Full runs of a non-root actor skip these routes: they do not depend on the actor.
+     */
+    session?: FixtureSession;
 };
+
+/** `twofactor`: stopped at the two-factor challenge. `unverified`: logged in, without a verified email. */
+export type FixtureSession = 'guest' | 'twofactor' | 'unverified';
 
 /** The fixed UUIDs of database/seeders/VisualFixtureSeeder.php. */
 export const fixture = {
@@ -159,8 +168,8 @@ export const routes: ParityRoute[] = [
     // Live Sentinel charts and their legends (last values) are masked; the dev seed has metrics off.
     { name: 'server-metrics', path: '/server/localhost/metrics', mask: ['#server-cpu', '#server-memory', '#server-network', '#server-load', '#server-disk', '[id^="server-"][id$="-legend"]'] },
     // ?view= keeps the dashboard off the remembered canvas. Server cards draw live Sentinel charts.
-    { name: 'dashboard', path: '/?view=table', mask: ['[id^="dashboard-server-metrics-"]'] },
-    { name: 'dashboard-grid', path: '/?view=grid', mask: ['[id^="dashboard-server-metrics-"]'] },
+    { name: 'dashboard', path: '/?view=table', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)'] },
+    { name: 'dashboard-grid', path: '/?view=grid', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)'] },
     // Fleet analytics and metrics (w4-imagescan). The dev seed has traffic analytics and metrics off: empty states.
     { name: 'analytics', path: '/analytics' },
     { name: 'metrics', path: '/metrics' },
@@ -359,4 +368,26 @@ export const routes: ParityRoute[] = [
     { name: 'database-terminal', path: `${fixture.resources.postgresPath}/terminal` },
     { name: 'service-terminal', path: `${fixture.resources.servicePath}/terminal` },
     { name: 'server-terminal', path: '/server/localhost/terminal', mask: ['#terminal-container'] },
+    // Auth pages (Fortify views, FortifyServiceProvider::authView()). Reset password renders any token; Fortify
+    // checks it only on submit. confirm-password uses the session of the actor.
+    { name: 'auth-login', path: '/login', session: 'guest' },
+    { name: 'auth-register', path: '/register', session: 'guest' },
+    { name: 'auth-forgot-password', path: '/forgot-password', session: 'guest' },
+    { name: 'auth-reset-password', path: '/reset-password/visual-fixture-reset-token?email=reset%40example.com', session: 'guest' },
+    { name: 'auth-two-factor-challenge', path: '/two-factor-challenge', session: 'twofactor' },
+    { name: 'auth-verify-email', path: '/verify', session: 'unverified' },
+    { name: 'auth-confirm-password', path: '/user/confirm-password' },
 ];
+
+/** The routes of this run: UI_PARITY_ROUTE, or every route (without the `session` routes for a non-root actor). */
+export function selectedRoutes(actor: string): ParityRoute[] {
+    const only = process.env.UI_PARITY_ROUTE;
+    if (!only) {
+        return actor === 'root' ? routes : routes.filter((route) => !route.session);
+    }
+    const match = routes.filter((route) => route.name === only);
+    if (match.length === 0) {
+        throw new Error(`UI_PARITY_ROUTE=${only} is not in e2e/visual/routes.ts (${routes.map((route) => route.name).join(', ')})`);
+    }
+    return match;
+}

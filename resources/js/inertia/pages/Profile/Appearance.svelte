@@ -3,7 +3,6 @@
     // browser. The state and every action are window.themeControls() of layouts/base.blade.php (the x-data of the
     // Blade page), so both stacks write the same localStorage keys, <html> attributes, and theme-color meta.
     import { onDestroy, tick } from 'svelte';
-    import ShownIcon from '@/components/ui/ShownIcon.svelte';
     import Swatch, { type CustomTheme } from '@/components/appearance/Swatch.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';
@@ -195,7 +194,7 @@
                                 <span class="text-sm font-semibold text-black dark:text-fg">
                                     {option.label}
                                 </span>
-                                <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                                <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                     shown={c.theme === option.value} />
                             </div>
                             <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
@@ -214,7 +213,7 @@
                     <div class="p-3">
                         <div class="flex items-center justify-between gap-2">
                             <span class="text-sm font-semibold text-black dark:text-fg">Custom</span>
-                            <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                            <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                 shown={c.theme === 'custom'} />
                         </div>
                         <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
@@ -242,7 +241,7 @@
                         <div class="p-3">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-black dark:text-fg">{option.label}</span>
-                                <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                                <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                     shown={c.uiScale === option.value} />
                             </div>
                             <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
@@ -272,7 +271,7 @@
                         <div class="p-3">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-black dark:text-fg">{option.label}</span>
-                                <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                                <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                     shown={c.pageWidth === option.value} />
                             </div>
                             <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
@@ -315,7 +314,7 @@
                         <div class="p-3">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-black dark:text-fg">{option.label}</span>
-                                <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                                <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                     shown={c.navStyle === option.value} />
                             </div>
                             <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
@@ -357,7 +356,7 @@
                         <div class="p-3">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-black dark:text-fg">{option.label}</span>
-                                <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                                <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                     shown={c.navItems === option.value} />
                             </div>
                             <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
@@ -389,7 +388,7 @@
                         <div class="p-3">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-sm font-semibold text-black dark:text-fg">{option.label}</span>
-                                <ShownIcon name="check-circle" class="size-4 text-coollabs dark:text-brand-light"
+                                <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
                                     shown={c.chartTimes === option.value} />
                             </div>
                             <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
@@ -419,7 +418,7 @@
                         </div>
                         <button type="button" onclick={() => (c.dialogOpen = false)}
                             class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-neutral-500 outline-0 transition-colors hover:bg-neutral-100 hover:text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg">
-                            <Reicon name="x" class="size-4" />
+                            <Reicon name="x" />
                             <span class="sr-only">Close</span>
                         </button>
                     </header>
@@ -522,8 +521,8 @@
                                             class={['input min-w-0 flex-1 font-mono text-sm', c.shareCodeInvalid && 'border-error! ring-error!']} />
                                         <button type="button" onclick={() => c.copyShareCode()} aria-label="Copy share code"
                                             class="button shrink-0 px-2.5">
-                                            <ShownIcon name="copy" shown={!c.shareCodeCopied} class="size-4" />
-                                            <ShownIcon name="check" shown={c.shareCodeCopied} class="size-4 text-success" />
+                                            <Reicon name="copy" shown={!c.shareCodeCopied} />
+                                            <Reicon name="check" shown={c.shareCodeCopied} class="text-success" />
                                         </button>
                                     </div>
                                     <p class={['mt-1.5 text-xs', c.shareCodeInvalid ? 'text-error' : 'text-neutral-500 dark:text-fg-dim']}>{c.shareCodeInvalid

@@ -48,7 +48,7 @@
 
 {#snippet settingsButton()}
     <button type="button" class="icon-button" title="Resource settings" aria-label="Resource settings" onclick={() => (open = true)}>
-        <Reicon name="settings" class="size-4" />
+        <Reicon name="settings" />
     </button>
 {/snippet}
 
@@ -61,7 +61,7 @@
                 class="group flex min-w-0 flex-col overflow-hidden rounded-[10px] border border-neutral-200 bg-white transition-[border-color,background-color,box-shadow] hover:border-neutral-300 hover:shadow-sm dark:border-white/[0.07] dark:bg-surface dark:hover:border-white/[0.12] dark:hover:bg-white/[0.035]">
                 <div class="flex min-w-0 flex-1 items-start gap-3 p-4">
                     <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                        <Reicon name={isApplication ? 'grid' : 'database'} class="size-4" />
+                        <Reicon name={isApplication ? 'grid' : 'database'} />
                     </div>
                     <div class="min-w-0 flex-1">
                         <div class="flex min-w-0 items-start justify-between gap-3">
@@ -94,12 +94,12 @@
                 <div class="flex items-center justify-end gap-1 border-t border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-white/[0.06] dark:bg-white/[0.02]">
                     {#if resource.backupsUrl}
                         <AppLink class="icon-button" title="Service backups" aria-label="Service backups" href={resource.backupsUrl}>
-                            <Reicon name="database" class="size-4" />
+                            <Reicon name="database" />
                         </AppLink>
                     {/if}
                     {#if resource.domainsUrl}
                         <AppLink class="icon-button" title="Manage domains" aria-label="Manage domains" href={resource.domainsUrl}>
-                            <Reicon name="globe" class="size-4" />
+                            <Reicon name="globe" />
                         </AppLink>
                     {/if}
                     {@render settingsButton()}
@@ -123,7 +123,7 @@
                 class="grid min-h-14 min-w-[48rem] cursor-pointer grid-cols-[minmax(14rem,1fr)_minmax(12rem,1fr)_12rem_5rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 last:border-b-0 hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
                 <div class="flex min-w-0 items-center gap-3">
                     <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-500 dark:bg-white/[0.06] dark:text-fg-dim">
-                        <Reicon name={isApplication ? 'grid' : 'database'} class="size-4" />
+                        <Reicon name={isApplication ? 'grid' : 'database'} />
                     </div>
                     <div class="min-w-0">
                         <div class="truncate text-[13px] font-semibold text-black dark:text-fg">{resource.name}</div>

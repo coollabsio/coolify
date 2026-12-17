@@ -6,7 +6,7 @@
     // auth/reset-password.blade.php. The form posts natively to Fortify's /reset-password.
     import Input from '@/components/ui/Input.svelte';
     import AuthShell from '@/components/auth/AuthShell.svelte';
-    import CsrfField from '@/components/auth/CsrfField.svelte';
+    import CsrfField from '@/components/ui/CsrfField.svelte';
     import Guidance from '@/components/auth/Guidance.svelte';
     import SessionMessages from '@/components/auth/SessionMessages.svelte';
     import SubmitButton from '@/components/auth/SubmitButton.svelte';

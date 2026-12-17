@@ -1,5 +1,5 @@
 /**
- * Alpine's x-trap.inert.noscroll for the mobile drawer: keeps Tab focus inside the element, hides
+ * Alpine's x-trap.inert.noscroll of the modals and the mobile drawer: keeps Tab focus inside the element, hides
  * everything else from assistive technology (aria-hidden on the siblings up to <body>), stops the page
  * from scrolling, and gives focus back on release.
  */
@@ -17,7 +17,14 @@ export function isInLaterDialog(container: Element, node: Node | null): boolean 
         && (container.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
-export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boolean } = {}): () => void {
+export function trapFocus(
+    el: HTMLElement,
+    { noscroll = true, initialFocus }: {
+        noscroll?: boolean;
+        /** The element to focus first (modal-input focuses its first field); else the first tabbable element. */
+        initialFocus?: () => HTMLElement | null | undefined;
+    } = {},
+): () => void {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const undos: (() => void)[] = [];
 
@@ -36,7 +43,6 @@ export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boo
             }
         });
     };
-    crawlSiblingsUp(el);
 
     // .noscroll (x-trap.inert without it leaves the page scrollable)
     const root = document.documentElement;
@@ -55,7 +61,8 @@ export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boo
         });
     }
 
-    const tabbables = () => Array.from(el.querySelectorAll<HTMLElement>(TABBABLE)).filter((node) => node.offsetParent !== null || node === document.activeElement);
+    // getClientRects, not offsetParent: a fixed element inside the dialog has no offsetParent.
+    const tabbables = () => Array.from(el.querySelectorAll<HTMLElement>(TABBABLE)).filter((node) => node.getClientRects().length > 0 || node === document.activeElement);
     const onKeydown = (event: KeyboardEvent) => {
         if (event.key !== 'Tab' || isInLaterDialog(el, document.activeElement)) {
             return;
@@ -80,9 +87,11 @@ export function trapFocus(el: HTMLElement, { noscroll = true }: { noscroll?: boo
             tabbables()[0]?.focus();
         }
     };
-    // Alpine activates the trap after 15 ms.
+    // Alpine activates the trap after 15 ms. By then a dialog that a portal moves to <body> (the portal action of a
+    // parent runs after the trap action of its child) is in its place, so the siblings up from there get aria-hidden.
     const timer = window.setTimeout(() => {
-        tabbables()[0]?.focus();
+        crawlSiblingsUp(el);
+        (initialFocus?.() ?? tabbables()[0])?.focus();
         document.addEventListener('keydown', onKeydown, true);
         document.addEventListener('focusin', onFocusIn);
     }, 15);

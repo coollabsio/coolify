@@ -24,11 +24,13 @@
 #                       Each actor has its own session (e2e/.auth/visual-<actor>.json) and output
 #                       (e2e/visual/output/<actor>/). A route may 403 or redirect for the actor; both
 #                       stacks must then give the same status and final path.
+#                       Routes with a `session` (auth pages: guest, twofactor, unverified) use that session
+#                       instead, and run in a full sweep only as root.
 #
 set -euo pipefail
 
 usage() {
-  sed -n '2,27p' "$0" | sed 's/^# \?//'
+  sed -n '2,29p' "$0" | sed 's/^# \?//'
 }
 
 route=""

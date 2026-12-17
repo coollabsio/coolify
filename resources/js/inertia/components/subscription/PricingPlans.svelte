@@ -80,7 +80,7 @@
             <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
                 {#each features as feature (feature)}
                     <div class="flex min-h-10 items-center gap-2.5 py-2 text-[12px]">
-                        <Reicon name="check-circle" class="size-4 shrink-0 text-emerald-500" />
+                        <Reicon name="check-circle" class="shrink-0 text-emerald-500" />
                         <span>{feature}</span>
                     </div>
                 {/each}
