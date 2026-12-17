@@ -12,6 +12,9 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceApplication;
+use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -68,6 +71,33 @@ it('marks resources exited on an unreachable server without an SSH probe', funct
 
     Process::assertNothingRan();
     expect($application->refresh()->status)->toStartWith('exited');
+});
+
+it('marks service applications and databases exited on an unreachable server', function () {
+    Process::fake();
+    $application = createServerCheckReachabilityApplication($this->server);
+    $service = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'environment_id' => $application->environment_id,
+        'destination_id' => $application->destination_id,
+        'destination_type' => $application->destination_type,
+    ]);
+    $serviceApplication = ServiceApplication::create([
+        'service_id' => $service->id,
+        'name' => 'web',
+        'status' => 'running:healthy',
+    ]);
+    $serviceDatabase = ServiceDatabase::create([
+        'service_id' => $service->id,
+        'name' => 'db',
+        'status' => 'running:healthy',
+    ]);
+    $this->server->settings->update(['is_reachable' => false, 'is_usable' => false]);
+
+    (new ServerCheckJob($this->server->refresh()))->handle();
+
+    expect($serviceApplication->refresh()->status)->toStartWith('exited')
+        ->and($serviceDatabase->refresh()->status)->toStartWith('exited');
 });
 
 it('does not mark a reachable server unreachable when it is not usable', function () {
