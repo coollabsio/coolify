@@ -125,6 +125,23 @@ it('disables the schedules of a database whose image is now another database typ
         ->and($schedule->fresh()->enabled)->toBeFalse();
 });
 
+it('keeps the schedule enabled when the image reference changes but the database engine stays', function (string $before, string $after) {
+    $application = composeBackupApplication(str_replace('postgres:16', $before, COMPOSE_WITH_POSTGRES));
+    applicationParser($application);
+    $database = $application->databases()->firstOrFail();
+    $schedule = composeBackupSchedule($database);
+
+    $application->update(['docker_compose_raw' => str_replace('postgres:16', $after, COMPOSE_WITH_POSTGRES)]);
+    applicationParser($application->fresh());
+
+    expect($database->fresh()->image)->toBe($after)
+        ->and($schedule->fresh()->enabled)->toBeTrue();
+})->with([
+    'registry-qualified mysql' => ['mysql:8', 'docker.io/library/mysql:8.4'],
+    'mirror of mongo' => ['mongo:7', 'ghcr.io/example/mongo:8'],
+    'postgres to postgis' => ['postgres:16', 'postgis/postgis:16-3.4'],
+]);
+
 it('classifies an image that a variable sets as Compose resolves it on deploy', function (string $image, ?string $value, ?string $expected) {
     $application = composeBackupApplication("services:\n  db:\n    image: '{$image}'\n");
     if ($value !== null) {

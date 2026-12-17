@@ -180,6 +180,21 @@ class ServiceDatabase extends BaseModel
     }
 
     /**
+     * The engine that DatabaseBackupJob uses for a database type, in the order of its checks.
+     * Image references of one engine (other registry, tag, or variant) give the same engine.
+     */
+    public static function backupEngineOfType(string $databaseType): ?string
+    {
+        foreach (['postgres', 'mysql', 'mariadb', 'mongo'] as $engine) {
+            if (str_contains($databaseType, $engine)) {
+                return $engine;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Set the status of the database containers of Compose applications from the status of the
      * application containers of the same Compose service. A running replica makes the database running,
      * because the backup uses any running replica. A database without a container is exited.
