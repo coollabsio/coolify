@@ -113,6 +113,39 @@ export function keepSvelteUi(href: string): string {
 }
 
 /**
+ * Keeps the Svelte UI after every form that the browser posts itself (the Fortify forms: login, logout, register,
+ * password reset, two-factor challenge): its action gets `?ui=svelte`, and App\Http\Middleware\KeepSvelteUiOnRedirect adds it to the
+ * redirect that answers the post when the target page has a Svelte version. A form that an Inertia visit sends
+ * (defaultPrevented), a GET form, and a form to another site keep their action.
+ */
+export function keepSvelteUiOnForms(): void {
+    document.addEventListener('submit', (event: SubmitEvent) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || event.defaultPrevented || form.method.toLowerCase() === 'get') {
+            return;
+        }
+        const submitter = event.submitter;
+        const usesFormAction = (submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) && submitter.hasAttribute('formaction');
+        const target = usesFormAction ? submitter : form;
+        const action = new URL(usesFormAction ? submitter.formAction : form.action, window.location.href);
+        if (action.origin !== window.location.origin || action.searchParams.has('ui')) {
+            return;
+        }
+        const original = target.getAttribute(usesFormAction ? 'formaction' : 'action');
+        action.searchParams.set('ui', 'svelte');
+        target.setAttribute(usesFormAction ? 'formaction' : 'action', action.href);
+        // The browser has read the action once the event returns. Put the old one back for a later submit.
+        setTimeout(() => {
+            if (original === null) {
+                target.removeAttribute(usesFormAction ? 'formaction' : 'action');
+            } else {
+                target.setAttribute(usesFormAction ? 'formaction' : 'action', original);
+            }
+        }, 0);
+    });
+}
+
+/**
  * Keeps the Svelte UI for every link that the browser opens itself: `navigate: false` links (Terminal), plain
  * links, and a link opened in a new tab (middle click, Ctrl/Cmd click, the context menu). A link that visit()
  * opens with an Inertia visit (defaultPrevented) keeps its URL.

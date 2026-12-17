@@ -5,7 +5,7 @@ import Toaster from '@/components/ui/Toaster.svelte';
 import AppLayout from '@/layouts/AppLayout.svelte';
 import '../page-globals.js';
 import { getEcho } from '@/lib/echo';
-import { isSveltePath, keepSvelteUi, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
+import { isSveltePath, keepSvelteUi, keepSvelteUiOnForms, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
 import { showFlashToast } from '@/lib/toast';
 
 // The environment canvas (resources/js/canvas), which the Livewire page mounts too, reads window.Echo.
@@ -46,6 +46,7 @@ createInertiaApp({
         }
     };
     keepSvelteUiOnLinks();
+    keepSvelteUiOnForms();
 });
 
 /**

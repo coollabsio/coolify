@@ -18,6 +18,12 @@ final class UiStack
     /** Request attribute of a page without a Route::ui() route that has both versions (Fortify views). */
     public const HAS_TWO_STACKS_ATTRIBUTE = 'ui_stack.two_stacks';
 
+    /**
+     * Names of the GET routes without Route::ui() that have a Svelte version: the Fortify views of
+     * FortifyServiceProvider::authView() and Controller::verify().
+     */
+    private const AUTH_PAGE_ROUTES = ['login', 'register', 'password.request', 'password.reset', 'two-factor.login', 'password.confirm', 'verify.email'];
+
     public static function for(Request $request, Route $route): string
     {
         return self::forRequest($request, $route->getAction('ui')['default'] ?? self::LIVEWIRE);
@@ -76,8 +82,8 @@ final class UiStack
     }
 
     /**
-     * The URL of a full page load that a Svelte page asks for (X-Inertia-Location): with `?ui=svelte` when the page
-     * has a Svelte version, because a full load without it uses the default stack. Same rule as keepSvelteUi() in
+     * The URL of a full page load that a Svelte page asks for (X-Inertia-Location), or of a redirect after a native
+     * form post or a full load from the Svelte UI: with `?ui=svelte` when the page has a Svelte version, because a full load without it uses the default stack. Same rule as keepSvelteUi() in
      * resources/js/inertia/lib/shell.svelte.ts.
      */
     public static function keepSvelte(Request $request, string $url): string
@@ -91,11 +97,16 @@ final class UiStack
         } catch (\Throwable) {
             return $url;
         }
-        if ($route->getAction('ui') === null || ! self::hasSvelteVersion($route)) {
+        $hasSvelteVersion = $route->getAction('ui') === null
+            ? in_array($route->getName(), self::AUTH_PAGE_ROUTES, true)
+            : self::hasSvelteVersion($route);
+        if (! $hasSvelteVersion) {
             return $url;
         }
 
-        return $url.(str_contains($url, '?') ? '&' : '?').'ui='.self::SVELTE;
+        [$path, $fragment] = array_pad(explode('#', $url, 2), 2, null);
+
+        return $path.(str_contains($path, '?') ? '&' : '?').'ui='.self::SVELTE.($fragment === null ? '' : '#'.$fragment);
     }
 
     /**
