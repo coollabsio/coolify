@@ -8,6 +8,7 @@ use App\Models\PrivateKey;
 use App\Rules\SafeExternalUrl;
 use App\Support\DnsRecordHints;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -139,11 +140,6 @@ class Change extends Component
     {
         if ($toModel) {
             // Sync TO model (before save)
-            $this->organization = normalizeGithubOrganization($this->organization);
-            $this->apiUrl = filled($this->apiUrl)
-                ? $this->apiUrl
-                : (githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '');
-
             $this->github_app->name = $this->name;
             $this->github_app->organization = $this->organization;
             $this->github_app->api_url = $this->apiUrl;
@@ -439,6 +435,17 @@ class Change extends Component
         }
     }
 
+    /**
+     * Trim the organization and derive a blank API URL from the HTML URL, before validation.
+     */
+    private function normalizeUrlFields(): void
+    {
+        $this->organization = normalizeGithubOrganization($this->organization);
+        $this->apiUrl = filled($this->apiUrl)
+            ? $this->apiUrl
+            : (githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '');
+    }
+
     private function authorizeSystemWideChange(): void
     {
         if ($this->isSystemWide && ! $this->github_app->is_system_wide) {
@@ -452,10 +459,7 @@ class Change extends Component
             $this->authorize('update', $this->github_app);
             $this->authorizeSystemWideChange();
 
-            $this->organization = normalizeGithubOrganization($this->organization);
-            $this->apiUrl = filled($this->apiUrl)
-                ? $this->apiUrl
-                : (githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '');
+            $this->normalizeUrlFields();
             $this->validate();
 
             $this->syncData(true);
@@ -489,12 +493,15 @@ class Change extends Component
             $this->authorize('update', $this->github_app);
             $this->authorizeSystemWideChange();
 
-            $this->validateOnly('privateKeyId');
+            $this->normalizeUrlFields();
+            $this->validate(Arr::only($this->rules(), ['organization', 'apiUrl', 'htmlUrl', 'privateKeyId']));
 
             $this->syncData(true);
             $this->github_app->save();
             $this->isConnected = $this->github_app->isConnected();
             $this->dispatch('success', 'Github App updated.');
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
