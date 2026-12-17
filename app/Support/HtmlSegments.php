@@ -8,13 +8,14 @@ use Dom\Node;
 use Dom\Text;
 
 /**
- * Turns the HTML of a server validation message (`servers.validation_logs`, the errors of RunServerValidationStep)
- * into segments that the Svelte UI renders as text, without {@html}. Rows from older versions can hold other markup,
- * so only the tags that the writers use become structure: `br`, an `a` with an http(s) link, and a `div`, `p`, or
- * `pre` block (`text-error` marks an error block). Other elements keep only their text; `script`, `style`, and
- * `template` are dropped with their content.
+ * Turns server HTML that Livewire shows with {!! !!} (`servers.validation_logs`, the errors of
+ * RunServerValidationStep, translations such as `repository.url`) into segments that the Svelte UI renders as text,
+ * without {@html} (components/ui/HtmlSegments.svelte). Rows from older versions can hold other markup, so only the
+ * tags that the writers use become structure: `br`, an `a` with an http(s) link, a `span` with `text-helper`, and a
+ * `div`, `p`, or `pre` block (`text-error` marks an error block). Other elements keep only their text; `script`,
+ * `style`, and `template` are dropped with their content.
  *
- * @phpstan-type Segment array{type: 'text', text: string}|array{type: 'break'}|array{type: 'link', text: string, href: string, contrast: bool}|array{type: 'block', tag: 'div'|'p'|'pre', error: bool, children: list<mixed>}
+ * @phpstan-type Segment array{type: 'text', text: string}|array{type: 'break'}|array{type: 'link', text: string, href: string, contrast: bool}|array{type: 'highlight', children: list<mixed>}|array{type: 'block', tag: 'div'|'p'|'pre', error: bool, children: list<mixed>}
  */
 class HtmlSegments
 {
@@ -74,6 +75,9 @@ class HtmlSegments
             }
 
             return [['type' => 'link', 'text' => $text, 'href' => $href, 'contrast' => in_array('text-black', self::classes($node), true)]];
+        }
+        if ($tag === 'span' && in_array('text-helper', self::classes($node), true)) {
+            return [['type' => 'highlight', 'children' => self::children($node)]];
         }
         if (in_array($tag, self::BLOCK_TAGS, true)) {
             return [[

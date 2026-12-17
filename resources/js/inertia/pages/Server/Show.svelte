@@ -27,7 +27,7 @@
         details: { label: string; value: string }[] | null;
         gpus: { list: { index: number | string | null; name: string; memoryGb: number; uuid: string }[] | null } | null;
         nvidiaContainerToolkit: boolean;
-        validationLogs: ValidationSegment[] | null;
+        validationLogs: HtmlSegment[] | null;
         transfer: { target: string; transferredAt: string } | null;
         provider: { name: string; key: string; status: string | null; hasToken: boolean; refreshOnLoad: boolean } | null;
         limaStartCommand: string | null;
@@ -44,7 +44,7 @@
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import TransferFinish from '@/components/server/TransferFinish.svelte';
     import ValidateAndInstall from '@/components/server/ValidateAndInstall.svelte';
-    import ValidationMessage, { type ValidationSegment } from '@/components/server/ValidationMessage.svelte';
+    import HtmlSegments, { type HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
     import type { LinkableProvider, ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
@@ -420,7 +420,7 @@
     {#if server.validationLogs}
         <SettingsSection title="Previous validation output" helper="The latest output produced while checking this server.">
             <div class="max-h-72 overflow-auto rounded-lg bg-neutral-950 p-4 font-mono text-xs leading-5 text-neutral-300">
-                <ValidationMessage segments={server.validationLogs} />
+                <HtmlSegments segments={server.validationLogs} />
             </div>
         </SettingsSection>
     {/if}

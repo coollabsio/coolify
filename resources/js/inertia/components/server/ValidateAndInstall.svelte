@@ -5,7 +5,7 @@
     import Button from '@/components/ui/Button.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import ActivityLog from './ActivityLog.svelte';
-    import ValidationMessage, { type ValidationSegment } from './ValidationMessage.svelte';
+    import HtmlSegments, { type HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
     import CheckpointItem, { type CheckpointStatus } from './CheckpointItem.svelte';
     import { requestJson, showToasts, type ServerToast } from './api';
 
@@ -14,7 +14,7 @@
         passed: boolean;
         dockerInstalled: boolean | null;
         composeInstalled: boolean | null;
-        error: ValidationSegment[] | null;
+        error: HtmlSegment[] | null;
         next: string | null;
         tries: number;
         installation: { step: string; activityId: number } | null;
@@ -51,7 +51,7 @@
     let docker = $state<boolean | null>(null);
     let compose = $state<boolean | null>(null);
     let dockerVersion = $state<boolean | null>(null);
-    let error = $state<ValidationSegment[] | null>(null);
+    let error = $state<HtmlSegment[] | null>(null);
     let isInstalling = $state(false);
     let installationStep = $state('Prerequisites');
     let installationUrl = $state<string | null>(null);
@@ -191,7 +191,7 @@
                     <Reicon name="alert-circle" class="size-3.5 shrink-0" />
                     Validation failed
                 </div>
-                <div class="font-mono text-[12px] leading-5 whitespace-pre-line"><ValidationMessage segments={error} /></div>
+                <div class="font-mono text-[12px] leading-5 whitespace-pre-line"><HtmlSegments segments={error} /></div>
             </div>
             <Button authDisabled={!canUpdate} disabled={!canUpdate} onclick={() => start(0)}>
                 <Reicon name="refresh" class="size-3.5" />

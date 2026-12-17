@@ -28,6 +28,7 @@ use App\Models\SwarmDocker;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Support\HtmlSegments;
 use App\Support\InertiaPrefetch;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\ValidationPatterns;
@@ -99,7 +100,7 @@ class ResourceCreateController extends Controller
             'breadcrumbs' => ProjectBreadcrumbs::forEnvironment($project, $environment),
             'urls' => $this->urls($project, $environment),
             'texts' => [
-                'repositoryUrlHelper' => __('repository.url'),
+                'repositoryUrlHelper' => HtmlSegments::fromHtml(__('repository.url')),
                 'nixpacksDeprecated' => (string) config('deprecations.nixpacks'),
             ],
             'mode' => 'select',

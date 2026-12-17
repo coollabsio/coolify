@@ -8,6 +8,7 @@
     import GithubApp from '@/components/resource-create/GithubApp.svelte';
     import GitProviderApp from '@/components/resource-create/GitProviderApp.svelte';
     import Pending, { type PendingProps } from '@/components/resource-create/Pending.svelte';
+    import type { HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
     import PublicRepository from '@/components/resource-create/PublicRepository.svelte';
     import Select, { type Catalog, type SelectProps } from '@/components/resource-create/Select.svelte';
     import SimpleDockerfile from '@/components/resource-create/SimpleDockerfile.svelte';
@@ -15,7 +16,7 @@
     let props: {
         mode: string;
         urls: Record<string, string>;
-        texts: { repositoryUrlHelper: string; nixpacksDeprecated: string };
+        texts: { repositoryUrlHelper: HtmlSegment[]; nixpacksDeprecated: string };
         pending?: PendingProps;
         select?: SelectProps;
         catalog?: Catalog;
