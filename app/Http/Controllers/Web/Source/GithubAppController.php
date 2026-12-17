@@ -75,7 +75,7 @@ class GithubAppController extends Controller
                 'name' => (string) $githubApp->name,
                 'displayName' => $displayName,
                 // updatingHtmlUrl(): the API URL follows the HTML URL while it is derived from it.
-                'derivedApiUrl' => githubApiUrlFromHtmlUrl((string) $githubApp->html_url),
+                'derivedApiUrl' => githubApiUrlFromHtmlUrlOrNull($githubApp->html_url),
                 'organization' => $githubApp->organization,
                 'isInstalled' => filled($githubApp->installation_id),
                 'isConnected' => $githubApp->isConnected(),

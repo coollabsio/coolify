@@ -42,13 +42,13 @@ class Create extends Component
     public function updatingHtmlUrl(): void
     {
         $this->shouldDeriveApiUrlAfterHtmlUrlUpdate = blank($this->api_url)
-            || $this->api_url === githubApiUrlFromHtmlUrl($this->html_url);
+            || $this->api_url === githubApiUrlFromHtmlUrlOrNull($this->html_url);
     }
 
     public function updatedHtmlUrl(): void
     {
         if ($this->shouldDeriveApiUrlAfterHtmlUrlUpdate) {
-            $this->api_url = githubApiUrlFromHtmlUrl($this->html_url);
+            $this->api_url = githubApiUrlFromHtmlUrlOrNull($this->html_url) ?? '';
         }
     }
 

@@ -170,7 +170,7 @@ class SourceController extends Controller
         }
 
         $derive = fn (string $url): string => match ($provider) {
-            'github' => githubApiUrlFromHtmlUrl($url),
+            'github' => githubApiUrlFromHtmlUrlOrNull($url) ?? '',
             'gitlab' => CreateGitlabApp::apiUrlFromHtmlUrl($url),
             default => CreateGiteaApp::apiUrlFromHtmlUrl($url),
         };

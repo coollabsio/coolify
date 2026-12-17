@@ -58,7 +58,7 @@
     let { activeTab, isRegistered, githubApp, can, isCloud, urls, menu = [], searchItems = [], form: savedForm, installationAccount = null, privateKeys = [], permissions, applications = [], registration }: {
         activeTab: 'general' | 'permissions' | 'resources' | 'danger';
         isRegistered: boolean;
-        githubApp: { uuid: string; name: string; displayName: string; derivedApiUrl: string; organization: string | null; isInstalled: boolean; isConnected: boolean };
+        githubApp: { uuid: string; name: string; displayName: string; derivedApiUrl: string | null; organization: string | null; isInstalled: boolean; isConnected: boolean };
         can: { update: boolean; delete: boolean; create: boolean; makeSystemWide: boolean };
         isCloud: boolean;
         urls: { save: string; checkPermissions: string; testConnection: string; syncName: string; manual: string; delete: string; settings: string; installation: string | null; rename: string | null; permissions: string };

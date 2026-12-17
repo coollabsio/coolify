@@ -58,7 +58,7 @@ class SaveGithubApp
         $values['organization'] = normalizeGithubOrganization($values['organization'] ?? null);
         $values['apiUrl'] = filled($values['apiUrl'] ?? null)
             ? $values['apiUrl']
-            : githubApiUrlFromHtmlUrl((string) ($values['htmlUrl'] ?? ''));
+            : (githubApiUrlFromHtmlUrlOrNull($values['htmlUrl'] ?? null) ?? '');
 
         return $values;
     }

@@ -31,7 +31,7 @@ class CreateGithubApp
             $values['organization'] = normalizeGithubOrganization($values['organization'] ?? null);
         }
         if (blank($values['api_url'] ?? null) && is_string($values['html_url'] ?? null)) {
-            $values['api_url'] = githubApiUrlFromHtmlUrl($values['html_url']);
+            $values['api_url'] = githubApiUrlFromHtmlUrlOrNull($values['html_url']) ?? '';
         }
 
         return $values;
