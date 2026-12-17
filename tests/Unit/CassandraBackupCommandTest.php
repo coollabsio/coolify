@@ -44,6 +44,10 @@ function runCassandraBackup(array $commands, bool $nonRootUser, bool $withSnapsh
             file_put_contents($snapshot.'/nb-1-big-Data.db', 'sstable');
             mkdir($data.'/system/local-7d8e9f/snapshots/cassandra-backup-1-uuid', 0777, true);
             file_put_contents($data.'/system/local-7d8e9f/snapshots/cassandra-backup-1-uuid/nb-1-big-Data.db', 'system');
+            mkdir($data.'/system_auth/roles-1a2b3c/snapshots/cassandra-backup-1-uuid', 0777, true);
+            file_put_contents($data.'/system_auth/roles-1a2b3c/snapshots/cassandra-backup-1-uuid/nb-1-big-Data.db', 'system');
+            mkdir($data.'/system_orders/items-4d5e6f/snapshots/cassandra-backup-1-uuid', 0777, true);
+            file_put_contents($data.'/system_orders/items-4d5e6f/snapshots/cassandra-backup-1-uuid/nb-1-big-Data.db', 'sstable');
         }
         mkdir($data.'/shop/orders-5a1b2c3d/snapshots/older', 0777, true);
 
@@ -126,13 +130,19 @@ test('backs up the schema and the snapshot of every keyspace except the system k
             'nodetool snapshot -t cassandra-backup-1-uuid',
             'cqlsh -u admin -p container-secret -e DESC SCHEMA',
         ])
-        ->and($run['links'])->toBe(['cassandra-backup-1-uuid/data/shop/orders' => '/data/shop/orders-5a1b2c3d/snapshots/cassandra-backup-1-uuid'])
+        ->and($run['links'])->toBe([
+            'cassandra-backup-1-uuid/data/shop/orders' => '/data/shop/orders-5a1b2c3d/snapshots/cassandra-backup-1-uuid',
+            'cassandra-backup-1-uuid/data/system_orders/items' => '/data/system_orders/items-4d5e6f/snapshots/cassandra-backup-1-uuid',
+        ])
         ->and($run['archive'])->toBe([
             'cassandra-backup-1-uuid/',
             'cassandra-backup-1-uuid/data/',
             'cassandra-backup-1-uuid/data/shop/',
             'cassandra-backup-1-uuid/data/shop/orders/',
             'cassandra-backup-1-uuid/data/shop/orders/nb-1-big-Data.db',
+            'cassandra-backup-1-uuid/data/system_orders/',
+            'cassandra-backup-1-uuid/data/system_orders/items/',
+            'cassandra-backup-1-uuid/data/system_orders/items/nb-1-big-Data.db',
             'cassandra-backup-1-uuid/schema.cql',
         ]);
 })->with(['root user' => false, 'non-root user with sudo' => true]);

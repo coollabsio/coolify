@@ -18,7 +18,8 @@ final class CassandraBackupCommand
     /**
      * Writes the schema with cqlsh, takes a `nodetool snapshot`, and links the snapshot directory of each
      * table as `data/<keyspace>/<table>`. tar then follows the links, so the SSTables are not copied
-     * twice. The system keyspaces are left out. The schema is written again after the snapshot, and the
+     * twice. The system keyspaces are left out by their exact names, so a user keyspace such as
+     * `system_orders` stays in the backup. The schema is written again after the snapshot, and the
      * backup fails when it changed, because the snapshot can then have tables that schema.cql does not
      * create. The credentials come from the container environment, so they do not show in the process
      * list of the host. For non-root SSH users, the sudo parser splits commands by line and adds sudo
@@ -35,7 +36,7 @@ final class CassandraBackupCommand
         .'rm -f "$work/schema.after.cql"; '
         .'for snap in /var/lib/cassandra/data/*/*/snapshots/"$tag"; do if [ -d "$snap" ]; then '
         .'table_dir="${snap%/snapshots/*}"; table="${table_dir##*/}"; ks_dir="${table_dir%/*}"; ks="${ks_dir##*/}"; '
-        .'case "$ks" in system|system_*) ;; *) mkdir -p "$work/data/$ks"; ln -s "$snap" "$work/data/$ks/${table%-*}";; esac; '
+        .'case "$ks" in system|system_schema|system_auth|system_distributed|system_traces|system_views|system_virtual_schema|system_cluster_metadata|system_accord|system_accord_debug) ;; *) mkdir -p "$work/data/$ks"; ln -s "$snap" "$work/data/$ks/${table%-*}";; esac; '
         .'fi; done';
 
     /**

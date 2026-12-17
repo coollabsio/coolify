@@ -63,8 +63,9 @@ function restoreScriptProcess(array $command, string $cwd, array $environment = 
 
 /**
  * @param  array<string, string>  $files  relative path => contents
+ * @param  array<string, string>  $links  relative path => symbolic link target
  */
-function restoreScriptTar(array $files): string
+function restoreScriptTar(array $files, array $links = []): string
 {
     $dir = restoreScriptTempDir();
 
@@ -76,8 +77,11 @@ function restoreScriptTar(array $files): string
             }
             file_put_contents($path, $contents);
         }
+        foreach ($links as $name => $target) {
+            symlink($target, $dir.'/src/'.$name);
+        }
 
-        $result = restoreScriptProcess(['tar', '-cf', $dir.'/out.tar', '-C', $dir.'/src', ...array_keys($files)], $dir);
+        $result = restoreScriptProcess(['tar', '-cf', $dir.'/out.tar', '-C', $dir.'/src', ...array_keys($files), ...array_keys($links)], $dir);
         expect($result['exit'])->toBe(0, $result['stderr']);
 
         return (string) file_get_contents($dir.'/out.tar');
@@ -1129,6 +1133,20 @@ test('restores the keyspaces of a cassandra backup after dropping them', functio
         ->and($run['leftovers'])->toBe([]);
 })->with(['tar' => false, 'tar.gz' => true]);
 
+test('restores a user keyspace whose name starts with system_', function () {
+    $run = restoreScriptRun('cassandra', restoreScriptTar([
+        'cassandra-backup-1/schema.cql' => "CREATE KEYSPACE system_orders WITH replication = {};\n",
+        'cassandra-backup-1/data/system_orders/items/nb-1-big-Data.db' => 'sstable',
+    ]));
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(array_slice(cassandraCommands($run), 2))->toBe([
+            'cqlsh -u admin -p cassandra_pass -e DROP KEYSPACE IF EXISTS "system_orders"',
+            'cqlsh -u admin -p cassandra_pass -f <work>/cassandra-backup-1/schema.cql',
+            'nodetool import system_orders items <work>/cassandra-backup-1/data/system_orders/items',
+        ]);
+});
+
 test('rejects cassandra backups that cannot be restored before calling cqlsh', function (Closure $contents, string $message) {
     $run = restoreScriptRun('cassandra', $contents());
 
@@ -1139,11 +1157,79 @@ test('rejects cassandra backups that cannot be restored before calling cqlsh', f
 })->with([
     'not a tar archive' => [fn () => restoreScriptFixture('garbage'), 'Unsupported Cassandra backup format. Use a Coolify Cassandra backup: a tar.gz with schema.cql and a data directory.'],
     'tar without schema.cql' => [fn () => restoreScriptTar(['cassandra-backup-1/data/shop/orders/nb-1-big-Data.db' => 'sstable']), 'The backup does not contain schema.cql.'],
-    'schema without a keyspace' => [fn () => cassandraBackupTar("CREATE TABLE shop.orders (id int PRIMARY KEY);\n"), 'schema.cql does not create a keyspace.'],
+    'schema without a keyspace' => [fn () => cassandraBackupTar("-- no keyspaces\n"), 'schema.cql does not create a keyspace.'],
     'system keyspace' => [fn () => cassandraBackupTar("CREATE KEYSPACE system_auth WITH replication = {};\n"), 'The backup contains the system keyspace system_auth.'],
     'data of a keyspace without schema' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {};\n"), 'The backup has data for keyspace logs, but schema.cql does not create it.'],
     'invalid table name' => [fn () => cassandraBackupTar(extraFiles: ['cassandra-backup-1/data/shop/orders-old/nb-1-big-Data.db' => 'sstable']), 'The backup contains the invalid table name orders-old.'],
+    'table name longer than 222 characters' => [fn () => cassandraBackupTar(extraFiles: ['cassandra-backup-1/data/shop/'.str_repeat('t', 223).'/nb-1-big-Data.db' => 'sstable']), 'The backup contains the invalid table name '.str_repeat('t', 223).'.'],
+    'keyspace name longer than 48 characters' => [fn () => cassandraBackupTar('CREATE KEYSPACE '.str_repeat('k', 49)." WITH replication = {};\n"), 'The backup contains the invalid keyspace name '.str_repeat('k', 49).'.'],
+    'schema that drops another keyspace' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {};\nCREATE KEYSPACE logs WITH replication = {};\nDROP KEYSPACE unrelated;\n"), 'schema.cql may only create keyspaces, and tables, types, indexes, views, functions and aggregates in them. It contains this statement: DROP KEYSPACE unrelated;'],
+    'statement after another on one line' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {}; CREATE KEYSPACE logs WITH replication = {}; /* x */ ALTER ROLE admin WITH PASSWORD = 'x';\n"), 'schema.cql may only create keyspaces, and tables, types, indexes, views, functions and aggregates in them. It contains this statement: ALTER ROLE admin WITH PASSWORD = \'x\';'],
+    'cqlsh command' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {};\nCREATE KEYSPACE logs WITH replication = {};\nSOURCE '/etc/other.cql'\n"), 'schema.cql may only create keyspaces, and tables, types, indexes, views, functions and aggregates in them. It contains this statement: SOURCE \'/etc/other.cql\''],
+    'table in a keyspace that the backup does not create' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {};\nCREATE KEYSPACE logs WITH replication = {};\nCREATE TABLE unrelated.orders (id int PRIMARY KEY);\n"), 'schema.cql may only create keyspaces, and tables, types, indexes, views, functions and aggregates in them. It contains this statement: CREATE TABLE unrelated.orders (id int PRIMARY KEY);'],
+    'index on a keyspace that the backup does not create' => [fn () => cassandraBackupTar("CREATE KEYSPACE shop WITH replication = {};\nCREATE KEYSPACE logs WITH replication = {};\nCREATE INDEX ON unrelated.orders (id);\n"), 'schema.cql may only create keyspaces, and tables, types, indexes, views, functions and aggregates in them. It contains this statement: CREATE INDEX ON unrelated.orders (id);'],
+    'symbolic link' => [fn () => restoreScriptTar(
+        ['cassandra-backup-1/schema.cql' => "CREATE KEYSPACE shop WITH replication = {};\n", 'cassandra-backup-1/data/shop/kept/nb-1-big-Data.db' => 'sstable'],
+        ['cassandra-backup-1/data/shop/orders' => 'kept'],
+    ), 'The backup contains a symbolic link.'],
 ]);
+
+test('restores a cassandra table with a name of up to 222 characters', function () {
+    $table = str_repeat('t', 222);
+    $run = restoreScriptRun('cassandra', cassandraBackupTar(extraFiles: ["cassandra-backup-1/data/shop/{$table}/nb-1-big-Data.db" => 'sstable']));
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(cassandraCommands($run))->toContain("nodetool import shop {$table} <work>/cassandra-backup-1/data/shop/{$table}");
+});
+
+test('drops only the cassandra keyspaces that schema.cql creates, not keyspace text in strings or comments', function () {
+    $schema = "CREATE KEYSPACE shop WITH replication = {};\n\n"
+        ."CREATE TABLE shop.orders (id int PRIMARY KEY) WITH comment = 'note\nCREATE KEYSPACE unrelated WITH replication = {};\nit''s\nCREATE KEYSPACE other WITH replication = {};\nend';\n"
+        ."/* old\nCREATE KEYSPACE commented WITH replication = {};\n*/ -- CREATE KEYSPACE dashed\n"
+        ."CREATE KEYSPACE IF NOT EXISTS Logs WITH replication = {};\n";
+    $run = restoreScriptRun('cassandra', cassandraBackupTar($schema));
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and(array_values(array_filter(cassandraCommands($run), fn (string $command): bool => str_contains($command, 'DROP KEYSPACE'))))->toBe([
+            'cqlsh -u admin -p cassandra_pass -e DROP KEYSPACE IF EXISTS "shop"',
+            'cqlsh -u admin -p cassandra_pass -e DROP KEYSPACE IF EXISTS "logs"',
+        ]);
+});
+
+test('restores a cassandra schema with every object that DESC SCHEMA writes', function () {
+    $schema = <<<'CQL'
+CREATE KEYSPACE "Shop" WITH replication = {'class': 'SimpleStrategy', 'replication_factor': '1'}  AND durable_writes = true;
+
+CREATE TYPE "Shop".address (
+    street text
+);
+
+CREATE TABLE "Shop".orders (
+    id int PRIMARY KEY,
+    note text
+) WITH comment = 'a; DROP KEYSPACE x'
+    AND gc_grace_seconds = 864000;
+CREATE INDEX orders_note_idx ON "Shop".orders (note);
+CREATE CUSTOM INDEX IF NOT EXISTS orders_sai ON "Shop".orders (note) USING 'StorageAttachedIndex';
+
+CREATE MATERIALIZED VIEW "Shop".orders_by_note AS
+    SELECT * FROM "Shop".orders WHERE note IS NOT NULL AND id IS NOT NULL
+    PRIMARY KEY (note, id);
+
+CREATE OR REPLACE FUNCTION "Shop".twice(x int) RETURNS NULL ON NULL INPUT RETURNS int LANGUAGE java AS $$ int y = x * 2; return y; $$;
+
+CREATE KEYSPACE logs WITH replication = {'class': 'SimpleStrategy', 'replication_factor': '1'}  AND durable_writes = true;
+CREATE TABLE logs.events (id int PRIMARY KEY);
+CQL;
+    $run = restoreScriptRun('cassandra', restoreScriptTar([
+        'cassandra-backup-1/schema.cql' => $schema,
+        'cassandra-backup-1/data/Shop/orders/nb-1-big-Data.db' => 'sstable',
+        'cassandra-backup-1/data/logs/events/nb-1-big-Data.db' => 'sstable',
+    ]));
+
+    expect($run['exit'])->toBe(0, $run['stderr'])
+        ->and($run['stdout'])->toContain('Restored keyspaces: Shop logs');
+});
 
 test('changes nothing in cassandra when the configured credentials cannot log in', function () {
     $run = restoreScriptRun('cassandra', cassandraBackupTar(), env: ['STUB_FAIL_MATCH' => 'release_version']);
