@@ -385,6 +385,11 @@ scripts/change.sh --notes   # the entries of the next release
 
 - Write one file for each change. When a commit changes something that an unreleased change file describes, edit that file instead of adding a second one.
 - A file with a `version:` line was published in that prerelease. Keep the line. When a later change updates what the file says, edit it to the final state, which the stable release lists. Describe the change since the prerelease in a new file with `--prerelease`, which only the next prerelease lists. For example, a version bump changes `from 1.0 to 1.1` to `from 1.0 to 1.2` in the published file, and a new `--prerelease` file says `from 1.1 to 1.2`.
+- Never describe again what a released version lists. A fix released on `main` loses its file with the release, and the merge of `main` removes it from `next`. Do not add it back to `next`, also not as a version bump in another file.
+- Each item that a release bumps (an image, a package, a tool) has one `from <old> to <new>` line in its notes. In the files that the stable release lists, `<old>` is the version of the last stable release in `CHANGELOG.md`. In a `--prerelease` file, `<old>` is the version of the last prerelease.
+- Use `--prerelease` only on `next` and `release/v*`. `main` publishes no prerelease, so a release on `main` leaves such a file out.
+- `CHANGELOG.md` on `next` and `release/v*` has the released sections of `main`. A merge of `main` can move the notes under `## [Unreleased]` into the section of the new version. Take the file from `main` then: `git checkout origin/main -- CHANGELOG.md`.
+- `scripts/release.sh` stops when the notes repeat a released version bump or bump one item twice, and when `CHANGELOG.md` on `next` has other released sections than `main`.
 - Pass `--commit <commit>` only to describe a commit that exists already.
 - Pass `--order <number>` only when the user asks to put a change at the top of its section. The lowest number comes first.
 - Tests, documentation, refactors, and CI, scripts, or release tooling that users do not see need no file. Use `maintenance` only for a change that matters to people who build or release Coolify.

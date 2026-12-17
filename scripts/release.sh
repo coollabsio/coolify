@@ -72,6 +72,7 @@ check_repository() {
 	fi
 	[ "$entries" != 0 ] || die "$CHANGE_DIRECTORY has no change files, describe the changes first with scripts/change.sh"
 	ok "$CHANGE_DIRECTORY lists $BOLD$entries$RESET change(s), the notes of this release"
+	check_notes
 }
 
 read_versions() {
@@ -172,6 +173,21 @@ update_changelog() {
 	' CHANGELOG.md > "$WORK_DIR/CHANGELOG.md"
 	cp "$WORK_DIR/CHANGELOG.md" CHANGELOG.md
 	ok "CHANGELOG.md lists the changes under $BOLD${heading:-## [Unreleased]}$RESET"
+}
+
+# Stops a release whose notes repeat a released version bump or bump one item twice, and a release on next or
+# release/v* whose CHANGELOG.md has other released sections than main, which a merge of main can cause.
+check_notes() {
+	local released
+	released="$(sed -n '/^## \[v/,$p' CHANGELOG.md)"
+	if [ "$channel" = preview ] && [ "$released" != "$(git show origin/main:CHANGELOG.md | awk -v first="$(head -n 1 <<< "$released")" '$0 == first { found = 1 } found')" ]; then
+		die "CHANGELOG.md has other released sections than main, take them from main: git checkout origin/main -- CHANGELOG.md"
+	fi
+	{ print_notes | grep -E ' from `[^`]+` to `[^`]+`' || true; } | sed -E 's/^ *- //' > "$WORK_DIR/bumps"
+	{ sed -E 's/^ *- //' <<< "$released" | grep -Fxf "$WORK_DIR/bumps" || true; } | sed 's/^/a released version lists: /' > "$WORK_DIR/problems"
+	sed -E 's/,? from `.*//' "$WORK_DIR/bumps" | sort | uniq -d | sed 's/^/the notes bump this twice: /' >> "$WORK_DIR/problems"
+	[ ! -s "$WORK_DIR/problems" ] || die "$(cat "$WORK_DIR/problems")"
+	ok "the notes repeat no released version bump and bump each item once"
 }
 
 # Prints the change files of this release. A prerelease lists only those without a version, so its notes
