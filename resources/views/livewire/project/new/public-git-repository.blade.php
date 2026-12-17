@@ -12,7 +12,7 @@
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
                     <div class="min-w-0 flex-1">
                         <x-forms.input required id="repository_url" label="Repository URL"
-                            helper="{!! __('repository.url') !!}" placeholder="https://github.com/owner/repository"
+                            :helper="view('components.repository-url-helper')->render()" placeholder="https://github.com/owner/repository"
                             autofocus />
                     </div>
                     <x-forms.button type="submit" class="w-full justify-center sm:w-auto"

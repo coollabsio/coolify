@@ -24,20 +24,6 @@ it('turns server HTML into text segments', function (?string $html, array $expec
             ['type' => 'block', 'tag' => 'div', 'error' => true, 'children' => [['type' => 'text', 'text' => 'Error: Permission denied (publickey).']]],
         ],
     ],
-    'translation with a text-helper highlight' => [
-        "<span class='text-helper'>Examples</span><br>Use <span class='text-helper' onclick='x()'>https://...</span>.",
-        [
-            ['type' => 'highlight', 'children' => [['type' => 'text', 'text' => 'Examples']]],
-            ['type' => 'break'],
-            ['type' => 'text', 'text' => 'Use '],
-            ['type' => 'highlight', 'children' => [['type' => 'text', 'text' => 'https://...']]],
-            ['type' => 'text', 'text' => '.'],
-        ],
-    ],
-    'span without text-helper keeps only its text' => [
-        "<span class='font-bold'>bold</span>",
-        [['type' => 'text', 'text' => 'bold']],
-    ],
     'docker link without contrast' => [
         'Please upgrade Docker: <a target="_blank" class="underline" href="https://docs.docker.com/engine/install/#server">documentation</a>.',
         [

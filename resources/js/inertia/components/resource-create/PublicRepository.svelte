@@ -4,7 +4,7 @@
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Input from '@/components/ui/Input.svelte';
-    import HtmlSegments, { type HtmlSegment } from '@/components/ui/HtmlSegments.svelte';
+    import RepositoryUrlHelper, { type RepositoryUrlHelperProps } from './RepositoryUrlHelper.svelte';
     import { openPage, pageDestination, post } from './api';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
@@ -12,7 +12,7 @@
     import { RepositoryForm, type Detection } from './repositoryForm.svelte';
     import SmartScan from './SmartScan.svelte';
 
-    let { flow, urls, texts }: { flow: { repositoryUrl: string }; urls: Record<string, string>; texts: { repositoryUrlHelper: HtmlSegment[]; nixpacksDeprecated: string } } = $props();
+    let { flow, urls, texts }: { flow: { repositoryUrl: string }; urls: Record<string, string>; texts: { repositoryUrlHelper: RepositoryUrlHelperProps; nixpacksDeprecated: string } } = $props();
 
     const form = new RepositoryForm();
     // svelte-ignore state_referenced_locally (the dev default of mount())
@@ -120,7 +120,7 @@
                         <Input required id="repository_url" label="Repository URL" bind:value={repositoryUrl} bind:input={urlInput}
                             placeholder="https://github.com/owner/repository">
                             {#snippet helper()}
-                                <HtmlSegments segments={texts.repositoryUrlHelper} />
+                                <RepositoryUrlHelper {...texts.repositoryUrlHelper} />
                             {/snippet}
                         </Input>
                     </div>

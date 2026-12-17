@@ -22,6 +22,18 @@ class ResolveGitRepository
     use AsAction;
 
     /**
+     * The examples of the Repository URL helper (both UI stacks): a URL and the branch that it selects.
+     *
+     * @var list<array{url: string, branch: string}>
+     */
+    public const URL_EXAMPLES = [
+        ['url' => 'https://github.com/coollabsio/coolify-examples', 'branch' => 'main'],
+        ['url' => 'https://github.com/coollabsio/coolify-examples/tree/nodejs-fastify', 'branch' => 'nodejs-fastify'],
+        ['url' => 'https://gitea.com/sedlav/expressjs.git', 'branch' => 'main'],
+        ['url' => 'https://gitlab.com/andrasbacsai/nodejs-example.git', 'branch' => 'main'],
+    ];
+
+    /**
      * The path after /tree/ holds the branch name and the base directory, and each possible split costs one GitHub request.
      */
     private const MAX_BRANCH_LOOKUPS = 10;

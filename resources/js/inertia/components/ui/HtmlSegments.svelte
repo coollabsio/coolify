@@ -1,15 +1,14 @@
 <script lang="ts" module>
-    /** App\Support\HtmlSegments: server HTML as text, line breaks, links, highlights, and blocks. */
+    /** App\Support\HtmlSegments: server HTML as text, line breaks, links, and blocks. */
     export type HtmlSegment =
         | { type: 'text'; text: string }
         | { type: 'break' }
         | { type: 'link'; text: string; href: string; contrast: boolean }
-        | { type: 'highlight'; children: HtmlSegment[] }
         | { type: 'block'; tag: 'div' | 'p' | 'pre'; error: boolean; children: HtmlSegment[] };
 </script>
 
 <script lang="ts">
-    // Server HTML that the Livewire views show with {!! !!} (validation logs and errors, translations with markup),
+    // Server HTML that the Livewire views show with {!! !!} (validation logs and errors),
     // rendered without {@html}.
     import HtmlSegments from './HtmlSegments.svelte';
 
@@ -22,6 +21,5 @@
             rel="noopener noreferrer"
             class={segment.contrast ? 'text-black underline dark:text-white' : 'underline'}
             href={segment.href}>{segment.text}</a
-        >{:else if segment.type === 'highlight'}<span class="text-helper"><HtmlSegments segments={segment.children} /></span
         >{:else}<svelte:element this={segment.tag} class={segment.error ? 'text-error' : undefined}><HtmlSegments segments={segment.children} /></svelte:element>{/if}
 {/each}
