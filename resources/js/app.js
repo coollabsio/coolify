@@ -1,14 +1,16 @@
+import { uploadInChunks } from './chunked-upload.js';
 import { copyTextToClipboard } from './clipboard.js';
 import { initializeCopyButtonComponent } from './copy-button.js';
 import { initializeNumberStepperComponent } from './number-stepper.js';
 import { initializeRuntimeLogsComponent } from './runtime-logs.js';
 import { initializeTerminalComponent } from './terminal.js';
+import { parseItermColors } from './iterm-colors.js';
 import './traffic-globe.js';
 import './traffic-table.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
-import { dismissSecurityCallout, securityCallout } from './security-callout.js';
+import { initializeStarredMenu, starredMenuCommands } from './starred-menu.js';
 import { vulnerabilitySearchItem } from './vulnerability-search.js';
 
 // The canvases (Svelte, Svelte Flow) load only on pages that have one. After the
@@ -31,6 +33,9 @@ if (document.readyState === 'loading') {
 }
 document.addEventListener('livewire:navigated', loadCanvases);
 
+// Used by the upload drop zones (database import, static archive) for chunked uploads to Coolify.
+window.uploadInChunks = uploadInChunks;
+
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;
 
@@ -38,11 +43,11 @@ window.parseModalSubmitAction = parseSubmitAction;
 window.vulnerabilitySearchItem = vulnerabilitySearchItem;
 
 // Used by the dashboard security callout (dashboard.blade.php).
-window.securityCallout = securityCallout;
-window.dismissSecurityCallout = dismissSecurityCallout;
 
 // Used by the log viewers to copy logs that a Livewire call still loads.
 window.copyTextToClipboard = copyTextToClipboard;
+// The Custom theme dialog (themeControls in layouts/base.blade.php) imports iTerm2 color files with it.
+window.parseItermColors = parseItermColors;
 
 document.addEventListener('livewire:init', () => {
     registerLivewireRequestFailureHandler(window.Livewire);
@@ -64,6 +69,7 @@ document.addEventListener('alpine:init', initializeTerminalComponent);
 document.addEventListener('alpine:init', initializeCopyButtonComponent);
 document.addEventListener('alpine:init', initializeNumberStepperComponent);
 document.addEventListener('alpine:init', initializeRuntimeLogsComponent);
+document.addEventListener('alpine:init', initializeStarredMenu);
 
 /**
  * Smooth-scroll a settings section into view, then flash its border for 500ms
@@ -233,7 +239,7 @@ window.currentPageSearchItems = function currentPageSearchItems() {
         items.push({ label, breadcrumb: 'Section', search_text: label + ' section', href: 'section-' + index, element: section });
     });
 
-    return items;
+    return [...items, ...starredMenuCommands()];
 };
 
 // When a settings sub-section link navigates across pages (href="route#section-id"),

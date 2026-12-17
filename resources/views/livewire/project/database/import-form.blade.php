@@ -2,67 +2,115 @@
     error: $wire.entangle('error'),
     filesize: $wire.entangle('filesize'),
     filename: $wire.entangle('filename'),
-    isUploading: $wire.entangle('isUploading'),
-    progress: $wire.entangle('progress'),
     s3FileSize: $wire.entangle('s3FileSize'),
     s3StorageId: $wire.entangle('s3StorageId'),
     s3Path: $wire.entangle('s3Path'),
+    uploading: false,
+    uploadProgress: 0,
+    cancelUpload: null,
     restoreType: null,
-    {{-- Dropzone attaches here, not by auto-discovery: the form can render after page load (in a modal, or when the database starts). --}}
-    mountDropzone(element) {
-        const wire = this.$wire;
-        const attach = () => {
-            window.Dropzone.autoDiscover = false;
-            if (element.dropzone) {
-                return;
-            }
-            new window.Dropzone(element, {
-                chunking: true,
-                method: 'POST',
-                maxFilesize: 1000000000,
-                chunkSize: 10000000,
-                createImageThumbnails: false,
-                disablePreviews: true,
-                parallelChunkUploads: false,
-                dictDefaultMessage: 'Select or drop a backup file here.',
-                init() {
-                    this.on('sending', (file, xhr, formData) => {
-                        formData.append('_token', document.querySelector('meta[name=csrf-token]').getAttribute('content'));
-                    });
-                    this.on('addedfile', () => {
-                        wire.isUploading = true;
-                        wire.customLocation = '';
-                    });
-                    this.on('uploadprogress', (file, progress) => {
-                        wire.progress = progress;
-                    });
-                    this.on('complete', (file) => {
-                        wire.filename = file.name;
-                        if (file.status === window.Dropzone.SUCCESS) {
-                            wire.selectUploadedFile(file.name);
-                        }
-                        wire.filesize = Number(file.size / 1024 / 1024).toFixed(2) + ' MB';
-                        wire.isUploading = false;
-                    });
-                    this.on('error', (file, message) => {
-                        wire.error = true;
-                        wire.$dispatch('error', message.error);
-                    });
-                },
-            });
-        };
-        if (window.Dropzone) {
-            attach();
+    async upload(file) {
+        if (! file || this.uploading) {
             return;
         }
-        let script = document.querySelector('script[data-dropzone]');
-        if (! script) {
-            script = document.createElement('script');
-            script.src = @js(URL::asset('js/dropzone.js'));
-            script.dataset.dropzone = '';
-            document.head.appendChild(script);
+        return @js($this->uploadsToS3) ? this.uploadToS3(file) : this.uploadToServer(file);
+    },
+    async uploadToServer(file) {
+        const wire = this.$wire;
+        const controller = new AbortController();
+        this.cancelUpload = () => controller.abort();
+        this.uploading = true;
+        this.uploadProgress = 0;
+        this.error = false;
+        this.filename = null;
+        this.filesize = null;
+        wire.customLocation = '';
+        try {
+            await window.uploadInChunks(@js(route('upload.backup', ['databaseUuid' => $resourceUuid])), file, {
+                onProgress: (progress) => this.uploadProgress = progress,
+                signal: controller.signal,
+            });
+            this.filename = file.name;
+            this.filesize = Number(file.size / 1024 / 1024).toFixed(2) + ' MB';
+            await wire.selectUploadedFile(file.name);
+        } catch (error) {
+            this.error = true;
+            wire.$dispatch('error', error.message);
+        } finally {
+            this.uploading = false;
+            this.cancelUpload = null;
         }
-        script.addEventListener('load', attach, { once: true });
+    },
+    {{-- Uploads the file in parts directly to the instance's import storage, with presigned URLs from the server. --}}
+    async uploadToS3(file) {
+        const wire = this.$wire;
+        const requests = new Set();
+        let stopped = false;
+        this.cancelUpload = () => {
+            stopped = true;
+            requests.forEach((request) => request.abort());
+        };
+        this.uploading = true;
+        this.uploadProgress = 0;
+        this.error = false;
+        this.filename = null;
+        this.filesize = null;
+        let started = false;
+        try {
+            started = await wire.startS3Upload(file.name, file.size);
+            if (! started) {
+                return;
+            }
+            const loaded = started.parts.map(() => 0);
+            const report = (index, bytes) => {
+                loaded[index] = bytes;
+                this.uploadProgress = Math.min(100, Math.floor(loaded.reduce((sum, value) => sum + value, 0) / file.size * 100));
+            };
+            let next = 0;
+            const worker = async () => {
+                while (! stopped && next < started.parts.length) {
+                    const index = next++;
+                    const offset = (started.parts[index].number - 1) * started.partSize;
+                    await this.putS3Part(started.parts[index].url, file.slice(offset, offset + started.partSize), requests, (bytes) => report(index, bytes), () => stopped);
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(3, started.parts.length) }, worker));
+            if (stopped) {
+                throw new Error('The upload was cancelled.');
+            }
+            await wire.completeS3Upload();
+        } catch (error) {
+            this.cancelUpload();
+            if (started) {
+                await wire.abortS3Upload();
+            }
+            wire.$dispatch('error', error.message);
+        } finally {
+            this.uploading = false;
+            this.cancelUpload = null;
+        }
+    },
+    putS3Part(url, blob, requests, onProgress, isStopped, attempt = 1) {
+        return new Promise((resolve, reject) => {
+            const request = new XMLHttpRequest();
+            requests.add(request);
+            request.open('PUT', url);
+            request.upload.onprogress = (event) => onProgress(event.loaded);
+            request.onload = () => request.status >= 200 && request.status < 300
+                ? resolve()
+                : reject(new Error(`The storage rejected the upload (HTTP ${request.status}).`));
+            request.onerror = () => reject(new Error('The browser could not upload to the upload storage. Its bucket probably needs a CORS rule that allows PUT from ' + window.location.origin + ', or the storage is not reachable from this browser. Ask the administrator of this Coolify instance to check the storage.'));
+            request.onabort = () => reject(new Error('The upload was cancelled.'));
+            request.onloadend = () => requests.delete(request);
+            request.send(blob);
+        }).then(() => onProgress(blob.size)).catch((error) => {
+            if (attempt >= 3 || isStopped()) {
+                throw error;
+            }
+            onProgress(0);
+
+            return this.putS3Part(url, blob, requests, onProgress, isStopped, attempt + 1);
+        });
     },
 }">
         <div class="flex flex-col gap-6">
@@ -80,7 +128,12 @@
                                 <span class="mt-1 block">The backup also replaces PostgreSQL administrator role passwords, including the destination administrator password. If the administrator password changes, update it in Coolify's database configuration after the restore.</span>
                             </x-callout>
             @endif
-                    @if ($resourceDbType !== 'standalone-sqlite')
+                    @if ($resourceDbType === 'standalone-influxdb')
+                        <x-callout type="warning" title="The restore replaces the bucket">
+                            Coolify restores the backup into a temporary bucket first. When that succeeds, it deletes the configured bucket and renames the temporary bucket to its name. If the restore fails, the current bucket stays unchanged.
+                        </x-callout>
+                    @endif
+                    @if (! in_array($resourceDbType, ['standalone-sqlite', 'standalone-influxdb'], true))
                     <div class="max-w-sm">
                         <x-forms.listbox id="dumpAll" label="Backup contents" live :options="[
                             ['value' => true, 'label' => 'Backup contains all databases'],
@@ -205,14 +258,16 @@
                         <span class="h-px flex-1 bg-neutral-200 dark:bg-white/[0.08]"></span>
                     </div>
 
-                    <form action="{{ route('upload.backup', ['databaseUuid' => $resourceUuid]) }}"
-                        class="dropzone rounded-lg! border! border-dashed! border-neutral-300! bg-white! dark:border-white/[0.12]! dark:bg-white/[0.05]!"
-                        x-init="mountDropzone($el)" wire:ignore>
-                        @csrf
-                    </form>
-                    <div x-show="isUploading" class="mt-3 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/[0.08]">
-                        <div class="h-full rounded-full bg-coollabs dark:bg-brand"
-                            :style="`width: ${progress}%`"></div>
+                    <div>
+                        <x-upload-drop-zone onFile="upload" busy="uploading" message="Select or drop a backup file here."
+                            :hint="$this->uploadsToS3 ? 'Maximum 10 GiB. Coolify deletes the uploaded file after the import, or after one day when it is not imported.' : 'Maximum 10 GiB.'" />
+                        <div x-cloak x-show="uploading" class="mt-3 flex items-center gap-3">
+                            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/[0.08]">
+                                <div class="h-full rounded-full bg-coollabs dark:bg-brand" :style="`width: ${uploadProgress}%`"></div>
+                            </div>
+                            <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint" x-text="`${uploadProgress}%`"></span>
+                            <x-forms.button @click="cancelUpload && cancelUpload()">Cancel</x-forms.button>
+                        </div>
                     </div>
 
                     <div x-cloak x-show="filename && !error"

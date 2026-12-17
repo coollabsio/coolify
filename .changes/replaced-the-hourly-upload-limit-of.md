@@ -1,5 +1,6 @@
 ---
 type: changed
+version: 4.8.0-rc.2
 ---
 Replaced the hourly upload limit of database backups with a limit on the disk space that the uploads use
 

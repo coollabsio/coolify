@@ -11,6 +11,7 @@
 
             <div class="min-w-0">
             @if ($currentRoute === 'project.application.configuration')
+                <livewire:project.application.recommendations :application="$application" />
                 <livewire:project.application.general :application="$application" />
             @elseif ($currentRoute === 'project.application.domains')
                 <livewire:project.application.domains :application="$application" />
@@ -27,7 +28,8 @@
                 <livewire:project.service.storage :resource="$application" />
             @elseif ($currentRoute === 'project.application.source' && $application->git_based())
                 <livewire:project.application.source :application="$application" />
-            @elseif ($currentRoute === 'project.application.servers')
+            @elseif ($currentRoute === 'project.application.scaling')
+                <livewire:project.application.scaling :application="$application" />
                 <livewire:project.shared.destination :resource="$application" />
             @elseif ($currentRoute === 'project.application.scheduled-tasks.show')
                 <livewire:project.shared.scheduled-task.all :resource="$application" />
@@ -50,6 +52,7 @@
                     :lazy="$application->destination?->server?->isTrafficAnalyticsEnabled()" />
             @elseif ($currentRoute === 'project.application.vulnerabilities')
                 <div class="flex flex-col gap-6">
+                    <livewire:project.application.post-quantum-readiness :application="$application" />
                     <livewire:image-scan.vulnerabilities resource-type="application" :resource-uuid="$application->uuid" />
                     <livewire:image-scan.packages resource-type="application" :resource-uuid="$application->uuid" />
                     <livewire:image-scan.scan-settings scope-type="application" :scope-uuid="$application->uuid" />

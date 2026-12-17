@@ -5,6 +5,8 @@
         ['label' => 'Telegram', 'route' => 'notifications.telegram', 'brandIcon' => 'telegram'],
         ['label' => 'Slack', 'route' => 'notifications.slack', 'brandIcon' => 'slack'],
         ['label' => 'Pushover', 'route' => 'notifications.pushover', 'brandIcon' => 'pushover'],
+        ['label' => 'Ntfy', 'route' => 'notifications.ntfy', 'brandIcon' => 'ntfy-mono'],
+        ['label' => 'Gotify', 'route' => 'notifications.gotify', 'brandIcon' => 'gotify'],
         ['label' => 'Webhook', 'route' => 'notifications.webhook', 'icon' => 'destinations'],
     ];
 @endphp

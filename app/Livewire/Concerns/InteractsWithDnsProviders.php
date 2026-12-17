@@ -7,7 +7,7 @@ use App\Exceptions\DnsRecordConflictException;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
@@ -49,7 +49,7 @@ trait InteractsWithDnsProviders
     {
         $this->authorizeDnsProviderChange();
         $hostname = strtolower($hostname);
-        $cloudflare = app(CloudflareDnsProvider::class);
+        $dnsRecords = app(DnsRecordManager::class);
         if ($this->publicServerIpsForDnsProvider() === []) {
             $this->dispatch('error', DnsRecordHints::NO_PUBLIC_ADDRESS_MESSAGE);
 
@@ -64,12 +64,12 @@ trait InteractsWithDnsProviders
         }
         $dns = app(ResourceDnsRecords::class);
         if (! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
-            $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+            $this->dispatch('error', DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
 
             return;
         }
         try {
-            $cloudflare->createRecord(
+            $dnsRecords->createRecord(
                 $zone,
                 $hostname,
                 $content,
@@ -94,7 +94,7 @@ trait InteractsWithDnsProviders
     /** @param array<int, string> $urls */
     protected function hasDnsProviderForUrls(array $urls): bool
     {
-        $provider = app(CloudflareDnsProvider::class);
+        $provider = app(DnsRecordManager::class);
 
         return collect($urls)->contains(function (string $url) use ($provider): bool {
             $hostname = parse_url($url, PHP_URL_HOST);
@@ -214,12 +214,12 @@ trait InteractsWithDnsProviders
         }
         $dns = app(ResourceDnsRecords::class);
         if (! $dns->mayClaimHostname($this->dnsResource(), $hostname)) {
-            $this->dispatch('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+            $this->dispatch('error', DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
 
             return;
         }
         try {
-            app(CloudflareDnsProvider::class)->replaceRecord(
+            app(DnsRecordManager::class)->replaceRecord(
                 $zone,
                 (string) ($conflict['record_id'] ?? ''),
                 $hostname,
@@ -242,7 +242,7 @@ trait InteractsWithDnsProviders
 
     protected function loadDnsProviderProposals(?array $hostnames = null): void
     {
-        $provider = app(CloudflareDnsProvider::class);
+        $provider = app(DnsRecordManager::class);
         $hostnames ??= $this->allDomainHostnames();
         $teamId = $this->dnsTeamId();
         $target = $this->dnsRecordContent();
@@ -379,7 +379,7 @@ trait InteractsWithDnsProviders
         if ($result === ManagedDnsDeletionResult::ChangedExternally) {
             $this->dispatch('warning', "The domain was {$change}, but its DNS record changed externally and was left untouched.");
         } elseif ($result === ManagedDnsDeletionResult::Failed) {
-            $this->dispatch('warning', "The domain was {$change}, but its DNS record could not be deleted because Cloudflare did not respond. It was left untouched.");
+            $this->dispatch('warning', "The domain was {$change}, but the deletion of its DNS record could not be confirmed because the DNS provider did not respond. Coolify still tracks the record; check it at the DNS provider.");
         } elseif ($result === ManagedDnsDeletionResult::Busy) {
             $this->dispatch('warning', "The domain was {$change}, but another DNS change for the same hostname was in progress. Its DNS record was left untouched.");
         }
@@ -448,7 +448,7 @@ trait InteractsWithDnsProviders
     protected function findTeamZone(int $zoneId, ?string $hostname = null): ?DnsProviderZone
     {
         if ($hostname !== null) {
-            return app(CloudflareDnsProvider::class)->findZones($this->dnsTeamId(), $hostname)->firstWhere('id', $zoneId);
+            return app(DnsRecordManager::class)->findZones($this->dnsTeamId(), $hostname)->firstWhere('id', $zoneId);
         }
 
         return DnsProviderZone::query()->whereKey($zoneId)

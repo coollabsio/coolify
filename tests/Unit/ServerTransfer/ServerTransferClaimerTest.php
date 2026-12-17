@@ -211,6 +211,31 @@ test('take back owns the parked DNS records again and starts the finish list', f
     'someone changed the record at the provider' => ['set by hand', false],
 ]);
 
+test('take back owns a parked Hetzner or DigitalOcean record again when the other instance adopted it', function (string $provider, string $expectedMark) {
+    $destination = StandaloneDocker::where('server_id', $this->server->id)->firstOrFail();
+    $application = Application::factory()->create(['destination_id' => $destination->id, 'destination_type' => $destination->getMorphClass()]);
+    $token = IntegrationToken::factory()->for($this->team)->create(['provider' => $provider, 'capabilities' => ['dns']]);
+    $zone = DnsProviderZone::factory()->create(['integration_token_id' => $token->id, 'name' => 'example.com', 'provider_zone_id' => 'example.com']);
+    $record = ManagedDnsRecord::factory()->owned()->create([
+        'dns_provider_zone_id' => $zone->id, 'provider_record_id' => dnsProviderAppRecordId($provider, '10.0.0.1'),
+        'name' => 'app.example.com', 'type' => 'A', 'content' => '10.0.0.1',
+    ]);
+    $record->addReference($application);
+    $claimer = app(ServerTransferClaimer::class);
+    $claimer->markTransferred($this->server, targetInstanceUrl: 'https://coolify-b.test');
+    $claimer->claim($this->server->fresh());
+    $state = fakeDnsProviderAppRecord($provider, '10.0.0.1', "managed-by: coolify other-instance/{$record->uuid}");
+
+    $claimer->restoreAfterTakeBack($this->server->fresh());
+
+    expect($record->fresh()->owned)->toBeTrue()
+        ->and($record->fresh()->provider_record_id)->toBe(dnsProviderAppRecordId($provider, '10.0.0.1'))
+        ->and(dnsProviderAppOwnershipMark($provider, $state))->toBe(str_replace('{comment}', $record->ownershipComment(), $expectedMark));
+})->with([
+    'Hetzner' => ['hetzner', '{comment}'],
+    'DigitalOcean' => ['digitalocean', '{comment} id=1001'],
+]);
+
 function transferRunnerSetup(Server $server): array
 {
     $githubApp = GithubApp::create([

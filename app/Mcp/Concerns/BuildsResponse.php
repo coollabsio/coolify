@@ -37,8 +37,7 @@ trait BuildsResponse
 
         // sentinel / observability secrets
         'sentinel_token', 'sentinel_custom_url',
-        'logdrain_newrelic_license_key', 'logdrain_axiom_api_key',
-        'logdrain_custom_config', 'logdrain_custom_config_parser',
+        'logdrain_config',
 
         // database passwords
         'postgres_password', 'dragonfly_password', 'keydb_password',
@@ -46,6 +45,7 @@ trait BuildsResponse
         'mariadb_password', 'mariadb_root_password',
         'mysql_password', 'mysql_root_password',
         'clickhouse_admin_password',
+        'influxdb_admin_password', 'influxdb_admin_token',
 
         // app/env secrets
         'value', 'real_value', 'http_basic_auth_password', 'git_https_password',
@@ -54,7 +54,7 @@ trait BuildsResponse
         'git_full_url',
         'install_command', 'build_command', 'start_command',
         'health_check_command', 'health_check_response_text',
-        'custom_docker_run_options', 'pre_deployment_command', 'post_deployment_command',
+        'custom_docker_run_options', 'custom_docker_build_options', 'pre_deployment_command', 'post_deployment_command',
         'docker_compose_custom_start_command', 'docker_compose_custom_build_command',
         'custom_nginx_configuration',
 
@@ -169,9 +169,9 @@ trait BuildsResponse
      */
     protected function paginationArgs(Request $request): array
     {
-        $page = max(1, (int) ($request->get('page') ?? 1));
         $perPage = (int) ($request->get('per_page') ?? $this->defaultPerPage);
         $perPage = max(1, min($this->maxPerPage, $perPage));
+        $page = max(1, min(intdiv(PHP_INT_MAX, $perPage), (int) ($request->get('page') ?? 1)));
 
         return [
             'page' => $page,

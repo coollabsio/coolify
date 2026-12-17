@@ -1,5 +1,6 @@
 ---
 type: fixed
+version: 4.8.0-rc.2
 ---
 Broken layout of the `Traffic analytics` card on the `Dashboard` in the narrow side column of wide screens
 

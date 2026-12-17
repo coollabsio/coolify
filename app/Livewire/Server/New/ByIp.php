@@ -107,7 +107,7 @@ class ByIp extends Component
         try {
             $this->authorize('create', PrivateKey::class);
 
-            if (! in_array($type, ['ed25519', 'rsa'], true)) {
+            if (! in_array($type, PrivateKey::GENERATABLE_TYPES, true)) {
                 $this->dispatch('error', 'Invalid private key type.');
 
                 return;

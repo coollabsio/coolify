@@ -81,10 +81,15 @@ jobs:
       - name: Install the Composer packages
         run: composer install --no-interaction --no-progress --prefer-dist
 
+      - name: Install aube
+        uses: jdx/aube-action@v1.1.4 # https://github.com/jdx/aube-action
+        with:
+          version: 2.11.3 # the version of the aube image in docker/production/Dockerfile
+
       - name: Build the frontend assets that the rendered pages load
         run: |
-          npm ci --no-audit --no-fund
-          npm run build
+          aube install --frozen-lockfile
+          aube run --no-install build
 
       - name: Run one shard of the Feature, Unit, and Golden tests on PostgreSQL
         env:

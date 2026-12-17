@@ -1,15 +1,16 @@
 # Versions
 # https://hub.docker.com/r/serversideup/php/tags?name=8.4-fpm-nginx-alpine
-ARG SERVERSIDEUP_PHP_VERSION=8.4-fpm-nginx-alpine-v5.2.8
-# https://github.com/cloudflare/cloudflared/releases
-ARG CLOUDFLARED_VERSION=2026.12.1
+ARG BASE_IMAGE=docker.io/serversideup/php:8.4-fpm-nginx-alpine-v5.2.8@sha256:b8572296e25c99c7077835021d6bababd03662a87dbce7c9d78e57200df4f444
+ARG DISTRO=alpine-3.24
+# https://hub.docker.com/r/peakimages/cloudflared/tags
+ARG CLOUDFLARED_IMAGE=docker.io/peakimages/cloudflared:2026.12.2-v0.2.3@sha256:2dd86a5eea486e49e5c8f349534e1bbd7c29328325d79027a2fa24cc9370bf53
 # https://www.postgresql.org/support/versioning/
 # Note: We are using version 18 of the postgres client (while still using postgres 15 for the postgres server) as version 15 has been removed from Alpine 3.23+ https://pkgs.alpinelinux.org/packages?name=postgresql*-client&branch=v3.23&repo=&arch=x86_64&origin=&flagged=&maintainer=
 ARG POSTGRES_VERSION=18
 # https://nginx.org/en/linux_packages.html
 ARG NGINX_VERSION=1.31.11-r1
-# https://nodejs.org/en/about/previous-releases
-ARG NODE_VERSION=24.24.0
+# https://hub.docker.com/r/peakimages/aube/tags?name=node26
+ARG AUBE_IMAGE=docker.io/peakimages/aube:2.12.1-node26-v0.2.2@sha256:2dd2c71460a384e72090db6ca8b5f9b238b4c4d1039875b2edc273e7ee551772
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
 
@@ -26,7 +27,7 @@ ARG GIT_SHA
 # =================================================================
 # Stage 1: Composer dependencies
 # =================================================================
-FROM serversideup/php:${SERVERSIDEUP_PHP_VERSION} AS base
+FROM ${BASE_IMAGE} AS base
 
 USER root
 
@@ -57,51 +58,51 @@ RUN --mount=type=cache,target=/tmp/cache \
 
 USER www-data
 
-FROM node:${NODE_VERSION}-alpine3.24 AS nodejs
-
 # =================================================================
 # Stage 2: Frontend assets compilation
 # =================================================================
-FROM nodejs AS static-assets
+FROM ${AUBE_IMAGE} AS static-assets
 
 WORKDIR /app
-COPY package*.json vite.config.js postcss.config.cjs ./
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci
+COPY package.json aube-lock.yaml aube-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/aube \
+    aube install --dev --frozen-lockfile
 COPY . .
-RUN npm run build
+RUN aube run --no-install build
 
 # =================================================================
 # Stage 3: Terminal dependencies (match the production Node.js ABI and libc)
 # =================================================================
-FROM serversideup/php:${SERVERSIDEUP_PHP_VERSION} AS terminal-dependencies
+FROM ${AUBE_IMAGE} AS terminal-dependencies
 
-USER root
-
-RUN apk upgrade && \
-    apk add --no-cache make g++ python3
-COPY --from=nodejs /usr/local/bin/node /usr/local/bin/node
-COPY --from=nodejs /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
-COPY docker/coolify-terminal/package*.json /terminal/
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --prefix /terminal && \
-    npm rebuild node-pty --prefix /terminal --update-binary && \
-    rm -rf /terminal/node_modules/node-pty/prebuilds/darwin-* \
-        /terminal/node_modules/node-pty/prebuilds/win32-*
+RUN apk add --no-cache make g++ python3 && \
+    strip /usr/local/bin/node
+WORKDIR /terminal
+COPY package.json aube-lock.yaml aube-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/aube \
+    aube install --prod --frozen-lockfile && \
+    rm -rf node_modules/.aube/node-addon-api@* \
+        node_modules/.aube/node_modules/node-addon-api \
+        node_modules/.aube/node-pty@*/node_modules/node-addon-api && \
+    cd node_modules/node-pty && \
+    rm -rf binding.gyp deps prebuilds scripts src third_party typings && \
+    find build -type f ! -name pty.node -delete
 COPY docker/coolify-terminal/terminal-server.js /terminal/terminal-server.js
 COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js
 
 # =================================================================
+# Stage 4: cloudflared
+# =================================================================
+FROM ${CLOUDFLARED_IMAGE} AS cloudflared
+
+# =================================================================
 # Final Stage: Production image
 # =================================================================
-FROM serversideup/php:${SERVERSIDEUP_PHP_VERSION}
+FROM ${BASE_IMAGE}
 
 ARG USER_ID
 ARG GROUP_ID
-ARG TARGETPLATFORM
 ARG POSTGRES_VERSION
-ARG CLOUDFLARED_VERSION
 ARG NGINX_VERSION
 ARG PHP_UV_VERSION
 ARG COOLIFY_VERSION
@@ -140,6 +141,7 @@ RUN --mount=type=cache,target=/var/cache/apk \
     apk add --no-cache \
     postgresql${POSTGRES_VERSION}-client \
     libstdc++ \
+    libatomic \
     openssh-client \
     git \
     git-lfs \
@@ -147,6 +149,10 @@ RUN --mount=type=cache,target=/var/cache/apk \
     lsof \
     procps \
     vim
+
+# OpenSSH 10.6 for ML-DSA keys, until the base image uses Alpine 3.25
+RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/repositories && \
+    apk add --no-cache --upgrade openssh-client-default@v3.25 openssh-keygen@v3.25
 
 # Install PHP extensions
 # uv: Reverb uses an ext-uv event loop instead of stream_select(), which fails at 1024 open files (FD_SETSIZE)
@@ -157,14 +163,8 @@ RUN echo "alias ll='ls -al'" >> /etc/profile && \
     echo "alias a='php artisan'" >> /etc/profile && \
     echo "alias logs='tail -F storage/logs/laravel-\$(date -u +%F).log'" >> /etc/profile
 
-# Install Cloudflared based on architecture
-RUN mkdir -p /usr/local/bin && \
-    if [ "${TARGETPLATFORM}" = "linux/amd64" ]; then \
-    curl -sSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64" -o /usr/local/bin/cloudflared; \
-    elif [ "${TARGETPLATFORM}" = "linux/arm64" ]; then \
-    curl -sSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-arm64" -o /usr/local/bin/cloudflared; \
-    fi && \
-    chmod +x /usr/local/bin/cloudflared
+# Install cloudflared, used by SSH connections through Cloudflare Tunnel
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 
 # Configure PHP
 COPY docker/production/etc/php/conf.d/zzz-custom-php.ini /usr/local/etc/php/conf.d/zzz-custom-php.ini
@@ -205,7 +205,7 @@ COPY --chown=www-data:www-data release.json upstream.json ./
 RUN composer dump-autoload
 
 # Install terminal WebSocket server dependencies
-COPY --from=nodejs /usr/local/bin/node /usr/local/bin/node
+COPY --from=terminal-dependencies /usr/local/bin/node /usr/local/bin/node
 COPY --from=terminal-dependencies --chown=www-data:www-data /terminal /terminal
 
 # Configure the Nginx site of the base image
@@ -227,28 +227,30 @@ RUN mkdir -p /etc/nginx/conf.d && \
     chown -R www-data:www-data /etc/nginx && \
     chmod -R 755 /etc/nginx
 
-ARG SERVERSIDEUP_PHP_VERSION
-ARG NODE_VERSION
+ARG BASE_IMAGE
+ARG DISTRO
 ARG CREATED
 ARG GIT_SHA
 
 LABEL org.opencontainers.image.title="Coolify" \
     org.opencontainers.image.description="An open-source, self-hostable PaaS alternative to Vercel, Heroku & Netlify that lets you easily deploy static sites, databases, full-stack applications and 360+ one-click services on your own servers." \
     org.opencontainers.image.version="${COOLIFY_VERSION}" \
-    org.opencontainers.image.created="${CREATED}" \
     org.opencontainers.image.revision="${GIT_SHA}" \
+    org.opencontainers.image.created="${CREATED}" \
     org.opencontainers.image.licenses="Apache-2.0" \
-    org.opencontainers.image.authors="coollabsio" \
-    org.opencontainers.image.vendor="coollabsio" \
+    org.opencontainers.image.authors="coolLabs" \
+    org.opencontainers.image.vendor="coolLabs" \
     org.opencontainers.image.url="https://coolify.io" \
-    org.opencontainers.image.source="https://github.com/coollabsio/coolify" \
     org.opencontainers.image.documentation="https://coolify.io/docs" \
-    org.opencontainers.image.base.name="docker.io/serversideup/php:${SERVERSIDEUP_PHP_VERSION}" \
-    io.coolify.nginx.version="${NGINX_VERSION}" \
-    io.coolify.node.version="${NODE_VERSION}" \
-    io.coolify.cloudflared.version="${CLOUDFLARED_VERSION}" \
-    io.coolify.postgresql-client.version="${POSTGRES_VERSION}" \
-    io.coolify.php-uv.version="${PHP_UV_VERSION}"
+    org.opencontainers.image.source="https://github.com/coollabsio/coolify" \
+    org.opencontainers.image.base.name="${BASE_IMAGE%@*}" \
+    org.opencontainers.image.base.digest="${BASE_IMAGE#*@}" \
+    io.coolify.image.version="${COOLIFY_VERSION}" \
+    io.coolify.image.distro="${DISTRO}" \
+    io.coolify.image.variant="runtime" \
+    io.coolify.image.flavor="" \
+    io.coolify.image.shell="busybox" \
+    io.coolify.image.package-manager="apk"
 
 # Switch to non-root user
 USER www-data

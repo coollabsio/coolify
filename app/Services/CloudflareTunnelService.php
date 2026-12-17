@@ -9,8 +9,9 @@ use App\Models\DnsProviderZone;
 use App\Models\IntegrationToken;
 use App\Models\ManagedDnsRecord;
 use App\Models\Server;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsRecordCleanup;
+use App\Services\Dns\Providers\CloudflareDnsApi;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -34,7 +35,7 @@ class CloudflareTunnelService
     private const DELETE_ATTEMPTS = 5;
 
     public function __construct(
-        private CloudflareDnsProvider $dns,
+        private DnsRecordManager $dns,
         private ManagedDnsRecordCleanup $cleanup,
     ) {}
 
@@ -162,7 +163,7 @@ class CloudflareTunnelService
                     return null;
                 }
                 if ($response->status() === 403) {
-                    return CloudflareDnsProvider::missingPermissionMessage(self::TUNNEL_PERMISSION)." Delete the tunnel {$name} in Cloudflare.";
+                    return CloudflareDnsApi::missingPermissionMessage(self::TUNNEL_PERMISSION)." Delete the tunnel {$name} in Cloudflare.";
                 }
                 if ($attempt < self::DELETE_ATTEMPTS) {
                     Sleep::for(2)->seconds();
@@ -270,7 +271,7 @@ class CloudflareTunnelService
         $response = $this->client($token)->{$method}(self::API_URL.$path, $data);
 
         if ($response->status() === 403) {
-            throw new RuntimeException(CloudflareDnsProvider::missingPermissionMessage(self::TUNNEL_PERMISSION));
+            throw new RuntimeException(CloudflareDnsApi::missingPermissionMessage(self::TUNNEL_PERMISSION));
         }
         if (! $response->successful() || $response->json('success') === false) {
             $message = $response->json('errors.0.message');

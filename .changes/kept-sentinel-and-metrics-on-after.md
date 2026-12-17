@@ -1,5 +1,6 @@
 ---
 type: fixed
+version: 4.8.0-rc.2
 ---
 Kept Sentinel and metrics on after a server changed to `Builds only` in `General` or through `PATCH /api/v1/servers/{uuid}` ([#12934](https://github.com/coollabsio/coolify/issues/12934))
 

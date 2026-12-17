@@ -8,10 +8,14 @@ use App\Jobs\ApplicationDeploymentJob;
 use App\Livewire\Project\Service\Storage;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
+use App\Rules\ValidDockerBuildOptions;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Rules\ValidIpAllowlist;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\StaticSiteArchive;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
 use Exception;
@@ -88,6 +92,8 @@ class General extends Component
 
     public ?string $customDockerRunOptions = null;
 
+    public ?string $customDockerBuildOptions = null;
+
     // Security: pre/post deployment commands are intentionally arbitrary shell — users need full
     // flexibility (e.g. "php artisan migrate"). Access is gated by team authentication/authorization.
     // Commands execute inside the application's own container, not on the host.
@@ -138,6 +144,8 @@ class General extends Component
     public int $httpBasicAuthArgon2idMemoryCost = 65536;
 
     public int $httpBasicAuthArgon2idTimeCost = 4;
+
+    public ?string $ipAllowlist = null;
 
     public ?string $watchPaths = null;
 
@@ -206,6 +214,7 @@ class General extends Component
             'dockerComposeCustomBuildCommand' => ValidationPatterns::shellSafeCommandRules(),
             'customLabels' => 'nullable',
             'customDockerRunOptions' => ValidationPatterns::shellSafeCommandRules(2000),
+            'customDockerBuildOptions' => ['nullable', 'string', new ValidDockerBuildOptions],
             'preDeploymentCommand' => 'nullable',
             'preDeploymentCommandContainer' => ['nullable', ...ValidationPatterns::containerNameRules()],
             'postDeploymentCommand' => 'nullable',
@@ -226,6 +235,7 @@ class General extends Component
             'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
             'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
             'httpBasicAuthArgon2idTimeCost' => 'required|integer|min:1|max:12',
+            'ipAllowlist' => ['nullable', 'string', new ValidIpAllowlist],
             'watchPaths' => 'nullable',
             'redirect' => 'string|required',
         ];
@@ -316,6 +326,7 @@ class General extends Component
         'customLabels' => 'Custom labels',
         'dockerfileTargetBuild' => 'Dockerfile target build',
         'customDockerRunOptions' => 'Custom docker run commands',
+        'customDockerBuildOptions' => 'Custom Docker build options',
         'customNetworkAliases' => 'Custom docker network aliases',
         'dockerComposeCustomStartCommand' => 'Docker compose custom start command',
         'dockerComposeCustomBuildCommand' => 'Docker compose custom build command',
@@ -346,7 +357,7 @@ class General extends Component
             // Still sync data even on error, so form fields are populated
             $this->syncData();
         }
-        if (isset($this->parsedServices) && ! auth()->user()?->can('update', $this->application)) {
+        if (isset($this->parsedServices) && ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->application)) {
             $this->parsedServices = collect([
                 'services' => collect(data_get($this->parsedServices, 'services', []))->map(fn () => []),
             ]);
@@ -428,7 +439,10 @@ class General extends Component
             $this->application->fqdn = $this->fqdn;
             $this->application->git_repository = $this->gitRepository;
             $this->application->git_branch = $this->gitBranch;
-            $this->application->git_commit_sha = $this->gitCommitSha;
+            // The site version of an archive site changes with each upload, also outside this page.
+            if (! $this->application->is_archive_source) {
+                $this->application->git_commit_sha = $this->gitCommitSha;
+            }
             $this->application->install_command = $this->installCommand;
             $this->application->build_command = $this->buildCommand;
             $this->application->start_command = $this->startCommand;
@@ -453,6 +467,7 @@ class General extends Component
                 ? null
                 : base64_encode($this->customLabels);
             $this->application->custom_docker_run_options = $this->customDockerRunOptions;
+            $this->application->custom_docker_build_options = filled($this->customDockerBuildOptions) ? trim($this->customDockerBuildOptions) : null;
             $this->application->pre_deployment_command = $this->preDeploymentCommand;
             $this->application->pre_deployment_command_container = $this->preDeploymentCommandContainer;
             $this->application->post_deployment_command = $this->postDeploymentCommand;
@@ -465,6 +480,7 @@ class General extends Component
             $this->application->http_basic_auth_bcrypt_cost = $this->httpBasicAuthBcryptCost;
             $this->application->http_basic_auth_argon2id_memory_cost = $this->httpBasicAuthArgon2idMemoryCost;
             $this->application->http_basic_auth_argon2id_time_cost = $this->httpBasicAuthArgon2idTimeCost;
+            $this->application->ip_allowlist = $this->ipAllowlist;
             $this->application->watch_paths = $this->watchPaths;
             $this->application->redirect = $this->redirect;
 
@@ -483,7 +499,7 @@ class General extends Component
             $this->saveApplicationSettingsWithAudit($this->application);
         } else {
             // From model to properties. Commands, configuration, and secrets can embed credentials, so only users who can update the application get them.
-            $canViewSecrets = auth()->user()?->can('update', $this->application) ?? false;
+            $canViewSecrets = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->application);
             $this->name = $this->application->name;
             $this->description = $this->application->description;
             $this->fqdn = $this->application->fqdn;
@@ -512,6 +528,7 @@ class General extends Component
             $this->dockerComposeCustomBuildCommand = $canViewSecrets ? $this->application->docker_compose_custom_build_command : null;
             $this->customLabels = $canViewSecrets ? $this->application->parseContainerLabels() : null;
             $this->customDockerRunOptions = $canViewSecrets ? $this->application->custom_docker_run_options : null;
+            $this->customDockerBuildOptions = $canViewSecrets ? $this->application->custom_docker_build_options : null;
             $this->preDeploymentCommand = $canViewSecrets ? $this->application->pre_deployment_command : null;
             $this->preDeploymentCommandContainer = $this->application->pre_deployment_command_container;
             $this->postDeploymentCommand = $canViewSecrets ? $this->application->post_deployment_command : null;
@@ -524,6 +541,7 @@ class General extends Component
             $this->httpBasicAuthBcryptCost = $this->application->http_basic_auth_bcrypt_cost;
             $this->httpBasicAuthArgon2idMemoryCost = $this->application->http_basic_auth_argon2id_memory_cost;
             $this->httpBasicAuthArgon2idTimeCost = $this->application->http_basic_auth_argon2id_time_cost;
+            $this->ipAllowlist = $this->application->ip_allowlist;
             $this->watchPaths = $this->application->watch_paths;
             $this->redirect = $this->application->redirect;
 
@@ -751,6 +769,57 @@ class General extends Component
                 $this->resetDefaultLabels();
                 $this->dispatch('success', 'Wildcard domain generated.');
             }
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    /**
+     * Returns a presigned URL that uploads a new version of this archive site straight to the upload storage of the instance.
+     *
+     * @return array{upload_id: string, url: string, headers: array<string, string>, expires_at: string}|null
+     */
+    public function prepareS3ArchiveUpload(): ?array
+    {
+        try {
+            $this->authorize('update', $this->application);
+            $this->authorize('deploy', $this->application);
+            if (! $this->application->is_archive_source) {
+                throw new Exception('This application is not deployed from an uploaded archive.');
+            }
+
+            return StaticSiteArchive::prepareS3Upload((int) $this->application->team()->id);
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+
+            return null;
+        }
+    }
+
+    /**
+     * Deploys an archive that the dropzone staged as a new version of this archive site.
+     */
+    public function deployUpload(string $uploadId)
+    {
+        try {
+            $this->authorize('update', $this->application);
+            $this->authorize('deploy', $this->application);
+            if (! $this->application->is_archive_source) {
+                throw new Exception('This application is not deployed from an uploaded archive.');
+            }
+            $result = StaticSiteArchive::publish($this->application, (int) $this->application->team()->id, $uploadId);
+            if (blank($result['deployment_uuid'])) {
+                $this->dispatch('error', $result['message'] ?? 'The deployment could not be queued.');
+
+                return;
+            }
+
+            return redirectRoute($this, 'project.application.deployment.show', [
+                'project_uuid' => $this->application->environment->project->uuid,
+                'environment_uuid' => $this->application->environment->uuid,
+                'application_uuid' => $this->application->uuid,
+                'deployment_uuid' => $result['deployment_uuid'],
+            ]);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

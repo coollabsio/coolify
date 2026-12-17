@@ -35,6 +35,18 @@ class ManagedDnsRecord extends BaseModel
         return self::OWNERSHIP_COMMENT_PREFIX." {$instanceId}/{$uuid}";
     }
 
+    /** The uuid in an ownership comment of this instance, or null when the comment is not one. */
+    public static function uuidFromOwnershipComment(?string $comment): ?string
+    {
+        $prefix = self::ownershipCommentFor('');
+        if ($comment === null || ! str_starts_with($comment, $prefix)) {
+            return null;
+        }
+        $uuid = substr($comment, strlen($prefix));
+
+        return preg_match('/^[A-Za-z0-9_-]+$/', $uuid) === 1 ? $uuid : null;
+    }
+
     public function ownershipComment(): string
     {
         return self::ownershipCommentFor($this->uuid);

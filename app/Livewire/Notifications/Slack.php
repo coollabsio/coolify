@@ -74,6 +74,9 @@ class Slack extends Component
     public bool $serverPatchSlackNotifications = false;
 
     #[Validate(['boolean'])]
+    public bool $serverAutoUpdateSlackNotifications = true;
+
+    #[Validate(['boolean'])]
     public bool $traefikOutdatedSlackNotifications = true;
 
     #[Validate(['boolean'])]
@@ -112,6 +115,7 @@ class Slack extends Component
             $this->settings->server_reachable_slack_notifications = $this->serverReachableSlackNotifications;
             $this->settings->server_unreachable_slack_notifications = $this->serverUnreachableSlackNotifications;
             $this->settings->server_patch_slack_notifications = $this->serverPatchSlackNotifications;
+            $this->settings->server_auto_update_slack_notifications = $this->serverAutoUpdateSlackNotifications;
             $this->settings->traefik_outdated_slack_notifications = $this->traefikOutdatedSlackNotifications;
             $this->settings->image_vulnerabilities_slack_notifications = $this->imageVulnerabilitiesSlackNotifications;
 
@@ -139,6 +143,7 @@ class Slack extends Component
             $this->serverReachableSlackNotifications = $this->settings->server_reachable_slack_notifications;
             $this->serverUnreachableSlackNotifications = $this->settings->server_unreachable_slack_notifications;
             $this->serverPatchSlackNotifications = $this->settings->server_patch_slack_notifications;
+            $this->serverAutoUpdateSlackNotifications = $this->settings->server_auto_update_slack_notifications;
             $this->traefikOutdatedSlackNotifications = $this->settings->traefik_outdated_slack_notifications;
             $this->imageVulnerabilitiesSlackNotifications = $this->settings->image_vulnerabilities_slack_notifications;
         }

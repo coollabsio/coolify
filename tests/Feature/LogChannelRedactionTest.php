@@ -46,4 +46,3 @@ it('redacts secrets but keeps email addresses in the audit channel', function ()
         ->and($record->context['token'])->toBe(REDACTED)
         ->and($record->context['user_email'])->toBe('admin@example.com');
 });
-

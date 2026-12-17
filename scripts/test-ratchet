@@ -31,7 +31,7 @@
  * The CI shard jobs upload their JUnit files as the `junit-php-shard-1` to `junit-php-shard-3` artifacts.
  * To take the list from a CI run:
  *   scripts/test-ratchet --update --junit <shard 1 junit.xml> --junit <shard 2 junit.xml> --junit <shard 3 junit.xml>
- * Local runs need the Vite manifest (npm ci && npm run build), like the CI job.
+ * Local runs need the Vite manifest (aube install && aube run build), like the CI job.
  */
 
 $root = dirname(__DIR__);
@@ -49,7 +49,7 @@ $exitCode = isset($options['exit-code']) ? (int) $options['exit-code'] : null;
 
 if ($junitFiles === []) {
     if (! is_file("$root/public/build/manifest.json")) {
-        fail('public/build/manifest.json does not exist. Run `npm ci && npm run build` first; page tests need the Vite manifest.');
+        fail('public/build/manifest.json does not exist. Run `aube install && aube run build` first; page tests need the Vite manifest.');
     }
     $junitFile = "$root/storage/framework/testing/junit.xml";
     @unlink($junitFile);

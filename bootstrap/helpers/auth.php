@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * The client IP for rate limits, allow-lists, and audit logs.
@@ -30,8 +31,9 @@ function client_ip(Request $request): string
 
 /**
  * Whether a peer is a reverse proxy whose forwarded headers are used (IPv4, IPv6, or
- * IPv4-mapped IPv6): loopback, or a peer on a network of this container (coolify-proxy, a reverse
- * proxy container, or the Docker gateway for a proxy on the host).
+ * IPv4-mapped IPv6). Loopback is always trusted. With `Trusted proxies` in the instance settings,
+ * only those proxies are trusted. Without it, every peer on a network of this container is
+ * trusted: coolify-proxy, a reverse proxy container, or the Docker gateway for a proxy on the host.
  */
 function isTrustedProxyIp(string $ip): bool
 {
@@ -44,7 +46,56 @@ function isTrustedProxyIp(string $ip): bool
         $ip = inet_ntop(substr($packed, 12));
     }
 
-    return ipMatch($ip, localNetworkSubnets());
+    if (ipMatch($ip, ['127.0.0.0/8', '::1/128'])) {
+        return true;
+    }
+
+    $configured = rescue(fn () => instanceSettings()->trusted_proxies, null, false);
+    $entries = array_filter(array_map('trim', explode(',', (string) $configured)));
+
+    return ipMatch($ip, $entries === [] ? localNetworkSubnets() : trustedProxySubnets($entries));
+}
+
+/**
+ * The `Trusted proxies` entries as CIDRs. A host name (a container name such as coolify-proxy)
+ * is resolved through DNS and cached for 10 seconds, because container addresses change.
+ *
+ * @param  array<int, string>  $entries
+ * @return array<int, string>
+ */
+function trustedProxySubnets(array $entries): array
+{
+    $subnets = [];
+    foreach ($entries as $entry) {
+        if (str_contains($entry, '/')) {
+            $subnets[] = $entry;
+
+            continue;
+        }
+
+        $addresses = filter_var($entry, FILTER_VALIDATE_IP) !== false
+            ? [$entry]
+            : Cache::remember('trusted-proxy-host:'.strtolower($entry), 10, fn (): array => resolveHostAddresses($entry));
+
+        foreach ($addresses as $address) {
+            $subnets[] = $address.(str_contains($address, ':') ? '/128' : '/32');
+        }
+    }
+
+    return $subnets;
+}
+
+/**
+ * The IPv4 and IPv6 addresses of a host name, or none when it does not resolve.
+ *
+ * @return array<int, string>
+ */
+function resolveHostAddresses(string $host): array
+{
+    $ipv4 = gethostbynamel($host) ?: [];
+    $ipv6 = array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6');
+
+    return array_values(array_filter([...$ipv4, ...$ipv6], fn ($ip) => filter_var($ip, FILTER_VALIDATE_IP) !== false));
 }
 
 /**
