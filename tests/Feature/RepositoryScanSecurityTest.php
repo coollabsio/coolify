@@ -21,7 +21,6 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 uses(RefreshDatabase::class);
 
@@ -244,15 +243,8 @@ test('member with team-wide write cannot scan with the key of the server that ru
     $hostKey = deployKeyForScan($this->team, ['name' => 'host key', 'is_git_related' => false]);
     Server::factory()->create(['team_id' => $this->team->id, 'ip' => 'host.docker.internal', 'private_key_id' => $hostKey->id]);
 
-    $component = new DeployKeyScanTestComponent;
-    $component->parameters = ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid];
-    $component->query = ['destination' => $destination->uuid];
-    $component->repository_url = 'git@github.com:test/private.git';
-    $component->branch = 'main';
-    $component->private_key_id = $hostKey->id;
-    fakeRemoteProcesses(['*' => Process::result()]);
+    startDeployKeyScan($environment, $destination, $hostKey)->assertForbidden();
 
-    expect(fn () => $component->detectRepository())->toThrow(AuthorizationException::class);
     Process::assertNothingRan();
 });
 
@@ -263,22 +255,15 @@ test('owner of another team cannot scan with a deploy key of a team where the us
     $otherTeam->members()->attach($this->user->id, ['role' => 'owner']);
     session(['currentTeam' => ['id' => $otherTeam->id]]);
 
-    $component = new DeployKeyScanTestComponent;
-    $component->parameters = ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid];
-    $component->query = ['destination' => $destination->uuid];
-    $component->repository_url = 'git@github.com:test/private.git';
-    $component->branch = 'main';
-    $component->private_key_id = $deployKey->id;
-    fakeRemoteProcesses(['*' => Process::result()]);
+    startDeployKeyScan($environment, $destination, $deployKey)->assertNotFound();
 
-    expect(fn () => $component->detectRepository())->toThrow(NotFoundHttpException::class);
     Process::assertNothingRan();
 });
 
 test('member with team-wide write can scan with a team deploy key', function () {
     [$environment, $destination] = repositoryScanMemberSetup($this->team, $this->user, fn () => [['scope' => 'team', 'levels' => ['write']]]);
     $deployKey = deployKeyForScan($this->team);
-    fakeRemoteProcesses(['*' => Process::result()]);
+    fakeRemoteProcesses(['*' => Process::result(json_encode(['dockerfiles' => ['Dockerfile'], 'dockerfilePorts' => ['Dockerfile' => 8080]]))]);
 
     Livewire\Livewire::test(DeployKeyScanTestComponent::class)
         ->set('repository_url', 'git@github.com:test/private.git')
@@ -287,7 +272,10 @@ test('member with team-wide write can scan with a team deploy key', function () 
         ->set('query', ['destination' => $destination->uuid])
         ->call('setPrivateKey', $deployKey->id)
         ->call('detectRepository')
-        ->assertSet('detectionRan', true);
+        ->assertNotDispatched('error')
+        ->assertSet('detectionFailed', false)
+        ->assertSet('detectedDockerfiles', ['Dockerfile'])
+        ->assertSet('detectedPort', 8080);
 
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), base64_encode('deploy-key-secret')));
 });
