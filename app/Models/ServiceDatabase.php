@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Traits\HasImageScans;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 
@@ -70,7 +72,7 @@ class ServiceDatabase extends BaseModel
     /**
      * Databases of the service stacks and Compose applications of a team.
      */
-    public static function ownedByTeam(int $teamId)
+    public static function ownedByTeam(int $teamId): Builder
     {
         return ServiceDatabase::where(fn ($query) => $query
             ->whereRelation('service.environment.project.team', 'id', $teamId)
@@ -152,7 +154,7 @@ class ServiceDatabase extends BaseModel
      */
     public static function databaseTypeOfImage(?string $image): string
     {
-        $image = str($image)->before(':');
+        $image = str((new DockerImageParser)->parse((string) $image)->getFullImageNameWithoutTag());
         if ($image->contains('supabase/postgres')) {
             $finalImage = 'supabase/postgres';
         } elseif ($image->contains('timescale')) {
@@ -244,7 +246,7 @@ class ServiceDatabase extends BaseModel
         return $this->belongsTo(Service::class);
     }
 
-    public function application()
+    public function application(): BelongsTo
     {
         return $this->belongsTo(Application::class);
     }
