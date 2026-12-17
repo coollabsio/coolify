@@ -2578,7 +2578,7 @@ $siteAddress {
             $database->status = 'exited';
             $database->save();
         }
-        foreach ($this->services() as $service) {
+        foreach ($this->services()->get() as $service) {
             $apps = $service->applications()->get();
             $dbs = $service->databases()->get();
             foreach ($apps as $app) {
