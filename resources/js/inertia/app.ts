@@ -27,7 +27,10 @@ createInertiaApp({
         mount(Toaster, { target: document.body });
         mount(IconTooltip, { target: document.body });
     },
-    progress: false,
+    // The wire:navigate bar of Livewire (vendor livewire navigate/bar.js + config/livewire.php navigate):
+    // 2px NProgress bar after 150 ms, no spinner, progress_bar_color. resources/css/app.css recolors it
+    // for the dark and custom themes (#nprogress).
+    progress: { delay: 150, color: '#6b16ed', showSpinner: false },
 }).then(() => {
     // Livewire islands (global search, popups) use wire:navigate. See layouts/base.blade.php.
     // A Livewire page loads in full: an Inertia visit to it renders it twice (409). Same rule as AppLink.
@@ -48,6 +51,14 @@ router.on('navigate', (event) => {
     const props = event.detail.page.props as { title?: string; instance?: { titleDisplayName?: string } };
     const displayName = props.instance?.titleDisplayName ?? '';
     document.title = (displayName ? `${displayName} ` : '') + (props.title ?? 'Coolify');
+});
+
+// Livewire shows the bar only for page navigation, not for actions (form saves, dialogs): the same here.
+// Background reloads (router.reload, polls) are async and never show it.
+router.on('before', (event) => {
+    if (event.detail.visit.method !== 'get') {
+        event.detail.visit.showProgress = false;
+    }
 });
 
 router.on('flash', (event) => showFlashToast(event.detail.flash));

@@ -130,15 +130,27 @@ export function visit(node: HTMLAnchorElement, navigate: boolean = true): { upda
     };
 }
 
-/** Calls `handler` for a click outside `node` (Alpine: @click.outside). */
+/**
+ * Calls `handler` for a click outside `node` (Alpine: @click.outside), and when the page URL changes.
+ * Livewire renders a new page on each navigation, which closes every dropdown; the persistent Inertia
+ * layout keeps its state, so a menu item that navigates would leave the menu open. Reloads (polls) keep
+ * the URL and do not close it.
+ */
 export function clickOutside(node: HTMLElement, handler: () => void): { update(next: () => void): void; destroy(): void } {
     let current = handler;
+    let url = page.url;
     const onClick = (event: MouseEvent) => {
         if (node.isConnected && !node.contains(event.target as Node)) {
             current();
         }
     };
     document.addEventListener('click', onClick);
+    const stopNavigate = router.on('navigate', (event) => {
+        if (event.detail.page.url !== url) {
+            url = event.detail.page.url;
+            current();
+        }
+    });
 
     return {
         update(next: () => void) {
@@ -146,6 +158,7 @@ export function clickOutside(node: HTMLElement, handler: () => void): { update(n
         },
         destroy() {
             document.removeEventListener('click', onClick);
+            stopNavigate();
         },
     };
 }
