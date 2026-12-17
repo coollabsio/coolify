@@ -210,6 +210,7 @@ it('lists the backup runs of the application databases and not those of other ap
     ]);
 
     Livewire::test(BackupExecutions::class, ['application' => $this->application])
+        ->assertViewHas('executions', fn ($executions): bool => collect($executions->items())->pluck('uuid')->all() === [$execution->uuid])
         ->call('openExecution', $execution->uuid)
         ->assertSet('selectedExecution.uuid', $execution->uuid)
         ->call('openExecution', $otherExecution->uuid)
