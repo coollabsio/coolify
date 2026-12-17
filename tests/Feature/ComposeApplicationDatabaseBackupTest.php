@@ -2,6 +2,7 @@
 
 use App\Models\Application;
 use App\Models\Environment;
+use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\Server;
@@ -123,3 +124,28 @@ it('disables the schedules of a database whose image is now another database typ
         ->and($database->fresh()->is_removed_from_compose)->toBeFalse()
         ->and($schedule->fresh()->enabled)->toBeFalse();
 });
+
+it('classifies an image that a variable sets as Compose resolves it on deploy', function (string $image, ?string $value, ?string $expected) {
+    $application = composeBackupApplication("services:\n  db:\n    image: '{$image}'\n");
+    if ($value !== null) {
+        EnvironmentVariable::create([
+            'key' => 'DB_IMAGE',
+            'value' => $value,
+            'resourceable_type' => Application::class,
+            'resourceable_id' => $application->id,
+        ]);
+    }
+
+    applicationParser($application);
+
+    expect($application->databases()->pluck('image')->all())->toBe($expected === null ? [] : [$expected])
+        ->and($application->fresh()->docker_compose_raw)->toContain($image);
+})->with([
+    'variable value' => ['${DB_IMAGE}', 'postgres:16', 'postgres:16'],
+    'default when unset' => ['${DB_IMAGE:-postgres:16}', null, 'postgres:16'],
+    'default when empty' => ['${DB_IMAGE:-mysql:8}', '', 'mysql:8'],
+    'value wins over default' => ['${DB_IMAGE:-node:22}', 'mariadb:11', 'mariadb:11'],
+    'variable tag' => ['postgres:${DB_IMAGE:-16}', null, 'postgres:16'],
+    'no value and no default' => ['${DB_IMAGE}', null, null],
+    'value that is no database' => ['${DB_IMAGE}', 'node:22', null],
+]);
