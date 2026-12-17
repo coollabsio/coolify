@@ -1426,23 +1426,45 @@ class Application extends BaseModel
      * A build pushes the image with the registry login of the server that builds it, so a user who sets this name
      * could replace the image that the other resource pulls: Docker image applications and Docker Compose applications
      * on deploy, standalone databases on start, and the applications and databases of services on a restart.
-     * It compares with every resource of the team, also with those outside the access grants of the user.
      */
     public function resourceUsingSameImageOutsideAccess(User $user): ?Model
     {
-        $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
-        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true)) {
+        return $this->resourcesUsingSameImage()->first(fn (Model $resource) => ! self::canUpdateImageResource($user, $resource));
+    }
+
+    /**
+     * A member of the team who can change this application, but not another resource that runs the same Docker image.
+     * A deployment has no actor (webhooks), so it refuses the push when such a member exists: the member could have set
+     * the image name before the other resource used it.
+     */
+    public function memberWhoCanReplaceImageOutsideAccess(): ?User
+    {
+        $resources = $this->resourcesUsingSameImage();
+        if ($resources->isEmpty()) {
             return null;
         }
+
+        return $this->team()->members->first(fn (User $member) => $member->can('update', $this)
+            && $resources->contains(fn (Model $resource) => ! self::canUpdateImageResource($member, $resource)));
+    }
+
+    /**
+     * The other resources of the team that run the Docker image that this application pushes.
+     * It reads every resource of the team, also those outside the access grants of the current user.
+     *
+     * @return Collection<int, Model>
+     */
+    public function resourcesUsingSameImage(): Collection
+    {
+        $buildPacksWithoutPushedImage = ['dockerimage', 'dockercompose'];
         $teamId = $this->team()?->id;
-        if ($teamId === null) {
-            return null;
+        if (blank($this->docker_registry_image_name) || in_array($this->build_pack, $buildPacksWithoutPushedImage, true) || $teamId === null) {
+            return collect();
         }
         $repository = self::registryRepository($this->docker_registry_image_name);
         $usesRepository = fn (?string $image): bool => filled($image) && self::imageRepository($image) === $repository;
-        $outsideAccess = fn (Model $resource): bool => ! $user->can('update', $resource);
 
-        return app(AccessResolver::class)->withoutVisibilityScope(function () use ($teamId, $usesRepository, $outsideAccess): ?Model {
+        return app(AccessResolver::class)->withoutVisibilityScope(function () use ($teamId, $usesRepository): Collection {
             $applications = Application::query()
                 ->whereRelation('environment.project', 'team_id', $teamId)
                 ->when($this->exists, fn ($query) => $query->whereKeyNot($this->id))
@@ -1455,11 +1477,27 @@ class Application extends BaseModel
                 ->flatMap(fn (string $class) => $class::query()->whereRelation('environment.project', 'team_id', $teamId)->get())
                 ->filter(fn (Model $database) => $usesRepository($database->image));
             $serviceResources = collect([ServiceApplication::class, ServiceDatabase::class])
-                ->flatMap(fn (string $class) => $class::query()->whereRelation('service.environment.project', 'team_id', $teamId)->get())
+                ->flatMap(fn (string $class) => $class::query()->with('service')->whereRelation('service.environment.project', 'team_id', $teamId)->get())
                 ->filter(fn (Model $resource) => $usesRepository($resource->image));
 
-            return $applications->concat($databases)->concat($serviceResources)->first($outsideAccess);
+            return $applications->concat($databases)->concat($serviceResources)->values();
         });
+    }
+
+    /**
+     * The policies of service applications and databases ask the session user, so check their service for $user.
+     */
+    private static function canUpdateImageResource(User $user, Model $resource): bool
+    {
+        $target = $resource instanceof ServiceApplication || $resource instanceof ServiceDatabase ? $resource->service : $resource;
+
+        return $target !== null && $user->can('update', $target);
+    }
+
+    public function imageReplacementOutsideAccessMessage(): string
+    {
+        return "A resource that a member with access to this application cannot change uses the Docker image {$this->docker_registry_image_name}. "
+            .'Set a different Docker image name, or give the member access to that resource.';
     }
 
     /**
