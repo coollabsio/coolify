@@ -14,13 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - DOMPurify cleans the HTML of toast notifications and of the resource descriptions on the `Choose a resource` page
 - Updated the dependencies of the Coolify image
   - `serversideup/php` from `v5.2.2` to `v5.2.8`
-  - `PHP` from `8.4.28` to `8.4.29` ([CVE-2026-128988](https://www.cve.org/CVERecord?id=CVE-2026-128988))
-  - `nginx` from `1.31.10` to `1.31.11` ([CVE-2026-137663](https://www.cve.org/CVERecord?id=CVE-2026-137663))
-  - `Node.js` from `24.22.3` to `24.24.0`
+  - `PHP` from `8.4.28` to `8.4.29` ([CVE-2026-128988](https://www.cve.org/CVERecord?id=CVE-2026-128988) and [14 more](https://www.php.net/ChangeLog-8.php#8.4.29))
+  - `nginx` from `1.31.10` to `1.31.11` ([CVE-2026-137663](https://www.cve.org/CVERecord?id=CVE-2026-137663) and [5 more](https://nginx.org/en/security_advisories.html))
+  - `Node.js` from `24.22.3` to `24.24.0` ([CVE-2026-143941](https://www.cve.org/CVERecord?id=CVE-2026-143941) and [15 more](https://github.com/nodejs/node/releases/tag/v24.24.0))
   - `cloudflared` from `2026.11.2` to `2026.12.1`
 - Updated the PHP dependencies of Coolify
   - `laravel/framework` from `12.74.0` to `12.77.0`
-  - `symfony` components to `7.4.27` and `8.1.15` ([CVE-2026-149628](https://www.cve.org/CVERecord?id=CVE-2026-149628))
+  - `symfony` components to `7.4.27` and `8.1.15` ([CVE-2026-149628](https://www.cve.org/CVERecord?id=CVE-2026-149628) and [39 more](https://symfony.com/blog/category/security-advisories))
   - `guzzlehttp/guzzle` from `7.17.0` to `7.19.1`
   - `league/commonmark` from `2.10.8` to `2.10.14`
   - `web-auth/webauthn-lib` from `5.3.17` to `5.3.19`
