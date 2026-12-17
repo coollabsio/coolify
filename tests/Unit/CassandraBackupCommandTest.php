@@ -108,8 +108,9 @@ test('builds a cassandra backup that is packed as one archive and copied out of 
         ->and($commands[4])->toBe("docker cp 'cassandra-uuid:/tmp/coolify-cassandra-backup/cassandra-backup-1-uuid.tar.gz' '/data/coolify/backups/cassandra/cassandra-backup-1-uuid.tar.gz'")
         ->and(CassandraBackupCommand::cleanup('cassandra-uuid', CASSANDRA_TEST_ARCHIVE))->toBe($cleanup);
 })->with([
-    'all keyspaces' => ['all', ''],
+    'all keyspaces' => [CassandraBackupCommand::ALL_KEYSPACES, ''],
     'one keyspace' => ['shop', " 'shop'"],
+    'the keyspace named all' => ['all', " 'all'"],
 ]);
 
 test('backs up the schema and the snapshot of every keyspace except the system keyspaces', function (bool $nonRootUser) {

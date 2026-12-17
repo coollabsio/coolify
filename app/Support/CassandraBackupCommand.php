@@ -4,8 +4,11 @@ namespace App\Support;
 
 final class CassandraBackupCommand
 {
-    /** The token in `databases_to_backup` that selects every keyspace that is not a system keyspace. */
-    public const ALL_KEYSPACES = 'all';
+    /**
+     * Selects every keyspace that is not a system keyspace. It is not a valid keyspace name,
+     * so a keyspace named `all` can still be backed up alone.
+     */
+    public const ALL_KEYSPACES = '*';
 
     private const CONTAINER_BACKUP_ROOT = '/tmp/coolify-cassandra-backup';
 
