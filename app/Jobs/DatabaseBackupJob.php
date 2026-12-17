@@ -58,6 +58,11 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
      */
     public const WORKER_TIMEOUT_MARGIN_SECONDS = 120;
 
+    /**
+     * Fits inside WORKER_TIMEOUT_MARGIN_SECONDS, so a cleanup after the backup timeout ends before the worker stops the job.
+     */
+    public const CLEANUP_TIMEOUT_SECONDS = 60;
+
     public $maxExceptions = 1;
 
     public ?Team $team = null;
@@ -672,6 +677,15 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         $this->backup_output = $output === '' ? null : $output;
     }
 
+    /**
+     * Runs a cleanup from a finally block once, within a part of the worker timeout margin, so a stalled
+     * cleanup cannot outlive the job. A cleanup error does not replace the error of the backup.
+     */
+    private function runCleanupCommand(string $command): void
+    {
+        instant_remote_process([$command], $this->server, false, false, self::CLEANUP_TIMEOUT_SECONDS, disableMultiplexing: true, maxAttempts: 1);
+    }
+
     private function backupFilenamePart(string $database): string
     {
         return preg_replace('/[^A-Za-z0-9_.-]/', '-', $database);
@@ -928,8 +942,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = ClickhouseBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(ClickhouseBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 
@@ -950,8 +963,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = InfluxdbBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(InfluxdbBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 
@@ -972,8 +984,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = CassandraBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(CassandraBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 
