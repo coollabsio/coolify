@@ -7,6 +7,7 @@ use App\Models\GithubApp;
 use App\Rules\SafeExternalUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use Livewire\Component;
 
 class Create extends Component
@@ -42,13 +43,13 @@ class Create extends Component
     public function updatingHtmlUrl(): void
     {
         $this->shouldDeriveApiUrlAfterHtmlUrlUpdate = blank($this->api_url)
-            || $this->api_url === githubApiUrlFromHtmlUrl($this->html_url);
+            || $this->api_url === $this->apiUrlFromHtmlUrl();
     }
 
     public function updatedHtmlUrl(): void
     {
         if ($this->shouldDeriveApiUrlAfterHtmlUrlUpdate) {
-            $this->api_url = githubApiUrlFromHtmlUrl($this->html_url);
+            $this->api_url = $this->apiUrlFromHtmlUrl() ?? '';
         }
     }
 
@@ -61,7 +62,7 @@ class Create extends Component
             $this->organization = normalizeGithubOrganization($this->organization);
             $this->api_url = filled($this->api_url)
                 ? $this->api_url
-                : githubApiUrlFromHtmlUrl($this->html_url);
+                : ($this->apiUrlFromHtmlUrl() ?? '');
 
             $this->validate([
                 'name' => 'required|string',
@@ -103,6 +104,19 @@ class Create extends Component
             throw $e;
         } catch (\Throwable $e) {
             return handleError($e, $this);
+        }
+    }
+
+    /**
+     * The API URL that follows from the HTML URL, or null when the HTML URL has no scheme or host
+     * (validation then reports the HTML URL).
+     */
+    private function apiUrlFromHtmlUrl(): ?string
+    {
+        try {
+            return githubApiUrlFromHtmlUrl($this->html_url);
+        } catch (InvalidArgumentException) {
+            return null;
         }
     }
 }
