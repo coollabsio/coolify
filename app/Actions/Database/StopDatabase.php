@@ -21,7 +21,10 @@ class StopDatabase
 {
     use AsAction;
 
-    public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $database, bool $dockerCleanup = true, bool $resetRestartCount = true, bool $removeContainer = true, bool $keepAnonymousDataVolume = true): string
+    /**
+     * @return string|null the error, or null when the database stopped
+     */
+    public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $database, bool $dockerCleanup = true, bool $resetRestartCount = true, bool $removeContainer = true, bool $keepAnonymousDataVolume = true): ?string
     {
         try {
             $server = $database->destination->server;
@@ -55,7 +58,7 @@ class StopDatabase
                 StopDatabaseProxy::run($database);
             }
 
-            return 'Database stopped successfully';
+            return null;
         } catch (\Exception $e) {
             return 'Database stop failed: '.$e->getMessage();
         } finally {
@@ -67,10 +70,12 @@ class StopDatabase
     private function stopContainer(BaseModel $database, string $containerName, int $timeout = 30, bool $removeContainer = true): void
     {
         $server = $database->destination->server;
-        $commands = [dockerStopCommand($timeout, $containerName, $server)];
+        // A container that was never created is already stopped. Any other error throws, so the database
+        // is not marked as exited while its container still runs.
+        $commands = [dockerCommandIgnoringError(dockerStopCommand($timeout, escapeshellarg($containerName), $server), 'No such container:')];
         if ($removeContainer) {
-            $commands[] = "docker rm -f $containerName";
+            $commands[] = dockerRemoveCommand($containerName);
         }
-        instant_remote_process(command: $commands, server: $server, throwError: false);
+        instant_remote_process(command: $commands, server: $server);
     }
 }

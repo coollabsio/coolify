@@ -1,6 +1,8 @@
 <?php
 
 use App\Actions\Application\StopApplication;
+use App\Actions\Database\StopDatabase;
+use App\Actions\Service\StopService;
 use App\Events\ApplicationStopFailed;
 use App\Events\ServiceStatusChanged;
 use App\Livewire\Project\Application\Heading;
@@ -10,7 +12,10 @@ use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
+use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Contracts\Process\ProcessResult;
@@ -109,3 +114,85 @@ test('the application heading shows a stop failure only for its own application'
         ->call('stopFailed', ['applicationUuid' => $this->application->uuid, 'message' => 'Server is down.'])
         ->assertDispatched('error', 'Failed to stop the application.', 'Server is down.');
 });
+
+/**
+ * A running database or a service with one running part on the server of the test.
+ *
+ * @return array{0: StandalonePostgresql|Service, 1: Closure(): string} the resource and a reader of its status
+ */
+function createRunningStopTarget(object $test, string $type): array
+{
+    if ($type === 'database') {
+        $database = StandalonePostgresql::create([
+            'name' => 'stop-pg',
+            'image' => 'postgres:16-alpine',
+            'postgres_user' => 'postgres',
+            'postgres_password' => 'password',
+            'postgres_db' => 'postgres',
+            'status' => 'running:healthy',
+            'environment_id' => $test->application->environment_id,
+            'destination_id' => $test->application->destination_id,
+            'destination_type' => $test->application->destination_type,
+        ]);
+
+        return [$database, fn (): string => $database->fresh()->status];
+    }
+
+    $service = Service::factory()->create([
+        'environment_id' => $test->application->environment_id,
+        'server_id' => $test->server->id,
+        'destination_id' => $test->application->destination_id,
+        'destination_type' => $test->application->destination_type,
+    ]);
+    $part = ServiceApplication::create(['service_id' => $service->id, 'name' => 'web', 'image' => 'nginx:alpine', 'status' => 'running:healthy']);
+
+    return [$service, fn (): string => $part->fresh()->status];
+}
+
+function stopTarget(StandalonePostgresql|Service $resource): ?string
+{
+    return $resource instanceof Service
+        ? StopService::run($resource, dockerCleanup: false)
+        : StopDatabase::run($resource, dockerCleanup: false);
+}
+
+test('a database or service stop that the server rejects keeps the status and reports the error', function (string $type) {
+    [$resource, $status] = createRunningStopTarget($this, $type);
+    Process::fake(fn ($process) => str_contains(remoteProcessScript($process), 'docker stop')
+        ? Process::result(errorOutput: 'ssh: connect to host 10.0.0.1 port 22: Connection refused', exitCode: 255)
+        : Process::result(output: ''));
+
+    $result = stopTarget($resource);
+
+    expect($result)->toContain('Connection refused')
+        ->and($status())->toBe('running:healthy');
+})->with(['database', 'service']);
+
+test('a database or service whose container was never created counts as stopped', function (string $type) {
+    [$resource, $status] = createRunningStopTarget($this, $type);
+    // The stop scripts run in bash with a `docker` that fails like for a container that was never created.
+    $stubDirectory = sys_get_temp_dir().'/coolify-stop-test-'.uniqid();
+    mkdir($stubDirectory);
+    file_put_contents("{$stubDirectory}/docker", "#!/bin/sh\necho \"Error response from daemon: No such container: missing\" >&2\nexit 1\n");
+    chmod("{$stubDirectory}/docker", 0755);
+    Process::fake(function ($process) use ($stubDirectory) {
+        // The commands go to the server on stdin, where `bash -se` runs them; run only them, not the SSH command.
+        $script = (string) $process->input;
+        if (! str_contains($script, 'docker stop') && ! str_contains($script, 'docker rm')) {
+            return Process::result(output: '');
+        }
+        exec('PATH='.escapeshellarg($stubDirectory).':"$PATH" bash -e -c '.escapeshellarg($script).' 2>&1', $output, $exitCode);
+
+        return Process::result(output: implode("\n", $output), exitCode: $exitCode);
+    });
+
+    try {
+        $result = stopTarget($resource);
+    } finally {
+        unlink("{$stubDirectory}/docker");
+        rmdir($stubDirectory);
+    }
+
+    expect($result)->toBeNull()
+        ->and($status())->toStartWith('exited');
+})->with(['database', 'service']);

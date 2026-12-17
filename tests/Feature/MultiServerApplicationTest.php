@@ -352,6 +352,39 @@ describe('combined deployment notification', function () {
         Notification::assertSentTo($this->team, DeploymentFailed::class, fn (DeploymentFailed $notification) => $notification->deployment_uuid === $failed->deployment_uuid);
         Notification::assertNotSentTo($this->team, DeploymentSuccess::class);
     });
+
+    test('sends a failed notification when the queue of the only additional server is full', function () {
+        $this->extraServer->settings->update(['deployment_queue_limit' => 0]);
+        Server::flushIdentityMap();
+        $parent = createMultiServerDeployment($this->application, $this->mainServer, ApplicationDeploymentStatus::FINISHED->value);
+        $job = makeMultiServerDeploymentJob([
+            'application' => $this->application,
+            'application_deployment_queue' => $parent,
+            'deployment_uuid' => $parent->deployment_uuid,
+            'server' => $this->mainServer,
+            'mainServer' => $this->mainServer,
+            'destination' => $this->mainDestination,
+        ]);
+
+        callMultiServerDeploymentJob($job, 'handleSuccessfulDeployment');
+
+        expect(ApplicationDeploymentQueue::where('server_id', $this->extraServer->id)->exists())->toBeFalse();
+        Notification::assertSentTo($this->team, DeploymentFailed::class, fn (DeploymentFailed $notification) => $notification->deployment_uuid === $parent->deployment_uuid);
+        Notification::assertNotSentTo($this->team, DeploymentSuccess::class);
+    });
+
+    test('sends a failed notification after the other servers succeed when one additional server was not queued', function () {
+        $parent = createMultiServerDeployment($this->application, $this->mainServer, ApplicationDeploymentStatus::FINISHED->value);
+        Cache::put("multi-server-deployment-queued:{$parent->deployment_uuid}", true);
+        Cache::put("multi-server-deployment-not-queued:{$parent->deployment_uuid}", true);
+        $finished = createMultiServerDeployment($this->application, $this->extraServer, ApplicationDeploymentStatus::FINISHED->value, $parent->deployment_uuid);
+        $job = makeMultiServerDeploymentJob(['application' => $this->application, 'application_deployment_queue' => $finished]);
+
+        callMultiServerDeploymentJob($job, 'sendMultiServerDeploymentNotification', $parent->deployment_uuid);
+
+        Notification::assertSentTo($this->team, DeploymentFailed::class, fn (DeploymentFailed $notification) => $notification->deployment_uuid === $parent->deployment_uuid);
+        Notification::assertNotSentTo($this->team, DeploymentSuccess::class);
+    });
 });
 
 /**

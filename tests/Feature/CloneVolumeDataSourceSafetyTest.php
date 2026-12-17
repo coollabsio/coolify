@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Laravel\Horizon\Tags;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 uses(RefreshDatabase::class);
 
@@ -432,7 +433,7 @@ test('a failed volume copy of a running database cloned through the API starts i
     cloneSafetyFailVolumeCopy();
     $database = cloneSafetyCreateDatabase($this, 'running:healthy');
     StopDatabase::shouldRun()->once()->withArgs(fn ($source) => $source->is($database));
-    StartDatabase::shouldRun()->once()->withArgs(fn ($source) => $source->is($database));
+    StartDatabase::shouldRun()->once()->withArgs(fn ($source) => $source->is($database))->andReturn(new Activity);
 
     $this->withHeaders(cloneSafetyApiHeaders($this->user, $this->team->id))
         ->postJson("/api/v1/databases/{$database->uuid}/clone", [
@@ -474,8 +475,8 @@ test('a failed stop of a running database cloned through the API copies no data 
 test('cloning a running database through the API copies its volumes after a successful stop', function () {
     cloneSafetyUseDatabaseQueue();
     $database = cloneSafetyCreateDatabase($this, 'running:healthy');
-    StopDatabase::shouldRun()->once()->andReturn('Database stopped successfully');
-    StartDatabase::shouldRun()->once();
+    StopDatabase::shouldRun()->once()->andReturn(null);
+    StartDatabase::shouldRun()->once()->andReturn(new Activity);
 
     $this->withHeaders(cloneSafetyApiHeaders($this->user, $this->team->id))
         ->postJson("/api/v1/databases/{$database->uuid}/clone", [
@@ -489,6 +490,28 @@ test('cloning a running database through the API copies its volumes after a succ
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'cp -a'));
     expect(DB::table('failed_jobs')->count())->toBe(0);
     Notification::assertNothingSent();
+});
+
+test('a running database that does not start again after its volumes were copied is in the notification', function () {
+    $this->team->webhookNotificationSettings()->update(['webhook_enabled' => true, 'webhook_url' => 'https://example.com/webhook']);
+    cloneSafetyUseDatabaseQueue();
+    $database = cloneSafetyCreateDatabase($this, 'running:healthy');
+    StopDatabase::shouldRun()->once()->andReturn(null);
+    StartDatabase::shouldRun()->once()->andReturn('Server is not functional');
+
+    $this->withHeaders(cloneSafetyApiHeaders($this->user, $this->team->id))
+        ->postJson("/api/v1/databases/{$database->uuid}/clone", [
+            'destination_uuid' => $this->destination->uuid,
+            'clone_volumes' => true,
+        ])
+        ->assertCreated();
+
+    cloneSafetyWorkQueue();
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'cp -a'));
+    Notification::assertSentTo($this->team, GeneralNotification::class, fn (GeneralNotification $notification) => $notification->success === false
+        && str_contains($notification->message, "Coolify copied the volume data of 'api-db' to its clone, but could not start 'api-db' again")
+        && str_contains($notification->message, 'Server is not functional'));
 });
 
 test('cloning a stopped database through the API copies its volumes without stopping or starting it', function () {

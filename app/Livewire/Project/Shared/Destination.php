@@ -287,7 +287,12 @@ class Destination extends Component
                 return;
             }
             $server = $this->resourceServers()->findOrFail($server_id);
-            StopApplicationOneServer::run($this->resource, $server);
+            // A server that does not respond cannot stop the containers, and must still be removable.
+            if ($server->isFunctional()) {
+                StopApplicationOneServer::run($this->resource, $server);
+            } else {
+                $this->dispatch('warning', "Server {$server->name} does not respond, so the containers of this application may still run there.");
+            }
             $this->resource->additional_networks()
                 ->wherePivot('server_id', $server_id)
                 ->detach($network_id);

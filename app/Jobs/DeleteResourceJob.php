@@ -70,34 +70,27 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
         }
 
         try {
-            switch ($this->resource->type()) {
-                case 'application':
-                    $this->cancelActiveDeployments($this->resource);
-                    StopApplication::run($this->resource, previewDeployments: true, dockerCleanup: $this->dockerCleanup);
-                    break;
-                case 'standalone-postgresql':
-                case 'standalone-redis':
-                case 'standalone-mongodb':
-                case 'standalone-mysql':
-                case 'standalone-mariadb':
-                case 'standalone-keydb':
-                case 'standalone-dragonfly':
-                case 'standalone-clickhouse':
-                case 'standalone-sqlite':
-                    StopDatabase::run($this->resource, dockerCleanup: $this->dockerCleanup, keepAnonymousDataVolume: false);
-                    break;
-                case 'service':
-                    StopService::run($this->resource, $this->deleteConnectedNetworks, $this->dockerCleanup);
-                    app(DeleteService::class)->cleanupRemote(
-                        $this->resource,
-                        $this->deleteVolumes,
-                        $this->deleteConnectedNetworks,
-                        $this->deleteConfigurations,
-                    );
-                    break;
+            if ($this->resource instanceof Application) {
+                $this->cancelActiveDeployments($this->resource);
+            }
+            // The stop actions return their errors instead of throwing.
+            $stopError = match (true) {
+                $this->resource instanceof Application => StopApplication::run($this->resource, previewDeployments: true, dockerCleanup: $this->dockerCleanup),
+                $this->resource instanceof Service => StopService::run($this->resource, $this->deleteConnectedNetworks, $this->dockerCleanup),
+                default => StopDatabase::run($this->resource, dockerCleanup: $this->dockerCleanup, keepAnonymousDataVolume: false),
+            };
+            if (filled($stopError)) {
+                throw new \RuntimeException($stopError);
             }
 
-            if (! $this->resource instanceof Service) {
+            if ($this->resource instanceof Service) {
+                app(DeleteService::class)->cleanupRemote(
+                    $this->resource,
+                    $this->deleteVolumes,
+                    $this->deleteConnectedNetworks,
+                    $this->deleteConfigurations,
+                );
+            } else {
                 if ($this->deleteConfigurations) {
                     $this->resource->deleteConfigurations();
                 }

@@ -126,8 +126,10 @@ test('stopping a service quotes every container name', function (bool $nonRoot, 
 
     StopService::run($this->service, dockerCleanup: false);
 
-    quotingAssertCommandRan("{$sudo}docker stop --timeout=30 {$this->containerName} {$databaseContainer}\n");
-    quotingAssertCommandRan("\n{$sudo}docker rm -f {$this->containerName} {$databaseContainer}\n");
+    // Each command runs in `bash -c '...'`, so the quotes of the names are escaped again inside the script.
+    $quotedNames = str_replace("'", "'\\''", "{$this->containerName} {$databaseContainer}");
+    quotingAssertCommandRan("\n{$sudo}bash -c 'output=\$(docker stop --timeout=30 {$quotedNames} 2>&1);");
+    quotingAssertCommandRan("\n{$sudo}bash -c 'output=\$(docker rm -f {$quotedNames} 2>&1);");
     quotingAssertNoUnquotedName();
 })->with(['root' => [false, ''], 'non-root' => [true, 'sudo ']]);
 

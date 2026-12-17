@@ -77,12 +77,18 @@ class StopService
         }
     }
 
+    /**
+     * A container that was never created is already stopped. Any other error (for example a failed SSH
+     * connection) throws, so the service is not marked as exited while its containers still run.
+     */
     private function stopContainersInParallel(array $containersToStop, Server $server): void
     {
         instant_remote_process(
-            command: self::stopContainersCommands($containersToStop, $server),
+            command: array_map(
+                fn (string $command): string => dockerCommandIgnoringError($command, 'No such container:'),
+                self::stopContainersCommands($containersToStop, $server),
+            ),
             server: $server,
-            throwError: false
         );
     }
 
