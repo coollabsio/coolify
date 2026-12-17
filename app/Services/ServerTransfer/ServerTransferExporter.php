@@ -1216,6 +1216,8 @@ class ServerTransferExporter
             }
             $attrs[$field] = $db->{$field};
         }
+        // A removed database keeps its row for its backups, and the target must not offer it as a backup target.
+        $attrs['is_removed_from_compose'] = (bool) $db->is_removed_from_compose;
 
         return [
             'uuid' => $db->uuid,

@@ -1405,6 +1405,8 @@ test('transfer keeps the link between an application volume and its sqlite datab
 
 test('the databases of a Docker Compose application move with the application and keep their backup schedules', function () {
     $database = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'application_id' => $this->application->id]);
+    $removedDatabase = ServiceDatabase::create(['name' => 'old-db', 'image' => 'mysql:8', 'application_id' => $this->application->id]);
+    $removedDatabase->forceFill(['is_removed_from_compose' => true])->save();
     ScheduledDatabaseBackup::create([
         'uuid' => 'app-db-backup-1',
         'team_id' => $this->team->id,
@@ -1437,7 +1439,9 @@ test('the databases of a Docker Compose application move with the application an
     expect($importedDatabase->application_id)->toBe($importedApplication->id)
         ->and($importedDatabase->service_id)->toBeNull()
         ->and($importedDatabase->image)->toBe('postgres:16')
-        ->and($importedApplication->databases()->pluck('name')->all())->toBe(['db'])
+        ->and($importedDatabase->is_removed_from_compose)->toBeFalse()
+        ->and(ServiceDatabase::where('name', 'old-db')->sole()->is_removed_from_compose)->toBeTrue()
+        ->and($importedApplication->databases()->orderBy('name')->pluck('name')->all())->toBe(['db', 'old-db'])
         ->and($importedBackup->frequency)->toBe('0 5 * * *')
         ->and($importedBackup->databases_to_backup)->toBe('app')
         ->and($importedBackup->enabled)->toBeTrue()
