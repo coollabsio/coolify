@@ -38,10 +38,10 @@
         @endif
     </span>
     <span class="min-w-0">
-        <span role="button" tabindex="0" class="table-filter-value"
+        <button type="button" class="table-filter-value"
             title="Filter by Database"
-            x-on:click.prevent.stop="typeFilter = typeFilter === 'database' ? 'all' : 'database'"
-            x-on:keydown.enter.prevent.stop="$el.click()">Database</span>
+            x-on:click.stop="typeFilter = typeFilter === 'database' ? 'all' : 'database'"
+            x-on:keydown.enter.stop>Database</button>
     </span>
     <span>{{ $backup->frequency }}</span>
     <span><x-status-badge :status="$statusLabel" :type="$statusType" /></span>
