@@ -204,6 +204,7 @@ class ServiceDatabase extends BaseModel
             str($this->databaseType())->contains('postgis') ||
             str($this->databaseType())->contains('mariadb') ||
             str($this->databaseType())->contains('mongo') ||
+            str($this->databaseType())->contains('cassandra') ||
             filled($this->custom_type);
     }
 }
