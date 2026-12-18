@@ -825,8 +825,10 @@ class General extends Component
             $this->application->save();
             $this->application->refresh();
             $this->syncData();
-            if ($this->buildPack === 'dockercompose') {
-                $this->loadComposeFile(showToast: false);
+            // The labels come from the saved Compose file, so parse it again. Reading it from the repository
+            // again would clone the repository on each save; `Reload Compose` reads new content.
+            if ($this->buildPack === 'dockercompose' && filled($this->application->docker_compose_raw)) {
+                $this->syncLoadedComposeFile();
             }
             $this->dispatch('configurationChanged');
         } catch (\Throwable $e) {
