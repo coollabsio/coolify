@@ -1,5 +1,6 @@
 ---
 type: security
+version: 4.8.0-rc.2
 ---
 Restricted the chunks and the staged files of database backup uploads
 

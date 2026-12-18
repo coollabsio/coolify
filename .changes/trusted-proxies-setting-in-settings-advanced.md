@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 `Trusted proxies` setting in `Settings` > `Advanced` to choose which reverse proxies can set the client IP
 

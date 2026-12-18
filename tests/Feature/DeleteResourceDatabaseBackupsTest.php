@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\DeleteResourceJob;
+use App\Models\Application;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -54,6 +55,8 @@ beforeEach(function () {
     Storage::partialMock()->shouldReceive('build')->andReturnUsing(fn () => $this->s3Unreachable
         ? throw new RuntimeException('S3 is unreachable')
         : $this->bucket);
+    // Deleting an application removes its static site archive directory on the default disk.
+    Storage::shouldReceive('deleteDirectory')->andReturnTrue();
     Storage::fake('ssh-keys');
     Storage::fake('ssh-mux');
     $this->bucket = Storage::fake('database-backups-s3');
@@ -160,6 +163,49 @@ it('deletes the backup files of the databases of a deleted service', function ()
     expect($this->bucket->exists($filename))->toBeFalse()
         ->and(ScheduledDatabaseBackup::query()->find($execution->scheduled_database_backup_id))->toBeNull()
         ->and($execution->fresh())->toBeNull();
+});
+
+it('deletes the databases of a deleted Docker Compose application with their backup files and schedules', function () {
+    $application = Application::factory()->create([
+        'build_pack' => 'dockercompose',
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+    ]);
+    $applicationDatabase = ServiceDatabase::create([
+        'application_id' => $application->id,
+        'name' => 'db',
+        'image' => 'postgres:16',
+    ]);
+    $filename = '/data/coolify/backups/databases/team/db/pg-dump-app-1.dmp';
+    $execution = createBackupWithDump($applicationDatabase, $this->s3, $filename);
+    $this->bucket->put($filename, 'dump');
+    $application->delete();
+
+    (new DeleteResourceJob($application, deleteBackups: true))->handle();
+
+    Process::assertRan(removesRemoteFile('pg-dump-app-1.dmp'));
+    expect($this->bucket->exists($filename))->toBeFalse()
+        ->and(ServiceDatabase::withTrashed()->find($applicationDatabase->id))->toBeNull()
+        ->and(ScheduledDatabaseBackup::query()->find($execution->scheduled_database_backup_id))->toBeNull()
+        ->and($execution->fresh())->toBeNull();
+});
+
+it('removes the databases and backup schedules of a Docker Compose application that is deleted only from Coolify', function () {
+    $application = Application::factory()->create([
+        'build_pack' => 'dockercompose',
+        'environment_id' => $this->environment->id,
+        'destination_id' => $this->destination->id,
+        'destination_type' => $this->destination->getMorphClass(),
+    ]);
+    $applicationDatabase = ServiceDatabase::create(['application_id' => $application->id, 'name' => 'db', 'image' => 'postgres:16']);
+    $execution = createBackupWithDump($applicationDatabase, $this->s3, '/data/coolify/backups/databases/team/db/pg-dump-app-1.dmp');
+    $application->delete();
+
+    (new DeleteResourceJob($application, deleteFromCoolifyOnly: true))->handle();
+
+    expect(ServiceDatabase::withTrashed()->find($applicationDatabase->id))->toBeNull()
+        ->and(ScheduledDatabaseBackup::query()->find($execution->scheduled_database_backup_id))->toBeNull();
 });
 
 it('deletes the database and tells the team when its backup files cannot be deleted', function () {

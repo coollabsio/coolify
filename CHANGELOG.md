@@ -6,6 +6,200 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- Requested P-384 certificates for proxies and databases, the recommended interim until post quantum certificates arrive
+  - Existing Traefik certificates switch with `Renew as P-384` on the `TLS Certificates` page
+- Restricted the chunks and the staged files of database backup uploads
+  - Uploads accept DropZone chunks or one file, in the UI and through the API
+  - Through the API, the chunks of an upload are joined only by its `upload_id`
+  - The API keeps the 3 newest staged uploads of a team
+- Updated the dependencies of the Coolify image
+  - `Node.js` from `26.13.1` to `26.15.0`
+  - `cloudflared` from `2026.11.2` to `2026.12.2` ([GO-2026-7150](https://pkg.go.dev/vuln/GO-2026-7150), [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), and [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052))
+- Updated the image scanning tools that run on servers
+  - Syft from `1.55.0` to `1.58.0`
+  - Grype from `0.121.0` to `0.124.0`
+  - regctl from `0.11.7` to `0.12.0`
+- Updated the image of new SQLite databases from `peakimages/sqlite:3.54.1-v0.3.0` to `peakimages/sqlite:3.55.0-v0.4.0`
+  - SQLite from `3.54.1` to `3.55.0`, and BusyBox from `1.37.0` to `1.38.0` ([CVE-2026-140044](https://www.cve.org/CVERecord?id=CVE-2026-140044))
+  - Existing SQLite databases keep their image until you change it on their `General` page
+
+### Added
+
+- `Post quantum readiness` on the `Security` page of applications and servers
+  - The `Proxy` page names the Traefik or Caddy update that adds the post quantum key exchange
+- Post quantum ML-DSA SSH keys for servers
+  - Servers need OpenSSH 10.6 or newer
+- A `Hide secrets` switch in the `Export` menu of runtime logs, to copy or download the raw log output ([#12926](https://github.com/coollabsio/coolify/issues/12926))
+  - Only team admins and owners see it. It is on by default. When it is off, the export matches the live view
+- A `Stopping` status with a countdown for applications, databases, and services, while a stop waits for the containers to shut down
+  - The status shows the seconds since the stop started and the time that Docker waits before it kills the containers, for example `Stopping 11/30s`
+- `Backups` tab of the dashboard that shows the backup status of the team databases that Coolify can back up, and of the storage backups of the team
+  - It lists databases without a backup schedule, and failing, overdue, disabled, and local-only backups, under `Dashboard` > `Backups`
+  - The `Overview` tab of the dashboard lists failing and overdue backups, and databases without a backup schedule, under `Needs attention`
+- `Cancel` button for backup uploads to the Coolify instance in `Import Backup`
+  - The upload areas of `Import Backup` and `Static Site (Upload)` no longer load the Dropzone library
+- Check of the free disk space on the database server before a database import
+  - The server needs two times the backup size and 1 GiB more, in `/tmp` and in the Docker data directory, for uploads, server paths, and S3 backups
+- Custom Docker build options on applications, such as `--cache-from` and `--cache-to` ([#6485](https://github.com/coollabsio/coolify/issues/6485))
+  - The `Custom Docker build options` field in the `Build & deploy` settings and the `custom_docker_build_options` API field accept `--add-host`, `--build-arg`, `--cache-from`, `--cache-to`, `--label`, `--no-cache-filter`, `--platform`, `--pull`, `--shm-size`, and `--ulimit` for the Dockerfile, Nixpacks, and Railpack build packs, with the `{{COOLIFY_BRANCH}}`, `{{COOLIFY_RESOURCE_UUID}}`, and `{{SOURCE_COMMIT}}` placeholders
+- Gotify as a notification channel, under `Notifications` > `Gotify`, in the API, and in the MCP server
+  - Alerts go to your self-hosted Gotify server with an application token
+- Hetzner DNS and DigitalOcean DNS as DNS providers for integration tokens, with automatic DNS records for domains
+  - Add the token in `Security` > `Integration tokens`. Hetzner DNS needs a Hetzner Cloud API token with `Read & Write` permission, and the zones must be in primary mode in the Hetzner Console
+  - DigitalOcean DNS needs a personal access token with the `domain` read, create, update, and delete scopes. Coolify marks each record that it creates with a TXT record named `_coolify-<type>-<name>`
+- Label `coolify.proxy.connect=false` that keeps `coolify-proxy` out of a Docker network, for example an internal network for databases ([#12798](https://github.com/coollabsio/coolify/issues/12798))
+  - On a standalone server, when the proxy starts, it joins every network of the managed containers except the networks with this label. The label does not remove a network that the proxy configuration declares, and Swarm servers ignore it
+- `Not in Compose` warning on file and directory mounts that the Docker Compose file does not mount anymore
+  - You can delete the Coolify record of such a mount, and its files stay on the server
+- Owlee one-click service for uptime checks, status pages, incidents, error tracking, and web analytics
+- `PR suffix` setting for Docker Compose volumes of applications
+  - With `Share volume`, preview deployments use the volume of the application instead of their own copy
+- `Security` tab of the dashboard that lists the security findings of all servers, resources, and the team, most severe first
+  - It shows pending security updates, failed or old patch checks, automatic security updates that are off, fixable host vulnerabilities, changed or unchecked SSH host keys, servers without image scanning, images to update now, databases with a public port, API tokens with root access or no expiry, and members without two-factor authentication
+  - Only team admins and owners see it, under `Dashboard` > `Security`
+  - The image scanning page is now the `Vulnerabilities` tab of the dashboard, under `Dashboard` > `Vulnerabilities`, and no longer has its own menu item
+  - The `Overview` tab of the dashboard lists critical and high findings under `Needs attention`, for team admins
+  - Each tab shows the number of its items that need attention
+  - Images to update now show under `Needs attention` for every user who can see the resource, in place of the red callout at the top of the dashboard
+- `Show update log` on the server `Security` > `Patches` page
+  - It shows the last and the next run of the automatic updates and the log of the last runs
+- The replicas and load balancer settings of an application in `coolify.json`, under `scaling`
+- `Trusted proxies` setting in `Settings` > `Advanced` to choose which reverse proxies can set the client IP
+  - It accepts IPs, CIDR ranges, and container names such as `coolify-proxy`. When it is empty, Coolify trusts the proxies on its own Docker networks and on the host
+- Trusted publishers, so CI jobs exchange their OIDC ID token for a short-lived API token instead of storing a long-lived one
+  - Add a publisher in `Keys & Tokens` > `API Tokens` > `Trusted publishers` for GitHub Actions, GitLab CI, or another OIDC issuer. The CI job sends its ID token to `POST /api/v1/auth/oidc/token` and gets a token that expires after 15 minutes by default
+- `Usage` tab of the dashboard with the CPU, memory, disk, and load of each server
+  - It is under `Dashboard` > `Usage`, and live values stay on the `Metrics` page
+  - CPU shows the average and the peak of the last hour, and memory shows the current value and the peak of the last hour
+  - Load shows the 15-minute load average compared with the CPU count of the server, when the Sentinel of the server sends the CPU count
+  - The values come from the last Sentinel report, and Coolify reads servers with an older Sentinel over SSH
+  - The disk usage of the last Sentinel report shows when the server cannot be read now
+  - The `Overview` tab of the dashboard lists under `Needs attention` the unreachable servers, the servers whose disk usage is at the `Advanced` > `Disk usage` > `Notification threshold` of the server, and the servers whose CPU or memory was busy for the last hour
+- Variables in the container path of Docker Compose volumes, such as `${DATA_DIR:-/app/data}` ([#12870](https://github.com/coollabsio/coolify/issues/12870))
+  - Coolify uses the value from the environment variables of the resource, else the default, and stores that path for the storage. A variable without a value or a default stops the deployment with an error that names it
+
+### Changed
+
+- Docker Compose applications to get `HOST` only when the Compose file or an environment variable sets it, like `PORT` ([#12902](https://github.com/coollabsio/coolify/issues/12902))
+  - Coolify no longer adds `HOST=0.0.0.0` to every service. A service that must listen on all interfaces and reads `HOST`, for example an Astro Node server, needs `HOST: 0.0.0.0` in its `environment`
+- Management of the endpoint URLs of Garage, MinIO and Logto on the `Domains` page instead of in their environment variables
+  - Each domain has an `Endpoint` that sets its internal port, and Coolify writes the first domain of each endpoint to its environment variable
+  - A change of an endpoint variable, for example through the API, replaces the first domain of its endpoint
+  - Services on the legacy Compose parser, and containers without all endpoint variables of their image, keep their URLs in environment variables and show no `Endpoint`
+- Pulled the image scanning images from the registry in `Settings` > `Updates` > `Docker registry` ([#12616](https://github.com/coollabsio/coolify/discussions/12616))
+  - The images keep their release-pinned digests. The separate Alpine image is gone: the Alpine variant of regctl now also sets up the scanner storage, so image scanning works on a server that can reach only one of the two registries
+- Replaced the `Deploying…` button in the application heading with a dot next to `Deployment Logs` in the application menu
+  - The dot shows while a deployment of the application is queued or in progress
+  - Services and databases show a small spinner instead of the `Deploying…` and `Working…` buttons, and a click on it opens the log again
+- Replaced the hourly upload limit of database backups with a limit on the disk space that the uploads use
+  - The staged files and unfinished uploads of one team can use up to 20 GiB, and the space comes back when an import or a cleanup deletes them
+  - An upload starts only when its declared size fits the limits of the team and of the instance, and at least 10 % of the disk stays free
+  - An upload cannot send more bytes than its declared size
+- Sent no `Server Patching` notification for pending security updates alone while `Automatic security updates` are on ([#12882](https://github.com/coollabsio/coolify/issues/12882))
+  - The next run installs them, and the `Automatic security updates` notification lists the installed packages or the failure
+- The default image of new PostgreSQL databases to PostgreSQL 19
+  - PostgreSQL 19 is also a new option on the new resource page. Existing databases keep their image
+
+### Removed
+
+- `Projects` section of the dashboard, because the sidebar already opens `Projects`
+
+### Fixed
+
+- Allowed `Convert to file` and `Convert to directory` on read-only file mounts, which deleted their data on the server
+- Failed deployment of the `Executor` one-click service with an `invalid interpolation format` error
+- Broken layout of the `Traffic analytics` card on the `Dashboard` in the narrow side column of wide screens
+  - The header wraps, and the cards use two columns when the column is narrow
+  - The card no longer shows a description under its title, and `Open analytics` is an arrow icon after the title
+- Broken pages of a team when one of its private keys cannot be decrypted
+  - A private key that cannot be decrypted, for example after a change of `APP_KEY`, no longer breaks the sidebar
+- Counted failed uploads to an unreachable upload storage as open uploads of the team
+  - A database import upload that cannot connect to the upload storage leaves no open upload behind
+- Disabled `Deploy` button of a Docker Compose application that coolify.json manages, when its first deployment failed before Coolify loaded the Compose file ([#12846](https://github.com/coollabsio/coolify/issues/12846))
+- Docker Compose bind mounts with variables in the host path that resolved to the wrong path, and file mounts that became directories when the containers started
+  - Coolify resolves the host path with the environment and interpolation rules of Docker Compose, and writes file mounts before the containers start
+  - A long volume entry keeps a variable in its `source`, such as `${DATA:-./data}`, so Docker Compose resolves it at deployment, as for a short volume entry
+  - A short volume entry with several mount options, such as `ro,z`, keeps all of its options
+  - After the first deployment, a bind mount keeps the host path that Docker Compose resolved. When a variable or the Compose file gives another path later, the storage page shows the new path and `Use the new path` switches to it. Coolify does not move the data
+  - A variable without a default in the host path of a bind mount, such as `${DATA}/config`, must have a value in the environment variables. Without it, the deployment stops with an error, because Docker Compose would mount a path at the root of the server
+- Failed creation of a `Dockerfile` application whose `HEALTHCHECK` leaves out an option, such as `--start-period`
+- Failed requests during a rolling update with Traefik, for up to the stop grace period, when the proxy labels of the application changed
+  - With Traefik, on the first deploy that adds the retry labels, the old container stops at once, without the stop grace period, because Traefik does not route to the application while both containers run. Later deploys and Caddy stop the old container with the stop grace period
+  - Applications with labels from an older version show the `Retry failed requests on another container` recommendation on the `General` page, and `Update labels` adds the retry labels
+- Hid `Runtime Logs` and the full deployment log from team admins on resources that `coolify.json` manages ([#12845](https://github.com/coollabsio/coolify/issues/12845))
+  - The read-only lock of `coolify.json` blocks changes only, not log access
+- Hidden non-secret values in exported logs, such as numeric IDs, IP addresses, `production`, and generated service URLs, when they matched an environment variable value ([#12926](https://github.com/coollabsio/coolify/issues/12926))
+  - A value stays hidden when its key looks sensitive, such as `BOT_TOKEN`, or when the variable is locked
+- Hidden older runners on the `GitHub Runners` page, which showed only the last 25
+  - The `Runner history` list has pages, a page size, a search by repository or workflow, and a status filter
+- Ignored size limit of database import uploads
+  - The upload of a database import stops at the first chunk when the declared file size is above 10 GiB, in the UI and through the API
+- Kept Sentinel and metrics on after a server changed to `Builds only` in `General` or through `PATCH /api/v1/servers/{uuid}` ([#12934](https://github.com/coollabsio/coolify/issues/12934))
+  - Coolify turns metrics and Sentinel off and removes the Sentinel container when a server becomes build only. On a build server that still has Sentinel on, `Disable Metrics` stops it
+- Kept services on an unreachable server in the `Running` state instead of marking them exited ([#12946](https://github.com/coollabsio/coolify/issues/12946))
+- Links to the `coollabsio/coolify` repository in the `Links` menu and the commit links of applications from a pasted Dockerfile, a Docker image, or an uploaded static site
+- Long wait without feedback when you deleted an unreachable server with `Remove the public key` selected
+  - The option is not shown for a server that is not reachable, and the key removal tries to connect only once
+- Lost domains of a service container that was renamed in its Compose file
+  - The domains and the managed DNS records move to the new name when one container of the same image was removed and one was added
+- Missing `curl` and `wget` in Railpack images when the `railpack.json` of the repository sets `deploy.aptPackages`, which made healthchecks fail ([#12928](https://github.com/coollabsio/coolify/issues/12928))
+  - Coolify adds `curl` and `wget` to that list
+- Missing status update after a restart of a database or service of the `Root Team`, which left `Changes pending` visible ([#12919](https://github.com/coollabsio/coolify/issues/12919))
+- Missing unsaved-changes bar for a change of only `Docker registry` in `Settings` > `Updates`, so the registry was not saved ([#12945](https://github.com/coollabsio/coolify/issues/12945))
+- No way to see the runs of a storage backup through the API or MCP, so an agent could not check that a volume backup ran ([#12925](https://github.com/coollabsio/coolify/issues/12925))
+  - `GET /api/v1/{applications,databases,services}/{uuid}/storages/{storage_uuid}/backups/executions` and the MCP tool `list_backup_executions` with `resource`, `uuid`, and `storage_uuid` list the runs. The run endpoint and `manage_storage` `run_backup` return the `execution_uuid` of the queued run
+- Planned destructive removal of the Compose volumes and file mounts of Docker Compose applications on each push to a `coolify.json` branch ([#12852](https://github.com/coollabsio/coolify/issues/12852))
+  - The Compose file owns these mounts, and `coolify.json` rejects `storages` and `files` for Docker Compose applications
+- Rejected API updates of a public database without a public port, also when the update did not change public access
+  - The API checks the public port only when a request changes `is_public` or `public_port`
+- Rejected `dockerimage` build pack in the project configuration file, so a Docker image application could not be applied ([#12927](https://github.com/coollabsio/coolify/issues/12927))
+- Removed running GitHub runners of another Coolify instance on a shared build server ([#12933](https://github.com/coollabsio/coolify/issues/12933))
+  - Each runner container has a label with the uuid of its server, and the reconcile removes only orphaned runners of its own server. Runners started before this version are cleaned up as before
+- Returned the whole application or service, with its server and proxy configuration, in each scheduled task of the API
+  - The scheduled task endpoints return only the fields of the scheduled task
+- Routed only the first URL of a service container that declares several URLs, for example the HTTP actions of Convex, the API of MindsDB, and port 5159 of Traccar
+  - Each URL name of the container has its own domain on the `Domains` page, with the port of the name
+- Showed an error page instead of a validation error for a GitHub App `HTML URL` without a scheme
+  - On the `New GitHub App` form and the GitHub App page, the `HTML URL` field now shows a validation error, and the `API URL` follows again when the `HTML URL` is fixed
+- Showed only raw Git output when the connection to the Git host broke while Coolify read the Docker Compose file ([#12923](https://github.com/coollabsio/coolify/issues/12923))
+  - The error now says that it is a network problem between the server and the Git host, and suggests `Shallow clone` when `Clone depth` is `Full history`
+- Showed runtime log lines in red when a tag came before the declared level, for example `[app] 2026/12/13 17:31:45 [INFO] ... error`, or a Laravel `production.INFO:` line contained an error word ([#12935](https://github.com/coollabsio/coolify/issues/12935))
+- Showed success and kept the `Make it publicly available` toggle on when the public port of a database was already in use, so the next save made the database public again without a proxy ([#12948](https://github.com/coollabsio/coolify/issues/12948))
+  - The database page now shows that the port is in use and keeps the database private
+- Stale package list on the `Patching` page after the automatic security updates installed packages ([#12882](https://github.com/coollabsio/coolify/issues/12882))
+  - Coolify checks the server for updates again after it finds a run that installed packages
+- Used the first domain for port-suffixed `SERVICE_URL_*` and `SERVICE_FQDN_*` variables of Docker Compose applications and services, also when another domain has that port ([#12922](https://github.com/coollabsio/coolify/issues/12922))
+  - Each port variable uses the domain that routes to its port, from the port in the domain or the internal port set on the `Domains` page
+
+### Maintenance
+
+- Updated aube, the package manager of the Coolify builds, from `2.11.0` to `2.12.1`
+
+## [v4.7.12] - 2026-12-17
+
+### Security
+
+- Updated the bundled DOMPurify to 3.5.1
+  - DOMPurify cleans the HTML of toast notifications and of the resource descriptions on the `Choose a resource` page
+- Updated the dependencies of the Coolify image
+  - `serversideup/php` from `v5.2.2` to `v5.2.8`
+  - `PHP` from `8.4.28` to `8.4.29` ([CVE-2026-128988](https://www.cve.org/CVERecord?id=CVE-2026-128988) and [14 more](https://www.php.net/ChangeLog-8.php#8.4.29))
+  - `nginx` from `1.31.10` to `1.31.11` ([CVE-2026-137663](https://www.cve.org/CVERecord?id=CVE-2026-137663) and [5 more](https://nginx.org/en/security_advisories.html))
+  - `Node.js` from `24.22.3` to `24.24.0` ([CVE-2026-143941](https://www.cve.org/CVERecord?id=CVE-2026-143941) and [15 more](https://github.com/nodejs/node/releases/tag/v24.24.0))
+  - `cloudflared` from `2026.11.2` to `2026.12.1`
+- Updated the PHP dependencies of Coolify
+  - `laravel/framework` from `12.74.0` to `12.77.0`
+  - `symfony` components to `7.4.27` and `8.1.15` ([CVE-2026-149628](https://www.cve.org/CVERecord?id=CVE-2026-149628) and [39 more](https://symfony.com/blog/category/security-advisories))
+  - `guzzlehttp/guzzle` from `7.17.0` to `7.19.1`
+  - `league/commonmark` from `2.10.8` to `2.10.14`
+  - `web-auth/webauthn-lib` from `5.3.17` to `5.3.19`
+
+### Fixed
+
+- Opened links in notifications in the same tab instead of a new tab
+
 ## [v4.7.11] - 2026-12-14
 
 ### Security
@@ -371,137 +565,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - The deployment checks the health from the start. Failed checks in the start period do not count, and a healthy container ends the start period
 - Wrong configuration diff of a deployment when two deployments of the application were queued in the same second
   - The diff compares with the newer of the two deployments
-### Breaking Changes
-
-- Returned the `GET /api/v1/audit-events`, `GET /api/v1/vulnerabilities`, and backup executions API lists as plain arrays, with the total in the `X-Total-Count` header
-  - The `data`, `resources`, `executions`, and `pagination` wrappers are gone, and every list accepts `page` and `per_page`
-
-### Security
-
-- Kept the copied production values of preview variables out of public PR previews also after the production value changes
-  - A copy stays out until you give the preview variable its own value
-- Limited the environment variables of a Docker Compose application or service to the containers that you select ([#7655](https://github.com/coollabsio/coolify/issues/7655))
-  - Select them in the `Containers` setting of a variable. A variable without a selection still goes to all containers
-- Pinned the serversideup/php base image by digest
-- Required an admin approval for each commit of a fork pull request before its preview deploys
-  - With `Public pull request deployments` on, a new fork commit waits on the `Preview Deployments` page until an admin approves it, also for existing applications
-  - Set `Require approval for fork pull requests` to `Not required` to deploy without approval
-
-### Added
-
-- A `Replicas` setting on the `Scaling` page of an application, to run up to 20 containers on one server with Docker Compose replicas ([#3862](https://github.com/coollabsio/coolify/discussions/3862))
-  - The proxy shares the traffic between the replicas, and a deployment waits until every replica is healthy
-  - Replicas need one server, no port mappings, no consistent container name, and no custom IP address
-  - A Docker Compose application can set `deploy.replicas` or `scale` for a service, which Coolify rejected before
-- A `Load balancer` section on the `Scaling` page of an application, to choose how the proxy shares the requests between the replicas
-  - The strategies are `Round robin`, `Least connections`, `Fastest response`, and `Client IP`
-  - `Sticky sessions` keep each visitor on one replica with a cookie, which can have a custom name
-- Versioned `coolify.json` files that define the resources of a project environment ([#12642](https://github.com/coollabsio/coolify/issues/12642))
-  - A push to the linked branch applies safe changes, and destructive changes wait for approval on the `Config as code` page
-  - Settings that the file manages are read-only in Coolify, and secret values stay out of the repository
-  - Export an environment from the `Config as code` page to start
-- Deployment of static sites from an uploaded `.tar`, `.tar.gz`, or `.tgz` archive, with the `Static Site (Upload)` resource type and the API
-  - Each upload on the `General` page or through the API builds and deploys a new version
-  - `Redeploy`, `Restart`, and `Rollback` reuse the image on the server, because Coolify keeps no copy of the archive
-- Logs of removed containers on the `Logs` page, saved by Sentinel on the server
-  - Sentinel keeps them for 7 days and at most 1 GB by default, which you change on the `Sentinel` page of the server
-- A `Deployments` page that lists the deployments of the current team ([#7596](https://github.com/coollabsio/coolify/issues/7596))
-  - It has a search and filters for project, server, source, and status
-- A `Status for unknown hosts` setting on the `Proxy` page, to answer unknown domains with 404 instead of 503
-  - The domains of stopped or deploying resources keep 503, so they keep their search ranking
-  - New servers use 404, and existing servers keep 503
-- A link to the release notes of the new version in the `Upgrade available` dialog
-- A `New preview variables` setting on the `Preview Deployments` page, to copy production values into new preview variables or leave them empty
-  - The default is `Copy production value`, and a copied value shows a `Production value` badge
-  - With `Leave empty` or a public `PR deployment access`, a preview does not get the production values
-- A `Recommendations` section on the `General` page of an application, with one-click fixes for the settings that Coolify recommends
-  - A yellow `!` on the `General` menu item shows open recommendations, and `Dismiss` hides one
-- A `Rescan frequency` setting for image scanning on the `Vulnerabilities` page of a server, from every day to never
-- A `Template` tab on one-click services that shows the changes of a newer template version and applies them
-  - `History` keeps the compose of the last 5 changes, and `Restore` brings one back
-- `activity_id` in the response of the service `start` and `restart` API endpoints, and an endpoint that reads the status and output of that run ([#11904](https://github.com/coollabsio/coolify/discussions/11904))
-- `OpenCode` one-click service, an AI coding agent server
-- An `IP allowlist` setting in the `Authentication` section of an application, to block clients outside the listed IP addresses and CIDR ranges at the proxy
-- API endpoints that read the backup schedule of an application, database, or service storage ([#12641](https://github.com/coollabsio/coolify/issues/12641))
-- Backup schedules for `external: true` volumes of Docker Compose applications and services ([#12681](https://github.com/coollabsio/coolify/issues/12681))
-  - Coolify never removes these volumes
-- Backup schedules of Docker volumes in `storage_backups` of `coolify.json`, for applications, Compose services, and databases ([#12641](https://github.com/coollabsio/coolify/issues/12641))
-  - Without `storage_backups`, the schedules stay editable in the dashboard
-- Bulk change of build time and runtime availability for selected variables on the `Environment Variables` page
-- Catppuccin, Gruvbox, One Dark, Rosé Pine, Solarized, and Tokyo Night presets, an iTerm2 `.itermcolors` import, and an instance default for the `Custom` theme of `Appearance`, an idea from Resetnak
-  - Instance admins set the default in `Settings` > `Advanced` > `Default theme`
-- Custom `Mention text` for critical events in Discord notifications, instead of @here
-- Export of one resource as a `coolify.json` file without secret values, from `Resource Operations` and the API
-- Filters and pagination for the `GET /api/v1/applications`, `GET /api/v1/databases`, and `GET /api/v1/services` API endpoints ([#5567](https://github.com/coollabsio/coolify/issues/5567))
-  - Filter by `project_uuid`, `environment_uuid`, `server_uuid`, `status`, and `name`, and applications also by `tag`
-  - With `page` and `per_page`, the response is paginated and `X-Total-Count` gives the total. The deployments, previews, executions, and vulnerabilities lists accept them too
-  - The `skip` and `take` parameters of the deployments list still work, but are deprecated
-- `GET /api/v1/applications/{uuid}/traffic` and `GET /api/v1/services/{uuid}/traffic` endpoints and the `get_traffic_analytics` MCP tool for the traffic analytics of a resource
-  - The IP and user agent breakdowns need the `read:sensitive` ability
-- `GET /api/v1/servers/{uuid}/metrics`, `GET /api/v1/applications/{uuid}/metrics`, and `GET /api/v1/databases/{uuid}/metrics` endpoints and the `get_resource_metrics` MCP tool for the metrics history that Sentinel collects
-  - The `minutes`, `from`, and `to` query parameters set the range
-- `horizon:drain` command that moves the running deployments, scheduled tasks, and backups of one Cloud worker node to the other node
-- InfluxDB 2.x as a standalone database, with scheduled backups and restore
-  - The admin credentials, organization, and bucket can only be changed before the first start
-- Mounting of an existing Docker volume of the server in `Storages` > `Add mount` > `Volume mount`
-  - Coolify never deletes, renames, or copies the volume
-- Optional `Authorization Header` for webhook notifications, for example a bearer token
-- `POST /api/v1/applications/{uuid}/destinations/{destination_uuid}/deploy` endpoint that deploys an application to one destination without a redeploy of its other servers
-- `POST /api/v1/servers/{uuid}/exec` and `POST /api/v1/applications/{uuid}/exec` endpoints that run a one-shot shell command on a server or in an application container
-  - They need a token with the new `terminal` permission, which only team admins can create and a `root` token does not include
-  - The `Terminal API` setting must be on in `Settings` > `Advanced` and in the team settings, both are off by default
-- Proxy configuration history with a compare view and a restore action on the `Proxy` page of a server
-  - Coolify keeps the last 20 versions
-- Pull mode for Sentinel in `Servers` > `Sentinel` > `Report mode`, for servers that cannot reach Coolify ([#53](https://github.com/coollabsio/sentinel/issues/53))
-  - Coolify reads the Sentinel reports over SSH
-- Servers as a scope of API tokens on the `Keys & Tokens` > `API Tokens` page
-  - A token limited to some servers can manage those servers, but cannot create, delete, or transfer servers or change how Coolify connects to them
-- Several named secret manager sources for one resource, referenced as `{{vault.<source>.KEY}}` in variables ([#12641](https://github.com/coollabsio/coolify/issues/12641))
-  - `{{vault.KEY}}` keeps reading the `default` source
-  - A deployment fails when a variable already had the form `{{vault.<source>.KEY}}` and the resource has no source with that name
-- Starred pages in the resource menus of applications, services, databases, and servers
-  - Click the star of a menu page to pin it at the top of the menu of every resource of the same type
-- Support for Bitbucket Data Center manual webhooks for pushes and pull request previews ([#10430](https://github.com/coollabsio/coolify/issues/10430))
-- An `Uploads` setting in `Settings` > `Advanced` > `Storage` that sends browser uploads straight to an S3 storage, for backup imports and static site archives
-  - The files do not use the disk of the Coolify instance
-- Use of the HEALTHCHECK of a Docker image when the healthcheck of a `Docker Image` application is off
-
-### Changed
-
-- Image labels to one set of `io.coolify.image` keys
-  - The labels with package versions are removed, because the SBOM lists every package
-- Image of the Cloudflare Tunnel integration to `peakimages/cloudflared`, which is more secure and a third of the size of `cloudflare/cloudflared`
-  - `Update Cloudflare Tunnel` on the `Cloudflare Tunnel` page moves an existing tunnel to the new image
-- Badge of features that are not stable yet from a `Beta` icon to an `Experimental` badge
-- Renamed the server status `Ready` to `Operational`, because `Ready` read as "ready to start"
-- Saving of volume changes in `Persistent Storage` with the unsaved changes bar instead of the `Update` row action
-- Rescans of running images to skip the scanner when the image and the vulnerability database did not change
-- The default of `Build secrets` for new applications to `Docker BuildKit secrets`, so that build-time values stay out of the image layers
-  - Existing applications keep their setting, and the deployment log warns when the Dockerfile does not work with build secrets
-- The `Log Drains` page of a server to one `Destination` list instead of one card for each log drain
-- The warning icon on the `Proxy`, `Sentinel`, and `Security` items of the server menu to a yellow `!`
-  - Hover it to see what needs attention
-
-### Deprecated
-
-- The `is_logdrain_*` and `logdrain_*` fields of the server `settings` in the API, in favor of the new `logdrain_type` field
-  - The deprecated fields are read-only
-
-### Fixed
-
-- Deployed the latest commit of a pull request instead of the requested commit of a preview deployment
-- Missing `activity_id` for services in the `POST /api/v1/deploy` response, so a service start could not be polled ([#12687](https://github.com/coollabsio/coolify/issues/12687))
-- Reverted team toggles that another administrator changed, when a stale `Team` settings page was saved
-- Skipped initial setup of the InfluxDB one-click service, so no user, organization, bucket, or admin token was created
-- Unchecked `containers` names and `secret_manager.settings` keys in `coolify.json` plans ([#12688](https://github.com/coollabsio/coolify/issues/12688))
-- Unhealthy SQLite databases and failed writes of connected applications with `database is locked`, because the health check locked the database
-  - New SQLite databases use the image `peakimages/sqlite:3.54.1-v0.3.0`, whose health check reads the database without a lock
-- Wrong text in the persistent storage delete confirmation, which said that the Docker volume is deleted
-
-### Maintenance
-
-- Replaced npm and bun with aube as the package manager, to protect the builds of Coolify against supply chain attacks
-  - A new dependency version installs 3 days after its release at the earliest, and every install checks the dependencies for malware
 
 ## [v4.7.10] - 2026-11-28
 

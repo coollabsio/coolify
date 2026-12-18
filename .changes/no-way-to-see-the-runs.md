@@ -1,5 +1,6 @@
 ---
 type: fixed
+version: 4.8.0-rc.2
 ---
 No way to see the runs of a storage backup through the API or MCP, so an agent could not check that a volume backup ran ([#12925](https://github.com/coollabsio/coolify/issues/12925))
 

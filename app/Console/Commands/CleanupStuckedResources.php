@@ -464,9 +464,13 @@ class CleanupStuckedResources extends Command
             echo "Error in serviceApplications: {$e->getMessage()}\n";
         }
         try {
-            $serviceDatabases = ServiceDatabase::query()->whereDoesntHave('service')->lazyById();
+            // A database of a Compose application has no service; it goes when its application is gone.
+            $serviceDatabases = ServiceDatabase::query()
+                ->whereDoesntHave('service')
+                ->whereDoesntHave('application', fn ($query) => $query->withTrashed())
+                ->lazyById();
             foreach ($serviceDatabases as $service) {
-                echo 'ServiceDatabase without service: '.$service->name.'\n';
+                echo 'ServiceDatabase without service or application: '.$service->name.'\n';
                 $service->forceDelete();
             }
         } catch (\Throwable $e) {

@@ -53,6 +53,19 @@ test('detects log levels by keyword', () => {
     assert.equal(getLogLevel('connection failed'), 'error');
 });
 
+test('detects the declared level after a bracketed tag or a log channel', () => {
+    assert.equal(
+        getLogLevel("[ntgcalls] 2026/12/13 17:31:45 [info] (media_source_factory.cpp:38) using shell reader for ffmpeg -v error pipe:1"),
+        'info',
+    );
+    assert.equal(getLogLevel('[worker] [warn] job failed, retrying'), 'warning');
+    assert.equal(getLogLevel('[info] [worker] 0 error events'), 'info');
+    assert.equal(getLogLevel('[2026-12-13 17:31:45] production.info: sync error count=0'), 'info');
+    assert.equal(getLogLevel('[2026-12-13 17:31:45] production.error: sync failed'), 'error');
+    assert.equal(getLogLevel('[worker] could not connect'), 'info');
+    assert.equal(getLogLevel('[worker] connection failed'), 'error');
+});
+
 test('filters by level and case-insensitive query', () => {
     const lines = parseLogLines('ERROR Database down\nINFO Database up\nwarn cache miss', idGenerator());
 

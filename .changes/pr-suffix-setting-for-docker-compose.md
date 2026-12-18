@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 `PR suffix` setting for Docker Compose volumes of applications
 

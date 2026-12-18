@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 `Not in Compose` warning on file and directory mounts that the Docker Compose file does not mount anymore
 

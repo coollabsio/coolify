@@ -218,7 +218,7 @@ function create_standalone_sqlite($environment_id, StandaloneDocker|SwarmDocker 
     $database = new StandaloneSqlite;
     $database->uuid = new_public_id();
     $database->name = 'sqlite-database-'.$database->uuid;
-    $database->image = 'peakimages/sqlite:3.54.1-v0.4.0';
+    $database->image = 'peakimages/sqlite:3.55.0-v0.4.0';
     $database->environment_id = $environment_id;
     $database->destination_id = $destination->id;
     $database->destination_type = $destination->getMorphClass();
@@ -572,7 +572,7 @@ function deleteOldBackupsLocally($backup): Collection
     }
 
     if ($backup->database_type === ServiceDatabase::class) {
-        $server = $backup->database->service->server;
+        $server = $backup->database->isOfApplication() ? $backup->database->server() : $backup->database->service->server;
     } else {
         $server = $backup->database->destination->server;
     }

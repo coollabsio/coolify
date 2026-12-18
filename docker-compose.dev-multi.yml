@@ -119,7 +119,7 @@ services:
 
   vite:
     profiles: ["vite"]
-    image: peakimages/aube:2.11.3-node26-v0.2.0
+    image: peakimages/aube:2.12.1-node26-v0.2.2
     pull_policy: always
     working_dir: /var/www/html
     environment:

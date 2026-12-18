@@ -9,7 +9,7 @@
         'name' => strtolower($backup->targetName()),
         'type' => strtolower($backup->targetType()),
         'frequency' => strtolower($backup->frequency),
-        'status' => match ($backup->latestExecution?->status) {
+        'status' => match ($backup->enabled || $backup->latestExecution?->status === 'running' ? $backup->latestExecution?->status : null) {
             'running' => 'in progress',
             'success' => 'success',
             'failed' => 'failed',
@@ -18,12 +18,26 @@
         's3' => $backup->save_s3 ? ($backup->s3Storages->isNotEmpty() ? $backup->s3Storages : collect([$backup->s3])->filter())->count() : -1,
         'lastRunAt' => $backup->latestExecution?->finished_at?->timestamp ?? ($backup->latestExecution?->status === 'running' ? now()->timestamp : 0),
         'executions' => $backup->executions_count,
-    ])->values()),
+    ])->concat($databaseBackups->map(fn ($backup) => [
+        'id' => 'database:'.$backup->id,
+        'name' => strtolower($backup->database->human_name ?: $backup->database->name),
+        'type' => 'database',
+        'frequency' => strtolower($backup->frequency),
+        'status' => match ($backup->enabled || $backup->latest_log?->status === 'running' ? $backup->latest_log?->status : null) {
+            'running' => 'in progress',
+            'success' => 'success',
+            'failed' => 'failed',
+            default => $backup->enabled ? 'waiting' : 'disabled',
+        },
+        's3' => $backup->save_s3 ? ($backup->s3Storages->isNotEmpty() ? $backup->s3Storages : collect([$backup->s3])->filter())->where('team_id', $applicationTeamId)->count() : -1,
+        'lastRunAt' => $backup->latest_log?->finished_at?->timestamp ?? ($backup->latest_log?->status === 'running' ? now()->timestamp : 0),
+        'executions' => $backup->executions_count,
+    ]))->values()),
     filterOptions: @js(collect([['value' => 'all', 'label' => 'All targets']])->merge(
         $backups->map(fn ($backup) => [
             'value' => strtolower($backup->targetType()),
             'label' => $backup->targetType(),
-        ])->unique('value')->values()
+        ])->when($databaseBackups->isNotEmpty(), fn ($options) => $options->push(['value' => 'database', 'label' => 'Database']))->unique('value')->values()
     )->values()),
     get filteredBackups() {
         const query = this.search.toLowerCase();
@@ -65,14 +79,36 @@
     <livewire:project.application.heading :application="$application"
         wire:key="application-heading-backup-index-{{ $application->id }}" />
 
+    @if ($selectedDatabaseBackup)
+        <x-modal-input :title="'Edit backup schedule'"
+            :subtitle="($selectedDatabaseBackup->database->human_name ?: $selectedDatabaseBackup->database->name).' · '.$selectedDatabaseBackup->frequency.' schedule'"
+            wireOpen="scheduleModalOpen" :wireIgnore="false" isLarge fixedHeight
+            canGate="update" :canResource="$application">
+            <x-slot:content><span></span></x-slot:content>
+
+            <div x-data="{ activeSection: 'general' }" class="modal-flat-sections flex min-w-0 flex-col gap-6">
+                <x-backup-tabs context="service-schedule" :parameters="$parameters" section="general" />
+
+                @foreach (['general', 'danger'] as $modalSection)
+                    <div x-show="activeSection === '{{ $modalSection }}'" x-cloak>
+                        <livewire:project.database.backup-edit :backup="$selectedDatabaseBackup"
+                            :available-s3-storages="$s3s"
+                            :section="$modalSection"
+                            wire:key="application-database-backup-modal-{{ $selectedDatabaseBackup->uuid }}-{{ $modalSection }}" />
+                    </div>
+                @endforeach
+            </div>
+        </x-modal-input>
+    @endif
+
     <section class="application-settings-workspace mt-4 w-full max-w-none lg:mt-0">
         <div class="grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8">
             <x-application.configuration-sidebar :application="$application"
                 current-route="project.application.backup.index" />
 
             <div class="application-settings-form flex min-w-0 flex-col gap-6">
-            <x-application.settings-section title="Storage backups"
-                helper="Schedule backups for persistent volumes and directory mounts attached to this application.">
+            <x-application.settings-section title="{{ $application->build_pack === 'dockercompose' ? 'Backups' : 'Storage backups' }}"
+                helper="{{ $application->build_pack === 'dockercompose' ? 'Schedule backups for the databases, persistent volumes, and directory mounts of this application.' : 'Schedule backups for persistent volumes and directory mounts attached to this application.' }}">
                 @can('manageBackups', $application)
                     <x-slot:actions>
                         <x-modal-input title="New scheduled backup" :wireIgnore="false">
@@ -86,6 +122,18 @@
                             <livewire:project.application.backup.create :application="$application"
                                 wire:key="create-volume-backup-{{ $application->id }}" />
                         </x-modal-input>
+                        @if ($databaseTargets->isNotEmpty())
+                            <x-modal-input title="New database backup" :wireIgnore="false">
+                                <x-slot:content>
+                                    <button type="button" class="button">
+                                        <x-reicon name="database" class="size-3.5" />
+                                        Add database backup
+                                    </button>
+                                </x-slot:content>
+                                <livewire:project.database.create-scheduled-backup :application="$application"
+                                    wire:key="create-application-database-backup-{{ $application->id }}" />
+                            </x-modal-input>
+                        @endif
                     </x-slot:actions>
                 @endcan
 
@@ -93,19 +141,19 @@
                     <div>
                         <p class="text-xs font-medium text-neutral-500 dark:text-fg-dim">Schedules</p>
                         <p class="mt-1 text-xl font-semibold tabular-nums text-neutral-950 dark:text-fg">
-                            {{ $backups->count() }}
+                            {{ $backups->count() + $databaseBackups->count() }}
                         </p>
                     </div>
                     <div>
                         <p class="text-xs font-medium text-neutral-500 dark:text-fg-dim">Enabled</p>
                         <p class="mt-1 text-xl font-semibold tabular-nums text-neutral-950 dark:text-fg">
-                            {{ $backups->where('enabled', true)->count() }}
+                            {{ $backups->where('enabled', true)->count() + $databaseBackups->where('enabled', true)->count() }}
                         </p>
                     </div>
                     <div>
                         <p class="text-xs font-medium text-neutral-500 dark:text-fg-dim">Total executions</p>
                         <p class="mt-1 text-xl font-semibold tabular-nums text-neutral-950 dark:text-fg">
-                            {{ $backups->sum('executions_count') }}
+                            {{ $backups->sum('executions_count') + $databaseBackups->sum('executions_count') }}
                         </p>
                     </div>
                 </div>
@@ -150,14 +198,16 @@
             </div>
 
             <x-application.settings-section title="Schedules"
-                helper="Persistent volume and directory backup schedules for this application."
-                :flush="$backups->isNotEmpty()">
+                helper="Database, persistent volume, and directory backup schedules for this application."
+                :flush="$backups->isNotEmpty() || $databaseBackups->isNotEmpty()">
+                <x-table.loading target="openSchedule" text="Loading schedule..." />
+
                 <div x-cloak x-show="backups.length > 0 && filteredBackups.length === 0">
                     <x-empty size="sm" title="No backups found"
                         description="No scheduled backups match your search." />
                 </div>
 
-                @if ($backups->isNotEmpty())
+                @if ($backups->isNotEmpty() || $databaseBackups->isNotEmpty())
                     <div class="data-table flex w-full flex-col overflow-x-auto" x-show="filteredBackups.length > 0">
                         <div class="data-table-header backup-table-grid">
                             <x-table.sort-header label="Target" asc="target_asc" desc="target_desc" />
@@ -170,11 +220,22 @@
                                 class="justify-self-end" />
                         </div>
 
+                        @foreach ($databaseBackups as $databaseBackup)
+                            <x-database-backup-row :backup="$databaseBackup" :team-id="$applicationTeamId">
+                                <span class="text-right tabular-nums text-neutral-950 dark:text-fg">
+                                    {{ $databaseBackup->executions_count }}
+                                </span>
+                            </x-database-backup-row>
+                        @endforeach
+
                         @foreach ($backups as $backup)
                             @php
                                 $latestExecution = $backup->latestExecution;
                                 $s3StorageNames = ($backup->s3Storages->isNotEmpty() ? $backup->s3Storages : collect([$backup->s3])->filter())->pluck('name');
                                 $status = $latestExecution?->status;
+                                if (! $backup->enabled && $status !== 'running') {
+                                    $status = null;
+                                }
                                 $statusLabel = match ($status) {
                                     'running' => 'In progress',
                                     'success' => 'Success',
@@ -221,10 +282,12 @@
                     </div>
                 @else
                     <x-empty size="sm" title="No scheduled backups"
-                        description="Add a persistent volume or directory backup schedule to protect application data."
+                        description="Add a database, persistent volume, or directory backup schedule to protect application data."
                         icon-name="storages" />
                 @endif
             </x-application.settings-section>
+            <livewire:project.service.backup-executions :application="$application"
+                wire:key="application-backup-executions-{{ $application->id }}" />
         </div>
         </div>
     </section>
