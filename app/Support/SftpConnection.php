@@ -706,11 +706,7 @@ class SftpConnection
     private function read(int $bytes): string
     {
         while (strlen($this->buffer) < $bytes) {
-            $read = [$this->output];
-            $write = $except = null;
-            if (stream_select($read, $write, $except, self::STALL_SECONDS) !== 1) {
-                throw $this->connectionLost('The SFTP server did not answer within '.self::STALL_SECONDS.' seconds.');
-            }
+            $this->waitForOutput();
             $chunk = fread($this->output, 65536);
             if ($chunk === false || ($chunk === '' && feof($this->output))) {
                 throw $this->connectionLost('The SFTP connection closed.');
@@ -721,6 +717,38 @@ class SftpConnection
         $this->buffer = substr($this->buffer, $bytes);
 
         return $data;
+    }
+
+    /**
+     * Waits until ssh sends data. A signal (for example SIGTERM from Horizon to a worker that finishes its job)
+     * stops select() early with EINTR, so the wait continues until the rest of the time is over.
+     */
+    private function waitForOutput(): void
+    {
+        $deadline = hrtime(true) + self::STALL_SECONDS * 1_000_000_000;
+        while (($remaining = $deadline - hrtime(true)) > 0) {
+            $read = [$this->output];
+            $write = $except = null;
+            $error = 'stream_select() failed.';
+            set_error_handler(function (int $level, string $message) use (&$error): bool {
+                $error = $message;
+
+                return true;
+            });
+            try {
+                $ready = stream_select($read, $write, $except, intdiv($remaining, 1_000_000_000), intdiv($remaining % 1_000_000_000, 1000));
+            } finally {
+                restore_error_handler();
+            }
+            if ($ready > 0) {
+                return;
+            }
+            if ($ready === false && ! str_contains($error, 'Interrupted system call')) {
+                throw $this->connectionLost($error);
+            }
+        }
+
+        throw $this->connectionLost('The SFTP server did not answer within '.self::STALL_SECONDS.' seconds.');
     }
 
     private function write(string $data): void

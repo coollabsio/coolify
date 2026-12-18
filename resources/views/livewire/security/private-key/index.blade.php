@@ -92,7 +92,7 @@
                                 </h3>
                                 @if ($key->isWeak())
                                     <button type="button" class="shrink-0"
-                                        title="Weak key. Open it and rotate it to a new Ed25519 key."
+                                        title="{{ $key->isOnlyGithubAppKey() ? 'Weak key. GitHub makes GitHub App keys only as RSA 2048 keys. This causes no problem at the moment: Coolify uses this key only to sign GitHub API tokens, not for SSH.' : 'Weak key. Open it and rotate it to a new Ed25519 key.' }}"
                                         @click="$dispatch('open-private-key-editor', { name: @js($key->name), description: @js($key->description ?? '') })"
                                         wire:click="openEditor('{{ $key->uuid }}')">
                                         <x-status-badge size="sm" label="Weak key" type="warning" />
@@ -149,13 +149,15 @@
     @endif
 
     <x-modal-input title="Edit Private Key" :wireIgnore="false" :contentClicks="false"
-        @open-private-key-editor.window="modalOpen=true; $nextTick(() => { $refs.loadingPrivateKeyName.value = $event.detail.name; $refs.loadingPrivateKeyDescription.value = $event.detail.description })">
+        @open-private-key-editor.window="modalOpen=true">
         <x-slot:content><span class="hidden" aria-hidden="true"></span></x-slot:content>
+        {{-- Own state: the modal content is teleported, so $refs of the modal root cannot reach these fields. --}}
         <div wire:loading.flex wire:target="openEditor" aria-label="Loading private key editor"
-            class="w-full flex-col gap-4">
+            class="w-full flex-col gap-4" x-data="{ name: '', description: '' }"
+            @open-private-key-editor.window="name = $event.detail.name; description = $event.detail.description">
             <div class="grid gap-4 lg:grid-cols-2">
-                <x-forms.input label="Name" required x-ref="loadingPrivateKeyName" />
-                <x-forms.input label="Description" x-ref="loadingPrivateKeyDescription" />
+                <x-forms.input label="Name" required x-bind:value="name" />
+                <x-forms.input label="Description" x-bind:value="description" />
                 <div class="lg:col-span-2">
                     <x-forms.input label="Public key" loading
                         helper="Copy this value to ~/.ssh/authorized_keys on the target server." />

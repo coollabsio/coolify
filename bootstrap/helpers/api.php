@@ -536,6 +536,33 @@ function migrateResourceToDestination(Request $request, $resource, string $resou
     ]);
 }
 
+/**
+ * Reads the optional `since` and `until` query parameters of a logs endpoint.
+ *
+ * @return array{0: ?string, 1: ?string}|JsonResponse
+ */
+function logTimeRangeFromRequest(Request $request): array|JsonResponse
+{
+    $range = [];
+    $errors = [];
+    foreach (['since', 'until'] as $name) {
+        try {
+            $range[] = parseLogTimeBound($request->query($name), $name);
+        } catch (InvalidArgumentException $e) {
+            $errors[$name] = [$e->getMessage()];
+        }
+    }
+
+    if ($errors !== []) {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => $errors,
+        ], 422);
+    }
+
+    return $range;
+}
+
 function validateIncomingRequest(Request $request)
 {
     // check if request is json
