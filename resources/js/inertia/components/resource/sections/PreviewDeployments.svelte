@@ -15,7 +15,7 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import PreviewRow from '@/components/previews/PreviewRow.svelte';
     import type { PreviewDeploymentsProps } from '@/components/previews/types';
-    import { sectionRequest, type SectionResource } from '../section';
+    import { configurationChangedReload, sectionRequest, type SectionResource } from '../section';
 
     type PullRequest = { number: number; title: string; htmlUrl: string | null; rawHtmlUrl: string | null };
 
@@ -49,15 +49,17 @@
         loadingPrs = true;
         const result = await sectionRequest<{ pullRequests: PullRequest[]; rateLimitRemaining: number }>(sectionProps.urls.pullRequests, {}, { reload: [] });
         loadingPrs = false;
-        pullRequests = result.body?.pullRequests ?? [];
+        // A failed load keeps the loaded list (Previews::load_prs() sets only the rate limit).
+        pullRequests = result.body?.pullRequests ?? pullRequests;
         rateLimitRemaining = result.body?.rateLimitRemaining ?? rateLimitRemaining;
     }
 
     async function addPullRequest(pullRequest: PullRequest, deploy: boolean): Promise<void> {
         busy = `${deploy ? 'deploy' : 'add'}-${pullRequest.number}`;
+        // Previews::add() dispatches update_links: the heading (layout) reloads too.
         const result = await sectionRequest<{ redirect?: string }>(sectionProps.urls.add, {
             pullRequestId: pullRequest.number, htmlUrl: pullRequest.rawHtmlUrl, deploy,
-        });
+        }, { reload: configurationChangedReload });
         busy = null;
         if (result.body?.redirect) {
             window.location.assign(keepSvelteUi(result.body.redirect));
@@ -99,7 +101,7 @@
     async function addManualPreview(event: SubmitEvent): Promise<void> {
         event.preventDefault();
         busy = 'manual';
-        const result = await sectionRequest<{ redirect?: string }>(sectionProps.urls.manual, { manualPullRequestId, manualDockerTag });
+        const result = await sectionRequest<{ redirect?: string }>(sectionProps.urls.manual, { manualPullRequestId, manualDockerTag }, { reload: configurationChangedReload });
         busy = null;
         manualErrors = result.errors;
         if (result.body?.redirect) {

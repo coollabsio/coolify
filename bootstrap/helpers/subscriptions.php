@@ -151,6 +151,23 @@ function allowedPathsForPageShell(): array
         'shell/search/create-form/source',
         'shell/search/create-form/storage',
         'shell/search/create-form/private-key',
+        // The table/grid switch of list pages: only the pages of RemembersCanvasView::CANVAS_VIEW_PAGES.
+        'shell/list-view/servers',
+        'shell/list-view/server_resources',
+        'shell/list-view/projects',
+        'shell/list-view/project',
+        'shell/list-view/environment',
+        'shell/list-view/tags',
+        'shell/list-view/team_variables',
+        'shell/list-view/project_variables',
+        'shell/list-view/environment_variables',
+        'shell/list-view/server_variables',
+        'shell/list-view/dashboard',
+        'shell/list-view/dashboard_projects',
+        'shell/list-view/dashboard_servers',
+        // The upgrade button: UpgradeController allows only an instance admin.
+        'shell/upgrade/status',
+        'shell/upgrade/start',
     ];
 }
 /**

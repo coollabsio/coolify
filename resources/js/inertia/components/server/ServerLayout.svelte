@@ -192,16 +192,24 @@
         }
     }
 
-    /** Livewire Navbar: checkProxyEvent -> checkProxy() -> startProxy() with the logs dialog. */
+    /**
+     * Livewire Navbar: checkProxyEvent -> checkProxy() -> startProxy(). The logs dialog opens before the start call
+     * (the `startproxy` window event) and waits for the activity. A failed request closes it: Livewire shows no
+     * dialog when the check fails, and this endpoint runs the check and the start together.
+     */
     async function startProxy(): Promise<void> {
         checking = true;
+        activityUrl = null;
+        logsOpen = true;
         const body = await requestJson<{ activityId: number | null }>(layout.urls.proxyStart, { method: 'POST' });
         checking = false;
         if (!body) {
+            logsOpen = false;
             return;
         }
-        activityUrl = body.activityId ? `${layout.urls.activity}/${body.activityId}` : null;
-        logsOpen = true;
+        if (logsOpen) {
+            activityUrl = body.activityId ? `${layout.urls.activity}/${body.activityId}` : null;
+        }
         refreshStatus();
     }
 

@@ -118,7 +118,7 @@
     }
 
     /** Loads the section with a new table state (a Livewire property change): the state goes into the query string. */
-    function visit(changes: Query, target: string): Promise<void> {
+    function visit(changes: Query, target: string, only: string[] = ['sectionProps']): Promise<void> {
         const next = { ...currentQuery(), ...changes };
         const params = new URLSearchParams(window.location.search);
         for (const key of [...params.keys()]) {
@@ -139,7 +139,7 @@
         loading = target;
         return new Promise((resolve) => {
             router.get(`${window.location.pathname}${query ? `?${query}` : ''}`, {}, {
-                only: ['sectionProps'],
+                only,
                 preserveState: true,
                 preserveScroll: true,
                 replace: true,
@@ -204,9 +204,13 @@
         router.reload({ only: configurationChangedReload });
     }
 
-    /** All::instantSave(), saveCoolifyDefaultVariables(), saveLogRedactionSetting(). */
+    /** All::instantSave() (which also goes back to page 1), saveCoolifyDefaultVariables(), saveLogRedactionSetting(). */
     async function saveSetting(setting: string, value: boolean): Promise<void> {
-        await postJson(sectionProps.urls.settings, { setting, value });
+        const result = await postJson(sectionProps.urls.settings, { setting, value });
+        if (result.ok && (setting === 'is_env_sorting_enabled' || setting === 'use_build_secrets')) {
+            await visit({ env_page: 1 }, 'settings', configurationChangedReload);
+            return;
+        }
         reloadRows();
     }
 

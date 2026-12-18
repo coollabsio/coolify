@@ -89,19 +89,21 @@
         saved = JSON.stringify(form);
     }
 
-    /** Show::loadValues(): opens at once, the value follows. */
+    /** Show::loadValues(): opens at once, the value follows. A locked variable has no value but can still have the old escaping. */
     async function openEditor(): Promise<void> {
         open = true;
         errors = {};
         valuesLoaded = false;
         reset(null);
-        if (env.isValueHidden || env.isLocked) {
+        if (env.isValueHidden) {
             valuesLoaded = true;
             return;
         }
         const result = await postJson<{ value: string | null; realValue: string | null; isShared: boolean; legacyEscapingChangesValue: boolean }>(env.urls.values);
         if (result.ok && result.data) {
-            reset(result.data.value);
+            if (!env.isLocked) {
+                reset(result.data.value);
+            }
             resolvedValue = result.data.realValue;
             referencesShared = result.data.isShared;
             legacyEscaping = result.data.legacyEscapingChangesValue;

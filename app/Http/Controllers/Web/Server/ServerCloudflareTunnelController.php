@@ -33,7 +33,8 @@ use Spatie\Activitylog\Models\Activity;
  * The Svelte (Inertia) version of the "Cloudflare Tunnel" page of a server (Livewire\Server\CloudflareTunnel).
  * The actions answer JSON with the toasts of the Livewire method; a started setup or update answers its activity
  * (the logs dialog polls it through the server layout activity endpoint). A DNS conflict waits in the session,
- * like the #[Locked] Livewire property, so the client cannot choose the record to replace.
+ * like the #[Locked] Livewire property, so the client cannot choose the record to replace. Like that property, it
+ * survives re-renders of the open page (partial reloads, the token dialog) but not a new visit of the page.
  */
 class ServerCloudflareTunnelController extends Controller
 {
@@ -42,8 +43,9 @@ class ServerCloudflareTunnelController extends Controller
 
     /**
      * @param  array<string, string>  $errors  errors of the "Add Cloudflare token" form
+     * @param  bool  $rerender  true when an action of the open page answers with the page (the DNS conflict stays)
      */
-    public function show(Request $request, string $server_uuid, array $errors = []): Response|RedirectResponse
+    public function show(Request $request, string $server_uuid, array $errors = [], bool $rerender = false): Response|RedirectResponse
     {
         // Livewire mount(): firstOrFail() through handleError() answers 404; the Coolify host has no tunnel page.
         $server = $this->server($server_uuid);
@@ -51,7 +53,10 @@ class ServerCloudflareTunnelController extends Controller
             return redirect()->route('server.show', ['server_uuid' => $server_uuid]);
         }
         $parameters = ['server_uuid' => $server->uuid];
-        $conflict = $request->session()->get($this->conflictKey($server));
+        // Livewire mounts the component again on a page visit, and the #[Locked] conflict is lost.
+        $conflict = $rerender || $request->hasHeader('X-Inertia-Partial-Component')
+            ? $request->session()->get($this->conflictKey($server))
+            : $request->session()->pull($this->conflictKey($server));
 
         $props = [
             'title' => Str::limit($server->name, 10).' > Cloudflare Tunnel | Coolify',
@@ -237,7 +242,7 @@ class ServerCloudflareTunnelController extends Controller
         $validation = Validator::make($input, $rules, CreateIntegrationToken::messages());
         $page = $this->pageRequest($request, 'server.cloudflare-tunnel');
         if ($validation->fails()) {
-            return $this->show($page, $server_uuid, collect($validation->errors()->messages())->map(fn (array $messages): string => $messages[0])->all());
+            return $this->show($page, $server_uuid, collect($validation->errors()->messages())->map(fn (array $messages): string => $messages[0])->all(), rerender: true);
         }
         $validated = $validation->validated();
 
@@ -265,17 +270,17 @@ class ServerCloudflareTunnelController extends Controller
         } catch (ConnectionException) {
             $this->flashToast('error', e($validator->connectionErrorMessage($validated['provider'])));
 
-            return $this->show($page, $server_uuid);
+            return $this->show($page, $server_uuid, rerender: true);
         } catch (\Throwable $e) {
             $this->flashToast('error', e($e->getMessage()));
 
-            return $this->show($page, $server_uuid);
+            return $this->show($page, $server_uuid, rerender: true);
         }
 
         Inertia::flash('integrationTokenAdded', true);
         $this->flashToast('success', 'Integration token added successfully.');
 
-        return $this->show($page, $server_uuid);
+        return $this->show($page, $server_uuid, rerender: true);
     }
 
     /**

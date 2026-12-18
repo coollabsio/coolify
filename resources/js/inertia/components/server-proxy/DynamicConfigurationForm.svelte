@@ -29,12 +29,15 @@
             return;
         }
         saving = true;
-        const answer = await postAction<{ fileName?: string }>(url, { fileName, value, newFile });
+        const answer = await postAction<{ fileName?: string; value?: string }>(url, { fileName, value, newFile });
         saving = false;
         if (answer?.fileName !== undefined) {
             fileName = answer.fileName;
         }
         if (succeeded(answer)) {
+            if (answer?.value !== undefined) {
+                value = answer.value;
+            }
             onsaved();
         }
     }

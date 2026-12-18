@@ -6,6 +6,7 @@ use App\Actions\Project\CreateProject;
 use App\Actions\Project\ListProjects;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Dashboard\DashboardController;
+use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Project;
 use App\Support\RemembersCanvasView;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 class ProjectController extends Controller
 {
-    use RemembersCanvasView;
+    use RemembersCanvasView, ToastsHandledErrors;
 
     public function index(): Response|SymfonyResponse
     {
@@ -58,22 +59,10 @@ class ProjectController extends Controller
             $this->authorize('create', Project::class);
             $project = CreateProject::run($request->only(['name', 'description']), currentTeam()->id);
         } catch (\Throwable $e) {
-            return $this->failed($request, $this->errorMessage($e));
+            return $this->failed($request, $this->handledErrorText($e));
         }
 
         return redirect()->to(CreateProject::redirectRoute($project));
-    }
-
-    /**
-     * handleError(): the toast text of an exception (a duplicate name or a rate limit, not the raw exception text).
-     */
-    private function errorMessage(\Throwable $e): string
-    {
-        try {
-            return handleError($e);
-        } catch (\Throwable $thrown) {
-            return $thrown->getMessage();
-        }
     }
 
     /**

@@ -170,12 +170,18 @@
         for (const item of untrack(() => sectionProps.mountToasts)) {
             toast(item.type, item.title, item.description);
         }
-        if (untrack(() => form.buildPack) !== 'dockercompose') {
-            void loadInternalHostname();
+    });
+
+    // The InternalAccess component mounts (wire:init) each time the build pack leaves Docker Compose.
+    $effect(() => {
+        if (!isCompose) {
+            untrack(() => void loadInternalHostname());
         }
     });
 
     async function loadInternalHostname(): Promise<void> {
+        internalHostname = null;
+        internalHostnameLoaded = false;
         try {
             const response = await fetch(sectionProps.urls.internalHostname, {
                 method: 'POST',

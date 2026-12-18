@@ -60,13 +60,20 @@ function csrfToken(): string {
     return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 }
 
+/** A refused request: the message of the JSON answer (for example "This action is unauthorized."), else the status. */
+async function requestError(response: Response): Promise<Error> {
+    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
+
+    return new Error(typeof body?.message === 'string' && body.message !== '' ? body.message : `${response.status}`);
+}
+
 async function getJson<T>(path: string, query: Record<string, string | number> = {}): Promise<T> {
     const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]));
     const response = await fetch(`${BASE}${path}${params.size ? `?${params}` : ''}`, {
         headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
     });
     if (!response.ok) {
-        throw new Error(`${response.status}`);
+        throw await requestError(response);
     }
     return (await response.json()) as T;
 }
@@ -84,7 +91,7 @@ export async function postJson(path: string, body: Record<string, unknown>): Pro
         body: JSON.stringify(body),
     });
     if (!response.ok && response.status !== 422) {
-        throw new Error(`${response.status}`);
+        throw await requestError(response);
     }
     return (await response.json()) as { redirect?: string; message?: string };
 }

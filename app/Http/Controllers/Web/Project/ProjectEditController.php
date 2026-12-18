@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Project;
 use App\Actions\Project\DeleteProject;
 use App\Actions\Project\UpdateProject;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Project;
 use App\Services\ProjectIconStorageService;
 use App\Support\ProjectBreadcrumbs;
@@ -21,6 +22,8 @@ use Inertia\Response;
  */
 class ProjectEditController extends Controller
 {
+    use ToastsHandledErrors;
+
     /**
      * Same lookup as Livewire Edit::mount(): a project of the current team, else 404. The route middleware
      * (can.update.resource) has checked `update` on the project.
@@ -41,7 +44,7 @@ class ProjectEditController extends Controller
             $this->authorize('update', $project);
             UpdateProject::run($project, $input);
         } catch (\Throwable $e) {
-            return $this->respond($request, $project, ['error', $e->getMessage()], $input);
+            return $this->respond($request, $project, ['error', $this->handledErrorText($e)], $input);
         }
 
         return $this->respond($request, $project->fresh(), ['success', 'Project updated.']);
@@ -60,7 +63,7 @@ class ProjectEditController extends Controller
             $icon = $request->file('icon');
             $iconStorage->storeProject($project, $icon);
         } catch (\Throwable $e) {
-            return $this->respond($request, $project, ['error', $e->getMessage()]);
+            return $this->respond($request, $project, ['error', $this->handledErrorText($e)]);
         }
 
         return $this->respond($request, $project->fresh(), ['success', 'Project icon updated.']);
@@ -74,7 +77,7 @@ class ProjectEditController extends Controller
             $this->authorize('update', $project);
             $iconStorage->deleteProject($project);
         } catch (\Throwable $e) {
-            return $this->respond($request, $project, ['error', $e->getMessage()]);
+            return $this->respond($request, $project, ['error', $this->handledErrorText($e)]);
         }
 
         return $this->respond($request, $project->fresh(), ['success', 'Project icon removed.']);
@@ -93,7 +96,7 @@ class ProjectEditController extends Controller
             $this->authorize('delete', $project);
             $error = DeleteProject::run($project);
         } catch (\Throwable $e) {
-            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]]);
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => $this->handledErrorMessage($e)]]);
         }
         if ($error !== null) {
             return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => $error]]);

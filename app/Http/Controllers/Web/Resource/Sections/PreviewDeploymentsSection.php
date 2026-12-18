@@ -203,7 +203,7 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             }
             ['rate_limit_remaining' => $rateLimitRemaining, 'data' => $data] = githubApi(source: $application->source, endpoint: '/repos/'.gitRepositorySlug($application->git_repository).'/pulls');
         } catch (\Throwable $e) {
-            return SectionResponse::toasts([['error', 'Error', e($e->getMessage())]], ['rateLimitRemaining' => 0, 'pullRequests' => []]);
+            return SectionResponse::toasts([['error', 'Error', e($e->getMessage())]], ['rateLimitRemaining' => 0]);
         }
 
         return response()->json([

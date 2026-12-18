@@ -31,14 +31,19 @@ type SuccessBody = {
  * Sends the confirmation of a destructive action to a controller endpoint as JSON and maps the answer
  * to a ConfirmationResult. The endpoint contract is in the doc comment of ModalConfirmation.svelte:
  * - 2xx: done. JSON body `{redirect?, toast?}` (or 204). Without `redirect`, the page reloads the props
- *   named in `only` (all props when `only` is empty).
+ *   named in `only` (all props when `only` is empty), or calls `reload` with the body instead.
  * - 422 `{errors: {password: ["..."]}}`: the message is shown under the password field.
  * - 422 with other errors, or any other status: an error toast, and the dialog opens again.
  */
 export async function submitConfirmation(
     url: string,
     payload: ConfirmationPayload,
-    { method = 'POST', only = [], data = {} }: { method?: 'POST' | 'DELETE' | 'PATCH' | 'PUT'; only?: string[]; data?: Record<string, unknown> } = {},
+    { method = 'POST', only = [], data = {}, reload }: {
+        method?: 'POST' | 'DELETE' | 'PATCH' | 'PUT';
+        only?: string[];
+        data?: Record<string, unknown>;
+        reload?: (body: SuccessBody) => void;
+    } = {},
 ): Promise<ConfirmationResult> {
     const response = await fetch(url, {
         method,
@@ -68,6 +73,8 @@ export async function submitConfirmation(
     }
     if (body.redirect) {
         router.visit(body.redirect);
+    } else if (reload) {
+        reload(body);
     } else {
         router.reload(only.length ? { only } : {});
     }

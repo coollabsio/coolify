@@ -85,6 +85,7 @@
             event: string;
             test: string;
             switchServer: string;
+            addServer: string;
             renameServer: string;
             deleteServer: string;
         };
@@ -212,30 +213,17 @@
         return true;
     }
 
-    /** addSmtpServer(): a new server with the fields of the selected template or empty fields. Nothing is saved yet. */
-    function addSmtpServer(event: SubmitEvent): void {
+    /**
+     * addSmtpServer(): a new server with the fields of the selected template or empty fields. Nothing is saved yet.
+     * The server validates the name and the template and answers with the new fields; an error is a toast.
+     */
+    async function addSmtpServer(event: SubmitEvent): Promise<void> {
         event.preventDefault();
-        if (newSmtpServerName.trim() === '') {
-            return;
+        if (await post(urls.addServer, payload({ name: newSmtpServerName, template: newSmtpServerTemplate }))) {
+            addOpen = false;
+            newSmtpServerName = '';
+            newSmtpServerTemplate = null;
         }
-        addOpen = false;
-        const preset = smtpPresets.find((item) => item.value === newSmtpServerTemplate);
-        values = {
-            ...values,
-            smtpServerName: newSmtpServerName,
-            smtpHost: preset?.host ?? null,
-            smtpPort: preset?.port ?? null,
-            smtpEncryption: preset?.encryption ?? 'starttls',
-            smtpUsername: preset?.username ?? null,
-            smtpPassword: null,
-            smtpTimeout: null,
-            smtpEhloDomain: null,
-        };
-        // The server answered the request with these values, so they are not dirty.
-        synced = { ...values };
-        isNewSmtpServer = true;
-        newSmtpServerName = '';
-        newSmtpServerTemplate = null;
     }
 
     /** cancelNewSmtpServer(): load the saved settings again. */

@@ -45,12 +45,12 @@
     async function save(): Promise<void> {
         saving = true;
         const sent = { ...form };
-        // A failed validation answers with the form after the defaults (like the Livewire properties); keep the input.
+        // A failed validation answers with the input after the defaults (like the Livewire properties). Nothing was
+        // saved, so the snapshot stays and the form stays dirty.
         const result = await sectionRequest<{ form?: LimitsForm }>(sectionProps.url, sent, { reload: [] });
         saving = false;
         if (result.body?.form) {
             form = { ...result.body.form };
-            snapshot = { ...result.body.form };
         } else if (result.ok) {
             router.reload({ only: ['sectionProps'] });
         }

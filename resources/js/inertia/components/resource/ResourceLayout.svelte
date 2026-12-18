@@ -143,13 +143,23 @@
         }
     }
 
+    // Service\Heading::$resourceStatuses: the statuses of the service's applications and databases at the last check.
+    let resourceStatuses: string | null = null;
+
     /** Heading::checkStatus(): the 10 s poll and ServiceStatusChanged. */
     async function checkStatus(): Promise<void> {
-        const body = await requestJson<{ live: ResourceLive; toasts: ActionAnswer['toasts'] }>(layout.urls.check, { method: 'POST' });
+        const body = await requestJson<{ live: ResourceLive; toasts: ActionAnswer['toasts']; resourceStatuses?: string }>(layout.urls.check, { method: 'POST' });
         if (!body) {
             return;
         }
         liveOverride = body.live;
+        // Service\Heading::dispatchIfResourceStatusesChanged(): the resource cards (ServiceConfiguration) refresh.
+        if (body.resourceStatuses !== undefined) {
+            if (resourceStatuses !== null && body.resourceStatuses !== resourceStatuses) {
+                window.dispatchEvent(new CustomEvent('service-resource-statuses-changed'));
+            }
+            resourceStatuses = body.resourceStatuses;
+        }
         // "Server is not functional." on each poll, like the Livewire heading.
         for (const item of body.toasts ?? []) {
             if (!notFunctionalShown || item.description !== 'Server is not functional.') {

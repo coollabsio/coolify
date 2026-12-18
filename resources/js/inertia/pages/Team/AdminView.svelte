@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/team/admin-view.blade.php (App\Http\Controllers\Web\Team\TeamAdminViewController): the users of the
     // instance. The search, the team filter, the sort, the page size, and the page are query parameters.
+    import { router } from '@inertiajs/svelte';
     import TeamLayout, { type TeamLayoutProps } from '@/components/team/TeamLayout.svelte';
     import { visitWithQuery } from '@/components/team/queryVisit';
     import Empty from '@/components/ui/Empty.svelte';
@@ -42,8 +43,12 @@
         load({ search: '' });
     }
 
+    // delete(): a deleted user resets the page (resetPage()); a refused delete (error toast) stays on the page.
     function deleteUser(user: InstanceUser, payload: ConfirmationPayload) {
-        return submitConfirmation('/team/admin/users/delete', payload, { data: { id: user.id }, only: ['users'] });
+        return submitConfirmation('/team/admin/users/delete', payload, {
+            data: { id: user.id },
+            reload: (body) => (body.toast?.type === 'error' ? router.reload({ only: ['users'] }) : load({})),
+        });
     }
 </script>
 

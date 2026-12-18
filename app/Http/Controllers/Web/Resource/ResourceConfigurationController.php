@@ -117,6 +117,11 @@ class ResourceConfigurationController extends Controller
 
         if ($resolved->resource instanceof Service) {
             $this->authorize('view', $resolved->resource);
+            // Service\Heading::mount(): a running service without a configuration hash gets one.
+            $service = $resolved->resource;
+            if (str($service->status)->contains('running') && is_null($service->config_hash)) {
+                $service->isConfigurationChanged(true);
+            }
         }
 
         if ($resolved->resource instanceof Application

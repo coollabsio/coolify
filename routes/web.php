@@ -502,6 +502,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/email', [SettingsEmailController::class, 'save'])->name('settings.email.save');
         Route::post('/settings/email/test', [SettingsEmailController::class, 'test'])->name('settings.email.test');
         Route::post('/settings/email/smtp-server/switch', [SettingsEmailController::class, 'switchServer'])->name('settings.email.smtp-server.switch');
+        Route::post('/settings/email/smtp-server/add', [SettingsEmailController::class, 'addServer'])->name('settings.email.smtp-server.add');
         Route::post('/settings/email/smtp-server/rename', [SettingsEmailController::class, 'renameServer'])->name('settings.email.smtp-server.rename');
         Route::post('/settings/email/smtp-server/delete', [SettingsEmailController::class, 'deleteServer'])->name('settings.email.smtp-server.delete');
         Route::ui('/settings/oauth', SettingsOauth::class, [SettingsOauthController::class, 'show'])->name('settings.oauth');
@@ -562,6 +563,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/event', 'toggleEvent')->name('event');
             Route::post('/test', 'test')->name('test');
             Route::post('/smtp-server/switch', 'switchServer')->name('smtp-server.switch');
+            Route::post('/smtp-server/add', 'addServer')->name('smtp-server.add');
             Route::post('/smtp-server/rename', 'renameServer')->name('smtp-server.rename');
             Route::post('/smtp-server/delete', 'deleteServer')->name('smtp-server.delete');
         });

@@ -13,7 +13,7 @@
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
-    import { sectionRequest } from '@/components/resource/section';
+    import { configurationChangedReload, sectionRequest } from '@/components/resource/section';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
@@ -78,7 +78,8 @@
 
     type DomainAnswer = { saved?: boolean; portWarning?: number | null; host?: string | null; rows?: PreviewDomainRow[] };
 
-    function request(action: string, data: Record<string, unknown> = {}, reload: string[] = ['sectionProps']) {
+    // persistDomains() dispatches update_links: a saved domain change also reloads the links of the heading (layout).
+    function request(action: string, data: Record<string, unknown> = {}, reload: string[] = configurationChangedReload) {
         return sectionRequest<DomainAnswer>(sectionProps.urls.domains, { previewId: preview.id, action, ...data }, { reload });
     }
 
@@ -142,13 +143,13 @@
 
     async function checkDns(key: string | null): Promise<void> {
         busy = key ? `check-${key}` : 'check-all';
-        await request('check', key ? { key } : {});
+        await request('check', key ? { key } : {}, ['sectionProps']);
         busy = null;
     }
 
     function removeDomain(row: PreviewDomainRow, payload: ConfirmationPayload) {
         return submitConfirmation(sectionProps.urls.domains, payload, {
-            only: ['sectionProps'],
+            only: configurationChangedReload,
             data: { previewId: preview.id, action: 'remove', key: row.key },
         });
     }

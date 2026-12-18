@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Project;
 
 use App\Actions\Project\CloneEnvironment;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Project;
 use App\Models\Server;
 use App\Support\ProjectBreadcrumbs;
@@ -20,6 +21,8 @@ use Inertia\Response;
  */
 class EnvironmentCloneController extends Controller
 {
+    use ToastsHandledErrors;
+
     /**
      * Same lookup as Livewire CloneMe::mount(): a project of the current team and its environment, and the servers of
      * the project team that may host the clones. The route middleware (can.create.resources) has checked the user.
@@ -94,7 +97,7 @@ class EnvironmentCloneController extends Controller
                 $request->boolean('cloneVolumeData'),
             );
         } catch (\Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => $this->handledErrorText($e)], 422);
         }
 
         return response()->json(['redirect' => route('project.resource.index', [

@@ -66,7 +66,15 @@ class ResourceLayoutController extends Controller
             $toasts[] = ['error', 'Error', 'Server is not functional.'];
         }
 
-        return SectionResponse::toasts($toasts, ['live' => ResourceLive::props($resolved, $request)]);
+        $data = ['live' => ResourceLive::props($resolved, $request)];
+        if ($resource instanceof Service) {
+            // Service\Heading::currentResourceStatuses(): the page refreshes the resource cards when they change.
+            $data['resourceStatuses'] = $resource->applications()->pluck('status', 'uuid')
+                ->merge($resource->databases()->pluck('status', 'uuid'))
+                ->toJson();
+        }
+
+        return SectionResponse::toasts($toasts, $data);
     }
 
     /**

@@ -243,6 +243,23 @@
         }
     }
 
+    // Livewire $queryString (type, server_id, destination): the chosen step stays in the URL (and its other query, such
+    // as ui=svelte), so a reload opens it again. A client-side visit keeps the page state and the Inertia page URL.
+    function syncQueryString(): void {
+        const url = new URL(window.location.href);
+        const values: Record<string, string> = { type, server_id: serverId === null ? '' : String(serverId), destination: destinationUuid };
+        for (const [key, value] of Object.entries(values)) {
+            if (value) {
+                url.searchParams.set(key, value);
+            } else {
+                url.searchParams.delete(key);
+            }
+        }
+        if (url.href !== window.location.href) {
+            router.replace({ url: url.pathname + url.search + url.hash, preserveScroll: true, preserveState: true });
+        }
+    }
+
     // Select::setType(), setServer(), setDestination(), whatToDoNext().
     let selecting = false;
     function chooseType(id: string): void {
@@ -253,6 +270,7 @@
             chosen = chosen.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         }
         type = chosen;
+        syncQueryString();
         const onlyStandalone = DATABASE_TYPES.includes(chosen) || chosen.startsWith('one-click-service') || chosen.startsWith('docker-compose-empty');
         servers = onlyStandalone ? select.servers.filter((item) => item.onlyStandalone) : select.servers;
         if (servers.length === 1 && select.buildServers.length === 0) {
@@ -266,6 +284,7 @@
         const chosen = servers.find((item) => item.id === id);
         if (!chosen) return;
         serverId = chosen.id;
+        syncQueryString();
         if (chosen.standaloneDockers.length + chosen.swarmDockers.length === 1) {
             chooseDestination((chosen.standaloneDockers[0] ?? chosen.swarmDockers[0]).uuid);
             return;
@@ -275,6 +294,7 @@
 
     function chooseDestination(uuid: string): void {
         destinationUuid = uuid;
+        syncQueryString();
         if (IMAGE_STEPS[type]) {
             step = IMAGE_STEPS[type];
             return;

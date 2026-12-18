@@ -78,6 +78,8 @@ class ServerShowController extends Controller
                 'canBeValidated' => $server->canBeValidated(),
                 'forceDisabledCloud' => $server->isForceDisabled() && isCloud(),
                 'canBeReEnabled' => $server->canBeReEnabled(),
+                // The channel of TransferFinishChanged (Livewire TransferFinish listens on the server team).
+                'teamId' => $server->team_id,
                 'hostKeyPending' => filled($server->settings->ssh_host_key_pending),
                 'hasMetadata' => (bool) $metadata,
                 'details' => $metadata ? [
@@ -134,6 +136,7 @@ class ServerShowController extends Controller
                 'enableManagement' => route('server.show.enable-management', $parameters, absolute: false),
                 'security' => route('server.security', $parameters, absolute: false).'#server-host-key-section',
                 'transfer' => route('server.transfer', $parameters, absolute: false),
+                'transferFinishRefresh' => route('server.transfer-finish.refresh', $parameters, absolute: false),
                 'activity' => $layout['serverLayout']['urls']['activity'],
             ],
         ]);

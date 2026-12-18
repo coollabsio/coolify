@@ -109,13 +109,14 @@ class ServerProxyDynamicController extends Controller
             $value = is_string($request->input('value')) ? $request->input('value') : '';
             validateFilenameSafe($fileName, 'proxy configuration filename');
             $fileName = SaveDynamicConfiguration::normalizeFileName($server, $fileName);
-            SaveDynamicConfiguration::run($server, $fileName, $value, $request->boolean('newFile'));
+            ['value' => $value] = SaveDynamicConfiguration::run($server, $fileName, $value, $request->boolean('newFile'));
         } catch (\Throwable $e) {
             // The dialog shows the name with the extension, like the Livewire property.
             return $this->errorToast($e, ['fileName' => $fileName]);
         }
 
-        return $this->toasts([['success', null, 'Dynamic configuration saved.']], ['saved' => true]);
+        // The dialog keeps the saved name and the normalized file, like the Livewire properties.
+        return $this->toasts([['success', null, 'Dynamic configuration saved.']], ['saved' => true, 'fileName' => $fileName, 'value' => $value]);
     }
 
     /**

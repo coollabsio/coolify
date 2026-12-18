@@ -39,7 +39,16 @@
     import { alpineFade } from '@/lib/transitions';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from './api';
 
-    let { data, canUpdate = false, serverUuid, onchanged }: { data: unknown; canUpdate?: boolean; serverUuid: string; onchanged?: () => void } = $props();
+    let { data, canUpdate = false, serverUuid, teamId, refreshUrl: listRefreshUrl, onchanged }: {
+        data: unknown;
+        canUpdate?: boolean;
+        serverUuid: string;
+        /** The server team: TransferFinishChanged goes to its channel, not to the session team. */
+        teamId: number;
+        /** ServerTransferFinishController::refresh(), also while no list is open. */
+        refreshUrl: string;
+        onchanged?: () => void;
+    } = $props();
 
     // svelte-ignore state_referenced_locally
     let finish = $state<TransferFinishData | null>(data as TransferFinishData | null);
@@ -72,7 +81,6 @@
     // Primitives, so a new answer with the same values does not re-run the effects below.
     const isOpen = $derived((finish?.openCount ?? 0) > 0);
     const refreshUrl = $derived(finish?.urls.refresh);
-    const teamId = $derived(finish?.teamId);
 
     // wire:init + wire:poll.15s="refreshSteps" while steps are open: refresh once, then every 15 s.
     $effect(() => {
@@ -85,12 +93,10 @@
         return () => clearInterval(timer);
     });
 
-    // echo-private:team.{server team},TransferFinishChanged
+    // echo-private:team.{server team},TransferFinishChanged: Livewire listens also while no list is open, so a list
+    // that a take back or another tab starts shows up.
     $effect(() => {
-        const url = refreshUrl;
-        if (!url) {
-            return;
-        }
+        const url = listRefreshUrl;
         return listenTeamEvent(teamId, 'TransferFinishChanged', (payload) => {
             if (payload.serverUuid === serverUuid) {
                 post(url);

@@ -69,7 +69,7 @@ class ServerSecurityController extends Controller
         try {
             ChangeServerHostKey::ensureManagedHere($server);
             if ($validated['change'] !== 'mode') {
-                ensurePasswordConfirmation($request->input('password'));
+                $this->confirmPassword($request->input('password'));
             }
             ChangeServerHostKey::run($server, $validated['change'], [
                 'pendingKeyHash' => (string) ($validated['pendingKeyHash'] ?? ''),
@@ -94,7 +94,7 @@ class ServerSecurityController extends Controller
     {
         $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         $this->authorize('update', $server);
-        ensurePasswordConfirmation($request->input('password'));
+        $this->confirmPassword($request->input('password'));
         try {
             $status = ToggleServerTerminalAccess::run($server) ? 'enabled' : 'disabled';
         } catch (\Throwable $e) {
@@ -163,5 +163,18 @@ class ServerSecurityController extends Controller
         }
 
         return $e->getMessage();
+    }
+
+    /**
+     * Livewire HostKey and TerminalAccess return "The provided password is incorrect." to the dialog, also while the
+     * attempts are throttled (the throttle message goes to an error bag that the wire:ignore dialog does not show).
+     *
+     * @throws ValidationException
+     */
+    private function confirmPassword(mixed $password): void
+    {
+        if (! verifyPasswordConfirmation($password)) {
+            throw ValidationException::withMessages(['password' => 'The provided password is incorrect.']);
+        }
     }
 }

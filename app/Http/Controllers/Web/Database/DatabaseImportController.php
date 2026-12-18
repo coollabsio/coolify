@@ -218,6 +218,14 @@ class DatabaseImportController extends Controller
                 throw new DatabaseImportException('Please select a storage and provide a path first.');
             }
             RunDatabaseImport::assertServer($this->server($resource, $target));
+        } catch (DatabaseImportException $e) {
+            // ImportForm::runImport() returns before its `finally`: the selected file stays.
+            return SectionResponse::toasts([['error', 'Error', e($e->getMessage())]], ['keepFile' => true]);
+        } catch (\Throwable $e) {
+            return $this->failed($e);
+        }
+
+        try {
             $source = $this->options($request, $resource, $type, match ($type) {
                 'server' => (string) $request->input('path'),
                 's3' => $this->s3Path($request->input('path')),

@@ -19,7 +19,6 @@
     // livewire/server/sentinel/show.blade.php with livewire/server/sentinel.blade.php (Livewire\Server\Sentinel).
     // The actions answer JSON (Web\Server\ServerSentinelController); the status refreshes every 10 s and on the
     // SentinelRestarted / SentinelSynchronized team events.
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
@@ -37,15 +36,16 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { toast } from '@/lib/toast';
 
-    let { serverLayout, functional, sentinel }: {
+    let { serverLayout, functional, teamId, sentinel }: {
         serverLayout: ServerLayoutData;
         functional: boolean;
+        /** The server team: Livewire listens on its channel, not on the session team. */
+        teamId: number;
         sentinel: SentinelProps | null;
     } = $props();
 
     type ActionAnswer = { toasts?: ServerToast[]; restarting?: boolean; form?: SentinelForm };
 
-    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
     const imageKey = $derived(`sentinel_custom_docker_image_${serverLayout.uuid}`);
 
     let form = $state<SentinelForm>({ sentinelCustomUrl: null, sentinelToken: null, isSentinelDebugEnabled: false });

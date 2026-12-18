@@ -49,7 +49,7 @@ class OnboardingController extends Controller
 
     /**
      * @param  array<string, mixed>|null  $state  the state of a failed action; null reads the query
-     * @param  array<string, mixed>  $extra  props of a failed action (errors, validation)
+     * @param  array{errors?: array<string, string>, validation?: array<string, mixed>, keepPrivateKeyFields?: bool}  $extra  props of a failed action
      */
     public function show(Request $request, ?array $state = null, array $extra = []): Response|RedirectResponse
     {
@@ -69,9 +69,10 @@ class OnboardingController extends Controller
             }
         }
 
-        // "Generate with Coolify": a new key pair on each load, like Livewire mount().
+        // "Generate with Coolify": a new key pair on each load, like Livewire mount(). A failed save keeps the fields
+        // of the user instead, like the Livewire component state.
         $generatedKey = null;
-        if ($remote && $state['privateKeyType'] === 'create') {
+        if ($remote && $state['privateKeyType'] === 'create' && ! ($extra['keepPrivateKeyFields'] ?? false)) {
             ['private' => $private, 'public' => $public] = generateSSHKey();
             $generatedKey = ['name' => generate_random_name(), 'description' => 'Created by Coolify', 'private' => $private, 'public' => $public];
         }
@@ -243,7 +244,7 @@ class OnboardingController extends Controller
             'privateKey' => 'required|string',
         ]);
         if ($validator->fails()) {
-            return $this->failed($request, $state, null, $validator->errors()->toArray());
+            return $this->failed($request, $state, null, $validator->errors()->toArray(), keepPrivateKeyFields: true);
         }
 
         try {
@@ -254,7 +255,7 @@ class OnboardingController extends Controller
                 'team_id' => currentTeam()->id,
             ]);
         } catch (\Exception $e) {
-            return $this->failed($request, $state, null, ['privateKey' => ['Failed to save private key: '.$e->getMessage()]]);
+            return $this->failed($request, $state, null, ['privateKey' => ['Failed to save private key: '.$e->getMessage()]], keepPrivateKeyFields: true);
         }
 
         return $this->next($state, ['step' => 'create-server', 'selectedExistingPrivateKey' => $privateKey->id]);
@@ -547,7 +548,7 @@ class OnboardingController extends Controller
      * @param  array<string, list<string>>  $errors
      * @param  array{serverReachable: bool, attempts: int, activityUrl: string|null}|null  $validation
      */
-    private function failed(Request $request, array $state, ?string $message, array $errors = [], ?array $validation = null): Response|RedirectResponse
+    private function failed(Request $request, array $state, ?string $message, array $errors = [], ?array $validation = null, bool $keepPrivateKeyFields = false): Response|RedirectResponse
     {
         if ($message !== null) {
             Inertia::flash('toast', ['type' => 'error', 'title' => 'Error', 'description' => e($message)]);
@@ -557,6 +558,7 @@ class OnboardingController extends Controller
         return $this->show($request, $state, [
             'errors' => array_map(fn (array $messages): string => $messages[0], $errors),
             ...($validation ? ['validation' => $validation] : []),
+            'keepPrivateKeyFields' => $keepPrivateKeyFields,
         ]);
     }
 

@@ -83,12 +83,21 @@
     let sending = $state(false);
     const processing = $derived(form.processing || sending);
 
+    // Livewire\Storage\Create: a failed create of another type than S3 (not a validation error) clears the S3-only fields.
+    function resetS3Fields(): void {
+        form.bucket = '';
+        form.region = 'us-east-1';
+        form.skipTlsVerification = false;
+    }
+
     async function sendJson(redirect: (url: string) => void): Promise<void> {
         sending = true;
         const answer = await sendSourceAction(create.url, form.data());
         sending = false;
         if (typeof answer?.body.redirect === 'string') {
             redirect(answer.body.redirect);
+        } else if (answer?.body.resetS3Fields === true) {
+            resetS3Fields();
         }
     }
 
@@ -101,7 +110,15 @@
             void sendJson(onredirect);
             return;
         }
-        form.post(create.url, { preserveScroll: true, preserveState: true });
+        form.post(create.url, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: (page) => {
+                if ((page as { flash?: Record<string, unknown> }).flash?.resetS3Fields) {
+                    resetS3Fields();
+                }
+            },
+        });
     }
 </script>
 

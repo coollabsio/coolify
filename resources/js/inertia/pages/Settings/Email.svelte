@@ -57,7 +57,7 @@
         smtpServerOptions: { value: string; label: string }[];
         smtpPresets: Preset[];
         sendTest: { enabled: boolean; disabledTitle: string; recipient: string };
-        urls: { save: string; test: string; switchServer: string; renameServer: string; deleteServer: string };
+        urls: { save: string; test: string; switchServer: string; addServer: string; renameServer: string; deleteServer: string };
     } = $props();
 
     const blankSecrets = (): Record<SecretKey, string> => ({ smtpPassword: '', resendApiKey: '' });
@@ -216,9 +216,15 @@
         return true;
     }
 
-    /** addSmtpServer(): a new server with the fields of the selected template or empty fields. Nothing is saved yet. */
-    function addSmtpServer(event: SubmitEvent): void {
+    /**
+     * addSmtpServer(): a new server with the fields of the selected template or empty fields. Nothing is saved yet.
+     * The server checks the name and the template first; an error is a toast and the dialog stays open.
+     */
+    async function addSmtpServer(event: SubmitEvent): Promise<void> {
         event.preventDefault();
+        if (!(await post(urls.addServer, { name: newSmtpServerName, template: newSmtpServerTemplate }, false))) {
+            return;
+        }
         addOpen = false;
         const preset = smtpPresets.find((item) => item.value === newSmtpServerTemplate);
         values = {

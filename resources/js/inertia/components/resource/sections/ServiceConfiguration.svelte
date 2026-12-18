@@ -2,6 +2,7 @@
     // The General section of a service (Sections\ServiceConfigurationSection): livewire/project/service/stack-form.blade.php
     // (name, description, network, template fields, the Compose dialog, the Details dialog) and the "Compose resources"
     // list of livewire/project/service/configuration.blade.php.
+    import { router } from '@inertiajs/svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import ComposeEditor, { type ServiceCompose } from '@/components/service-configuration/ComposeEditor.svelte';
     import ResourceDetails, { type ResourceDetailsData } from '@/components/service-configuration/ResourceDetails.svelte';
@@ -52,6 +53,12 @@
     onTeamEvent('ServiceStatusChanged', ['sectionProps']);
     onTeamEvent('ServiceChecked', ['sectionProps']);
     onTeamEvent('ApplicationConfigurationChanged', ['sectionProps']);
+    // ResourceCard listens to serviceResourceStatusesChanged of the heading's 10 s poll (ResourceLayout checkStatus).
+    $effect(() => {
+        const refresh = () => router.reload({ only: ['sectionProps'] });
+        window.addEventListener('service-resource-statuses-changed', refresh);
+        return () => window.removeEventListener('service-resource-statuses-changed', refresh);
+    });
 
     const values = (fields: Field[]): Record<string, string> => Object.fromEntries(fields.map((field) => [field.key, field.value ?? '']));
     const snapshotOf = () => ({ name: sectionProps.form.name, description: sectionProps.form.description ?? '', fields: values(sectionProps.fields) });

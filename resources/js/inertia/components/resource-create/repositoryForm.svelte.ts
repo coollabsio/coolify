@@ -137,10 +137,33 @@ export class RepositoryForm {
         return trimmed === '' ? null : trimmed;
     }
 
-    /** updatedSelectedDockerfile() */
+    /**
+     * selectedDockerfileLocation(): the error of ValidationPatterns::filePathRules() and filePathMessages() for the
+     * location ('/' + the path), or null.
+     */
+    private static dockerfileLocationError(path: string | null): string | null {
+        if (path === null) {
+            return null;
+        }
+        const location = '/' + path;
+        if (location.length > 255) {
+            return 'The selected dockerfile field must not be greater than 255 characters.';
+        }
+        if (!/^\/[a-zA-Z0-9._\-/~@+]+$/.test(location)) {
+            return 'The Dockerfile location must be a valid path starting with / and containing only alphanumeric characters, dots, hyphens, underscores, slashes, @, ~, and +.';
+        }
+        return null;
+    }
+
+    /** updatedSelectedDockerfile(): like Livewire, an invalid path shows the field error and keeps the port. */
     updatedSelectedDockerfile(): void {
         this.selectedDockerfile = RepositoryForm.normalizePath(this.selectedDockerfile);
         delete this.errors.selectedDockerfile;
+        const error = RepositoryForm.dockerfileLocationError(this.selectedDockerfile);
+        if (error !== null) {
+            this.errors.selectedDockerfile = error;
+            return;
+        }
         const port = this.dockerfilePorts[this.selectedDockerfile ?? ''] ?? null;
         this.port = port ?? 3000;
         this.detectedPort = port;

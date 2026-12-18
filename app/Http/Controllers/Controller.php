@@ -59,20 +59,26 @@ class Controller extends BaseController
     public function resendVerificationEmail(Request $request): JsonResponse
     {
         $user = $request->user();
-        $key = 'verify-email-resend:'.$user->id;
-        if (RateLimiter::tooManyAttempts($key, 1)) {
-            $seconds = RateLimiter::availableIn($key);
+        // One email per 5 minutes per user and per IP (Livewire\VerifyEmail limits per component and IP).
+        $keys = ['verify-email-resend:'.$user->id, 'verify-email-resend-ip:'.client_ip($request)];
+        foreach ($keys as $key) {
+            if (RateLimiter::tooManyAttempts($key, 1)) {
+                $seconds = RateLimiter::availableIn($key);
 
-            return response()->json(['toast' => ['type' => 'error', 'title' => "Too many requests. Please try again in {$seconds} seconds."]], 429);
+                return response()->json(['toast' => ['type' => 'error', 'title' => "Too many requests. Please try again in {$seconds} seconds."]], 429);
+            }
         }
-        RateLimiter::hit($key, 300);
+        foreach ($keys as $key) {
+            RateLimiter::hit($key, 300);
+        }
 
         try {
             $user->sendVerificationEmail();
         } catch (\Throwable $e) {
             report($e);
 
-            return response()->json(['toast' => ['type' => 'error', 'title' => 'The verification email could not be sent.']], 500);
+            // handleError(): the message of the exception.
+            return response()->json(['toast' => ['type' => 'error', 'title' => $e->getMessage()]], 500);
         }
 
         return response()->json(['toast' => ['type' => 'success', 'title' => 'Email verification link sent!']]);

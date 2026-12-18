@@ -193,13 +193,14 @@
         const data = source === 'file'
             ? { source: fileSource, path: fileSource === 'server' ? customLocation : null }
             : { source: 's3', path: s3Path, storageId: s3StorageId };
-        const result = await sectionRequest<{ ok?: boolean; activityId?: number }>(
+        const result = await sectionRequest<{ ok?: boolean; activityId?: number; keepFile?: boolean }>(
             form.urls.run, { ...data, ...options(), password: payload.password }, { reload: [] },
         );
         if (result.errors.password) {
             return result.errors.password;
         }
-        if (source === 'file') {
+        // A failed pre-check (container, server, file path) keeps the selected file, like ImportForm::runImport().
+        if (source === 'file' && !result.body?.keepFile) {
             filename = null;
             fileSource = null;
         }

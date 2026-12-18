@@ -34,8 +34,6 @@
     let initialLoading = $state(false);
     let reloading = $state(false);
     let addOpen = $state(false);
-    // A new Add form after each save, like the Livewire component that the list re-renders.
-    let addFormKey = $state(0);
     let editOpen = $state<Record<string, boolean>>({});
 
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
@@ -85,10 +83,9 @@
                     </Button>
                     {#if canUpdate}
                         <ModalInput buttonTitle="+ Add" title="New Dynamic Configuration" bind:open={addOpen}>
-                            {#key addFormKey}
-                                <DynamicConfigurationForm url={urls.save} {canUpdate} {isTraefik}
-                                    onsaved={() => { addOpen = false; addFormKey += 1; load(); }} />
-                            {/key}
+                            <!-- The Livewire child keeps its fields after a save (the modal is wire:ignore). -->
+                            <DynamicConfigurationForm url={urls.save} {canUpdate} {isTraefik}
+                                onsaved={() => { addOpen = false; load(); }} />
                         </ModalInput>
                     {/if}
                 </div>

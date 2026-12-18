@@ -85,11 +85,15 @@
         return query;
     }
 
-    // The #[Url] properties of the Livewire component: search, statuses, and showNotChecked are in the address.
+    // The #[Url] properties of the Livewire component: search, statuses, and showNotChecked are in the address, and the
+    // page of WithPagination (?page=N, not for the first page, so a filter change drops it).
     function syncAddress(): void {
         const query = params(false);
+        if (list.page > 1) {
+            query.set('page', String(list.page));
+        }
         for (const [key, value] of new URLSearchParams(window.location.search)) {
-            if (!['search', 'showNotChecked'].includes(key) && !key.startsWith('statuses')) {
+            if (!['search', 'showNotChecked', 'page'].includes(key) && !key.startsWith('statuses')) {
                 query.append(key, value);
             }
         }

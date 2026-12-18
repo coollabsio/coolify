@@ -40,6 +40,8 @@ class ServerSentinelController extends Controller
             'title' => 'Sentinel Configuration | Coolify',
             ...ServerLayout::props($server, $request),
             'functional' => $functional,
+            // Livewire Sentinel::getListeners(): the channel of the server team, not the session team.
+            'teamId' => $server->team_id,
             // livewire/server/sentinel.blade.php renders only for a functional server: no settings (token) otherwise.
             'sentinel' => $functional ? [
                 'enabled' => $server->isSentinelEnabled(),

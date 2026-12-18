@@ -1,6 +1,8 @@
 <script lang="ts">
     // livewire/project/shared/scheduled-task/executions.blade.php: the last 20 executions of a task (refreshed every
     // 5 seconds, every second while the selected execution runs) and the output of the selected one.
+    import { page } from '@inertiajs/svelte';
+    import { listenTeamEvent } from '@/components/server/api';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Loading from '@/components/ui/Loading.svelte';
@@ -54,6 +56,9 @@
         const interval = setInterval(refresh, 5000);
         return () => clearInterval(interval);
     });
+    // Executions::getListeners(): ScheduledTaskDone refreshes the executions.
+    const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+    $effect(() => listenTeamEvent(teamId, 'ScheduledTaskDone', () => refresh()));
     $effect(() => {
         if (selected?.status !== 'running') {
             return;

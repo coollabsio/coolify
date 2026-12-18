@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Project;
 use App\Actions\Project\DeleteEnvironment;
 use App\Actions\Project\UpdateEnvironment;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Support\ProjectBreadcrumbs;
@@ -20,6 +21,8 @@ use Inertia\Response;
  */
 class EnvironmentEditController extends Controller
 {
+    use ToastsHandledErrors;
+
     /**
      * Same lookup as Livewire EnvironmentEdit::mount(): a project of the current team and its environment, else 404.
      * The route middleware (can.update.resource) has checked `update` on the environment.
@@ -41,7 +44,7 @@ class EnvironmentEditController extends Controller
             $this->authorize('update', $environment);
             UpdateEnvironment::run($environment, $input);
         } catch (\Throwable $e) {
-            Inertia::flash('toast', ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]);
+            Inertia::flash('toast', ['type' => 'error', 'title' => 'Error', 'description' => $this->handledErrorMessage($e)]);
             Inertia::resolveUrlUsing(fn (): string => ProjectEditController::pageUrl($request, $this->url($project, $environment)));
 
             return $this->page($project, $environment, $input);
@@ -65,7 +68,7 @@ class EnvironmentEditController extends Controller
             $this->authorize('delete', $environment);
             $error = DeleteEnvironment::run($environment);
         } catch (\Throwable $e) {
-            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]]);
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => $this->handledErrorMessage($e)]]);
         }
         if ($error !== null) {
             return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => $error]]);

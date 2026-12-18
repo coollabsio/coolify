@@ -20,6 +20,7 @@
         isFunctional: boolean;
         isTransferredAway: boolean;
         canBeValidated: boolean;
+        teamId: number;
         forceDisabledCloud: boolean;
         canBeReEnabled: boolean;
         hostKeyPending: boolean;
@@ -38,7 +39,7 @@
     // livewire/server/show.blade.php (Livewire\Server\Show): the General page of a server. Save posts the form
     // (submit()); the server role saves at once (requestServerRoleChange()); "Validate connection" opens the
     // checkpoints of Livewire\Server\ValidateAndInstall. The actions answer JSON with Livewire-style toasts.
-    import { page, router } from '@inertiajs/svelte';
+    import { router } from '@inertiajs/svelte';
     import { onMount, untrack } from 'svelte';
     import ProviderLinkModal from '@/components/server/ProviderLinkModal.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
@@ -73,6 +74,7 @@
         enableManagement: string;
         security: string;
         transfer: string;
+        transferFinishRefresh: string;
         activity: string;
     };
 
@@ -296,9 +298,9 @@
         }
     });
 
-    // Livewire Show: echo listeners SentinelRestarted and ServerValidated.
+    // Livewire Show: echo listeners SentinelRestarted and ServerValidated, on the server team (not the session team).
     $effect(() => {
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        const teamId = server.teamId;
         const uuid = server.uuid;
         const stops = [
             listenTeamEvent(teamId, 'SentinelRestarted', (payload) => {
@@ -569,7 +571,8 @@
                         </Callout>
                     {/if}
 
-                    <TransferFinish data={transferFinish} {canUpdate} serverUuid={server.uuid} onchanged={reload} />
+                    <TransferFinish data={transferFinish} {canUpdate} serverUuid={server.uuid} teamId={server.teamId}
+                        refreshUrl={urls.transferFinishRefresh} onchanged={reload} />
 
                     {@render limaCallout()}
 

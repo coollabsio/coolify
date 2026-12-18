@@ -704,7 +704,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
 
     /**
      * GetLogs::canReadSingleContainer(): the `update` ability on the database (logs can hold secrets) and its server
-     * in the current team. [database, server]; the server is null when the logs cannot be read.
+     * in the team of the database. [database, server]; the server is null when the logs cannot be read.
      *
      * @return array{0: Model|null, 1: Server|null}
      */
@@ -715,7 +715,8 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
             return [null, null];
         }
         $server = data_get($database, 'destination.server');
-        if (! $server instanceof Server || ! Server::ownedByCurrentTeam()->where('id', $server->id)->exists()) {
+        $teamId = $database->team()?->id;
+        if (! $server instanceof Server || $teamId === null || (int) $server->team_id !== (int) $teamId) {
             return [null, null];
         }
         if (! $server->isFunctional()) {

@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -96,6 +97,7 @@ class EmailController extends Controller
                 'save' => route('settings.email.save', absolute: false),
                 'test' => route('settings.email.test', absolute: false),
                 'switchServer' => route('settings.email.smtp-server.switch', absolute: false),
+                'addServer' => route('settings.email.smtp-server.add', absolute: false),
                 'renameServer' => route('settings.email.smtp-server.rename', absolute: false),
                 'deleteServer' => route('settings.email.smtp-server.delete', absolute: false),
             ],
@@ -208,6 +210,29 @@ class EmailController extends Controller
         SaveInstanceEmailSettings::run($settings);
 
         return $this->respond($request, 'success', 'Switched to SMTP server '.$settings->smtpServerName().'.');
+    }
+
+    /**
+     * addSmtpServer() of ManagesSmtpServers: checks the name and the template of a new server. Nothing is saved;
+     * the browser then fills the fields of the template, and the next save keeps the server in use.
+     */
+    public function addServer(Request $request): Response|RedirectResponse
+    {
+        $this->authorizeSettings();
+        try {
+            Validator::make(
+                ['newSmtpServerName' => $request->input('name'), 'newSmtpServerTemplate' => $request->input('template')],
+                [
+                    'newSmtpServerName' => 'required|string|max:255',
+                    'newSmtpServerTemplate' => ['nullable', Rule::in(array_keys(SmtpPresets::PRESETS))],
+                ],
+                ['newSmtpServerName.required' => 'Server name is required.'],
+            )->validate();
+        } catch (ValidationException $e) {
+            return $this->failed($request, $e);
+        }
+
+        return $this->page($request, failed: false);
     }
 
     /**

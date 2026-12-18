@@ -165,11 +165,13 @@
         const sent = { ...form };
         const sentSettings = proxySettings;
         saving = true;
-        const answer = await postAction(urls.save, { ...formData(), proxySettings: sentSettings });
+        const answer = await postAction<{ warnings?: ProxyWarnings }>(urls.save, { ...formData(), proxySettings: sentSettings });
         saving = false;
         if (succeeded(answer)) {
             snapshot = sent;
             savedProxySettings = sentSettings;
+            // Livewire recomputes the version callouts on each render.
+            loadedWarnings = answer?.warnings ?? loadedWarnings;
             // dispatch('refreshServerShow'): the navbar shows the changed configuration.
             router.reload({ only: ['proxy', 'serverLayout'] });
         }

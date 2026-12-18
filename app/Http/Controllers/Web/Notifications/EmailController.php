@@ -213,6 +213,41 @@ class EmailController extends Controller
     }
 
     /**
+     * addSmtpServer() of ManagesSmtpServers: a new server with the fields of the selected template or empty fields.
+     * Nothing is saved yet; the next save keeps the server in use and saves the new one.
+     */
+    public function addServer(Request $request): Response
+    {
+        $this->authorizeUpdate();
+        $form = $this->submittedForm($request);
+        try {
+            $validated = Validator::make(
+                ['newSmtpServerName' => $request->input('name'), 'newSmtpServerTemplate' => $request->input('template')],
+                [
+                    'newSmtpServerName' => 'required|string|max:255',
+                    'newSmtpServerTemplate' => ['nullable', Rule::in(array_keys(SmtpPresets::PRESETS))],
+                ],
+                ['newSmtpServerName.required' => 'Server name is required.'],
+            )->validate();
+        } catch (\Throwable $e) {
+            return $this->failed($request, $form, $e);
+        }
+        $preset = SmtpPresets::PRESETS[$validated['newSmtpServerTemplate'] ?? ''] ?? null;
+
+        return $this->render([
+            ...$form,
+            'smtpServerName' => $validated['newSmtpServerName'],
+            'smtpHost' => $preset['host'] ?? null,
+            'smtpPort' => isset($preset['port']) ? (string) $preset['port'] : null,
+            'smtpEncryption' => $preset['encryption'] ?? 'starttls',
+            'smtpUsername' => $preset['username'] ?? null,
+            'smtpPassword' => null,
+            'smtpTimeout' => null,
+            'smtpEhloDomain' => null,
+        ], $request, isNewSmtpServer: true);
+    }
+
+    /**
      * renameSmtpServer() of ManagesSmtpServers: only the name of the server in use is saved; the client keeps the
      * other unsaved changes.
      */
@@ -541,6 +576,7 @@ class EmailController extends Controller
                 'event' => route('notifications.email.event', absolute: false),
                 'test' => route('notifications.email.test', absolute: false),
                 'switchServer' => route('notifications.email.smtp-server.switch', absolute: false),
+                'addServer' => route('notifications.email.smtp-server.add', absolute: false),
                 'renameServer' => route('notifications.email.smtp-server.rename', absolute: false),
                 'deleteServer' => route('notifications.email.smtp-server.delete', absolute: false),
             ],

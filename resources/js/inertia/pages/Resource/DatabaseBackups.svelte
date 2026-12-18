@@ -23,6 +23,8 @@
     import Input from '@/components/ui/Input.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import { onDestroy } from 'svelte';
+    import { getEcho } from '@/lib/echo';
     import { onTeamEvent } from '@/lib/realtime';
 
     let { layout, database, can, schedules, executions, backup, urls, import: importState }: {
@@ -41,6 +43,28 @@
 
     // ScheduledBackups listens to BackupCreated ($refresh).
     onTeamEvent('BackupCreated', ['schedules']);
+
+    // BackupNowButton::refreshStatus() on DatabaseStatusChanged (user channel), ServiceChecked, and ServiceStatusChanged:
+    // the open schedule dialog reloads the running state of "Back up now".
+    const auth = (page.props.auth ?? {}) as { user?: { id: number } | null; team?: { id: number } | null };
+    const echo = getEcho();
+    if (echo) {
+        const reloadRunning = () => {
+            if (backup !== null) {
+                router.reload({ only: ['backup'] });
+            }
+        };
+        const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
+        const teamChannel = auth.team ? echo.private(`team.${auth.team.id}`) : null;
+        userChannel?.listen('.DatabaseStatusChanged', reloadRunning);
+        teamChannel?.listen('.ServiceChecked', reloadRunning);
+        teamChannel?.listen('.ServiceStatusChanged', reloadRunning);
+        onDestroy(() => {
+            userChannel?.stopListening('.DatabaseStatusChanged', reloadRunning);
+            teamChannel?.stopListening('.ServiceChecked', reloadRunning);
+            teamChannel?.stopListening('.ServiceStatusChanged', reloadRunning);
+        });
+    }
 
     // The schedule dialog: ?schedule=<uuid> selects it, like ScheduledBackups::mount() and openSchedule().
     // svelte-ignore state_referenced_locally (a dialog of ?schedule= on page load)

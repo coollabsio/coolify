@@ -8,7 +8,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import StatusSummary from '@/components/ui/StatusSummary.svelte';
-    import { sectionRequest } from '@/components/resource/section';
+    import { configurationChangedReload, sectionRequest } from '@/components/resource/section';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import MenuButton from './MenuButton.svelte';
     import PreviewDomains from './PreviewDomains.svelte';
@@ -30,7 +30,8 @@
     }
 
     function confirm(url: string, payload: ConfirmationPayload) {
-        return submitConfirmation(url, payload, { only: ['sectionProps'], data: { pullRequestId: preview.pullRequestId } });
+        // Previews::stop() and delete() dispatch containerStatusUpdated / update_links: the heading (layout) reloads too.
+        return submitConfirmation(url, payload, { only: configurationChangedReload, data: { pullRequestId: preview.pullRequestId } });
     }
 
     async function saveDockerTag(event?: Event): Promise<void> {

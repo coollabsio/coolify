@@ -29,14 +29,29 @@
 
     // svelte-ignore state_referenced_locally
     let form = $state(clone(resource.settings.form));
-    // A reload after a save brings the saved state (Livewire syncApplicationData(false) / syncDatabaseData(false)).
-    let lastForm = untrack(() => JSON.stringify(resource.settings.form));
+    // A reload brings the saved state (Livewire syncApplicationData(false) / syncDatabaseData(false) after a save). A field
+    // the user changed and did not save keeps its value, like the Livewire properties that instantSave() (public access)
+    // does not touch.
+    const same = (a: unknown, b: unknown): boolean => String(a ?? '') === String(b ?? '');
+    let lastForm = untrack(() => clone(resource.settings.form));
     $effect(() => {
-        const next = JSON.stringify(settings.form);
-        if (next !== lastForm) {
-            lastForm = next;
-            form = clone(settings.form);
+        const next = settings.form;
+        if (JSON.stringify(next) === JSON.stringify(lastForm)) {
+            return;
         }
+        const previous = lastForm;
+        lastForm = clone(next);
+        untrack(() => {
+            const current = form as Record<string, unknown>;
+            const merged = { ...next } as Record<string, unknown>;
+            for (const key of Object.keys(next)) {
+                const edited = !same(current[key], (previous as Record<string, unknown>)[key]) && !same(current[key], (next as Record<string, unknown>)[key]);
+                if (edited && key !== 'isPublic') {
+                    merged[key] = current[key];
+                }
+            }
+            form = merged as StackResourceForm;
+        });
     });
 
     let saving = $state(false);
@@ -89,28 +104,15 @@
 
     /** confirmRemovePort(): saves with the port of the domain. */
     function confirmRemovePort(): void {
-        portConfirmed = true;
         showPortWarningModal = false;
         void submit({ forceRemovePort: true });
     }
 
-    /** cancelRemovePort() (Keep port, X, Escape): the form goes back to the saved state. */
+    /** cancelRemovePort() (Keep port, X, Escape): closes the dialog; the unsaved edits of the form stay (the domain is
+     *  not part of this form, and Livewire restores only it). */
     function cancelRemovePort(): void {
         showPortWarningModal = false;
     }
-
-    let portConfirmed = false;
-    let portModalWasOpen = false;
-    $effect(() => {
-        const isOpen = showPortWarningModal;
-        if (portModalWasOpen && !isOpen && !untrack(() => portConfirmed)) {
-            form = clone(untrack(() => settings.form));
-        }
-        if (isOpen) {
-            portConfirmed = false;
-        }
-        portModalWasOpen = isOpen;
-    });
 
     async function setPublic(isPublic: boolean): Promise<void> {
         publicBusy = true;

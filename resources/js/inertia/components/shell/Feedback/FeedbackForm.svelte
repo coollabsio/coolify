@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/help.blade.php: the form of the "How can we help?" modal. It posts to Web\FeedbackController, which
     // validates, rate limits, and sends like App\Livewire\Help::submit() and returns the toast to show.
+    import Input from '@/components/ui/Input.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { type ToastType, toast } from '@/lib/toast';
 
@@ -70,16 +71,8 @@
     </div>
 
     <form onsubmit={submit} class="flex flex-col gap-4">
-        <div class="w-full">
-            <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
-                <label for="subject-{uid}" class="mb-0! flex items-center gap-1 text-sm font-medium leading-4"><span id="subject-{uid}-label">Subject</span>
-                    <span class="text-helper">*</span>
-                </label>
-            </div>
-            <input autocomplete="off" class={['input', subject !== synced.subject && dirtyClass]} placeholder="A short summary of your feedback"
-                required bind:value={subject} disabled={submitting} readonly={submitting} type="text"
-                id="subject-{uid}" aria-labelledby="subject-{uid}-label" name="subject" />
-        </div>
+        <Input id="subject" label="Subject" placeholder="A short summary of your feedback" minlength={3} required autofocus
+            bind:value={subject} dirty={subject !== synced.subject} disabled={submitting} readonly={submitting} />
         <div class="flex-1 form-control">
             <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
                 <label for="description-{uid}" class="mb-0! flex items-center gap-1 text-sm font-medium leading-4"><span id="description-{uid}-label">Details</span>

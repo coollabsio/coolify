@@ -186,7 +186,10 @@ class ServerProxyController extends Controller
             return $this->errorToast($e);
         }
 
-        return $this->toasts([['success', null, 'Proxy configuration saved.']]);
+        // Livewire recomputes the version callouts on each render, with the saved file.
+        return $this->toasts([['success', null, 'Proxy configuration saved.']], [
+            'warnings' => GetProxyVersionWarnings::run($server->refresh(), is_string($proxySettings) ? $proxySettings : null),
+        ]);
     }
 
     /**

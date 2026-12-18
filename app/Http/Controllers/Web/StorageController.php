@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -91,8 +92,12 @@ class StorageController extends Controller
         try {
             $storage = CreateS3Storage::run($input, $teamId);
         } catch (\Throwable $e) {
-            // Like Livewire\Storage\Create, a validation error is only a toast, without field errors.
-            return $this->failed($request, CreateS3Storage::errorDescription($e));
+            // Like Livewire\Storage\Create, a validation error is only a toast, without field errors. Any other
+            // failure of a non-S3 form clears the S3-only fields (bucket, region, skip TLS), as there.
+            $resetS3Fields = ! $e instanceof ValidationException
+                && (BackupStorageType::tryFrom((string) $request->input('type')) ?? BackupStorageType::S3) !== BackupStorageType::S3;
+
+            return $this->failed($request, CreateS3Storage::errorDescription($e), $resetS3Fields);
         }
 
         if ($request->wantsJson()) {
@@ -107,14 +112,17 @@ class StorageController extends Controller
      * redirect back. A redirect carries the toast through the session to the next request, and another request of the same session that runs at the same
      * time (the deployments poll of the page shell, another tab) saves its older copy of the session over it.
      */
-    private function failed(Request $request, string $description): Response|JsonResponse
+    private function failed(Request $request, string $description, bool $resetS3Fields = false): Response|JsonResponse
     {
         // The dialog of the global search stays open on the page that it was opened on.
         if ($request->wantsJson()) {
-            return response()->json(['toast' => ['type' => 'error', 'title' => 'Failed to create storage.', 'description' => $description]], 422);
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Failed to create storage.', 'description' => $description], 'resetS3Fields' => $resetS3Fields], 422);
         }
 
         Inertia::flash('toast', ['type' => 'error', 'title' => 'Failed to create storage.', 'description' => $description]);
+        if ($resetS3Fields) {
+            Inertia::flash('resetS3Fields', true);
+        }
         Inertia::resolveUrlUsing(fn (): string => $this->pageUrl($request));
 
         return $this->renderIndex(withPrivateKeys: true);
