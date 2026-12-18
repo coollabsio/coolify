@@ -13,8 +13,7 @@ services:
     volumes:
       - 'databasus-data:/databasus-data'
     healthcheck:
-      test:
-        ['CMD', 'wget', '-qO-', 'http://localhost:4005/api/v1/system/health']
+      test: ['CMD', 'databasus', 'healthcheck']
       interval: 5s
       timeout: 10s
       retries: 5
