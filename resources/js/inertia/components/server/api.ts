@@ -55,7 +55,9 @@ export function teleport(node: HTMLElement, id: string): { destroy(): void } {
 
 /**
  * Calls `callback` with the payload when the server broadcasts `event` on the private channel of the current team
- * (lib/realtime.ts onTeamEvent reloads props instead). Returns the cleanup; use it in an $effect.
+ * (lib/realtime.ts onTeamEvent reloads props instead). `event` is the class name without the namespace: no event
+ * sets broadcastAs(), so Laravel broadcasts `App\Events\<event>`, and Echo adds its App.Events namespace to a name
+ * without a leading dot. Returns the cleanup; use it in an $effect.
  */
 export function listenTeamEvent(teamId: number | undefined, event: string, callback: (payload: Record<string, unknown>) => void): () => void {
     const echo = getEcho();
@@ -64,8 +66,8 @@ export function listenTeamEvent(teamId: number | undefined, event: string, callb
     }
     const channel = echo.private(`team.${teamId}`);
     const listener = (payload: unknown) => callback((payload ?? {}) as Record<string, unknown>);
-    channel.listen(`.${event}`, listener);
-    return () => channel.stopListening(`.${event}`, listener);
+    channel.listen(event, listener);
+    return () => channel.stopListening(event, listener);
 }
 
 /** A toast of a server JSON answer: [type, title or null, description]. A null title is the Livewire default

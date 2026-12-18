@@ -65,6 +65,8 @@
     //   urls         host: GET state (+ /export, /scan, /update-package); reboot and removeUnused: the endpoints of the
     //                Patching page (ServerSecurityPatchesController)
     import { page } from '@inertiajs/svelte';
+    import { untrack } from 'svelte';
+    import { livePoll } from '@/lib/livePoll';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
     import Button from '@/components/ui/Button.svelte';
@@ -188,21 +190,35 @@
 
     const updatePackage = (pkg: string): Promise<void> => startProcess(`${urls.host}/update-package`, { package: pkg });
 
-    // HostVulnerabilities::scanFinished(): the scan of this server (or of an unknown server) finished.
+    // HostVulnerabilities::scanFinished(): the scan of this server (or of an unknown server) finished. ImageScanUpdated
+    // of this server: the scanner of the server changed its state (PrepareImageScannerJob).
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
-    $effect(() => listenTeamEvent(teamId, 'ServerPatchCheckFinished', (event) => {
-        if (event.serverUuid === null || event.serverUuid === undefined || event.serverUuid === serverUuid) {
-            load();
-        }
-    }));
+    $effect(() => {
+        const id = teamId;
+        return untrack(() => {
+            const stops = [
+                listenTeamEvent(id, 'ServerPatchCheckFinished', (event) => {
+                    if (event.serverUuid === null || event.serverUuid === undefined || event.serverUuid === serverUuid) {
+                        load();
+                    }
+                }),
+                listenTeamEvent(id, 'ImageScanUpdated', (event) => {
+                    if (event.resourceUuid === serverUuid) {
+                        load();
+                    }
+                }),
+            ];
+            return () => stops.forEach((stop) => stop());
+        });
+    });
 
-    // wire:poll.10s="loadResult" while the scan runs.
+    // wire:poll.10s="loadResult" while the scan runs. The scan ends with ServerPatchCheckFinished, which the listeners
+    // above handle also while no scan runs, so the poll subscribes no event of its own.
     $effect(() => {
         if (!data.hostScanRunning) {
             return;
         }
-        const timer = setInterval(load, 10_000);
-        return () => clearInterval(timer);
+        return untrack(() => livePoll({ refresh: load, interval: 10_000 }));
     });
 
     const summary = $derived(data.summary);

@@ -5,6 +5,7 @@
     import { page } from '@inertiajs/svelte';
     import { onDestroy } from 'svelte';
     import { listenTeamEvent, requestJson } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
     import { sectionRequest } from '@/components/resource/section';
     import Button from '@/components/ui/Button.svelte';
     import CopyInput from '@/components/ui/CopyInput.svelte';
@@ -45,18 +46,22 @@
         }
     }
 
-    // wire:poll.5000ms (on the first page) and BackupCreated ($refresh).
-    const poll = setInterval(() => {
-        if (data.page === 1 && document.visibilityState === 'visible') {
-            void load();
-        }
-    }, 5000);
+    // wire:poll.5000ms (on the first page) and BackupCreated ($refresh). A running execution has no event for its
+    // running time or for a crashed job, so it keeps the 5 s poll.
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const stopListening = listenTeamEvent(teamId, 'BackupCreated', () => void load());
+    const stopPolling = livePoll({
+        refresh: () => {
+            if (data.page === 1) {
+                void load();
+            }
+        },
+        interval: 5000,
+        listen: (refresh) => [listenTeamEvent(teamId, 'BackupCreated', refresh)],
+        keepPolling: () => data.executions.some((execution) => execution.status === 'running'),
+    });
     onDestroy(() => {
         destroyed = true;
-        clearInterval(poll);
-        stopListening();
+        stopPolling();
     });
 
     async function cleanupFailed(): Promise<void> {

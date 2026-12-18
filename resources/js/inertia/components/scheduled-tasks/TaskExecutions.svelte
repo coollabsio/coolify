@@ -2,6 +2,8 @@
     // livewire/project/shared/scheduled-task/executions.blade.php: the last 20 executions of a task (refreshed every
     // 5 seconds, every second while the selected execution runs) and the output of the selected one.
     import { page } from '@inertiajs/svelte';
+    import { untrack } from 'svelte';
+    import { livePoll } from '@/lib/livePoll';
     import { listenTeamEvent } from '@/components/server/api';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -50,15 +52,20 @@
         }
     }
 
-    // wire:poll.5000ms="refreshExecutions", and the 1-second polling() while the selected execution runs.
-    $effect(() => {
-        refresh();
-        const interval = setInterval(refresh, 5000);
-        return () => clearInterval(interval);
-    });
-    // Executions::getListeners(): ScheduledTaskDone refreshes the executions.
+    // wire:poll.5000ms="refreshExecutions" and Executions::getListeners() (ScheduledTaskDone refreshes the
+    // executions), and the 1-second polling() while the selected execution runs.
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
-    $effect(() => listenTeamEvent(teamId, 'ScheduledTaskDone', () => refresh()));
+    $effect(() => {
+        const id = teamId;
+        return untrack(() => {
+            refresh();
+            return livePoll({
+                refresh,
+                interval: 5000,
+                listen: (onEvent) => [listenTeamEvent(id, 'ScheduledTaskDone', onEvent)],
+            });
+        });
+    });
     $effect(() => {
         if (selected?.status !== 'running') {
             return;

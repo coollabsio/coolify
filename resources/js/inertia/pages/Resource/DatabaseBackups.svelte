@@ -56,13 +56,13 @@
         };
         const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
         const teamChannel = auth.team ? echo.private(`team.${auth.team.id}`) : null;
-        userChannel?.listen('.DatabaseStatusChanged', reloadRunning);
-        teamChannel?.listen('.ServiceChecked', reloadRunning);
-        teamChannel?.listen('.ServiceStatusChanged', reloadRunning);
+        userChannel?.listen('DatabaseStatusChanged', reloadRunning);
+        teamChannel?.listen('ServiceChecked', reloadRunning);
+        teamChannel?.listen('ServiceStatusChanged', reloadRunning);
         onDestroy(() => {
-            userChannel?.stopListening('.DatabaseStatusChanged', reloadRunning);
-            teamChannel?.stopListening('.ServiceChecked', reloadRunning);
-            teamChannel?.stopListening('.ServiceStatusChanged', reloadRunning);
+            userChannel?.stopListening('DatabaseStatusChanged', reloadRunning);
+            teamChannel?.stopListening('ServiceChecked', reloadRunning);
+            teamChannel?.stopListening('ServiceStatusChanged', reloadRunning);
         });
     }
 

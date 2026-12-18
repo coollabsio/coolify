@@ -21,6 +21,7 @@
     import Empty from '@/components/ui/Empty.svelte';
     import Loading from '@/components/ui/Loading.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import { livePoll } from '@/lib/livePoll';
     import { listenTeamEvent, requestJson } from '../api';
 
     type SelectedExecution = { id: number; status: string; message: string; cleanupLog: { command: string; output: string }[] };
@@ -86,10 +87,14 @@
         currentPage = 1;
     }
 
-    // wire:poll.5000ms="refreshExecutions"
+    // wire:poll.5000ms="refreshExecutions" and DockerCleanupDone (refreshExecutions).
     $effect(() => {
-        const timer = setInterval(() => refresh(), 5000);
-        return () => clearInterval(timer);
+        const id = teamId;
+        return untrack(() => livePoll({
+            refresh: () => refresh(),
+            interval: 5000,
+            listen: (onEvent) => [listenTeamEvent(id, 'DockerCleanupDone', onEvent)],
+        }));
     });
 
     // isPollingActive: the opened execution runs.
@@ -100,8 +105,6 @@
         const timer = setInterval(() => refresh(), 1000);
         return () => clearInterval(timer);
     });
-
-    $effect(() => listenTeamEvent(teamId, 'DockerCleanupDone', () => refresh()));
 </script>
 
 <div>

@@ -7,6 +7,7 @@
     import ActivityLog from '@/components/server/ActivityLog.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import { listenTeamEvent, requestJson } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
     import BetaBadge from '@/components/ui/BetaBadge.svelte';
@@ -134,13 +135,14 @@
         }
     }
 
-    // wire:poll.10s="loadResult" while the check runs.
+    // wire:poll.10s="loadResult" while the check runs. The check ends with ServerPatchCheckFinished, which the
+    // listener below handles also while no check runs, so the poll subscribes no event of its own. A package update
+    // (ServerPackagesUpdateFinished, not broadcast) starts a new check, which ends with the same event.
     $effect(() => {
         if (!patch.checking) {
             return;
         }
-        const timer = setInterval(reloadState, 10_000);
-        return () => clearInterval(timer);
+        return untrack(() => livePoll({ refresh: reloadState, interval: 10_000 }));
     });
 
     $effect(() => listenTeamEvent(teamId, 'ServerPatchCheckFinished', (payload) => {

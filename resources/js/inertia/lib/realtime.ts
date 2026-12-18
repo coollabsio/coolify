@@ -16,6 +16,6 @@ export function onTeamEvent(event: string, only: string[]): void {
 
     const channel = echo.private(`team.${teamId}`);
     const listener = () => router.reload({ only });
-    channel.listen(`.${event}`, listener);
-    onDestroy(() => channel.stopListening(`.${event}`, listener));
+    channel.listen(event, listener);
+    onDestroy(() => channel.stopListening(event, listener));
 }

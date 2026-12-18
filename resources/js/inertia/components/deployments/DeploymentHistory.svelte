@@ -2,11 +2,12 @@
     // livewire/project/application/deployment/index.blade.php (Livewire Project\Application\Deployment\Index): the
     // deployment history with search, filters, sort, and pages. `embedded` is the history next to the logs of the
     // deployment page: its links select a deployment (onselect) instead of opening it. The search, the filters, the
-    // sort, and the page are client state; each change and the 5 s poll of the first page read
-    // DeploymentController::history().
+    // sort, and the page are client state; each change and the live refresh of the first page (DeploymentQueueChanged
+    // of the team, or every 5 s without Reverb) read DeploymentController::history().
     import { onDestroy, onMount, untrack } from 'svelte';
     import { page } from '@inertiajs/svelte';
     import { listenTeamEvent } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Loading from '@/components/ui/Loading.svelte';
@@ -179,22 +180,28 @@
         load('take');
     }
 
-    // The 5 s poll of the first page (wire:poll only while skip is 0) and the ServiceChecked team event.
-    let pollTimer: ReturnType<typeof setInterval> | undefined;
-    let stopListening: () => void = () => {};
+    // The live refresh of the first page (wire:poll.5000ms only while skip is 0): DeploymentQueueChanged of the team
+    // (it names no deployment, so members without access to an application learn nothing about it) and the
+    // ServiceChecked team event, or every 5 s without Reverb.
+    let stopPolling: () => void = () => {};
     onMount(() => {
-        pollTimer = setInterval(() => {
-            if (skip === 0 && document.visibilityState === 'visible') {
-                load('poll');
-            }
-        }, 5000);
         const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-        stopListening = listenTeamEvent(teamId, 'ServiceChecked', () => load('poll'));
+        stopPolling = livePoll({
+            refresh: () => {
+                if (skip === 0) {
+                    void load('poll');
+                }
+            },
+            interval: 5000,
+            listen: (refresh) => [
+                listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh),
+                listenTeamEvent(teamId, 'ServiceChecked', () => void load('poll')),
+            ],
+        });
     });
     onDestroy(() => {
-        clearInterval(pollTimer);
         clearTimeout(searchTimer);
-        stopListening();
+        stopPolling();
     });
 
     // Livewire Index::mount(): an invalid ?pull_request_id= was cleared on the server (the toast is a flash).

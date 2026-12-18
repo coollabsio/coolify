@@ -1,7 +1,8 @@
 <script lang="ts">
     // The log viewer of livewire/project/application/deployment/show.blade.php (its Alpine x-data) with
-    // livewire:project.application.deployment-navbar (Force start, Cancel deployment). The 2 s poll of a running
-    // deployment (Show::polling()) reads DeploymentController::state(); the actions answer the new state.
+    // livewire:project.application.deployment-navbar (Force start, Cancel deployment). A running deployment reads
+    // DeploymentController::state() on DeploymentLogUpdated of its private deployment.{uuid} channel (new lines or a
+    // new status), or every 2 s without Reverb (Show::polling()); the actions answer the new state.
     // Log lines are user output: they render as text, never as HTML.
     import { router } from '@inertiajs/svelte';
     import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -13,6 +14,8 @@
     import Loading from '@/components/ui/Loading.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
+    import { getEcho } from '@/lib/echo';
+    import { livePoll } from '@/lib/livePoll';
     import { toast } from '@/lib/toast';
     import type { DeploymentState } from './types';
 
@@ -238,9 +241,8 @@
         }
     }
 
-    // Show::polling(): every 2 s while the deployment runs. When it is done, the follow stops after 500 ms
-    // (deploymentFinished).
-    let pollTimer: ReturnType<typeof setInterval> | undefined;
+    // Show::polling(): while the deployment runs, on its events, or every 2 s without Reverb. When it is done, the
+    // follow stops after 500 ms (deploymentFinished).
     let polling = false;
     async function poll(): Promise<void> {
         if (polling || !view.running) {
@@ -260,12 +262,39 @@
             polling = false;
         }
     }
+    const running = $derived(view.running);
+    // The server sends DeploymentLogUpdated at most once per second, so a second read after the last event gets
+    // the lines written after it.
+    const TRAILING_READ_MS = 1500;
+    let trailingRead: ReturnType<typeof setTimeout> | undefined;
     $effect(() => {
-        if (!view.running) {
+        if (!running) {
             return;
         }
-        pollTimer = setInterval(poll, 2000);
-        return () => clearInterval(pollTimer);
+        const uuid = untrack(() => view.uuid);
+        const stop = livePoll({
+            refresh: poll,
+            interval: 2000,
+            listen: (refresh) => {
+                const echo = getEcho();
+                if (!echo) {
+                    return [];
+                }
+                // No event sets broadcastAs(): Echo adds its App.Events namespace to the class name.
+                const name = `deployment.${uuid}`;
+                const listener = () => {
+                    refresh();
+                    clearTimeout(trailingRead);
+                    trailingRead = setTimeout(refresh, TRAILING_READ_MS);
+                };
+                echo.private(name).listen('DeploymentLogUpdated', listener);
+                return [() => echo.leave(name)];
+            },
+        });
+        return () => {
+            clearTimeout(trailingRead);
+            stop();
+        };
     });
 
     // morph.updated of #logs: the follow keeps the newest line in view.
@@ -371,7 +400,7 @@
         destroyed = true;
         alwaysScroll = false;
         cancelScrollLoop();
-        clearInterval(pollTimer);
+        clearTimeout(trailingRead);
         clearTimeout(searchTimer);
     });
 </script>

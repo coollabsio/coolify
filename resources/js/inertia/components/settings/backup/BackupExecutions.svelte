@@ -42,7 +42,8 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { submitConfirmation, type ConfirmationPayload, type ConfirmationResult } from '@/lib/confirmation';
     import { toast, type ToastType } from '@/lib/toast';
-    import { getEcho } from '@/lib/echo';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
 
     let { initial, urls, s3Downloads }: { initial: ExecutionsPage; urls: BackupPageUrls; s3Downloads: boolean } = $props();
 
@@ -82,23 +83,23 @@
         }
     }
 
-    // wire:poll.5000ms on the first page only.
-    const poll = setInterval(() => {
-        if (data.skip === 0 && document.visibilityState === 'visible') {
-            void load(0);
-        }
-    }, 5000);
-
-    // BackupCreated on the team channel (refreshBackupExecutions()).
+    // wire:poll.5000ms on the first page only, and BackupCreated on the team channel (refreshBackupExecutions()). A
+    // running execution has no event for its running time or for a crashed job, so it keeps the 5 s poll.
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const channel = teamId !== undefined ? getEcho()?.private(`team.${teamId}`) : undefined;
-    const onBackupCreated = () => void load();
-    channel?.listen('.BackupCreated', onBackupCreated);
+    const stopPolling = livePoll({
+        refresh: () => {
+            if (data.skip === 0) {
+                void load(0);
+            }
+        },
+        interval: 5000,
+        listen: (refresh) => [listenTeamEvent(teamId, 'BackupCreated', refresh)],
+        keepPolling: () => data.executions.some((execution) => execution.status === 'running'),
+    });
 
     onDestroy(() => {
         destroyed = true;
-        clearInterval(poll);
-        channel?.stopListening('.BackupCreated', onBackupCreated);
+        stopPolling();
     });
 
     async function postJson(url: string, body: Record<string, unknown> = {}): Promise<{ ok: boolean; body: Record<string, unknown> }> {

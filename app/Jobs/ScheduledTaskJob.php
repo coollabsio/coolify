@@ -159,6 +159,10 @@ class ScheduledTaskJob implements ShouldBeEncrypted, ShouldQueue
                 'started_at' => $startTime,
                 'retry_count' => $this->attempts() - 1,
             ]);
+            // The open execution lists show the running execution without waiting for their safety poll.
+            if ($this->team) {
+                rescue(fn () => ScheduledTaskDone::dispatch($this->team->id));
+            }
 
             if ($this->resource->type() === 'application') {
                 // `docker ps -a` also lists stopped containers, for example the old container of a rolling update.

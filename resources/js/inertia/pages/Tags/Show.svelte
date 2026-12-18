@@ -2,7 +2,10 @@
     // livewire/tags/show.blade.php (Livewire\Tags\Show): the tag list (grid or table, search, sort, and pages in the
     // browser), or one tag with its deploy webhook, resources, and active deployments. Web\Tags\TagController serves the
     // data and the actions.
-    import { router } from '@inertiajs/svelte';
+    import { page as inertiaPage, router } from '@inertiajs/svelte';
+    import { untrack } from 'svelte';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
     import AppLink from '@/components/ui/AppLink.svelte';
     import ClientPagination from '@/components/ui/ClientPagination.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -147,26 +150,27 @@
     });
     const headline = (status: string): string => status.split(/[_\s-]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
-    // wire:poll="getDeployments" (every 2 s while the page is visible).
+    // wire:poll="getDeployments": on DeploymentQueueChanged of the team, or every 2 s without Reverb.
     $effect(() => {
         const deploymentsUrl = tag ? urls.deployments : undefined;
         if (!deploymentsUrl) {
             return;
         }
-        const poll = setInterval(async () => {
-            if (document.visibilityState !== 'visible') {
-                return;
-            }
-            try {
-                const response = await fetch(deploymentsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-                if (response.ok) {
-                    deployments = ((await response.json()) as { deployments: Deployment[] }).deployments;
+        const teamId = untrack(() => (inertiaPage.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
+        return livePoll({
+            refresh: async () => {
+                try {
+                    const response = await fetch(deploymentsUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+                    if (response.ok) {
+                        deployments = ((await response.json()) as { deployments: Deployment[] }).deployments;
+                    }
+                } catch {
+                    // The next refresh tries again.
                 }
-            } catch {
-                // The next poll tries again.
-            }
-        }, 2000);
-        return () => clearInterval(poll);
+            },
+            interval: 2000,
+            listen: (refresh) => [listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh)],
+        });
     });
 
     // "Connect to resources": the resources load when the dialog opens (Livewire openConnectResources()).

@@ -308,6 +308,8 @@ class Server extends BaseModel
                     ->update(['status' => ApplicationDeploymentStatus::FAILED->value, 'finished_at' => now()]);
 
                 if ($updated > 0) {
+                    $deployment->status = ApplicationDeploymentStatus::FAILED->value;
+                    $deployment->broadcastStatusChanged();
                     $deployment->addLogEntry('The server was deleted.', 'stderr');
                 }
             });

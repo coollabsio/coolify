@@ -214,8 +214,8 @@
     if (teamId !== undefined && echo) {
         const channel = echo.private(`team.${teamId}`);
         const listener = (event: unknown): void => void client.dnsRecordConfigurationFinished(event);
-        channel.listen('.DnsRecordConfigurationFinished', listener);
-        onDestroy(() => channel.stopListening('.DnsRecordConfigurationFinished', listener));
+        channel.listen('DnsRecordConfigurationFinished', listener);
+        onDestroy(() => channel.stopListening('DnsRecordConfigurationFinished', listener));
     }
 
     // Proceed sends the save again with `force`; Cancel and Escape forget it (updatedShowDomainConflictModal).

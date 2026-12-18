@@ -1,13 +1,15 @@
 <script lang="ts">
     // livewire/dashboard.blade.php (Livewire\Dashboard): invitations, the security callout, starred resources,
     // deployments, traffic analytics, and the first projects and servers of the team.
-    import { router } from '@inertiajs/svelte';
+    import { page, router } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
     import { flip } from 'svelte/animate';
     import { cubicOut } from 'svelte/easing';
     import { dismissSecurityCallout, securityCallout } from '../../../security-callout.js';
     import ActiveDeployments, { type DashboardDeployments } from '@/components/dashboard/ActiveDeployments.svelte';
     import TrafficAnalytics from '@/components/dashboard/TrafficAnalytics.svelte';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import CreateProjectForm from '@/components/projects/CreateProjectForm.svelte';
     import ResourceLogo, { type ResourceLogoData } from '@/components/resource/ResourceLogo.svelte';
@@ -99,18 +101,22 @@
         });
     }
 
-    // ---- Deployments: wire:poll.3000ms of Livewire\Dashboard\ActiveDeployments. Livewire skips polls in a hidden tab.
+    // ---- Deployments: wire:poll.3000ms of Livewire\Dashboard\ActiveDeployments, now on DeploymentQueueChanged of the
+    // team, or every 3 s without Reverb. Livewire skips polls in a hidden tab.
     onMount(() => {
         let running = false;
-        const timer = window.setInterval(() => {
-            if (document.hidden || running) {
-                return;
-            }
-            running = true;
-            router.reload({ only: ['deployments'], onFinish: () => (running = false) });
-        }, 3000);
-
-        return () => window.clearInterval(timer);
+        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
+        return livePoll({
+            refresh: () => {
+                if (document.hidden || running) {
+                    return;
+                }
+                running = true;
+                router.reload({ only: ['deployments'], onFinish: () => (running = false) });
+            },
+            interval: 3000,
+            listen: (refresh) => [listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh)],
+        });
     });
 
     // ---- Security callout: resources/js/security-callout.js, as the Alpine x-init of the Blade view.

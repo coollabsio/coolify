@@ -35,11 +35,11 @@
         const reload = () => load();
         const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
         const teamChannel = auth.team ? echo.private(`team.${auth.team.id}`) : null;
-        userChannel?.listen('.DatabaseStatusChanged', reload);
-        teamChannel?.listen('.ServiceChecked', reload);
+        userChannel?.listen('DatabaseStatusChanged', reload);
+        teamChannel?.listen('ServiceChecked', reload);
         onDestroy(() => {
-            userChannel?.stopListening('.DatabaseStatusChanged', reload);
-            teamChannel?.stopListening('.ServiceChecked', reload);
+            userChannel?.stopListening('DatabaseStatusChanged', reload);
+            teamChannel?.stopListening('ServiceChecked', reload);
         });
     }
 </script>

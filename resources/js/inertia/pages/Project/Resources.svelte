@@ -268,10 +268,10 @@
         const listener = () => void refreshResources();
         const subscriptions: [string, string][] = [];
         if (teamId !== undefined) {
-            subscriptions.push([`team.${teamId}`, '.ApplicationStatusChanged'], [`team.${teamId}`, '.ServiceStatusChanged']);
+            subscriptions.push([`team.${teamId}`, 'ApplicationStatusChanged'], [`team.${teamId}`, 'ServiceStatusChanged']);
         }
         if (userId !== undefined) {
-            subscriptions.push([`user.${userId}`, '.DatabaseStatusChanged']);
+            subscriptions.push([`user.${userId}`, 'DatabaseStatusChanged']);
         }
         for (const [channel, event] of subscriptions) {
             echo.private(channel).listen(event, listener);

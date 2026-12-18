@@ -154,13 +154,13 @@
         });
         const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
         const teamChannel = teamId !== undefined ? echo.private(`team.${teamId}`) : null;
-        userChannel?.listen('.DatabaseStatusChanged', refresh);
-        teamChannel?.listen('.ServiceChecked', refresh);
-        teamChannel?.listen('.DatabaseProxyStopped', proxyStopped);
+        userChannel?.listen('DatabaseStatusChanged', refresh);
+        teamChannel?.listen('ServiceChecked', refresh);
+        teamChannel?.listen('DatabaseProxyStopped', proxyStopped);
         return () => {
-            userChannel?.stopListening('.DatabaseStatusChanged', refresh);
-            teamChannel?.stopListening('.ServiceChecked', refresh);
-            teamChannel?.stopListening('.DatabaseProxyStopped', proxyStopped);
+            userChannel?.stopListening('DatabaseStatusChanged', refresh);
+            teamChannel?.stopListening('ServiceChecked', refresh);
+            teamChannel?.stopListening('DatabaseProxyStopped', proxyStopped);
         };
     });
 

@@ -22,7 +22,8 @@
     import { toast } from '@/lib/toast';
     import S3StorageLabel from './S3StorageLabel.svelte';
     import type { DatabaseBackupsCan, DatabaseBackupsUrls, ExecutionRow, ExecutionsPage } from './types';
-    import { getEcho } from '@/lib/echo';
+    import { listenTeamEvent } from '@/components/server/api';
+    import { livePoll } from '@/lib/livePoll';
 
     let { initial, can, urls }: { initial: ExecutionsPage; can: DatabaseBackupsCan; urls: DatabaseBackupsUrls } = $props();
 
@@ -70,23 +71,23 @@
         }
     }
 
-    // wire:poll.5000ms while the first page is shown.
-    const poll = setInterval(() => {
-        if (data.currentPage === 1 && document.visibilityState === 'visible' && !loading) {
-            void load({ quiet: true });
-        }
-    }, 5000);
-
-    // BackupCreated on the team channel ($refresh).
+    // wire:poll.5000ms while the first page is shown, and BackupCreated on the team channel ($refresh). A running
+    // execution has no event for its running time or for a crashed job, so it keeps the 5 s poll.
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-    const channel = teamId !== undefined ? getEcho()?.private(`team.${teamId}`) : undefined;
-    const onBackupCreated = () => void load({ quiet: true });
-    channel?.listen('.BackupCreated', onBackupCreated);
+    const stopPolling = livePoll({
+        refresh: () => {
+            if (data.currentPage === 1 && !loading) {
+                void load({ quiet: true });
+            }
+        },
+        interval: 5000,
+        listen: (refresh) => [listenTeamEvent(teamId, 'BackupCreated', refresh)],
+        keepPolling: () => data.rows.some((row) => row.status === 'running'),
+    });
 
     onDestroy(() => {
         destroyed = true;
-        clearInterval(poll);
-        channel?.stopListening('.BackupCreated', onBackupCreated);
+        stopPolling();
     });
 
     function open(row: ExecutionRow): void {
