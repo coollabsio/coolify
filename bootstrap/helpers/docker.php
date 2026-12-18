@@ -655,9 +655,13 @@ function dockerNetworkRemoveCommand(string $network): string
     return dockerCommandIgnoringError($command, 'network .* not found');
 }
 
+/**
+ * A failed command succeeds only when each line of its error output matches $ignoredError. With more than one
+ * container, a missing container must not hide a real error of another one.
+ */
 function dockerCommandIgnoringError(string $command, string $ignoredError): string
 {
-    $script = "output=\$({$command} 2>&1); exit_code=\$?; if [ \"\$exit_code\" -ne 0 ] && printf '%s' \"\$output\" | grep -Eq ".escapeShellValue($ignoredError)."; then exit 0; fi; if [ \"\$exit_code\" -ne 0 ]; then printf '%s\\n' \"\$output\" >&2; else printf '%s\\n' \"\$output\"; fi; exit \$exit_code";
+    $script = "{ errors=\$({ {$command}; } 2>&1 1>&3 3>&-); exit_code=\$?; } 3>&1; if [ \"\$exit_code\" -ne 0 ] && [ -n \"\$errors\" ] && ! printf '%s\\n' \"\$errors\" | grep -Ev ".escapeShellValue($ignoredError)." | grep -q .; then exit 0; fi; if [ -z \"\$errors\" ]; then exit \$exit_code; fi; if [ \"\$exit_code\" -ne 0 ]; then printf '%s\\n' \"\$errors\" >&2; else printf '%s\\n' \"\$errors\"; fi; exit \$exit_code";
 
     return 'bash -c '.escapeShellValue($script);
 }
