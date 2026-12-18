@@ -1029,6 +1029,43 @@ operations:
       member_other_session: 404
       other_team: 404
       guest: login
+  # The proxy logs of a public service database need write access on the service (copy and download use the same check).
+  - operation: POST /project/{project}/environment/{production}/service/{service}/configuration/stack/{service_database}/proxy-logs
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # A new SMTP server of the team email notifications needs admin in the session team.
+  - operation: POST /notifications/email/smtp-server/add
+    body: {"name": "matrix-smtp", "template": ""}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # A new SMTP server of the instance email settings is for instance admins only.
+  - operation: POST /settings/email/smtp-server/add
+    body: {"name": "matrix-smtp", "template": ""}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      guest: login
   # UI actions without a route of their own.
   - operation: ui instance.upgrade
     effect: the Coolify upgrade starts
