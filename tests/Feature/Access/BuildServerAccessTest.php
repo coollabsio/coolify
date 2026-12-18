@@ -3,6 +3,7 @@
 use App\Livewire\Project\Application\Advanced;
 use App\Models\Application;
 use App\Models\Environment;
+use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
@@ -148,6 +149,28 @@ test('a project-scoped member cannot use the image of a database, service, or Co
             'build_pack' => 'dockercompose',
             'docker_compose_raw' => "services:\n  web:\n    image: 'registry.example.com:5000/blog-db:v1'\n",
         ]),
+        'compose application with a variable tag' => ($this->newApplication)($this->blogProduction, [
+            'build_pack' => 'dockercompose',
+            'docker_compose_raw' => "services:\n  web:\n    image: 'registry.example.com:5000/blog-db:\${TAG:-latest}'\n",
+        ]),
+        'compose application with a variable image' => ($this->newApplication)($this->blogProduction, [
+            'build_pack' => 'dockercompose',
+            'docker_compose_raw' => "services:\n  web:\n    image: '\${DB_IMAGE-registry.example.com:5000/blog-db:v1}'\n",
+        ]),
+        'compose application with an image from its variables' => tap(($this->newApplication)($this->blogProduction, [
+            'build_pack' => 'dockercompose',
+            'docker_compose_raw' => "services:\n  web:\n    image: '\${REGISTRY}/blog-db:v1'\n",
+        ]), fn (Application $application) => EnvironmentVariable::create([
+            'key' => 'REGISTRY', 'value' => 'registry.example.com:5000', 'is_preview' => true,
+            'resourceable_type' => Application::class, 'resourceable_id' => $application->id,
+        ])),
+        'service application with an image from its variables' => tap($service(), function (Service $blogService) {
+            ServiceApplication::create(['service_id' => $blogService->id, 'name' => 'web', 'image' => '${WEB_IMAGE}']);
+            EnvironmentVariable::create([
+                'key' => 'WEB_IMAGE', 'value' => 'registry.example.com:5000/blog-db:v1',
+                'resourceable_type' => Service::class, 'resourceable_id' => $blogService->id,
+            ]);
+        }),
         // Docker Compose accepts more collection aliases than the default limit of Symfony YAML.
         'compose application with many aliases' => ($this->newApplication)($this->blogProduction, [
             'build_pack' => 'dockercompose',
@@ -169,6 +192,10 @@ test('a project-scoped member cannot use the image of a database, service, or Co
     ['service database', 'registry.example.com:5000/blog-db'],
     ['compose application', 'registry.example.com:5000/blog-db'],
     ['compose application with many aliases', 'registry.example.com:5000/blog-db'],
+    ['compose application with a variable tag', 'registry.example.com:5000/blog-db'],
+    ['compose application with a variable image', 'registry.example.com:5000/blog-db'],
+    ['compose application with an image from its variables', 'registry.example.com:5000/blog-db'],
+    ['service application with an image from its variables', 'registry.example.com:5000/blog-db'],
 ]);
 
 test('a project-scoped member can use an image name that only resources inside the grant run', function () {
