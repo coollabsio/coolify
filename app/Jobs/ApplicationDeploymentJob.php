@@ -6413,6 +6413,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
     private function stop_running_container(bool $force = false)
     {
+        $newContainerIsUnhealthy = false;
         try {
             $this->application_deployment_queue->addLogEntry('Removing old containers.');
             if ($this->newVersionIsHealthy() || $force) {
@@ -6434,8 +6435,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
                     $this->application_deployment_queue->addLogEntry('----------------------------------------');
                 }
                 $this->application_deployment_queue->addLogEntry('New container is not healthy, rolling back to the old container.');
-                $this->failDeployment();
                 $this->graceful_shutdown_container($this->container_name);
+                $newContainerIsUnhealthy = true;
             }
         } catch (Exception $e) {
             // If new version is healthy, this is just cleanup - don't fail the deployment
@@ -6451,6 +6452,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
             // Only re-throw if deployment hasn't succeeded yet
             throw new DeploymentException("Failed to stop running container: {$e->getMessage()}", $e->getCode(), $e);
+        }
+        // Thrown after the try, so the catch above does not wrap it. The deployment stops here and fails once in failed().
+        if ($newContainerIsUnhealthy) {
+            throw new DeploymentException('The new container is not healthy. The old container keeps running.');
         }
     }
 

@@ -201,6 +201,10 @@ class Server extends BaseModel
             if ($server->wasChanged(['ip', 'port'])) {
                 $server->settings?->forgetSshHostKey('address_changed');
             }
+            if ($server->wasChanged('private_key_id') || $server->wasRecentlyCreated) {
+                // The sidebar warns about a GitHub App key again when a server uses it for SSH.
+                PrivateKey::forgetTeamHasWeakKeys($server->team_id);
+            }
             if ($server->wasChanged('private_key_id') || $server->privateKey?->isDirty()) {
                 refresh_server_connection($server->privateKey);
             } elseif ($server->wasChanged(['user', 'ip', 'port'])) {
