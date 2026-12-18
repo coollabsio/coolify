@@ -642,3 +642,77 @@ test('cloning a stopped application with volume data neither stops nor redeploys
     Bus::assertDispatched(VolumeCloneJob::class);
     expect(ApplicationDeploymentQueue::query()->count())->toBe(0);
 });
+
+test('a running database whose start throws after its volumes were copied is in one notification', function () {
+    $this->team->webhookNotificationSettings()->update(['webhook_enabled' => true, 'webhook_url' => 'https://example.com/webhook']);
+    cloneSafetyUseDatabaseQueue();
+    $database = cloneSafetyCreateDatabase($this, 'running:healthy');
+    StopDatabase::shouldRun()->once()->andReturn(null);
+    StartDatabase::shouldRun()->once()->andThrow(new RuntimeException('Cannot connect to the Docker daemon'));
+
+    $this->withHeaders(cloneSafetyApiHeaders($this->user, $this->team->id))
+        ->postJson("/api/v1/databases/{$database->uuid}/clone", [
+            'destination_uuid' => $this->destination->uuid,
+            'clone_volumes' => true,
+        ])
+        ->assertCreated();
+
+    cloneSafetyWorkQueue();
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'cp -a'));
+    Notification::assertSentToTimes($this->team, GeneralNotification::class, 1);
+    Notification::assertSentTo($this->team, GeneralNotification::class, fn (GeneralNotification $notification) => $notification->success === false
+        && str_contains($notification->message, "Coolify copied the volume data of 'api-db' to its clone, but could not start 'api-db' again")
+        && str_contains($notification->message, 'Cannot connect to the Docker daemon'));
+});
+
+test('a running service whose start throws after its volumes were copied is in one notification', function () {
+    $this->team->webhookNotificationSettings()->update(['webhook_enabled' => true, 'webhook_url' => 'https://example.com/webhook']);
+    cloneSafetyUseDatabaseQueue();
+    cloneSafetyMarkServiceRunning($this->service);
+    StopService::shouldRun()->once()->andReturn(null);
+    StartService::shouldRun()->once()->andThrow(new RuntimeException('Cannot connect to the Docker daemon'));
+
+    Livewire::test(ResourceOperations::class, ['resource' => $this->service])
+        ->set('cloneVolumeData', true)
+        ->call('cloneTo', $this->destination->uuid)
+        ->assertHasNoErrors();
+
+    cloneSafetyWorkQueue();
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'cp -a'));
+    Notification::assertSentToTimes($this->team, GeneralNotification::class, 1);
+    Notification::assertSentTo($this->team, GeneralNotification::class, fn (GeneralNotification $notification) => $notification->success === false
+        && str_contains($notification->message, "Coolify copied the volume data of '{$this->service->name}' to its clone, but could not start '{$this->service->name}' again")
+        && str_contains($notification->message, 'Cannot connect to the Docker daemon'));
+});
+
+test('a running application whose redeploy is not queued after its volumes were copied is in one notification', function () {
+    $this->team->webhookNotificationSettings()->update(['webhook_enabled' => true, 'webhook_url' => 'https://example.com/webhook']);
+    cloneSafetyUseDatabaseQueue();
+    $application = cloneSafetyCreateApplication($this, 'running:healthy');
+    $this->destination->server->settings()->update(['deployment_queue_limit' => 0]);
+    StopApplication::shouldRun()->once()->andReturn(null);
+
+    cloneSafetyCloneApplicationWithVolumes($this, $application);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'cp -a'));
+    expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->count())->toBe(0);
+    Notification::assertSentToTimes($this->team, GeneralNotification::class, 1);
+    Notification::assertSentTo($this->team, GeneralNotification::class, fn (GeneralNotification $notification) => $notification->success === false
+        && str_contains($notification->message, "Coolify copied the volume data of '{$application->name}' to its clone, but could not start '{$application->name}' again")
+        && str_contains($notification->message, 'Deployment queue is full'));
+});
+
+test('a running application is redeployed once after its volumes were copied', function () {
+    cloneSafetyUseDatabaseQueue();
+    $application = cloneSafetyCreateApplication($this, 'running:healthy');
+    StopApplication::shouldRun()->once()->andReturn(null);
+
+    cloneSafetyCloneApplicationWithVolumes($this, $application);
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'cp -a'));
+    expect(ApplicationDeploymentQueue::query()->where('application_id', $application->id)->count())->toBe(1)
+        ->and(DB::table('failed_jobs')->count())->toBe(0);
+    Notification::assertNothingSent();
+});
