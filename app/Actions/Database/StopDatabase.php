@@ -5,7 +5,6 @@ namespace App\Actions\Database;
 use App\Actions\Server\CleanupDocker;
 use App\Events\ServiceStatusChanged;
 use App\Jobs\NotifyResourceStoppedJob;
-use App\Models\BaseModel;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneKeydb;
@@ -38,7 +37,12 @@ class StopDatabase
             }
 
             NotifyResourceStoppedJob::expectStop($database);
-            $this->stopContainer($database, $database->uuid, 30, $removeContainer);
+            // A container that was never created is already stopped. Any other error throws, so the database
+            // is not marked as exited while its container still runs.
+            instant_remote_process(
+                command: [dockerCommandIgnoringError(dockerStopCommand(30, escapeshellarg($database->uuid), $server), 'No such container:')],
+                server: $server,
+            );
 
             // Reset restart tracking when database is manually stopped
             $database->update(['status' => 'exited']);
@@ -50,12 +54,17 @@ class StopDatabase
                 ]);
             }
 
-            if ($dockerCleanup) {
-                CleanupDocker::dispatchAfterStop($server);
-            }
-
             if ($database->is_public) {
                 StopDatabaseProxy::run($database);
+            }
+
+            // The container is stopped at this point, so a failed removal keeps the exited status and only reports the error.
+            if ($removeContainer) {
+                instant_remote_process(command: [dockerRemoveCommand($database->uuid)], server: $server);
+            }
+
+            if ($dockerCleanup) {
+                CleanupDocker::dispatchAfterStop($server);
             }
 
             return null;
@@ -65,17 +74,5 @@ class StopDatabase
             ServiceStatusChanged::dispatch($database->environment->project->team->id);
         }
 
-    }
-
-    private function stopContainer(BaseModel $database, string $containerName, int $timeout = 30, bool $removeContainer = true): void
-    {
-        $server = $database->destination->server;
-        // A container that was never created is already stopped. Any other error throws, so the database
-        // is not marked as exited while its container still runs.
-        $commands = [dockerCommandIgnoringError(dockerStopCommand($timeout, escapeshellarg($containerName), $server), 'No such container:')];
-        if ($removeContainer) {
-            $commands[] = dockerRemoveCommand($containerName);
-        }
-        instant_remote_process(command: $commands, server: $server);
     }
 }

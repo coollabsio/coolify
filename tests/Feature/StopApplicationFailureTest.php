@@ -196,3 +196,15 @@ test('a database or service whose container was never created counts as stopped'
     expect($result)->toBeNull()
         ->and($status())->toStartWith('exited');
 })->with(['database', 'service']);
+
+test('a database or service whose containers stopped but could not be removed is exited and reports the error', function (string $type) {
+    [$resource, $status] = createRunningStopTarget($this, $type);
+    Process::fake(fn ($process) => str_contains(remoteProcessScript($process), 'docker rm')
+        ? Process::result(errorOutput: 'Error response from daemon: removal of container is already in progress', exitCode: 1)
+        : Process::result(output: ''));
+
+    $result = stopTarget($resource);
+
+    expect($result)->toContain('removal of container is already in progress')
+        ->and($status())->toStartWith('exited');
+})->with(['database', 'service']);
