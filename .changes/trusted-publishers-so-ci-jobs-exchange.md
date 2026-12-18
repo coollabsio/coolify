@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 Trusted publishers, so CI jobs exchange their OIDC ID token for a short-lived API token instead of storing a long-lived one
 

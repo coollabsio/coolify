@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 `Show update log` on the server `Security` > `Patches` page
 

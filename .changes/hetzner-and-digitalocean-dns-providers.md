@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 Hetzner DNS and DigitalOcean DNS as DNS providers for integration tokens, with automatic DNS records for domains
 

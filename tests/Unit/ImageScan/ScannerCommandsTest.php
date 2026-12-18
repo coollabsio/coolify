@@ -9,7 +9,7 @@ use Tests\TestCase;
 uses(TestCase::class);
 
 const SCANNER_TEST_RUN_ID = 'run1234abcd';
-const SCANNER_TEST_INIT_IMAGE = 'regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5';
+const SCANNER_TEST_INIT_IMAGE = 'regclient/regctl@sha256:9e642a78893563b4c1d067b7bd2b633a49159811558028ac96218519eb211a24';
 const SCANNER_TEST_HEX = 'aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999';
 
 beforeEach(function () {
@@ -253,9 +253,9 @@ it('never gives a scanner the Docker socket', function () {
 it('pins scanner images by digest', function () {
     $all = implode("\n", array_merge(...array_values(scannerCommandLists($this->commands))));
 
-    expect($all)->toContain("'anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'")
-        ->toContain("'anchore/grype@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea'")
-        ->toContain("'regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5'")
+    expect($all)->toContain("'anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03'")
+        ->toContain("'anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77'")
+        ->toContain("'regclient/regctl@sha256:9e642a78893563b4c1d067b7bd2b633a49159811558028ac96218519eb211a24'")
         ->not->toMatch('/(syft|grype|regctl):latest/');
 });
 
@@ -265,9 +265,9 @@ it('pulls and runs the scanner images from ghcr.io when the Docker registry sett
     $lists = collect(scannerCommandLists(new ScannerCommands($this->server, SCANNER_TEST_RUN_ID)))->except('deleteScannerData');
     $all = implode("\n", scannerUnwrapped($lists->flatten()->all()));
 
-    expect($all)->toContain("docker pull 'ghcr.io/anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'")
-        ->toContain("'ghcr.io/anchore/grype@sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea' 'db' 'update'")
-        ->toContain("'ghcr.io/regclient/regctl@sha256:e9e208e2420fbf9fd47ae24ad4dd4ac40089bd4ead05c1ecd763c43e24fd55b5' 'regctl'")
+    expect($all)->toContain("docker pull 'ghcr.io/anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03'")
+        ->toContain("'ghcr.io/anchore/grype@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77' 'db' 'update'")
+        ->toContain("'ghcr.io/regclient/regctl@sha256:9e642a78893563b4c1d067b7bd2b633a49159811558028ac96218519eb211a24' 'regctl'")
         ->toContain("--mount type=volume,src=coolify-grype-db,dst=/db 'ghcr.io/regclient/regctl@sha256:")
         ->not->toMatch('~(?<!ghcr\\.io/)(anchore/syft|anchore/grype|regclient/regctl)@~');
 });
@@ -275,7 +275,7 @@ it('pulls and runs the scanner images from ghcr.io when the Docker registry sett
 it('uses an explicit registry instead of the Docker registry setting', function (string $setting, string $registry, string $expected) {
     config()->set('constants.coolify.registry_url', $setting);
 
-    expect(ScannerCommands::image('syft', $registry))->toBe($expected.'anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a');
+    expect(ScannerCommands::image('syft', $registry))->toBe($expected.'anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03');
 })->with([
     'ghcr.io over docker.io' => ['docker.io', 'ghcr.io', 'ghcr.io/'],
     'docker.io over ghcr.io' => ['ghcr.io', 'docker.io', ''],
@@ -285,7 +285,7 @@ it('keeps a scanner image on Docker Hub when its pin is not on ghcr.io', functio
     config()->set('constants.coolify.registry_url', 'ghcr.io');
     config()->set('constants.image_scan.images.syft.ghcr', false);
 
-    expect(ScannerCommands::image('syft'))->toBe('anchore/syft@sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a')
+    expect(ScannerCommands::image('syft'))->toBe('anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03')
         ->and(ScannerCommands::image('grype'))->toStartWith('ghcr.io/anchore/grype@');
 });
 

@@ -1,5 +1,6 @@
 ---
 type: security
+version: 4.8.0-rc.2
 ---
 Requested P-384 certificates for proxies and databases, the recommended interim until post quantum certificates arrive
 

@@ -1,5 +1,6 @@
 ---
 type: changed
+version: 4.8.0-rc.2
 ---
 Replaced the `Deploying…` button in the application heading with a dot next to `Deployment Logs` in the application menu
 
