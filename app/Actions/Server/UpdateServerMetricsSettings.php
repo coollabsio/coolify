@@ -9,8 +9,9 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * The "Metrics" page of a server: saves the Sentinel collection settings (which restarts Sentinel), and turns
- * metrics on (starts Sentinel) or off (restarts it). The Livewire page (Livewire\Server\Charts) and its Svelte
- * version (Web\Server\ServerMetricsController) use this action. The caller authorizes `update` on the server.
+ * metrics on (starts Sentinel) or off (restarts it, or stops it on a build server). The Livewire page
+ * (Livewire\Server\Charts) and its Svelte version (Web\Server\ServerMetricsController) use this action. The caller
+ * authorizes `update` on the server.
  */
 class UpdateServerMetricsSettings
 {
@@ -40,10 +41,20 @@ class UpdateServerMetricsSettings
         self::audit($server, $changedFields);
     }
 
+    /** The success toast of each result of toggle(). */
+    public const TOGGLE_MESSAGES = [
+        'enabled' => 'Metrics enabled. Starting Sentinel.',
+        'restarted' => 'Metrics disabled. Restarting Sentinel.',
+        'stopped' => 'Metrics disabled. Sentinel stopped, as build servers cannot run Sentinel.',
+    ];
+
     /**
-     * Livewire Charts::toggleMetrics(). Returns whether metrics are on now.
+     * Livewire Charts::toggleMetrics(). Metrics on: starts Sentinel. Metrics off: restarts Sentinel, or turns it off
+     * on a build server (the settings model then stops the container).
+     *
+     * @return 'enabled'|'restarted'|'stopped' the key of TOGGLE_MESSAGES
      */
-    public function toggle(Server $server): bool
+    public function toggle(Server $server): string
     {
         $server->settings->is_metrics_enabled = ! $server->settings->is_metrics_enabled;
         // Saved quietly: Sentinel is started below, so the settings hook must not start it a second time.
@@ -54,12 +65,19 @@ class UpdateServerMetricsSettings
         if ($server->isMetricsEnabled()) {
             StartSentinel::run($server, true);
 
-            return true;
+            return 'enabled';
+        }
+
+        if ($server->isBuildServer()) {
+            $server->settings->is_sentinel_enabled = false;
+            $server->settings->save();
+
+            return 'stopped';
         }
 
         $server->restartSentinel();
 
-        return false;
+        return 'restarted';
     }
 
     /**

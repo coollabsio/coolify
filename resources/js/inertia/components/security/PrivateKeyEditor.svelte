@@ -9,7 +9,7 @@
         fingerprint: string | null;
         isGitRelated: boolean;
         isInUse: boolean;
-        weak: { type: string; bits: number; minStrongRsaBits: number } | null;
+        weak: { type: string; bits: number; minStrongRsaBits: number; isOnlyGithubAppKey: boolean } | null;
         usages: { counts: Record<string, number>; matches: number; rows: { type: string; name: string; url: string | null }[] };
         canUpdate: boolean;
         canDelete: boolean;
@@ -219,7 +219,11 @@
     <div>
         <div class="relative">
             <form onsubmit={submit} class={['flex flex-col gap-4', deleting && 'pointer-events-none opacity-50']}>
-                {#if data.weak}
+                {#if data.weak?.isOnlyGithubAppKey}
+                    <Callout type="warning" title="Weak key (GitHub App key)">
+                        This {data.weak.type} key has {data.weak.bits} bits, which is weaker than Ed25519 keys or RSA keys with {data.weak.minStrongRsaBits} bits or more. GitHub makes GitHub App keys only as RSA 2048 keys, so you cannot replace it with a stronger key now. This causes no problem at the moment: Coolify uses this key only to sign GitHub API tokens, not for SSH.
+                    </Callout>
+                {:else if data.weak}
                     <Callout type="warning" title="Weak key">
                         This {data.weak.type} key has {data.weak.bits} bits. Attackers can break such keys sooner than Ed25519 keys or RSA keys with {data.weak.minStrongRsaBits} bits or more.
                         {#if data.canUpdate}

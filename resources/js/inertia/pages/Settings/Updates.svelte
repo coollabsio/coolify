@@ -52,8 +52,9 @@
         auto_update_frequency: form.auto_update_frequency !== synced.auto_update_frequency,
         update_channel: form.update_channel !== synced.update_channel,
         update_custom_tag: form.update_custom_tag !== synced.update_custom_tag,
+        docker_registry_url: form.docker_registry_url !== synced.docker_registry_url,
     });
-    // x-unsaved-bar targets: the registry and automatic updates are not in them.
+    // x-unsaved-bar targets: automatic updates (instant save) are not in them, so the bar does not flash.
     const isDirty = $derived(Object.values(dirtyFields).some(Boolean));
 
     function payload(): Settings {

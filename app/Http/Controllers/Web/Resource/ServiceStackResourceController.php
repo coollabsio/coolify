@@ -204,6 +204,9 @@ class ServiceStackResourceController extends Controller
                 }
                 UpdateServiceDatabasePublicAccess::run($database, true, $publicPort, $publicPortTimeout);
                 StartDatabaseProxy::run($database);
+                if (! $database->is_public) {
+                    return SectionResponse::error(e("Public port {$publicPort} is already in use on the server."));
+                }
 
                 return SectionResponse::success('Database is now publicly accessible.');
             }

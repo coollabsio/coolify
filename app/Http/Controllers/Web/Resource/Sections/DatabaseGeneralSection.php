@@ -203,6 +203,9 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
             DatabaseGeneralSettings::write($database, $values);
             if ($values['isPublic']) {
                 StartDatabaseProxy::run($database);
+                if (! $database->is_public) {
+                    return SectionResponse::toasts([['error', 'Error', e("Public port {$values['publicPort']} is already in use on the server.")]], ['isPublic' => false]);
+                }
 
                 return SectionResponse::toasts([['success', 'Success', 'Database is now publicly accessible.']], ['isPublic' => true]);
             }

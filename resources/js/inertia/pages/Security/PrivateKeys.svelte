@@ -17,7 +17,7 @@
     import { clickOutside } from '@/lib/shell.svelte';
     import { cubicBezier } from '@/lib/transitions';
 
-    type PrivateKeyRow = { uuid: string; name: string; description: string | null; canView: boolean; isWeak: boolean; isInUse: boolean; editorUrl: string };
+    type PrivateKeyRow = { uuid: string; name: string; description: string | null; canView: boolean; isWeak: boolean; isOnlyGithubAppKey: boolean; isInUse: boolean; editorUrl: string };
 
     let { securityLayout, privateKeys, create }: {
         securityLayout: SecurityLayoutData;
@@ -139,7 +139,9 @@
                                         </h3>
                                         {#if key.isWeak}
                                             <button type="button" class="shrink-0"
-                                                title="Weak key. Open it and rotate it to a new Ed25519 key."
+                                                title={key.isOnlyGithubAppKey
+                                                    ? 'Weak key. GitHub makes GitHub App keys only as RSA 2048 keys. This causes no problem at the moment: Coolify uses this key only to sign GitHub API tokens, not for SSH.'
+                                                    : 'Weak key. Open it and rotate it to a new Ed25519 key.'}
                                                 onclick={() => openEditor(key)}>
                                                 <StatusBadge size="sm" label="Weak key" type="warning" />
                                             </button>

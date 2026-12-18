@@ -40,9 +40,15 @@ function addHook(): void {
             if (!URL_RE.test(node.getAttribute('href') || '')) {
                 node.removeAttribute('href');
             }
-            if (node.getAttribute('target') === '_blank') {
-                node.setAttribute('rel', 'noopener noreferrer');
-            }
+        }
+        // Keeps only target="_blank", always without access to this page.
+        if (node.hasAttribute('target') && node.getAttribute('target') !== '_blank') {
+            node.removeAttribute('target');
+        }
+        if (node.getAttribute('target') === '_blank') {
+            node.setAttribute('rel', 'noopener noreferrer');
+        } else {
+            node.removeAttribute('rel');
         }
     });
     hooked = true;

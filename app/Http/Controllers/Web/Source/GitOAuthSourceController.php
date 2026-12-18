@@ -98,8 +98,8 @@ class GitOAuthSourceController extends Controller
     public function testConnection(Request $request): JsonResponse
     {
         [, $source] = $this->fromRoute($request);
+        $this->authorize('update', $source);
         try {
-            $this->authorize('view', $source);
             [$type, $message] = TestGitOAuthSourceConnection::run($source);
         } catch (Throwable $e) {
             return $this->toast('error', e($e->getMessage()));

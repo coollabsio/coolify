@@ -113,8 +113,8 @@ class ServerMetricsController extends Controller
         $server = $this->server($server_uuid);
         try {
             $this->authorize('update', $server);
-            $enabled = UpdateServerMetricsSettings::make()->toggle($server);
-            $this->flashToast('success', $enabled ? 'Metrics enabled. Starting Sentinel.' : 'Metrics disabled. Restarting Sentinel.');
+            $result = UpdateServerMetricsSettings::make()->toggle($server);
+            $this->flashToast('success', UpdateServerMetricsSettings::TOGGLE_MESSAGES[$result]);
         } catch (\Throwable $e) {
             $this->flashToast('error', $this->handledErrorMessage($e));
         }

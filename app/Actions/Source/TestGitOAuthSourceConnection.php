@@ -10,7 +10,7 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * "Test connection" of a GitLab or Gitea source: refreshes the OAuth token and reads the authenticated user.
  * Used by Livewire\Source\Gitlab\Change, Livewire\Source\Gitea\Change, and Web\Source\GitOAuthSourceController.
- * The caller authorizes `view`.
+ * The caller authorizes `update`.
  */
 class TestGitOAuthSourceConnection
 {

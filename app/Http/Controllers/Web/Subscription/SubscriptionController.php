@@ -52,6 +52,7 @@ class SubscriptionController extends Controller
             'isAdmin' => (bool) $request->user()->isAdminFromSession(),
             'alreadySubscribed' => $team->subscription()->exists(),
             'hasSubscription' => (bool) data_get($team, 'subscription'),
+            'contactUrl' => config('constants.urls.contact'),
         ]);
     }
 

@@ -59,6 +59,8 @@ fixture:
     service_hostname: {type: route_value, value: app.matrix.example.com}
     production_variable: {type: shared_variable, environment: production, key: id, name: MATRIX_ENV_VAR}
     server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
+    gitlab_source: {type: gitlab_app, team: main, uuid: mxgitlab00000000000000001}
+    gitea_source: {type: gitea_app, team: main, uuid: mxgitea000000000000000001}
 
 # Every actor has its own user. `team` and `role` give the membership, `grants` the stored member grants
 # (none = the default for the role), `token` the abilities of the API token of the actor, and
@@ -927,6 +929,29 @@ operations:
       grant_staging_root: 403
       member_other_session: allow
       other_team: allow
+      guest: login
+  # Testing the connection of a source needs admin of the team of the source (the source is found in the session team).
+  - operation: POST /source/gitlab/{gitlab_source}/test-connection
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /source/gitea/{gitea_source}/test-connection
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
       guest: login
   # The create dialogs of the global search load their form only for users who may create the record in the session team.
   - operation: GET /shell/search/create-form/source

@@ -276,7 +276,7 @@
                 </p>
             </div>
             <div class="flex shrink-0 flex-wrap items-center gap-2 sm:ml-auto">
-                {#if can.view}
+                {#if can.update}
                     {#if kind === 'gitea'}
                         <!-- The test uses the saved settings. -->
                         <fieldset class="contents" disabled={formDirty} title="Tests the saved settings">

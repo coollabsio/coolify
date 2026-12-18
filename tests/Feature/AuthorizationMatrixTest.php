@@ -7,6 +7,8 @@ use App\Livewire\Upgrade;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
+use App\Models\GiteaApp;
+use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalPersistentVolume;
@@ -265,6 +267,19 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 : ['type' => 'server', 'server_id' => $world[$record['server']]->id, 'team_id' => $world[$record['server']]->team_id];
 
             return SharedEnvironmentVariable::create(['key' => $record['name'], 'value' => 'matrix', ...$scope]);
+        case 'gitlab_app':
+        case 'gitea_app':
+            $model = $record['type'] === 'gitlab_app' ? GitlabApp::class : GiteaApp::class;
+
+            return $model::forceCreate([
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'api_url' => $record['type'] === 'gitlab_app' ? 'https://gitlab.com/api/v4' : 'https://gitea.com/api/v1',
+                'html_url' => $record['type'] === 'gitlab_app' ? 'https://gitlab.com' : 'https://gitea.com',
+                'custom_user' => 'git',
+                'custom_port' => 22,
+                'team_id' => $world["team:{$record['team']}"]->id,
+            ]);
         case 'route_value':
             return $record['value'];
     }

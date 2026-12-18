@@ -12,11 +12,12 @@
     import SettingsSections from '@/components/ui/skeleton/SettingsSections.svelte';
     import { router } from '@inertiajs/svelte';
 
-    let { tabs, isAdmin, alreadySubscribed, hasSubscription }: {
+    let { tabs, isAdmin, alreadySubscribed, hasSubscription, contactUrl }: {
         tabs: SubscriptionTab[];
         isAdmin: boolean;
         alreadySubscribed: boolean;
         hasSubscription: boolean;
+        contactUrl: string;
     } = $props();
 
     // svelte-ignore state_referenced_locally (mount(): only an existing subscription row needs the status check)
@@ -86,7 +87,7 @@
         <SettingsSection title="Subscription" description="Only team administrators can manage billing and plan limits.">
             <Callout type="danger" title="Insufficient Permissions">
                 You are not an admin so you cannot manage your Team's subscription. If this does not make sense, please
-                <span class="underline cursor-pointer dark:text-white">contact us</span>.
+                <a class="underline dark:text-white" href={contactUrl} target="_blank" rel="noopener noreferrer">contact us</a>.
             </Callout>
         </SettingsSection>
     {/if}

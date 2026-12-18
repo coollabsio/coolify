@@ -40,13 +40,16 @@ class PrivateKeyController extends Controller
         $props = [
             'title' => 'Keys & Tokens | Coolify',
             ...SecurityLayout::props(),
-            'privateKeys' => PrivateKey::ownedByCurrentTeam(['name', 'uuid', 'is_git_related', 'description', 'team_id', 'private_key'])->get()
+            'privateKeys' => PrivateKey::ownedByCurrentTeam(['name', 'uuid', 'is_git_related', 'description', 'team_id', 'private_key'])
+                ->withExists(PrivateKey::GITHUB_APP_KEY_RELATIONS)
+                ->get()
                 ->map(fn (PrivateKey $key): array => [
                     'uuid' => $key->uuid,
                     'name' => $key->name,
                     'description' => $key->description,
                     'canView' => Gate::allows('view', $key),
-                    'isWeak' => $key->isWeak(),
+                    'isWeak' => $isWeak = $key->isWeak(),
+                    'isOnlyGithubAppKey' => $isWeak && $key->isOnlyGithubAppKey(),
                     'isInUse' => (bool) $key->isInUse(),
                     'editorUrl' => route('security.private-key.editor', ['key_uuid' => $key->uuid], absolute: false),
                 ])
@@ -199,6 +202,7 @@ class PrivateKeyController extends Controller
                 'type' => strtoupper((string) $keyInfo['type']),
                 'bits' => $keyInfo['bits'],
                 'minStrongRsaBits' => PrivateKey::MIN_STRONG_RSA_BITS,
+                'isOnlyGithubAppKey' => $privateKey->isOnlyGithubAppKey(),
             ] : null,
             'usages' => [
                 'counts' => (object) $usages['counts'],
