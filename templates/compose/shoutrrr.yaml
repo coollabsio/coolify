@@ -1,0 +1,57 @@
+# documentation: https://github.com/coollabsio/shoutrrr
+# slogan: Self-hosted social media scheduler. Write once and publish to X, Bluesky, LinkedIn, Facebook, Instagram, Threads, and Discord.
+# category: marketing
+# tags: shoutrrr,social-media,scheduler,buffer,typefully,hootsuite,x,twitter,bluesky,linkedin,coollabs
+# logo: svgs/shoutrrr.svg
+# port: 8080
+
+services:
+  shoutrrr:
+    image: ghcr.io/coollabsio/shoutrrr:1.6.0
+    environment:
+      - SERVICE_URL_SHOUTRRR_8080
+      - APP_NAME=${APP_NAME:-Shoutrrr}
+      - APP_ENV=production
+      - APP_DEBUG=false
+      - APP_URL=${SERVICE_URL_SHOUTRRR}
+      # Keep a copy of this key. Shoutrrr cannot read saved tokens without it.
+      - APP_KEY=base64:${SERVICE_REALBASE64_32_APPKEY}
+      # The proxy is on a Docker network. Loopback is for the healthcheck.
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1/32,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      - OCTANE_HTTPS=${OCTANE_HTTPS:-false}
+      - SESSION_SECURE_COOKIE=${SESSION_SECURE_COOKIE:-false}
+      - DB_CONNECTION=sqlite
+      - DB_DATABASE=/var/www/html/database/sqlite/database.sqlite
+      - CACHE_STORE=database
+      - QUEUE_CONNECTION=database
+      - SESSION_DRIVER=database
+      - QUEUE_WORKER_ENABLED=true
+      - SCHEDULER_ENABLED=true
+      # New accounts must verify their email address. Set SMTP values to send the verification email.
+      - MAIL_MAILER=${MAIL_MAILER:-log}
+      - MAIL_HOST=${MAIL_HOST}
+      - MAIL_PORT=${MAIL_PORT:-587}
+      - MAIL_USERNAME=${MAIL_USERNAME}
+      - MAIL_PASSWORD=${MAIL_PASSWORD}
+      - MAIL_FROM_ADDRESS=${MAIL_FROM_ADDRESS:-hello@example.com}
+      - MAIL_FROM_NAME=${MAIL_FROM_NAME:-Shoutrrr}
+      - SOCIALITE_ENABLED=${SOCIALITE_ENABLED:-false}
+      # Developer app credentials. Register the callbacks <APP_URL>/accounts/callback/{x,linkedin,meta,threads}.
+      - X_CLIENT_ID=${X_CLIENT_ID}
+      - X_CLIENT_SECRET=${X_CLIENT_SECRET}
+      - LINKEDIN_CLIENT_ID=${LINKEDIN_CLIENT_ID}
+      - LINKEDIN_CLIENT_SECRET=${LINKEDIN_CLIENT_SECRET}
+      - FACEBOOK_CLIENT_ID=${FACEBOOK_CLIENT_ID}
+      - FACEBOOK_CLIENT_SECRET=${FACEBOOK_CLIENT_SECRET}
+      - THREADS_CLIENT_ID=${THREADS_CLIENT_ID}
+      - THREADS_CLIENT_SECRET=${THREADS_CLIENT_SECRET}
+    volumes:
+      - shoutrrr-storage:/var/www/html/storage
+      - shoutrrr-sqlite:/var/www/html/database/sqlite
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "healthcheck-octane"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
