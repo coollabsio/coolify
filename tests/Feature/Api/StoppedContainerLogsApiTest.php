@@ -123,3 +123,28 @@ it('prefers the running application container over a stopped one', function () {
         ->assertOk()
         ->assertExactJson(['logs' => 'running container output']);
 });
+
+it('reads the logs between since and until', function (string $url, array $container) {
+    fakeDockerWithContainers([['ID' => 'stopped-id', 'Names' => 'stopped-name', 'State' => 'exited', ...$container]]);
+    $separator = str_contains($url, '?') ? '&' : '?';
+
+    $this->withToken($this->token)->getJson("{$url}{$separator}lines=20&since=2026-12-17T19:00:00Z&until=2026-12-17T19:15:00Z")
+        ->assertOk();
+
+    // Docker applies -n before --until, so the range is read without -n and cut with tail.
+    Process::assertRan(fn ($process) => preg_match(
+        "/timeout -k 5s 30s docker logs --since '2026-12-17T19:00:00Z' --until '2026-12-17T19:15:00Z' '[^']+' 2>&1 \\| tail -n 20$/m",
+        remoteProcessScript($process),
+    ) === 1);
+})->with('log endpoints');
+
+it('rejects an invalid time range', function (string $url, array $container) {
+    fakeDockerWithContainers([['ID' => 'stopped-id', 'Names' => 'stopped-name', 'State' => 'exited', ...$container]]);
+    $separator = str_contains($url, '?') ? '&' : '?';
+
+    $this->withToken($this->token)->getJson("{$url}{$separator}since=".urlencode("1h'; id; echo '"))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['since']);
+
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), 'docker logs'));
+})->with('log endpoints');

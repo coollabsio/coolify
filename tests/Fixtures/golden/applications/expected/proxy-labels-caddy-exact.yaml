@@ -38,6 +38,9 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
   - via: batch
     host: golden-server
+    script: 'mkdir -p /data/coolify && chmod 700 /data/coolify || true'
+  - via: batch
+    host: golden-server
     script: 'mkdir -p /data/coolify/applications/goldenlabels000000000001'
   - via: batch
     host: golden-server

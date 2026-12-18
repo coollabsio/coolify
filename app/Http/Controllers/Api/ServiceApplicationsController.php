@@ -421,6 +421,20 @@ class ServiceApplicationsController extends Controller
                 schema: new OA\Schema(type: 'string')
             ),
             new OA\Parameter(
+                name: 'since',
+                in: 'query',
+                description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
+            new OA\Parameter(
+                name: 'until',
+                in: 'query',
+                description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
+            new OA\Parameter(
                 name: 'lines',
                 in: 'query',
                 description: 'Number of lines to show from the end of the logs. Use `all` to return all logs. `-1` remains available as a compatibility alias.',
@@ -475,6 +489,20 @@ class ServiceApplicationsController extends Controller
         parameters: [
             new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
             new OA\Parameter(name: 'app_uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(
+                name: 'since',
+                in: 'query',
+                description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
+            new OA\Parameter(
+                name: 'until',
+                in: 'query',
+                description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
             new OA\Parameter(
                 name: 'lines',
                 in: 'query',
@@ -539,9 +567,14 @@ class ServiceApplicationsController extends Controller
             ], 400);
         }
 
+        $timeRange = logTimeRangeFromRequest($request);
+        if ($timeRange instanceof JsonResponse) {
+            return $timeRange;
+        }
+        [$since, $until] = $timeRange;
         $lines = normalizeLogLines($request->query('lines'));
         $logs = sanitizeLogsForExport(
-            getContainerLogs($server, $containerName, $lines),
+            getContainerLogs($server, $containerName, $lines, false, $since, $until),
             EnvironmentVariable::logRedactionSecretsFor($serviceApplication->service),
         );
 

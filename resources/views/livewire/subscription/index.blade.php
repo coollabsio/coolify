@@ -38,7 +38,8 @@
             description="Only team administrators can manage billing and plan limits.">
             <x-callout type="danger" title="Insufficient Permissions">
                 You are not an admin so you cannot manage your Team's subscription. If this does not make sense, please
-                <span class="underline cursor-pointer dark:text-white" wire:click="help">contact us</span>.
+                <a class="underline dark:text-white" href="{{ config('constants.urls.contact') }}"
+                    target="_blank">contact us</a>.
             </x-callout>
         </x-application.settings-section>
     @endif

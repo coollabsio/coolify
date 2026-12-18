@@ -3,7 +3,11 @@
     <form wire:submit="changePrivateKey" class="flex flex-col gap-4"
         wire:loading.class="pointer-events-none opacity-50" wire:target="delete">
         @php($keyInfo = $private_key->keyInfo())
-        @if ($private_key->isWeak($keyInfo))
+        @if ($private_key->isWeak($keyInfo) && $private_key->isOnlyGithubAppKey())
+            <x-callout type="warning" title="Weak key (GitHub App key)">
+                This {{ strtoupper($keyInfo['type']) }} key has {{ $keyInfo['bits'] }} bits, which is weaker than Ed25519 keys or RSA keys with {{ App\Models\PrivateKey::MIN_STRONG_RSA_BITS }} bits or more. GitHub makes GitHub App keys only as RSA 2048 keys, so you cannot replace it with a stronger key now. This causes no problem at the moment: Coolify uses this key only to sign GitHub API tokens, not for SSH.
+            </x-callout>
+        @elseif ($private_key->isWeak($keyInfo))
             <x-callout type="warning" title="Weak key">
                 This {{ strtoupper($keyInfo['type']) }} key has {{ $keyInfo['bits'] }} bits. Attackers can break such keys sooner than Ed25519 keys or RSA keys with {{ App\Models\PrivateKey::MIN_STRONG_RSA_BITS }} bits or more.
                 @can('update', $private_key)
