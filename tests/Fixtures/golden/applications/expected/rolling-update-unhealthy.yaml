@@ -87,6 +87,9 @@ calls:
     script: "timeout -k 5s 30s docker logs -n 100 'goldenrolling00000000001-20260101T000000'"
   - via: batch
     host: golden-server
+    script: "docker stop --time=30 'goldenrolling00000000001-20260101T000000'"
+  - via: batch
+    host: golden-server
     script: 'mkdir -p /data/coolify/applications/goldenrolling00000000001'
   - via: batch
     host: golden-server

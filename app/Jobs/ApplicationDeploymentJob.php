@@ -6428,7 +6428,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $message = 'New container is not healthy, rolling back to the old container.';
             $this->application_deployment_queue->addLogEntry($message);
 
-            // failed() removes the new container.
+            // Stop the new container with its grace period here. failed() then removes it.
+            $this->graceful_shutdown_container($this->container_name, skipRemove: true);
             throw DeploymentException::alreadyLogged($message);
         }
 
