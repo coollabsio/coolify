@@ -2953,7 +2953,7 @@ class Application extends BaseModel
                 'commands' => $this->gitCommandsAsShellCommand($commands),
                 'branch' => $branch,
                 'fullRepoUrl' => $fullRepoUrl,
-                'git' => 'git',
+                'git' => $gitCommand,
             ];
         }
     }
