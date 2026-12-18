@@ -233,18 +233,25 @@ class BackupExecutions extends Component
             return null;
         }
 
-        return $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->database));
+        return $execution->redactedMessage($this->messageRedactionSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->secretsResource()));
     }
 
     /**
      * Backup output can contain secrets, so only users who can read the secrets of the database may read it, as in the API.
-     * The secrets of a service database are those of its service.
      */
     public function canReadOutput(): bool
     {
-        $resource = $this->database instanceof ServiceDatabase ? $this->database->service : $this->database;
+        $resource = $this->secretsResource();
 
         return $resource && (auth()->user()?->can('viewSensitive', $resource) ?? false);
+    }
+
+    /**
+     * The secrets of a service database are those of the service or Compose application that has it.
+     */
+    private function secretsResource(): mixed
+    {
+        return $this->database instanceof ServiceDatabase ? $this->database->owner() : $this->database;
     }
 
     public function mount(ScheduledDatabaseBackup $backup)
@@ -261,7 +268,7 @@ class BackupExecutions extends Component
             $server = null;
 
             if ($this->database instanceof ServiceDatabase) {
-                $server = $this->database->service->destination->server;
+                $server = $this->database->server();
             } elseif ($this->database->destination && $this->database->destination->server) {
                 $server = $this->database->destination->server;
             }

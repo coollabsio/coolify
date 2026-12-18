@@ -165,6 +165,7 @@ beforeEach(function () {
     transferCoverageRecord(GithubRunnerConfig::class, ['server_id' => $this->server->id, 'github_app_id' => $githubApp->id, 'labels' => ['coverage']]);
     transferCoverageRecord(ServiceApplication::class, ['service_id' => $service->id]);
     transferCoverageRecord(ServiceDatabase::class, ['service_id' => $service->id]);
+    $applicationDatabase = transferCoverageRecord(ServiceDatabase::class, ['application_id' => $application->id, 'image' => 'postgres:16']);
 
     $databases = collect(ServerTransferCoverage::TRANSFERRED)->keys()
         ->filter(fn (string $class) => str_starts_with(class_basename($class), 'Standalone') && ! in_array($class, [StandaloneDocker::class], true))
@@ -176,6 +177,7 @@ beforeEach(function () {
     transferCoverageRecord(ScheduledTask::class, [...$teamId, 'application_id' => $application->id]);
     transferCoverageRecord(ScheduledTask::class, [...$teamId, 'service_id' => $service->id]);
     transferCoverageRecord(ScheduledDatabaseBackup::class, [...$teamId, 'database_type' => $databases->first()->getMorphClass(), 'database_id' => $databases->first()->id, 's3_storage_id' => $s3->id]);
+    transferCoverageRecord(ScheduledDatabaseBackup::class, [...$teamId, 'database_type' => $applicationDatabase->getMorphClass(), 'database_id' => $applicationDatabase->id, 's3_storage_id' => $s3->id]);
 
     $tag = transferCoverageRecord(Tag::class, $teamId);
     foreach ([$application, $databases->first(), $service] as $tagged) {
@@ -277,7 +279,7 @@ test('every exported value arrives unchanged on the target', function () {
             ->each(fn (Model $record) => ServerTransferFuzzer::fill($record, $keep[$class] ?? [], $values[$class] ?? []));
     }
     $s3 = S3Storage::query()->firstOrFail();
-    ScheduledDatabaseBackup::query()->firstOrFail()->s3Storages()->attach($s3->id);
+    ScheduledDatabaseBackup::query()->get()->each(fn (ScheduledDatabaseBackup $backup) => $backup->s3Storages()->attach($s3->id));
     ScheduledVolumeBackup::query()->firstOrFail()->s3Storages()->attach($s3->id);
     // Coolify sets is_shared when it saves a variable.
     EnvironmentVariable::query()->get()->each(fn (EnvironmentVariable $variable) => $variable->forceFill(['is_shared' => $variable->is_shared])->saveQuietly());

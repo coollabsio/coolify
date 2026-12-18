@@ -323,7 +323,8 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         $server = $resource instanceof Server ? $resource : null;
         $resource = match (true) {
             $resource instanceof ApplicationPreview => $resource->application,
-            $resource instanceof ServiceApplication, $resource instanceof ServiceDatabase => $resource->service,
+            $resource instanceof ServiceApplication => $resource->service,
+            $resource instanceof ServiceDatabase => $resource->owner(),
             $resource instanceof Server => $resource->team,
             default => $resource,
         };

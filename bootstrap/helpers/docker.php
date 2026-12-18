@@ -10,6 +10,7 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Rules\ValidIpAllowlist;
+use App\Services\DockerImageParser;
 use App\Support\DomainPortOverrides;
 use App\Support\ServiceEndpoint;
 use App\Support\ServiceEndpoints;
@@ -1662,13 +1663,7 @@ function isDatabaseImage(?string $image = null, ?array $serviceConfig = null)
         return false;
     }
 
-    $image = str($image);
-    if ($image->contains(':')) {
-        $image = str($image);
-    } else {
-        $image = str($image)->append(':latest');
-    }
-    $imageName = $image->before(':');
+    $imageName = (new DockerImageParser)->parse($image)->getFullImageNameWithoutTag();
 
     // Extract base image name (ignore registry prefix)
     // Examples:

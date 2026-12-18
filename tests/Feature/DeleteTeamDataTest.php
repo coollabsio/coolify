@@ -110,6 +110,9 @@ function populatedTeam(User $member): array
     ApplicationDeploymentQueue::forceCreate(['application_id' => (string) $application->id, 'deployment_uuid' => (string) Str::uuid(), 'server_id' => $server->id, 'status' => 'finished']);
     $appTask = ScheduledTask::factory()->create(['team_id' => $team->id, 'application_id' => $application->id]);
     ScheduledTaskExecution::create(['scheduled_task_id' => $appTask->id, 'status' => 'success']);
+    $applicationDatabase = ServiceDatabase::create(['name' => 'compose-db', 'application_id' => $application->id, 'image' => 'postgres:17']);
+    $applicationDatabaseBackup = ScheduledDatabaseBackup::create(['team_id' => $team->id, 'frequency' => '0 0 * * *', 'database_type' => ServiceDatabase::class, 'database_id' => $applicationDatabase->id]);
+    ScheduledDatabaseBackupExecution::create(['scheduled_database_backup_id' => $applicationDatabaseBackup->id, 'status' => 'success']);
 
     Application::factory()->create($onDestination)->delete();
     Application::factory()->create(['environment_id' => $environment->id, 'destination_id' => 999999, 'destination_type' => StandaloneDocker::class]);

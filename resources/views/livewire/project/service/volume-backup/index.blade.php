@@ -9,7 +9,7 @@
         'name' => strtolower($backup->targetName()),
         'type' => strtolower($backup->targetType()),
         'frequency' => strtolower($backup->frequency),
-        'status' => match ($backup->latestExecution?->status) {
+        'status' => match ($backup->enabled || $backup->latestExecution?->status === 'running' ? $backup->latestExecution?->status : null) {
             'running' => 'in progress',
             'success' => 'success',
             'failed' => 'failed',
@@ -22,7 +22,7 @@
         'name' => strtolower($backup->database->human_name ?: $backup->database->name),
         'type' => 'database',
         'frequency' => strtolower($backup->frequency),
-        'status' => match ($backup->latest_log?->status) {
+        'status' => match ($backup->enabled || $backup->latest_log?->status === 'running' ? $backup->latest_log?->status : null) {
             'running' => 'in progress',
             'success' => 'success',
             'failed' => 'failed',
@@ -249,46 +249,8 @@
                     </div>
 
                     @foreach ($databaseBackups as $databaseBackup)
-                        @php
-                            $latestExecution = $databaseBackup->latest_log;
-                            $status = $latestExecution?->status;
-                            $statusLabel = match ($status) {
-                                'running' => 'In progress',
-                                'success' => 'Success',
-                                'failed' => 'Failed',
-                                default => $databaseBackup->enabled ? 'Waiting' : 'Disabled',
-                            };
-                            $statusType = match ($status) {
-                                'running' => 'warning',
-                                'success' => 'success',
-                                'failed' => 'error',
-                                default => 'neutral',
-                            };
-                            $databaseBackupId = 'database:'.$databaseBackup->id;
-                            $databaseS3s = ($databaseBackup->s3Storages->isNotEmpty() ? $databaseBackup->s3Storages : collect([$databaseBackup->s3])->filter())->where('team_id', $serviceTeamId);
-                            $databaseS3Tooltip = ! $databaseBackup->save_s3 ? 'S3 storage: Not configured' : ($databaseS3s->isNotEmpty() ? 'S3 storage: '.$databaseS3s->map(fn ($s3) => $s3->name.' ('.($s3->isS3() ? 'bucket: '.$s3->bucket : $s3->type->label()).')')->join(', ') : 'S3 storage: Unavailable');
-                        @endphp
-                        <div wire:key="database-backup-{{ $databaseBackup->uuid }}"
-                            x-show="isVisible(@js($databaseBackupId))"
-                            x-bind:style="{ order: backupOrder(@js($databaseBackupId)) }"
-                            wire:click="openSchedule('{{ $databaseBackup->uuid }}')"
-                            wire:keydown.enter="openSchedule('{{ $databaseBackup->uuid }}')" role="button" tabindex="0"
-                            class="data-table-row backup-table-grid cursor-pointer text-left text-[13px] text-neutral-700 service-backup-table-grid dark:text-fg-dim">
-                            <span class="min-w-0 truncate font-medium text-neutral-950 dark:text-fg">
-                                {{ $databaseBackup->database->human_name ?: $databaseBackup->database->name }}
-                            </span>
-                            <span class="min-w-0">
-                                <button type="button" class="table-filter-value"
-                                    title="Filter by Database"
-                                    x-on:click.stop="typeFilter = typeFilter === 'database' ? 'all' : 'database'"
-                                    x-on:keydown.enter.stop>Database</button>
-                            </span>
-                            <span>{{ $databaseBackup->frequency }}</span>
-                            <span><x-status-badge :status="$statusLabel" :type="$statusType" /></span>
-                            <span class="min-w-0">
-                                <x-backup-s3-storage :enabled="$databaseBackup->save_s3" :names="$databaseS3s->pluck('name')" :tooltip="$databaseS3Tooltip" />
-                            </span>
-                            <span>{{ $latestExecution?->finished_at?->diffForHumans() ?? ($status === 'running' ? 'Running now' : 'Never') }}</span>
+                        <x-database-backup-row :backup="$databaseBackup" :team-id="$serviceTeamId"
+                            class="service-backup-table-grid">
                             <span class="flex justify-end" x-on:click.stop x-on:keydown.enter.stop>
                                 @can('manageBackups', $service)
                                     <x-table.row-actions label="Backup schedule actions">
@@ -301,7 +263,7 @@
                                     </x-table.row-actions>
                                 @endcan
                             </span>
-                        </div>
+                        </x-database-backup-row>
                     @endforeach
 
                     @foreach ($backups as $backup)
@@ -310,6 +272,9 @@
                             $volumeS3s = ($backup->s3Storages->isNotEmpty() ? $backup->s3Storages : collect([$backup->s3])->filter())->where('team_id', $serviceTeamId);
                             $volumeS3Tooltip = ! $backup->save_s3 ? 'S3 storage: Not configured' : ($volumeS3s->isNotEmpty() ? 'S3 storage: '.$volumeS3s->map(fn ($s3) => $s3->name.' ('.($s3->isS3() ? 'bucket: '.$s3->bucket : $s3->type->label()).')')->join(', ') : 'S3 storage: Unavailable');
                             $status = $latestExecution?->status;
+                            if (! $backup->enabled && $status !== 'running') {
+                                $status = null;
+                            }
                             $statusLabel = match ($status) {
                                 'running' => 'In progress',
                                 'success' => 'Success',

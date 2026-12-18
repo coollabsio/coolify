@@ -560,6 +560,11 @@ class GetContainersStatus implements ShouldBeUnique
             }
         }
 
+        // An empty list can mean that the Docker query failed, so it does not mark databases as exited.
+        if ($this->containers->isNotEmpty()) {
+            ServiceDatabase::syncApplicationDatabaseStatuses($this->applications->pluck('id'), $this->applicationContainerStatuses ?? collect());
+        }
+
         // Aggregate multi-container service statuses
         $this->aggregateServiceContainerStatuses($services);
 
