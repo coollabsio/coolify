@@ -92,7 +92,7 @@
                                 </h3>
                                 @if ($key->isWeak())
                                     <button type="button" class="shrink-0"
-                                        title="Weak key. Open it and rotate it to a new Ed25519 key."
+                                        title="{{ $key->isOnlyGithubAppKey() ? 'Weak key. GitHub makes GitHub App keys only as RSA 2048 keys. This causes no problem at the moment: Coolify uses this key only to sign GitHub API tokens, not for SSH.' : 'Weak key. Open it and rotate it to a new Ed25519 key.' }}"
                                         @click="$dispatch('open-private-key-editor', { name: @js($key->name), description: @js($key->description ?? '') })"
                                         wire:click="openEditor('{{ $key->uuid }}')">
                                         <x-status-badge size="sm" label="Weak key" type="warning" />
