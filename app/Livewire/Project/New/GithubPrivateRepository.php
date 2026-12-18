@@ -199,7 +199,8 @@ class GithubPrivateRepository extends Component
             ? $defaultBranch
             : data_get($this->branches, '0.name', 'main');
 
-        $this->detectRepository();
+        // The scan runs in its own request, so the branch shows at once and the scan shows its loading state.
+        $this->js('$wire.detectRepository()');
     }
 
     protected function loadBranchByPage(): void
