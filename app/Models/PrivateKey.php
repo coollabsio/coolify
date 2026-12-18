@@ -161,12 +161,31 @@ class PrivateKey extends BaseModel
     }
 
     /**
-     * Whether the team has a weak key. The sidebars show a warning for it on every page, so the result is cached.
+     * Whether only GitHub Apps use this key. GitHub makes App keys as RSA 2048 and has no other key type.
+     * Coolify signs API tokens with them, not SSH connections, so the sidebars do not warn about them.
+     */
+    public function isOnlyGithubAppKey(): bool
+    {
+        return $this->githubApps()->exists()
+            && ! $this->servers()->exists()
+            && ! $this->applications()->exists()
+            && ! $this->gitlabApps()->exists()
+            && ! $this->giteaApps()->exists()
+            && ! $this->s3Storages()->exists();
+    }
+
+    /**
+     * Whether the team has a weak key that the user can rotate. The sidebars show a warning for it on every page, so the result is cached.
      */
     public static function teamHasWeakKeys(int $teamId): bool
     {
         return Cache::remember(self::weakKeysCacheKey($teamId), now()->addHour(),
-            fn (): bool => self::where('team_id', $teamId)->get()->contains(fn (self $key): bool => $key->isWeak()));
+            fn (): bool => self::where('team_id', $teamId)->get()->contains(fn (self $key): bool => $key->isWeak() && ! $key->isOnlyGithubAppKey()));
+    }
+
+    public static function forgetTeamHasWeakKeys(?int $teamId): void
+    {
+        Cache::forget(self::weakKeysCacheKey($teamId));
     }
 
     private static function weakKeysCacheKey(?int $teamId): string
