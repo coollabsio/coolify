@@ -303,7 +303,7 @@ class Change extends Component
     public function testConnection()
     {
         try {
-            $this->authorize('view', $this->gitea_app);
+            $this->authorize('update', $this->gitea_app);
 
             if (! $this->gitea_app->isConnected()) {
                 $this->dispatch('error', 'Gitea / Forgejo App is not connected. Please complete the OAuth flow first.');

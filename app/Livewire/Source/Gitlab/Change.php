@@ -308,7 +308,7 @@ class Change extends Component
     public function testConnection()
     {
         try {
-            $this->authorize('view', $this->gitlab_app);
+            $this->authorize('update', $this->gitlab_app);
 
             if (! $this->gitlab_app->isConnected()) {
                 $this->dispatch('error', 'GitLab App is not connected. Please complete the OAuth flow first.');
