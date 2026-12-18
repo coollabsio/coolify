@@ -26,7 +26,7 @@
     import TableSort from '@/components/ui/table/Sort.svelte';
     import TableSortHeader from '@/components/ui/table/SortHeader.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
-    import type { SectionResource } from '../section';
+    import { configurationChangedReload, type SectionResource } from '../section';
 
     type Row =
         | { kind: 'managed'; scope: 'production' | 'preview'; env: EnvVarRowData }
@@ -199,8 +199,9 @@
         switching = false;
     }
 
+    /** Livewire dispatches configurationChanged after each change, so the configuration checker reloads too. */
     function reloadRows(): void {
-        router.reload({ only: ['sectionProps'] });
+        router.reload({ only: configurationChangedReload });
     }
 
     /** All::instantSave(), saveCoolifyDefaultVariables(), saveLogRedactionSetting(). */

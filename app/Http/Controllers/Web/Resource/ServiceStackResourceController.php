@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Resource;
 
 use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
+use App\Actions\Docker\ReadContainerLogs;
 use App\Actions\Service\ConvertServiceSubResource;
 use App\Actions\Service\DeleteServiceSubResource;
 use App\Actions\Service\SaveServiceSubResource;
@@ -11,6 +12,8 @@ use App\Actions\Service\UpdateServiceDatabasePublicAccess;
 use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\Sections\ServiceConfigurationSection;
+use App\Models\EnvironmentVariable;
+use App\Models\Server;
 use App\Models\ServerSetting;
 use App\Models\Service;
 use App\Models\ServiceApplication;
@@ -57,6 +60,9 @@ class ServiceStackResourceController extends Controller
         Route::post('/configuration/stack/{stack_service_uuid}/public-access', [self::class, 'publicAccess'])->name('project.service.stack.public-access');
         Route::post('/configuration/stack/{stack_service_uuid}/delete', [self::class, 'delete'])->name('project.service.stack.delete');
         Route::post('/configuration/stack/{stack_service_uuid}/convert', [self::class, 'convert'])->name('project.service.stack.convert');
+        Route::post('/configuration/stack/{stack_service_uuid}/proxy-logs', [self::class, 'proxyLogs'])->name('project.service.stack.proxy-logs');
+        Route::post('/configuration/stack/{stack_service_uuid}/proxy-logs/copy', [self::class, 'copyProxyLogs'])->name('project.service.stack.proxy-logs.copy');
+        Route::post('/configuration/stack/{stack_service_uuid}/proxy-logs/download', [self::class, 'downloadProxyLogs'])->name('project.service.stack.proxy-logs.download');
     }
 
     /**
@@ -452,6 +458,7 @@ class ServiceStackResourceController extends Controller
     {
         $state = self::formState($resource);
         $isApplication = $resource instanceof ServiceApplication;
+        $stackParameters = [...$parameters, 'stack_service_uuid' => $resource->uuid];
 
         return [
             'form' => collect($state)->except($isApplication ? ['fqdn', 'publicPort', 'publicPortTimeout', 'isPublic'] : ['fqdn'])->all(),
@@ -462,13 +469,115 @@ class ServiceStackResourceController extends Controller
             'showDomainSummary' => $isApplication && ! $resource->serviceType()?->contains(str($resource->image)->before(':')),
             'domainCount' => $isApplication ? countDomains($state['fqdn']) : 0,
             // Livewire Index builds it from its parameters, which include stack_service_uuid (a query parameter here).
-            'domainsUrl' => route('project.service.domains', [...$parameters, 'stack_service_uuid' => $resource->uuid], absolute: false),
+            'domainsUrl' => route('project.service.domains', $stackParameters, absolute: false),
             'gzipLocked' => $isApplication && str($resource->image)->contains('pocketbase'),
             'showCertificateResolver' => $isApplication && $showCertificateResolver,
             'serverCertificateResolver' => $serverCertificateResolver,
             // Database: the public URL (IP:PORT) while it is public, like Index::$db_url_public.
             'publicUrl' => ! $isApplication && $resource->is_public ? $resource->getServiceDatabaseUrl() : null,
+            // Database: the "Proxy Logs" dialog of the {uuid}-proxy container while it is public (GetLogs with
+            // servicesubtype in livewire/project/service/index.blade.php).
+            'proxyLogs' => ! $isApplication && $resource->is_public && $service->server ? [
+                'container' => $resource->uuid.'-proxy',
+                'timezone' => getServerTimezone($service->server),
+                'maxLines' => ReadContainerLogs::MAX_LOG_LINES,
+                'urls' => [
+                    'logs' => route('project.service.stack.proxy-logs', $stackParameters, absolute: false),
+                    'copy' => route('project.service.stack.proxy-logs.copy', $stackParameters, absolute: false),
+                    'download' => route('project.service.stack.proxy-logs.download', $stackParameters, absolute: false),
+                ],
+            ] : null,
         ];
+    }
+
+    /**
+     * GetLogs::getLogs() of the proxy container of a public service database.
+     */
+    public function proxyLogs(Request $request): JsonResponse
+    {
+        $lines = $this->logLines($request);
+        [$database, $server] = $this->proxyLogSource($request);
+        if (! $server) {
+            return response()->json(['logs' => '', 'lines' => $lines]);
+        }
+
+        $since = $request->input('since');
+        $options = is_string($since) && preg_match(ReadContainerLogs::DOCKER_TIMESTAMP_PATTERN, $since)
+            ? ReadContainerLogs::sinceOptions($since)
+            : '-n '.ReadContainerLogs::tail($lines).' -t';
+
+        return response()->json([
+            'logs' => ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB'),
+            'lines' => $lines,
+        ]);
+    }
+
+    /**
+     * GetLogs::copyLogs(): the shown line count, redacted for export with the secrets of the service.
+     */
+    public function copyProxyLogs(Request $request): JsonResponse
+    {
+        [$database, $server] = $this->proxyLogSource($request);
+        if (! $server) {
+            return response()->json(['logs' => '']);
+        }
+        $timestamps = $request->boolean('timestamps', true);
+        $options = '-n '.ReadContainerLogs::tail($this->logLines($request)).($timestamps ? ' -t' : '');
+        $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
+
+        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor($database->service, includePreview: false))]);
+    }
+
+    /**
+     * GetLogs::downloadAllLogs(): every line, redacted for export with the secrets of the service.
+     */
+    public function downloadProxyLogs(Request $request): JsonResponse
+    {
+        [$database, $server] = $this->proxyLogSource($request);
+        if (! $server) {
+            return response()->json(['logs' => '']);
+        }
+        $timestamps = $request->boolean('timestamps', true);
+        $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
+
+        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor($database->service, includePreview: false))]);
+    }
+
+    /**
+     * GetLogs::canReadSingleContainer() for a service database: `update` on the service (GetLogs::canReadLogs() with
+     * the service as resource, else 403), and the server of the service in the team of the service. A non-functional
+     * server answers empty logs.
+     *
+     * @return array{0: ServiceDatabase, 1: Server|null}
+     */
+    private function proxyLogSource(Request $request): array
+    {
+        [$service, $database] = $this->resolve($request);
+        if (! $database instanceof ServiceDatabase) {
+            abort(404);
+        }
+        $this->authorize('update', $service);
+        $server = $service->server;
+        abort_unless($server instanceof Server && (int) $server->team_id === (int) $service->team()?->id, 404);
+        if (! $server->isFunctional()) {
+            return [$database, null];
+        }
+
+        return [$database, $server];
+    }
+
+    /**
+     * The requested line count (-1: all), capped like GetLogs::resolveLogTail().
+     */
+    private function logLines(Request $request): int
+    {
+        $lines = filter_var($request->input('lines'), FILTER_VALIDATE_INT);
+        if ($lines === -1) {
+            return -1;
+        }
+        $tail = ReadContainerLogs::tail($lines === false ? null : $lines);
+
+        return is_int($tail) ? $tail : -1;
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Support\ServerLayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -65,8 +66,17 @@ class ServerMetricsController extends Controller
         $validated = $request->validate([
             'interval' => ['required', 'integer', Rule::in(LoadServerMetrics::INTERVALS)],
         ]);
+        $interval = (int) $validated['interval'];
+        // Livewire pollData(): one read per refresh period (5 s up to one hour, else 60 s) with one second of slack, per
+        // user, target, and range. A throttled read answers without data, so the charts keep the data that they show.
+        $seconds = $interval <= 60 ? 5 : 60;
+        $key = 'metrics-poll:'.$request->user()->id.':server:'.$server->uuid.':'.$interval;
+        if (RateLimiter::attempt($key, 1, fn () => true, $seconds - 1) === false) {
+            return response()->json(['throttled' => true, 'retryAfter' => max(1, RateLimiter::availableIn($key))]);
+        }
+
         try {
-            return response()->json(LoadServerMetrics::run($server, (int) $validated['interval']));
+            return response()->json(LoadServerMetrics::run($server, $interval));
         } catch (\Throwable $e) {
             // Livewire handleError(): an error toast; the charts keep their data.
             return response()->json(['message' => $this->handledErrorMessage($e)], 422);

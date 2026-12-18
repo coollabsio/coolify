@@ -13,7 +13,7 @@
     import Textarea from '@/components/ui/Textarea.svelte';
     import { clickOutside } from '@/lib/shell.svelte';
     import { easeDefault } from '@/lib/transitions';
-    import { sectionRequest } from '../../section';
+    import { configurationChangedReload, sectionRequest } from '../../section';
     import FileMountCard from './FileMountCard.svelte';
     import MountDialog from './MountDialog.svelte';
     import VolumeTable from './VolumeTable.svelte';
@@ -88,7 +88,7 @@
 
     async function submit(event: SubmitEvent, url: string, data: Record<string, unknown>): Promise<void> {
         event.preventDefault();
-        const result = await sectionRequest<{ tab?: StorageTab }>(url, { target: block.target, ...data });
+        const result = await sectionRequest<{ tab?: StorageTab }>(url, { target: block.target, ...data }, { reload: configurationChangedReload });
         errors = result.errors;
         const tab = result.body?.tab;
         if (result.ok && tab) {

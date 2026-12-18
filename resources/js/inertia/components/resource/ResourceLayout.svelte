@@ -26,7 +26,7 @@
     // sidebar (components/{application,database,service}/configuration-sidebar.blade.php). The live state comes from
     // ResourceLayoutController (10 s poll and team events), like the Livewire polls and listeners.
     import { page, router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
+    import { onMount, untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
     import { listenTeamEvent, requestJson, teleport } from '@/components/server/api';
     import Button from '@/components/ui/Button.svelte';
@@ -211,11 +211,20 @@
         restartOpen = true;
     }
 
-    async function loadCompose(): Promise<void> {
+    async function loadCompose(onPageOpen = false): Promise<void> {
         loadingCompose = true;
-        await runAction('load-compose');
+        await runAction('load-compose', onPageOpen ? { on_page_open: true } : {});
         loadingCompose = false;
     }
+
+    // Heading::$loadComposeOnOpen (x-init loadComposeFile(true)): the General page of a Compose application without a
+    // Compose file loads it once when it opens, if the user can update the application.
+    onMount(() => {
+        const onGeneralPage = layout.menu.some((group) => group.items.some((item) => item.active && item.key === 'project.application.configuration'));
+        if (layout.type === 'application' && onGeneralPage && layout.live.needsComposeFile && layout.canUpdate) {
+            loadCompose(true);
+        }
+    });
 
     async function stop(payload: ConfirmationPayload): Promise<true> {
         await runAction('stop', { docker_cleanup: payload.selectedActions.includes('docker_cleanup') });
@@ -300,7 +309,7 @@
     {#if live.needsComposeFile}
         <div class={id === 'application-mobile-actions' ? 'flex items-center gap-1' : 'contents'}>
             {#if layout.canUpdate}
-                <Button onclick={loadCompose} loading={loadingCompose}>Load compose</Button>
+                <Button onclick={() => loadCompose()} loading={loadingCompose}>Load compose</Button>
             {/if}
             {#if layout.canDeploy}
                 <Button {id} disabled class="split-action-main rounded-md!" tooltip="Load the Compose file before you deploy.">
@@ -457,7 +466,7 @@
 
 <div class={rootClass}>
     {#if type === 'application' && checker}
-        <ConfigurationChecker {layout} onrestart={openRestart} />
+        <ConfigurationChecker {layout} {live} onrestart={openRestart} />
     {/if}
 
     <nav class="w-full max-w-none">
@@ -477,7 +486,7 @@
         </div>
 
         {#if type !== 'application'}
-            <ConfigurationChecker {layout} onrestart={openRestart} />
+            <ConfigurationChecker {layout} {live} onrestart={openRestart} />
             <ProcessDialog title={type === 'database' ? 'Database Startup Logs' : 'Service Startup Logs'} closeWithX bind:open={logsOpen} onclose={() => (activityUrl = null)}>
                 {#snippet content()}
                     <div class="flex h-full min-h-0 min-w-0 max-w-full flex-col">

@@ -23,6 +23,15 @@ class StorageController extends Controller
 {
     public function index(): Response
     {
+        return $this->renderIndex();
+    }
+
+    /**
+     * @param  bool  $withPrivateKeys  Sends the private keys with the page. A failed submit does, so the SFTP form
+     *                                 keeps its key list and public key, as Livewire\Storage\Create keeps them.
+     */
+    private function renderIndex(bool $withPrivateKeys = false): Response
+    {
         $canCreate = Gate::allows('create', S3Storage::class);
 
         return Inertia::render('Storage/Index', [
@@ -39,7 +48,9 @@ class StorageController extends Controller
             'canCreate' => $canCreate,
             'create' => $canCreate ? $this->createProps() : null,
             // Loaded only when the form switches to SFTP: router.reload({ only: ['privateKeys'] }).
-            'privateKeys' => Inertia::optional(fn (): array => $canCreate ? $this->privateKeyOptions(currentTeam()->id) : []),
+            'privateKeys' => $withPrivateKeys
+                ? ($canCreate ? $this->privateKeyOptions(currentTeam()->id) : [])
+                : Inertia::optional(fn (): array => $canCreate ? $this->privateKeyOptions(currentTeam()->id) : []),
         ]);
     }
 
@@ -106,7 +117,7 @@ class StorageController extends Controller
         Inertia::flash('toast', ['type' => 'error', 'title' => 'Failed to create storage.', 'description' => $description]);
         Inertia::resolveUrlUsing(fn (): string => $this->pageUrl($request));
 
-        return $this->index();
+        return $this->renderIndex(withPrivateKeys: true);
     }
 
     /**

@@ -2,8 +2,9 @@
     // livewire/server/proxy/certificates-show.blade.php with livewire/server/proxy/certificates.blade.php
     // (Livewire\Server\Proxy\Certificates): the certificates of Traefik's acme.json, read over SSH after the page
     // loads, their delete dialogs, and the acme.json backups.
+    import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
-    import { postAction, type ActionAnswer } from '@/components/server-proxy/action';
+    import { postAction, succeeded, type ActionAnswer } from '@/components/server-proxy/action';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import Button from '@/components/ui/Button.svelte';
@@ -66,7 +67,12 @@
     });
 
     async function act(url: string, data: Record<string, unknown>): Promise<true> {
-        apply(await postAction<{ certificates?: Certificate[]; backups?: Backup[] }>(url, data));
+        const answer = await postAction<{ certificates?: Certificate[]; backups?: Backup[] }>(url, data);
+        apply(answer);
+        // A changed acme.json needs a proxy restart: show the callout and the navbar warning (refreshServerShow).
+        if (succeeded(answer) && url !== urls.deleteBackup) {
+            router.reload({ only: ['pending', 'serverLayout'] });
+        }
         return true;
     }
 </script>

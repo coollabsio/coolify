@@ -11,11 +11,12 @@
     import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
     import ConfigurationDiff from './ConfigurationDiff.svelte';
-    import type { ResourceLayoutData } from './types';
+    import type { ResourceLayoutData, ResourceLive } from './types';
 
-    let { layout, onrestart }: { layout: ResourceLayoutData; onrestart: () => void } = $props();
+    // `live`: the merged live state of ResourceLayout (the 10 s poll and the team events replace `layout.live`).
+    let { layout, live, onrestart }: { layout: ResourceLayoutData; live: ResourceLive; onrestart: () => void } = $props();
 
-    const checker = $derived(layout.live.checker);
+    const checker = $derived(live.checker);
     const diff = $derived(checker.diff);
     const buildReasons = $derived(diff.build_reasons ?? []);
     const reasonText = $derived(buildReasons.slice(0, 3).join(', ') + (buildReasons.length > 3 ? ` and ${buildReasons.length - 3} more` : ''));

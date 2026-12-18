@@ -17,6 +17,13 @@ export type SectionResource = {
     canDeploy: boolean;
 };
 
+/**
+ * The props to reload after a change that Livewire answers with `configurationChanged` (persistent storage, environment
+ * variables): the section and `layout`, whose `live.checker` carries the configuration checker (pending changes,
+ * missing required variables).
+ */
+export const configurationChangedReload = ['sectionProps', 'layout'];
+
 /** A toast of a section endpoint (App\Http\Controllers\Web\Resource\SectionResponse). */
 export type SectionToast = { type: ToastType; title: string; description?: string };
 

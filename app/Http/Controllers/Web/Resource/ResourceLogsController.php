@@ -185,7 +185,7 @@ class ResourceLogsController extends Controller
                 ? ''
                 : ReadMergedContainerLogs::run($authorized, null, $tail, ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, all: false, stripTimestamps: ! $timestamps);
 
-            return response()->json(['logs' => $authorized === null ? '' : sanitizeLogsForExport($logs, $this->redactionSecrets($resource, null))]);
+            return response()->json(['logs' => $authorized === null ? '' : sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $this->mergedContainerNames($request, $authorized)))]);
         }
 
         $target = $this->singleContainer($request, $resource);
@@ -196,7 +196,7 @@ class ResourceLogsController extends Controller
         $options = "-n {$tail}".($timestamps ? ' -t' : '');
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $container, $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $container))]);
+        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, [$container]))]);
     }
 
     /**
@@ -214,7 +214,7 @@ class ResourceLogsController extends Controller
             }
             $logs = ReadMergedContainerLogs::run($authorized, null, ReadContainerLogs::tail($this->lines($request)), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true, stripTimestamps: ! $timestamps);
 
-            return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, null))]);
+            return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $this->mergedContainerNames($request, $authorized)))]);
         }
 
         $target = $this->singleContainer($request, $resource);
@@ -224,7 +224,7 @@ class ResourceLogsController extends Controller
         [$server, $container] = $target;
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $container, $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $container))]);
+        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, [$container]))]);
     }
 
     /**
@@ -371,6 +371,21 @@ class ResourceLogsController extends Controller
     }
 
     /**
+     * The containers of a merged export: every source, and the primary container that GetLogs::mount() reads the
+     * pull request from. A pull request container among them adds the preview values to the redaction.
+     *
+     * @param  array<int, array<string, mixed>>  $sources
+     * @return list<string|null>
+     */
+    private function mergedContainerNames(Request $request, array $sources): array
+    {
+        $containers = array_map(fn (array $source): ?string => is_string($source['container'] ?? null) ? $source['container'] : null, $sources);
+        $primary = $request->input('container');
+
+        return [...$containers, is_string($primary) ? $primary : null];
+    }
+
+    /**
      * The `numberOfLines` input: -1 is all lines, an empty or non-positive count is 1000 (GetLogs::resolveLogTail()).
      */
     private function lines(Request $request): int
@@ -386,13 +401,15 @@ class ResourceLogsController extends Controller
 
     /**
      * GetLogs::logRedactionSecrets(): the environment values and database credentials of the resource, with the
-     * preview values for a pull request container of an application.
+     * preview values when one of the exported containers of an application is a pull request container.
      *
+     * @param  list<string|null>  $containers
      * @return array{known: array<int, string>, locked: array<int, string>}
      */
-    private function redactionSecrets(Model $resource, ?string $container): array
+    private function redactionSecrets(Model $resource, array $containers): array
     {
-        $isPullRequest = $resource instanceof Application && str((string) $container)->contains('-pr-');
+        $isPullRequest = $resource instanceof Application
+            && collect($containers)->contains(fn (?string $container): bool => str((string) $container)->contains('-pr-'));
 
         return EnvironmentVariable::logRedactionSecretsFor($resource, includePreview: $isPullRequest);
     }

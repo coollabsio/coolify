@@ -13,6 +13,7 @@ use App\Actions\Project\NewResource\ResolveGitRepository;
 use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Source\SourceController;
 use App\Livewire\Project\Resource\Create as LivewireResourceCreate;
 use App\Models\Application;
 use App\Models\Environment;
@@ -147,7 +148,7 @@ class ResourceCreateController extends Controller
                     ...$props,
                     'mode' => $type->value(),
                     'destination' => $destinationUuid,
-                    'flow' => $this->flowProps($type->value()),
+                    'flow' => $this->flowProps($request, $type->value()),
                 ]);
             }
         }
@@ -874,8 +875,15 @@ class ResourceCreateController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function flowProps(string $flow): array
+    private function flowProps(Request $request, string $flow): array
     {
+        // The "+ Add … App" modal embeds livewire:source.{github,gitlab,gitea}.create.
+        $createSource = function (string $provider) use ($request): array {
+            $forms = app(SourceController::class)->createForms($request);
+
+            return ['teamId' => $forms['teamId'], 'form' => $forms[$provider]];
+        };
+
         return match ($flow) {
             'public' => ['repositoryUrl' => isDev() ? 'https://github.com/coollabsio/coolify-examples/tree/main' : ''],
             'private-gh-app' => [
@@ -888,16 +896,19 @@ class ResourceCreateController extends Controller
                         'installationUrl' => getInstallationPath($app),
                     ])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
+                'createSource' => $createSource('github'),
             ],
             'private-gitlab-app' => [
                 'apps' => GitlabApp::private()->select(['id', 'name', 'html_url'])->get()
                     ->map(fn (GitlabApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
+                'createSource' => $createSource('gitlab'),
             ],
             'private-gitea-app' => [
                 'apps' => GiteaApp::private()->select(['id', 'name', 'html_url'])->get()
                     ->map(fn (GiteaApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
+                'createSource' => $createSource('gitea'),
             ],
             'private-deploy-key' => [
                 'repositoryUrl' => isDev() ? 'https://github.com/coollabsio/coolify-examples/tree/main' : '',

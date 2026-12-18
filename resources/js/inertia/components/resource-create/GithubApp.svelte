@@ -6,7 +6,7 @@
     import LoadingOnButton from '@/components/ui/LoadingOnButton.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { openPage, pageDestination, post } from './api';
-    import AddSourceModal from './AddSourceModal.svelte';
+    import AddSourceModal, { type CreateSourceProps } from './AddSourceModal.svelte';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import FileSelectors from './FileSelectors.svelte';
@@ -17,7 +17,7 @@
     type Repository = { id: number; name: string; full_name: string | null; owner: string | null; default_branch: string | null };
 
     let { flow, urls, texts }: {
-        flow: { apps: GithubAppOption[]; sourcesUrl: string; createSource?: Record<string, unknown> | null };
+        flow: { apps: GithubAppOption[]; sourcesUrl: string; createSource?: CreateSourceProps | null };
         urls: Record<string, string>;
         texts: { nixpacksDeprecated: string };
     } = $props();

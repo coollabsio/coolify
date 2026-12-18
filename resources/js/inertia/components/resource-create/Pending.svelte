@@ -15,6 +15,7 @@
     import Button from '@/components/ui/Button.svelte';
     import Loading from '@/components/ui/Loading.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import { onMount } from 'svelte';
     import { openPage, post } from './api';
 
     let { pending, storeUrl }: { pending: PendingProps; storeUrl: string } = $props();
@@ -39,7 +40,8 @@
         creating = false;
     }
 
-    $effect(() => {
+    // wire:init: one attempt per page load. A failed attempt shows the confirmation and does not retry.
+    onMount(() => {
         if (pending.createOnLoad) {
             create();
         }

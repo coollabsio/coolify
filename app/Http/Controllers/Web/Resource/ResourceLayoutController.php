@@ -146,7 +146,7 @@ class ResourceLayoutController extends Controller
             'application.force-deploy-without-cache' => $this->deployApplication($resolved, true),
             'application.restart' => $this->restartApplication($resolved),
             'application.stop' => $this->stopApplication($resource, $request->boolean('docker_cleanup', true)),
-            'application.load-compose' => $this->loadComposeFile($resource),
+            'application.load-compose' => $this->loadComposeFile($resource, $request->boolean('on_page_open')),
             'application.restart-plan' => $this->restartPlan($resource),
             'database.start' => $this->startDatabase($resource),
             'database.restart' => $this->restartDatabase($resource),
@@ -247,16 +247,22 @@ class ResourceLayoutController extends Controller
     }
 
     /**
-     * Application\Heading::loadComposeFile().
+     * Application\Heading::loadComposeFile(). $onPageOpen: the automatic load when the General page opens without a
+     * Compose file (Heading::$loadComposeOnOpen, loadComposeFile(true)): nothing to do once the file is loaded, and the
+     * file loads only without new shared variable references (loadedOnPageOpen).
      *
      * @return array<string, mixed>
      */
-    private function loadComposeFile(Application $application): array
+    private function loadComposeFile(Application $application, bool $onPageOpen = false): array
     {
         $this->authorize('update', $application);
 
+        if ($onPageOpen && ! ($application->build_pack === 'dockercompose' && is_null($application->docker_compose_raw))) {
+            return [];
+        }
+
         try {
-            $loaded = $application->loadComposeFile();
+            $loaded = $application->loadComposeFile(loadedOnPageOpen: $onPageOpen);
             if (is_null(data_get($loaded, 'parsedServices'))) {
                 return ['toasts' => [['error', 'Error', 'Failed to parse your docker-compose file. Please check the syntax and try again.']]];
             }

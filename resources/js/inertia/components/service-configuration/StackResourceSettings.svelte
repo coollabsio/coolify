@@ -3,6 +3,7 @@
     // application or database of a service, in its dialog on the General section (ServiceStackResourceController).
     import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
+    import LogViewer from '@/components/server-proxy/LogViewer.svelte';
     import DomainConflictModal, { type DomainConflict } from '@/components/shared/DomainConflictModal.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -12,6 +13,7 @@
     import Loading from '@/components/ui/Loading.svelte';
     import Modal from '@/components/ui/Modal.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
+    import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { sectionRequest } from '@/components/resource/section';
@@ -39,6 +41,7 @@
 
     let saving = $state(false);
     let publicBusy = $state(false);
+    let proxyLogsOpen = $state(false);
     let domainConflicts = $state<DomainConflict[]>([]);
     let showDomainConflictModal = $state(false);
     let portWarning = $state<{ requiredPort: number; requestedPort: number | null } | null>(null);
@@ -273,6 +276,17 @@
                     <h3 class="text-sm font-semibold text-black dark:text-fg">Public access</h3>
                     <div class="flex items-center gap-2">
                         {#if publicBusy}<Loading />{/if}
+                        {#if settings.proxyLogs}
+                            {@const proxyLogs = settings.proxyLogs}
+                            <ProcessDialog title="Proxy Logs" closeWithX size="xl" bind:open={proxyLogsOpen}>
+                                {#snippet content()}
+                                    {#if proxyLogsOpen}
+                                        <LogViewer container={proxyLogs.container} timezone={proxyLogs.timezone} maxLines={proxyLogs.maxLines} urls={proxyLogs.urls} />
+                                    {/if}
+                                {/snippet}
+                                <Button onclick={() => (proxyLogsOpen = true)}>Logs</Button>
+                            </ProcessDialog>
+                        {/if}
                     </div>
                 </div>
                 <div class="space-y-4">

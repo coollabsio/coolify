@@ -19,7 +19,7 @@
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import { portal } from '@/lib/portal';
     import { trapFocus } from '@/lib/focusTrap';
-    import { sectionRequest } from '../../section';
+    import { configurationChangedReload, sectionRequest } from '../../section';
     import type { StorageBlock, StorageUrls, VolumeRow } from './types';
 
     let { block, urls }: { block: StorageBlock; urls: StorageUrls } = $props();
@@ -76,7 +76,7 @@
         }
         pendingRename = null;
         if (result.ok) {
-            router.reload({ only: ['sectionProps'] });
+            router.reload({ only: configurationChangedReload });
         }
     }
 
@@ -92,7 +92,7 @@
     }
 
     function remove(row: VolumeRow | null, payload: ConfirmationPayload): ReturnType<typeof submitConfirmation> {
-        return submitConfirmation(urls.deleteVolume, payload, { only: ['sectionProps'], data: { target: block.target, id: row?.id } });
+        return submitConfirmation(urls.deleteVolume, payload, { only: configurationChangedReload, data: { target: block.target, id: row?.id } });
     }
 
     async function createDatabaseBackup(event: SubmitEvent): Promise<void> {

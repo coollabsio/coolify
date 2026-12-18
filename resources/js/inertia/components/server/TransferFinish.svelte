@@ -1,6 +1,8 @@
 <script lang="ts" module>
     /** ServerTransferFinishController::data(). */
     export type TransferFinishData = {
+        /** The team of the server: TransferFinishChanged goes to its channel, not to the session team. */
+        teamId: number;
         openCount: number;
         totalCount: number;
         lastCheckedAt: string | null;
@@ -28,7 +30,6 @@
 <script lang="ts">
     // livewire/server/transfer-finish.blade.php (Livewire\Server\TransferFinish): the "Finish the transfer" list.
     // It polls every 15 s while steps are open, and reloads on TransferFinishChanged.
-    import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
@@ -68,11 +69,15 @@
         }
     }
 
-    // wire:init + wire:poll.15s="refreshSteps" while steps are open.
+    // Primitives, so a new answer with the same values does not re-run the effects below.
+    const isOpen = $derived((finish?.openCount ?? 0) > 0);
+    const refreshUrl = $derived(finish?.urls.refresh);
+    const teamId = $derived(finish?.teamId);
+
+    // wire:init + wire:poll.15s="refreshSteps" while steps are open: refresh once, then every 15 s.
     $effect(() => {
-        const open = (finish?.openCount ?? 0) > 0;
-        const url = finish?.urls.refresh;
-        if (!open || !url) {
+        const url = refreshUrl;
+        if (!isOpen || !url) {
             return;
         }
         untrack(() => post(url));
@@ -80,9 +85,9 @@
         return () => clearInterval(timer);
     });
 
+    // echo-private:team.{server team},TransferFinishChanged
     $effect(() => {
-        const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
-        const url = finish?.urls.refresh;
+        const url = refreshUrl;
         if (!url) {
             return;
         }

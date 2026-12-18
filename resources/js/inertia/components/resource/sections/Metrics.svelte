@@ -47,9 +47,19 @@
         } satisfies Record<string, ChartSeries[]>;
     });
 
-    /** Livewire Metrics::loadData(). */
-    async function loadData(): Promise<void> {
-        const next = await requestJson<{ cpu: MetricPoint[] | null; memory: MetricPoint[] | null }>(`${sectionProps.urls.data}?interval=${interval}`);
+    /**
+     * Livewire Metrics::loadData(). The server reads once per refresh period (Livewire pollData()): a throttled poll
+     * keeps the shown data, and a throttled first read or range change tries once more when the period ends.
+     */
+    async function loadData(retryWhenThrottled = true): Promise<void> {
+        const requested = interval;
+        const next = await requestJson<{ cpu: MetricPoint[] | null; memory: MetricPoint[] | null } | { throttled: true; retryAfter: number }>(`${sectionProps.urls.data}?interval=${requested}`);
+        if (next && 'throttled' in next) {
+            if (retryWhenThrottled) {
+                setTimeout(() => requested === interval && loadData(false), next.retryAfter * 1000);
+            }
+            return;
+        }
         if (next) {
             data = next;
         }
@@ -70,7 +80,7 @@
         }
         const timer = setInterval(() => {
             if (document.visibilityState === 'visible') {
-                loadData();
+                loadData(false);
             }
         }, seconds * 1000);
         return () => clearInterval(timer);

@@ -7,7 +7,7 @@
     import Loading from '@/components/ui/Loading.svelte';
     import LoadingOnButton from '@/components/ui/LoadingOnButton.svelte';
     import { openPage, pageDestination, post } from './api';
-    import AddSourceModal from './AddSourceModal.svelte';
+    import AddSourceModal, { type CreateSourceProps } from './AddSourceModal.svelte';
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import GitIcon from './GitIcon.svelte';
@@ -18,7 +18,7 @@
 
     let { provider, flow, urls, texts }: {
         provider: 'gitlab' | 'gitea';
-        flow: { apps: AppOption[]; sourcesUrl: string; createSource?: Record<string, unknown> | null };
+        flow: { apps: AppOption[]; sourcesUrl: string; createSource?: CreateSourceProps | null };
         urls: Record<string, string>;
         texts: { nixpacksDeprecated: string };
     } = $props();

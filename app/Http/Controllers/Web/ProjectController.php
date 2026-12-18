@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Actions\Project\CreateProject;
 use App\Actions\Project\ListProjects;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Dashboard\DashboardController;
 use App\Models\Project;
 use App\Support\RemembersCanvasView;
 use Illuminate\Http\RedirectResponse;
@@ -57,32 +58,56 @@ class ProjectController extends Controller
             $this->authorize('create', Project::class);
             $project = CreateProject::run($request->only(['name', 'description']), currentTeam()->id);
         } catch (\Throwable $e) {
-            return $this->failed($request, $e->getMessage());
+            return $this->failed($request, $this->errorMessage($e));
         }
 
         return redirect()->to(CreateProject::redirectRoute($project));
     }
 
     /**
-     * Answers the failed submit with the page itself instead of a redirect back (see StorageController::failed()),
-     * so the dialog stays open with its values and shows the toast that the Livewire 'error' event shows.
+     * handleError(): the toast text of an exception (a duplicate name or a rate limit, not the raw exception text).
+     */
+    private function errorMessage(\Throwable $e): string
+    {
+        try {
+            return handleError($e);
+        } catch (\Throwable $thrown) {
+            return $thrown->getMessage();
+        }
+    }
+
+    /**
+     * Answers the failed submit with the page that sent the form (the dashboard or the project list) instead of a
+     * redirect back (see StorageController::failed()), so the dialog stays open with its values and shows the toast
+     * that the Livewire 'error' event shows.
      */
     private function failed(Request $request, string $message): Response|SymfonyResponse
     {
         Inertia::flash('toast', ['type' => 'error', 'title' => 'Error', 'description' => e($message)]);
-        Inertia::resolveUrlUsing(fn (): string => $this->pageUrl($request));
+        $fromDashboard = $this->refererPath($request) === route('dashboard', absolute: false);
+        Inertia::resolveUrlUsing(fn (): string => $this->pageUrl($request, $fromDashboard ? 'dashboard' : 'project.index'));
 
-        return $this->index();
+        return $fromDashboard ? app(DashboardController::class)->show($request) : $this->index();
     }
 
     /**
-     * The project list with the query of the page that sent the form (for example ?ui=svelte), so the browser keeps its URL.
+     * The path of the page that sent the form, when it is a page of this instance.
      */
-    private function pageUrl(Request $request): string
+    private function refererPath(Request $request): ?string
+    {
+        $referer = (string) $request->headers->get('referer');
+
+        return parse_url($referer, PHP_URL_HOST) === $request->getHost() ? (parse_url($referer, PHP_URL_PATH) ?: '/') : null;
+    }
+
+    /**
+     * The page with the query of the page that sent the form (for example ?ui=svelte), so the browser keeps its URL.
+     */
+    private function pageUrl(Request $request, string $route): string
     {
         $referer = (string) $request->headers->get('referer');
         $query = parse_url($referer, PHP_URL_HOST) === $request->getHost() ? parse_url($referer, PHP_URL_QUERY) : null;
 
-        return route('project.index', absolute: false).($query ? '?'.$query : '');
+        return route($route, absolute: false).($query ? '?'.$query : '');
     }
 }

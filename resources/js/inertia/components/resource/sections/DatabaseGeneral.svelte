@@ -2,7 +2,8 @@
     // livewire/project/database/{postgresql,mysql,mariadb,mongodb,redis,keydb,dragonfly,clickhouse,sqlite}/general.blade.php
     // (Sections\DatabaseGeneralSection): the General page of a standalone database. Like Livewire, the public access
     // and the log drain switches save the whole form.
-    import { onMount, type Snippet } from 'svelte';
+    import { page, router } from '@inertiajs/svelte';
+    import { onMount, untrack, type Snippet } from 'svelte';
     import Connection, { type ConnectionData } from '@/components/database-general/Connection.svelte';
     import InitScript, { type InitScriptData } from '@/components/database-general/InitScript.svelte';
     import ResourceDetails, { type ResourceDetailsData } from '@/components/database-general/ResourceDetails.svelte';
@@ -22,13 +23,14 @@
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import { getEcho } from '@/lib/echo';
     import { toast } from '@/lib/toast';
     import { sectionRequest, type SectionResource } from '../section';
 
     type Kind = 'postgresql' | 'mysql' | 'mariadb' | 'mongodb' | 'redis' | 'keydb' | 'dragonfly' | 'clickhouse' | 'sqlite';
     type Values = Record<string, string | number | boolean | null>;
 
-    let { sectionProps }: {
+    let { resource, sectionProps }: {
         resource: SectionResource;
         sectionProps: {
             kind: Kind;
@@ -126,6 +128,40 @@
         if (sectionProps.serverMissing) {
             toast('error', 'Error', 'Database destination server is not configured.');
         }
+    });
+
+    // StatusInfo (HasDatabaseStatusInfo::getListeners()): DatabaseStatusChanged on the user channel and ServiceChecked on
+    // the team channel reload the status-dependent state (SSL and connection). General::databaseProxyStopped(): the
+    // stopped TCP proxy brings back the saved public access fields.
+    $effect(() => {
+        const echo = getEcho();
+        const auth = untrack(() => (page.props.auth ?? {}) as { user?: { id: number } | null; team?: { id: number } | null });
+        const teamId = resource.teamId ?? auth.team?.id;
+        if (!echo) {
+            return;
+        }
+        const refresh = () => router.reload({ only: ['sectionProps'] });
+        const proxyStopped = () => router.reload({
+            only: ['sectionProps'],
+            onSuccess: () => {
+                for (const field of ['isPublic', 'publicPort', 'publicPortTimeout']) {
+                    if (field in sectionProps.values) {
+                        values[field] = sectionProps.values[field];
+                        snapshot[field] = sectionProps.values[field];
+                    }
+                }
+            },
+        });
+        const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
+        const teamChannel = teamId !== undefined ? echo.private(`team.${teamId}`) : null;
+        userChannel?.listen('.DatabaseStatusChanged', refresh);
+        teamChannel?.listen('.ServiceChecked', refresh);
+        teamChannel?.listen('.DatabaseProxyStopped', proxyStopped);
+        return () => {
+            userChannel?.stopListening('.DatabaseStatusChanged', refresh);
+            teamChannel?.stopListening('.ServiceChecked', refresh);
+            teamChannel?.stopListening('.DatabaseProxyStopped', proxyStopped);
+        };
     });
 
     function text(field: string): string {

@@ -53,4 +53,6 @@ export type StackResourceSettingsData = {
     showCertificateResolver: boolean;
     serverCertificateResolver: string;
     publicUrl: string | null;
+    /** Databases: the "Proxy Logs" dialog of the {uuid}-proxy container while public. */
+    proxyLogs: { container: string; timezone: string | null; maxLines: number; urls: Record<'logs' | 'copy' | 'download', string> } | null;
 };

@@ -41,6 +41,7 @@ class ServerTransferFinishController extends Controller
         $parameters = ['server_uuid' => $server->uuid];
 
         return [
+            'teamId' => $server->team_id,
             'openCount' => $openItems->count(),
             'totalCount' => $items->count(),
             'lastCheckedAt' => $lastCheckedAt ? Carbon::parse($lastCheckedAt)->format('H:i') : null,

@@ -89,6 +89,7 @@ function allowedPathsForUnsubscribedAccounts()
         'force-password-reset',
         'two-factor-challenge',
         'livewire/update',
+        ...allowedPathsForPageShell(),
         'admin',
         // Account basics stay available without a paid plan.
         'profile',
@@ -118,7 +119,38 @@ function allowedPathsForInvalidAccounts()
         'force-password-reset',
         'two-factor-challenge',
         'livewire/update',
+        ...allowedPathsForPageShell(),
         ...allowedPathsForTwoFactorSetup(),
+    ];
+}
+/**
+ * The endpoints of the Svelte page shell (routes/web.php, shell/...) that a blocked account reaches, like the
+ * Livewire shell components (SwitchTeam, GlobalSearch, SettingsDropdown, Help, DeploymentsIndicator) do through
+ * livewire/update. Each endpoint authorizes the request itself.
+ *
+ * @return array<int, string>
+ */
+function allowedPathsForPageShell(): array
+{
+    return [
+        'shell/team',
+        'shell/deployments',
+        'shell/whats-new',
+        'shell/whats-new/read',
+        'shell/whats-new/read-all',
+        'shell/whats-new/fetch',
+        'shell/feedback',
+        'shell/search',
+        'shell/search/servers',
+        'shell/search/destinations',
+        'shell/search/projects',
+        'shell/search/environments',
+        'shell/search/choose',
+        'shell/search/project',
+        'shell/search/team',
+        'shell/search/create-form/source',
+        'shell/search/create-form/storage',
+        'shell/search/create-form/private-key',
     ];
 }
 /**

@@ -15,7 +15,7 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import CreateSchedule from '@/components/volume-backups/CreateSchedule.svelte';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
-    import { sectionRequest } from '../../section';
+    import { configurationChangedReload, sectionRequest } from '../../section';
     import type { FileMount, StorageBlock, StorageUrls } from './types';
 
     let { mount, block, urls }: { mount: FileMount; block: StorageBlock; urls: StorageUrls } = $props();
@@ -59,7 +59,7 @@
     async function submit(): Promise<void> {
         saving = true;
         try {
-            await sectionRequest(urls.saveFile, payload());
+            await sectionRequest(urls.saveFile, payload(), { reload: configurationChangedReload });
         } finally {
             saving = false;
         }
@@ -67,20 +67,20 @@
 
     // instantSave(): the PR suffix and the Git checkbox.
     async function instantSave(): Promise<void> {
-        await sectionRequest(urls.fileSettings, payload());
+        await sectionRequest(urls.fileSettings, payload(), { reload: configurationChangedReload });
     }
 
     async function loadFromServer(): Promise<void> {
         loading = true;
         try {
-            await sectionRequest(urls.loadFile, { target: block.target, id: mount.id });
+            await sectionRequest(urls.loadFile, { target: block.target, id: mount.id }, { reload: configurationChangedReload });
         } finally {
             loading = false;
         }
     }
 
     function confirm(url: string, confirmation: ConfirmationPayload, data: Record<string, unknown> = {}): ReturnType<typeof submitConfirmation> {
-        return submitConfirmation(url, confirmation, { only: ['sectionProps'], data: { target: block.target, id: mount.id, ...data } });
+        return submitConfirmation(url, confirmation, { only: configurationChangedReload, data: { target: block.target, id: mount.id, ...data } });
     }
 
     function reset(): void {
