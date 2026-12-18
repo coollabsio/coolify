@@ -1,11 +1,10 @@
 <script lang="ts">
     // The menu of components/{application,database,service}/configuration-sidebar.blade.php, with the deployment dot
-    // (Livewire DeploymentDot), the server warning (Livewire ServerStatusBadge), the security dot, and the in-page
-    // sections of the active item.
+    // (Livewire DeploymentDot), the server warning (Livewire ServerStatusBadge), and the security dot. The in-page
+    // sections are only in the command palette, not under the active item.
     import BetaBadge from '@/components/ui/BetaBadge.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { visit } from '@/lib/shell.svelte';
-    import { scrollToSettingsSection } from '../../../page-globals.js';
     import type { ResourceLayoutData, ResourceLive } from './types';
 
     let { layout, live }: { layout: ResourceLayoutData; live: ResourceLive } = $props();
@@ -15,16 +14,6 @@
         update_now: { class: 'bg-error', label: 'Security: update now' },
         update_available: { class: 'bg-warning', label: 'Security: security update' },
     };
-
-    let activeSection = $state('');
-
-    function scrollTo(id: string): void {
-        activeSection = id;
-        if (layout.type === 'application') {
-            history.replaceState(null, '', `#${id}`);
-        }
-        scrollToSettingsSection(id);
-    }
 </script>
 
 <nav aria-label={ariaLabel} class="grid grid-cols-1 gap-0.5">
@@ -68,19 +57,6 @@
                         <span class="ml-auto size-2 shrink-0 rounded-full bg-error" title="Required environment variables missing"></span>
                     {/if}
                 </a>
-                {#if item.active && item.sections.length}
-                    <div class="nav-children flex flex-col gap-0.5 py-1">
-                        {#each item.sections as section (section.id)}
-                            <button type="button" class={['menu-subitem', activeSection === section.id && 'menu-subitem-active']} onclick={() => scrollTo(section.id)}>
-                                {#if layout.type === 'service'}
-                                    <span class="menu-item-label truncate text-left" title={section.label}>{section.label}</span>
-                                {:else}
-                                    <span class="menu-item-label text-left">{section.label}</span>
-                                {/if}
-                            </button>
-                        {/each}
-                    </div>
-                {/if}
             {/snippet}
             {#if layout.type === 'application'}
                 <!-- The application menu wraps each item (wire:key group). -->

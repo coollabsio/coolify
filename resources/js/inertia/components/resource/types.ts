@@ -15,7 +15,7 @@ export type ResourceMenuItem = {
     security: string | null;
     /** deployment: the deployment dot; servers: the server warning; missing-env: the red dot of missing variables. */
     badge: 'deployment' | 'servers' | 'missing-env' | null;
-    /** The in-page sections (cards) under the active item. */
+    /** The in-page sections (cards) of the page, for the command palette. */
     sections: { id: string; label: string }[];
 };
 

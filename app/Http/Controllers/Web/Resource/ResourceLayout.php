@@ -297,7 +297,7 @@ final class ResourceLayout
     }
 
     /**
-     * components/service/configuration-sidebar.blade.php, with the storage sections of Livewire Service\Configuration.
+     * components/service/configuration-sidebar.blade.php. The service pages have no in-page sections.
      *
      * @return array{0: list<array<string, mixed>>, 1: array<string, list<string>>, 2: array<string, list<array{id: string, label: string}>>}
      */
@@ -328,15 +328,8 @@ final class ResourceLayout
             'Operations' => ['Resource Operations', 'Maintenance Mode', 'Tags'],
             'Danger Zone' => ['Danger Zone'],
         ];
-        $pageSections = [
-            'project.service.storages' => $service->applications->sort()
-                ->concat($service->databases->sort())
-                ->map(fn ($item): array => ['id' => 'storage-service-'.$item->uuid, 'label' => str($item->name)->headline()->value()])
-                ->values()
-                ->all(),
-        ];
 
-        return [$items, $groups, $pageSections];
+        return [$items, $groups, []];
     }
 
     /**
@@ -354,11 +347,8 @@ final class ResourceLayout
         foreach ($menu as $group) {
             foreach ($group['items'] as $item) {
                 $add($item['label'], $group['group'], $item['href'], $item['navigate']);
-                // settingsSearchItems() adds the in-page sections only for the application and database General pages.
+                // settingsSearchItems() adds the in-page sections of the application and database General pages.
                 foreach ($item['sections'] as $section) {
-                    if (str_starts_with($item['key'], 'project.service.')) {
-                        continue;
-                    }
                     $add($section['label'], $group['group'].' · '.$item['label'], $item['href'].'#'.$section['id'], true);
                 }
             }
