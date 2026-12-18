@@ -3267,17 +3267,24 @@ class Application extends BaseModel
     }
 
     /**
-     * The clone command of serverCheckoutCommand(), and the git command with the same credentials for later steps.
+     * Clones the repository without a checkout into $checkoutDir on the server, with the same credentials
+     * (GitHub App token, GitLab token, or deploy key) as a deployment. Returns the clone command, and the
+     * git command with the same credentials for later steps in the same script.
+     *
+     * A clone without file contents (`$withoutFileContents`) downloads only the commit and its trees. Git
+     * downloads the content of a file when a later step reads it, so that step must use the returned git
+     * command and run before the script exits (the script removes a deploy key when it exits).
      *
      * @return array{command: string, git: string}
      */
-    private function serverCheckout(string $uuid, string $checkoutDir): array
+    public function serverCheckout(string $uuid, string $checkoutDir, bool $withoutFileContents = false): array
     {
         ['commands' => $cloneCommand, 'git' => $git] = $this->generateGitImportCommands(deployment_uuid: $uuid, only_checkout: true, exec_in_docker: false, custom_base_dir: $checkoutDir);
+        $cloneOptions = $withoutFileContents ? ' clone --quiet --filter=blob:none ' : ' clone --quiet ';
 
         // Callers read data from stdout after the checkout, so progress lines of the checkout go to stderr.
         return [
-            'command' => 'exec >&2 && '.$this->serverGitSshSetupPrefix($uuid).str_replace(' clone ', ' clone --quiet ', $this->gitCommandsAsShellCommand($cloneCommand)),
+            'command' => 'exec >&2 && '.$this->serverGitSshSetupPrefix($uuid).str_replace(' clone ', $cloneOptions, $this->gitCommandsAsShellCommand($cloneCommand)),
             'git' => $git,
         ];
     }

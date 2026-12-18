@@ -41,9 +41,12 @@ class RepositoryDetector
     }
 
     /**
-     * Clones the repository without a checkout into a folder that only root can read, and lists the
-     * files with `git ls-tree`, so no working tree is written to the disk. Each command is one line
-     * because non-root servers send every line through parseCommandsByLineForSudo().
+     * Clones the repository without a checkout and without file contents into a folder that only root
+     * can read, and lists the files with `git ls-tree`, so no working tree is written to the disk. Git
+     * downloads only the contents of the files that the scan reads, so a large repository scans fast.
+     * The scan runs in the script of the clone, because the credentials (a deploy key) exist only until
+     * that script exits. Each command is one line because non-root servers send every line through
+     * parseCommandsByLineForSudo().
      *
      * @return Collection<int, string>
      */
@@ -56,6 +59,7 @@ class RepositoryDetector
         }
         $tree = escapeshellarg($baseDir === '' ? 'HEAD' : "HEAD:{$baseDir}");
         $maxEnvBytes = self::MAX_ENV_FILE_BYTES;
+        ['command' => $cloneCommand, 'git' => $git] = $this->application->serverCheckout($uuid, $checkoutDir, withoutFileContents: true);
 
         $classifyFiles = <<<'AWK'
 { split($1, meta, " "); if (meta[1] != "100644" && meta[1] != "100755") next; path = $2; lower = tolower(path); name = lower; sub(/.*\//, "", name); if (name ~ /^dockerfile(\.[a-z0-9_-]+)?$/) kind = "dockerfile"; else if (name ~ /^(docker-)?compose\.ya?ml$/) kind = "compose"; else if (lower ~ /^\.env\.(example|sample|template|dist|local\.example)$/) kind = "env"; else next; print kind "\t" meta[3] "\t" path }
@@ -68,20 +72,19 @@ AWK;
         $scan = 'tab=$(printf "\t"); '
             ."git -c core.quotePath=false ls-tree -r {$tree} | awk -F '\\t' ".escapeshellarg($classifyFiles)
             .' | while IFS="$tab" read -r kind object file; do case "$kind" in '
-            .'dockerfile) port=$(git cat-file blob "$object" | awk '.escapeshellarg($exposedPort).'); '
+            .'dockerfile) port=$('.$git.' cat-file blob "$object" </dev/null | awk '.escapeshellarg($exposedPort).'); '
             .'jq -nc --arg file "$file" --argjson port "${port:-null}" \'{kind: "dockerfile", file: $file, port: $port}\' ;; '
             .'compose) jq -nc --arg file "$file" \'{kind: "compose", file: $file}\' ;; '
-            ."env) git cat-file blob \"\$object\" | head -c {$maxEnvBytes} | jq -Rsc --arg file \"\$file\" '{kind: \"env\", file: \$file, content: .}' ;; "
+            ."env) {$git} cat-file blob \"\$object\" </dev/null | head -c {$maxEnvBytes} | jq -Rsc --arg file \"\$file\" '{kind: \"env\", file: \$file, content: .}' ;; "
             .'esac; done | jq -sc '.escapeshellarg($summary);
 
         return collect([
             // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another user of the server
             // cannot plant the folder or a symbolic link at the path before the clone. Mode 700 keeps the clone
             // private to root. The sudo parser runs mkdir as root, so each `cd` into the folder is inside a
-            // `sh -c` script that also runs as root.
+            // `sh -c` script that also runs as root. The clone writes to stderr, so fd 3 keeps stdout for the scan.
             "mkdir -m 700 /tmp/{$uuid}",
-            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; ".$this->application->serverCheckoutCommand($uuid, $checkoutDir)),
-            'sh -c '.escapeshellarg("cd {$checkoutDir} || exit 1; {$scan}"),
+            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; exec 3>&1; {$cloneCommand} && cd {$checkoutDir} && exec >&3 3>&- && { {$scan}; }"),
         ]);
     }
 
