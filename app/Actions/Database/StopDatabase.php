@@ -5,7 +5,6 @@ namespace App\Actions\Database;
 use App\Actions\Server\CleanupDocker;
 use App\Events\ServiceStatusChanged;
 use App\Jobs\NotifyResourceStoppedJob;
-use App\Models\BaseModel;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
 use App\Models\StandaloneKeydb;
@@ -21,7 +20,10 @@ class StopDatabase
 {
     use AsAction;
 
-    public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $database, bool $dockerCleanup = true, bool $resetRestartCount = true, bool $removeContainer = true, bool $keepAnonymousDataVolume = true): string
+    /**
+     * @return string|null the error, or null when the database stopped
+     */
+    public function handle(StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $database, bool $dockerCleanup = true, bool $resetRestartCount = true, bool $removeContainer = true, bool $keepAnonymousDataVolume = true): ?string
     {
         try {
             $server = $database->destination->server;
@@ -35,7 +37,12 @@ class StopDatabase
             }
 
             NotifyResourceStoppedJob::expectStop($database);
-            $this->stopContainer($database, $database->uuid, 30, $removeContainer);
+            // A container that was never created is already stopped. Any other error throws, so the database
+            // is not marked as exited while its container still runs.
+            instant_remote_process(
+                command: [dockerCommandIgnoringError(dockerStopCommand(30, escapeshellarg($database->uuid), $server), 'No such container:')],
+                server: $server,
+            );
 
             // Reset restart tracking when database is manually stopped
             $database->update(['status' => 'exited']);
@@ -47,30 +54,25 @@ class StopDatabase
                 ]);
             }
 
-            if ($dockerCleanup) {
-                CleanupDocker::dispatchAfterStop($server);
-            }
-
             if ($database->is_public) {
                 StopDatabaseProxy::run($database);
             }
 
-            return 'Database stopped successfully';
+            // The container is stopped at this point, so a failed removal keeps the exited status and only reports the error.
+            if ($removeContainer) {
+                instant_remote_process(command: [dockerRemoveCommand($database->uuid)], server: $server);
+            }
+
+            if ($dockerCleanup) {
+                CleanupDocker::dispatchAfterStop($server);
+            }
+
+            return null;
         } catch (\Exception $e) {
             return 'Database stop failed: '.$e->getMessage();
         } finally {
             ServiceStatusChanged::dispatch($database->environment->project->team->id);
         }
 
-    }
-
-    private function stopContainer(BaseModel $database, string $containerName, int $timeout = 30, bool $removeContainer = true): void
-    {
-        $server = $database->destination->server;
-        $commands = [dockerStopCommand($timeout, $containerName, $server)];
-        if ($removeContainer) {
-            $commands[] = "docker rm -f $containerName";
-        }
-        instant_remote_process(command: $commands, server: $server, throwError: false);
     }
 }
