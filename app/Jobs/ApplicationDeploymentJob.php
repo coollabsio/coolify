@@ -1781,6 +1781,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if ($this->is_this_additional_server) {
             return;
         }
+        if ($this->application->memberWhoCanReplaceImageOutsideAccess() !== null) {
+            throw new DeploymentException($this->application->imageReplacementOutsideAccessMessage());
+        }
         try {
             instant_remote_process(["docker images --format '{{json .}}' {$this->production_image_name}"], $this->server);
             $this->application_deployment_queue->addLogEntry('----------------------------------------');
