@@ -358,6 +358,7 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 - Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see [Writing tests](#writing-tests) and Test Enforcement below)
 - Check sibling files for conventions before creating new files
 - Nixpacks is deprecated. Never recommend it to users (issue replies, docs, UI copy, workarounds). Recommend the Dockerfile build pack, or Railpack where it fits.
+- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`) in the same change. Agentic users must be able to use the feature immediately. If a feature cannot go into the API or MCP, give the reason in the PR description.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.
 
 ## Git Workflow

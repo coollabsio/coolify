@@ -183,14 +183,14 @@ class ServersSection extends Controller implements ResourceSection, SectionRoute
         ensurePasswordConfirmation($request->input('password'));
 
         try {
-            $error = ResourceServerOperations::for($resource)->remove($request->integer('networkId'), $request->integer('serverId'));
+            $toast = ResourceServerOperations::for($resource)->remove($request->integer('networkId'), $request->integer('serverId'));
         } catch (ModelNotFoundException $e) {
             throw $e;
         } catch (\Throwable $e) {
             return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]]);
         }
-        if ($error) {
-            return response()->json(['toast' => ['type' => 'error', 'title' => $error[1], 'description' => $error[2] ?? '']]);
+        if ($toast) {
+            return response()->json(['toast' => ['type' => $toast[0], 'title' => $toast[1], 'description' => $toast[2] ?? '']]);
         }
 
         return response()->json([]);

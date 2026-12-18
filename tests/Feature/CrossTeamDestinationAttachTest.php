@@ -7,6 +7,7 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
@@ -15,6 +16,7 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -243,6 +245,8 @@ describe('Destination::promote GHSA-j395-3pqh-9r5g', function () {
 
 describe('Destination::removeServer', function () {
     test('only detaches the removed network for the selected pivot server', function () {
+        $this->serverA2->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->teamA->id])->id]);
+        Process::fake();
         $this->applicationA->additional_networks()->attach($this->destinationA2->id, ['server_id' => $this->serverA2->id]);
         $this->applicationA->additional_networks()->attach($this->destinationA2->id, ['server_id' => $this->serverA->id]);
 
@@ -260,6 +264,43 @@ describe('Destination::removeServer', function () {
             ->where('standalone_docker_id', $this->destinationA2->id)
             ->where('server_id', $this->serverA2->id)
             ->exists())->toBeFalse();
+    });
+});
+
+describe('Destination::removeServer when the containers do not stop', function () {
+    beforeEach(function () {
+        $this->serverA2->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->teamA->id])->id]);
+        $this->applicationA->additional_networks()->attach($this->destinationA2->id, ['server_id' => $this->serverA2->id]);
+        $this->isAttached = fn (): bool => DB::table('additional_destinations')
+            ->where('application_id', $this->applicationA->id)
+            ->where('server_id', $this->serverA2->id)
+            ->exists();
+    });
+
+    test('keeps the server and shows the error when its containers do not stop', function () {
+        fakeRemoteProcesses([
+            '*docker ps*' => Process::result(output: json_encode(['Names' => "{$this->applicationA->uuid}-abc", 'State' => 'running', 'Labels' => "coolify.applicationUuid={$this->applicationA->uuid}"])),
+            '*docker stop*' => Process::result(errorOutput: 'permission denied', exitCode: 1),
+        ]);
+
+        Livewire::test(Destination::class, ['resource' => $this->applicationA])
+            ->call('removeServer', $this->destinationA2->id, $this->serverA2->id, 'password')
+            ->assertDispatched('error');
+
+        expect(($this->isAttached)())->toBeTrue();
+    });
+
+    test('removes a server that does not respond and warns that the containers may still run', function () {
+        $this->serverA2->settings->update(['is_reachable' => false]);
+        Server::flushIdentityMap();
+        Process::fake();
+
+        Livewire::test(Destination::class, ['resource' => $this->applicationA])
+            ->call('removeServer', $this->destinationA2->id, $this->serverA2->id, 'password')
+            ->assertDispatched('warning');
+
+        Process::assertNothingRan();
+        expect(($this->isAttached)())->toBeFalse();
     });
 });
 

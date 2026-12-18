@@ -171,6 +171,12 @@ class General extends Component
             $this->syncData(true);
             if ($this->isPublic) {
                 StartDatabaseProxy::run($this->database);
+                if (! $this->database->is_public) {
+                    $this->isPublic = false;
+                    $this->dispatch('error', "Public port {$this->publicPort} is already in use on the server.");
+
+                    return;
+                }
                 $this->dispatch('success', 'Database is now publicly accessible.');
             } else {
                 StopDatabaseProxy::run($this->database);

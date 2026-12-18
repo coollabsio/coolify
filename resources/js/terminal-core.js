@@ -298,6 +298,9 @@ export class TerminalController {
         this.scrollLockStyles = null;
         this.preventPageScrollHandler = null;
         this.themeObserver = null;
+        this.initialConnectTimeout = null;
+        // Set once the host tears the terminal down; nothing may open a socket after it.
+        this.destroyed = false;
         this.terminalSessionStartedAt = null;
         this.terminalSessionCountdownInterval = null;
         this.watchedTerminalActive = false;
@@ -307,6 +310,7 @@ export class TerminalController {
         this.syncKeyboardInset = this.syncKeyboardInset.bind(this);
         this.handleVisibilityChange = this.handleVisibilityChange.bind(this);
         this.handleBeforeUnload = () => this.cleanup();
+        this.handleWindowResize = () => this.resizeTerminal();
     }
 
     get terminalActive() {
@@ -370,20 +374,20 @@ export class TerminalController {
         this.setupTerminal();
 
         // Add a small delay for initial connection to ensure everything is ready
-        setTimeout(() => {
+        this.initialConnectTimeout = setTimeout(() => {
+            this.initialConnectTimeout = null;
             this.initializeWebSocket();
         }, 100);
 
         this.setupTerminalEventListeners();
 
-        document.addEventListener('beforeunload', this.handleBeforeUnload, { once: true });
+        // Leaving with wire:navigate or a client-side page change runs destroy(). A full page unload does not.
+        window.addEventListener('beforeunload', this.handleBeforeUnload);
 
         // Handle visibility changes to prevent disconnects when tab loses focus
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-        window.onresize = () => {
-            this.resizeTerminal();
-        };
+        window.onresize = this.handleWindowResize;
 
         // Set up ResizeObserver for more reliable terminal resizing
         if (window.ResizeObserver) {
@@ -450,13 +454,24 @@ export class TerminalController {
         });
     }
 
-    /** Leave the page: end the process, close the socket, leave fullscreen. */
+    /** Leave the page: end the process, close the socket, leave fullscreen. Safe to call more than once. */
     cleanup() {
+        if (this.socket) {
+            const socket = this.socket;
+            this.checkIfProcessIsRunningAndKillIt();
+            this.socket = null;
+            socket.onopen = null;
+            socket.onmessage = null;
+            socket.onerror = null;
+            socket.onclose = null;
+            socket.close(1000, 'Client cleanup');
+        }
+        clearTimeout(this.initialConnectTimeout);
+        this.initialConnectTimeout = null;
         window.visualViewport?.removeEventListener('resize', this.syncKeyboardInset);
         window.visualViewport?.removeEventListener('scroll', this.syncKeyboardInset);
         window.removeEventListener('resize', this.syncKeyboardInset);
         clearTimeout(this.keyboardInsetSettleTimeout);
-        this.checkIfProcessIsRunningAndKillIt();
         this.clearAllTimers();
         this.clearSessionStartTimeout();
         this.connectionState = 'disconnected';
@@ -464,9 +479,6 @@ export class TerminalController {
         this.resetTerminalSessionCountdown();
         this.exitFullscreen();
         this.unlockPageScroll();
-        if (this.socket) {
-            this.socket.close(1000, 'Client cleanup');
-        }
 
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
@@ -478,14 +490,16 @@ export class TerminalController {
         }
     }
 
-    /** The terminal element left the page (Alpine `destroy`). */
+    /** The terminal element left the page (Alpine `destroy`, also on wire:navigate). */
     destroy() {
-        this.clearSessionStartTimeout();
+        this.destroyed = true;
+        this.cleanup();
         this.themeObserver?.disconnect();
-        window.visualViewport?.removeEventListener('resize', this.syncKeyboardInset);
-        window.visualViewport?.removeEventListener('scroll', this.syncKeyboardInset);
-        window.removeEventListener('resize', this.syncKeyboardInset);
-        clearTimeout(this.keyboardInsetSettleTimeout);
+        window.removeEventListener('beforeunload', this.handleBeforeUnload);
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        if (window.onresize === this.handleWindowResize) {
+            window.onresize = null;
+        }
     }
 
     /**
@@ -494,23 +508,8 @@ export class TerminalController {
      */
     dispose() {
         this.authRejected = true;
-        if (this.socket) {
-            this.socket.onopen = this.socket.onmessage = this.socket.onerror = this.socket.onclose = null;
-        }
         this.destroy();
-        this.cleanup();
-        this.clearAllTimers();
-        this.clearSessionStartTimeout();
-        this.resizeObserver?.disconnect();
-        try {
-            this.socket?.close(1000, 'Page left');
-        } catch (_) {
-            // The socket is already closed.
-        }
         this.term?.dispose();
-        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-        document.removeEventListener('beforeunload', this.handleBeforeUnload);
-        window.onresize = null;
     }
 
     clearAllTimers() {
@@ -662,6 +661,8 @@ export class TerminalController {
     setupTerminal() {
         const terminalElement = this.element('terminal');
         if (terminalElement) {
+            // The Back button restores the page from the Livewire history snapshot, with the old xterm in it.
+            terminalElement.replaceChildren();
             const isApplicationConsole = terminalElement.dataset.terminalStyle === 'application';
             const { term, fitAddon } = this.options.createXterm({
                 cols: 80,
@@ -690,6 +691,10 @@ export class TerminalController {
     }
 
     initializeWebSocket() {
+        if (this.destroyed) {
+            return;
+        }
+
         if (this.socket && this.socket.readyState !== WebSocket.CLOSED) {
             logTerminal('log', '[Terminal] WebSocket already connecting/connected, skipping');
             return; // Already connecting or connected

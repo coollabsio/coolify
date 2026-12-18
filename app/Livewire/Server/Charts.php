@@ -72,6 +72,12 @@ class Charts extends Component
                 $this->dispatch('success', 'Metrics enabled. Starting Sentinel.');
                 $this->dispatch('refreshServerShow');
                 $this->redirect(route('server.metrics', ['server_uuid' => $this->server->uuid]), navigate: true);
+            } elseif ($this->server->isBuildServer()) {
+                // Build servers cannot run Sentinel: the settings model turns it off and stops the container.
+                $this->server->settings->is_sentinel_enabled = false;
+                $this->server->settings->save();
+                $this->dispatch('success', 'Metrics disabled. Sentinel stopped, as build servers cannot run Sentinel.');
+                $this->dispatch('refreshServerShow');
             } else {
                 $this->dispatch('success', 'Metrics disabled. Restarting Sentinel.');
                 $this->dispatch('refreshServerShow');

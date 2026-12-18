@@ -178,9 +178,10 @@ class ResourceServerOperations
 
     /**
      * Destination::removeServer() after the password check: stops the application on the server and removes the
-     * network. The main destination cannot be removed.
+     * network. The main destination cannot be removed. A server that does not respond cannot stop the containers,
+     * and is still removed, with a warning toast.
      *
-     * @return array{0: 'error', 1: string, 2?: string}|null
+     * @return array{0: 'error'|'warning', 1: string, 2?: string}|null An error toast when nothing was removed
      */
     public function remove(int $networkId, int $serverId): ?array
     {
@@ -188,13 +189,18 @@ class ResourceServerOperations
             return ['error', 'You are trying to remove the main server.'];
         }
         $server = $this->resourceServers()->findOrFail($serverId);
-        StopApplicationOneServer::run($this->resource, $server);
+        $warning = null;
+        if ($server->isFunctional()) {
+            StopApplicationOneServer::run($this->resource, $server);
+        } else {
+            $warning = ['warning', "Server {$server->name} does not respond, so the containers of this application may still run there."];
+        }
         $this->resource->additional_networks()
             ->wherePivot('server_id', $serverId)
             ->detach($networkId);
         ApplicationStatusChanged::dispatch(data_get($this->resource, 'environment.project.team.id'));
 
-        return null;
+        return $warning;
     }
 
     /**

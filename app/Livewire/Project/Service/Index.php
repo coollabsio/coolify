@@ -355,6 +355,12 @@ class Index extends Component
                 }
                 $this->persistPublicAccess();
                 StartDatabaseProxy::run($this->serviceDatabase);
+                if (! $this->serviceDatabase->is_public) {
+                    $this->isPublic = false;
+                    $this->dispatch('error', "Public port {$this->publicPort} is already in use on the server.");
+
+                    return;
+                }
                 $this->db_url_public = $this->serviceDatabase->getServiceDatabaseUrl();
                 $this->dispatch('success', 'Database is now publicly accessible.');
             } else {

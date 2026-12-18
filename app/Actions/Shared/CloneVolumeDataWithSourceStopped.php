@@ -43,6 +43,9 @@ class CloneVolumeDataWithSourceStopped
     /** Exception code of a failed stop of an application that took down some, not all, of its containers. */
     private const APPLICATION_PARTLY_STOPPED = 1002;
 
+    /** Exception code of a failed start after the copy: the volume data was copied. */
+    private const START_FAILED = 1003;
+
     /**
      * @param  array<int, VolumeCloneJob>  $volumeJobs
      */
@@ -97,7 +100,7 @@ class CloneVolumeDataWithSourceStopped
             $source instanceof Service => StopService::run($source, dockerCleanup: false),
             default => StopDatabase::run($source, dockerCleanup: false),
         };
-        if (filled($result) && $result !== 'Database stopped successfully') {
+        if (filled($result)) {
             throw new RuntimeException($result, self::failedStopCode($source, $runningBefore));
         }
 
@@ -171,20 +174,37 @@ class CloneVolumeDataWithSourceStopped
         return collect(explode("\n", (string) $output))->map(fn (string $name) => trim($name))->filter()->unique()->values()->all();
     }
 
+    /**
+     * Starts the source again. The start actions return their errors instead of throwing.
+     *
+     * @throws RuntimeException when the source does not start or its deployment is not queued
+     */
     public static function startSource(
         Application|Service|StandaloneClickhouse|StandaloneDragonfly|StandaloneKeydb|StandaloneMariadb|StandaloneMongodb|StandaloneMysql|StandalonePostgresql|StandaloneRedis|StandaloneSqlite $source,
     ): void {
-        match (true) {
-            $source instanceof Application => queue_application_deployment(
-                application: $source,
-                deployment_uuid: new_public_id(),
-                server: $source->destination->server,
-                destination: $source->destination,
-                no_questions_asked: true,
-            ),
-            $source instanceof Service => StartService::run($source),
-            default => StartDatabase::run($source),
-        };
+        try {
+            if ($source instanceof Application) {
+                $result = queue_application_deployment(
+                    application: $source,
+                    deployment_uuid: new_public_id(),
+                    server: $source->destination->server,
+                    destination: $source->destination,
+                    no_questions_asked: true,
+                );
+                $error = ($result['status'] ?? null) === 'queued' ? null : ($result['message'] ?? 'The deployment was not queued.');
+            } elseif ($source instanceof Service) {
+                StartService::run($source);
+                $error = null;
+            } else {
+                $result = StartDatabase::run($source);
+                $error = is_string($result) ? $result : null;
+            }
+        } catch (Throwable $e) {
+            throw new RuntimeException($e->getMessage(), self::START_FAILED, $e);
+        }
+        if ($error !== null) {
+            throw new RuntimeException($error, self::START_FAILED);
+        }
     }
 
     public static function recoverSource(
@@ -194,6 +214,14 @@ class CloneVolumeDataWithSourceStopped
     ): void {
         if (in_array($e->getCode(), [self::STOP_FAILED, self::APPLICATION_PARTLY_STOPPED], true)) {
             self::recoverFromFailedStop($source, $e);
+
+            return;
+        }
+        if ($e->getCode() === self::START_FAILED) {
+            $source->team()?->notify(new GeneralNotification(
+                "Coolify copied the volume data of '{$source->name}' to its clone, but could not start '{$source->name}' again. Start it manually. Error: ".remove_iip($e->getMessage()),
+                success: false,
+            ));
 
             return;
         }

@@ -223,6 +223,7 @@ calls:
     script: |-
       echo 'Starting database.'
       echo 'Creating directories.'
+      mkdir -p /data/coolify && chmod 700 /data/coolify || true
       mkdir -p /data/coolify/databases/goldenredis0000000000001
       echo 'Directories created successfully.'
       echo 'Setting up SSL for this database.'

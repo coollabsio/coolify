@@ -56,10 +56,9 @@ export function initializeTerminalComponent() {
                 this.$wire.on('terminal-auto-start-cancelled', () => controller.cancelTerminalAutoStart());
 
                 this.$wire.on('terminal-should-focus', () => controller.focusWhenReady());
-
-                document.addEventListener('livewire:navigated', () => controller.cleanup(), { once: true });
             },
 
+            /** Alpine calls this when the component leaves the page, also on wire:navigate. */
             destroy() {
                 controller?.destroy();
             },

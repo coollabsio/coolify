@@ -16,9 +16,10 @@ beforeEach(function () {
         'cpu_limit' => '2',
         'memory_limit' => '4g',
         'runner_image' => null,
-    ])->setRelation('server', (new Server)->forceFill(['user' => 'root']));
+    ])->setRelation('server', (new Server)->forceFill(['user' => 'root', 'uuid' => 'server1']));
     $this->nonRootServer = Mockery::mock(Server::class)->makePartial();
     $this->nonRootServer->shouldReceive('getAttribute')->with('user')->andReturn('ubuntu');
+    $this->nonRootServer->shouldReceive('getAttribute')->with('uuid')->andReturn('server1');
 });
 
 afterEach(function () {
@@ -28,8 +29,8 @@ afterEach(function () {
 it('starts a privileged Docker sidecar with limits on a private network', function () {
     $commands = (new GithubRunnerContainer($this->execution, $this->config))->prepareCommands();
 
-    expect($commands[0])->toBe('docker network create --label coolify.githubRunner=true --label coolify.githubRunnerExecution=abc123 coolify-runner-abc123')
-        ->and($commands)->toContain('docker volume create --label coolify.githubRunner=true --label coolify.githubRunnerExecution=abc123 coolify-runner-abc123-work')
+    expect($commands[0])->toBe('docker network create --label coolify.githubRunner=true --label coolify.githubRunnerExecution=abc123 --label \'coolify.githubRunnerServer=server1\' coolify-runner-abc123')
+        ->and($commands)->toContain('docker volume create --label coolify.githubRunner=true --label coolify.githubRunnerExecution=abc123 --label \'coolify.githubRunnerServer=server1\' coolify-runner-abc123-work')
         ->and(end($commands))
         ->toStartWith('docker run -d --privileged --name coolify-runner-abc123-dind --network coolify-runner-abc123')
         ->toContain("--pids-limit 4096 --cpus '2' --memory '4g' --memory-swap '4g'")
@@ -115,7 +116,7 @@ it('keeps every command valid for servers with a non-root user', function () {
         ->toContain('sudo chmod 644 /data/coolify/github-runners/abc123-job-started.sh')
         ->toContain('sudo docker rm -f -v coolify-runner-abc123 coolify-runner-abc123-dind > /dev/null 2>&1 || sudo true')
         ->toContain("sudo docker exec coolify-runner-abc123-dind docker version --format '{{.Server.Version}}'")
-        ->toContain('sudo docker ps -a --filter label=coolify.githubRunner=true --format \'{{.Label "coolify.githubRunnerExecution"}} {{.Names}} {{.State}}\'');
+        ->toContain('sudo docker ps -a --filter label=coolify.githubRunner=true --format \'{{.Label "coolify.githubRunnerExecution"}} {{.Names}} {{.State}} {{.Label "coolify.githubRunnerServer"}}\'');
 
     $linesWithoutSudo = collect($parsed)->reject(fn (string $line) => str_starts_with($line, 'sudo ') || str_starts_with($line, 'echo '));
     expect($linesWithoutSudo)->toBeEmpty();

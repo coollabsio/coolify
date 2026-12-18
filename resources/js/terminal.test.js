@@ -42,6 +42,7 @@ class FakeWebSocket {
     }
 
     close(code = 1006, reason = '') {
+        (this.closes ??= []).push(code);
         this.readyState = FakeWebSocket.CLOSED;
         this.onclose?.({ code, reason });
     }
@@ -79,12 +80,12 @@ function installBrowserGlobals(storageEntries = []) {
  * A controller with the host callbacks of the Alpine wrapper recorded: `events` holds the
  * `$wire.dispatch()` calls (`error`, `terminalConnected`, `terminalDisconnected`).
  */
-function terminalController({ mode = 'attach', storage = [] } = {}) {
-    const stored = installBrowserGlobals(storage);
+function terminalController({ mode = 'attach', storage = [], installGlobals = true } = {}) {
+    const stored = installGlobals ? installBrowserGlobals(storage) : null;
     const events = [];
     const host = { mode, focused: [] };
     const consoleInput = { focus: () => host.focused.push('console') };
-    const terminalElement = { clientWidth: 1600, clientHeight: 800, dataset: { terminalStyle: 'application' }, querySelector: () => null };
+    const terminalElement = { clientWidth: 1600, clientHeight: 800, dataset: { terminalStyle: 'application' }, querySelector: () => null, replaceChildren() {} };
     const controller = new TerminalController({
         state: createTerminalState(),
         elements: {
@@ -322,4 +323,102 @@ test('a rejected terminal authentication ends the session and never reconnects',
     // A token that was requested before the rejection arrived does not reconnect either.
     controller.receiveToken('late-token');
     assert.equal(FakeWebSocket.instances.length, 1);
+});
+
+function eventTarget(extra = {}) {
+    const listeners = new Map();
+    return {
+        addEventListener(name, handler) {
+            listeners.set(name, [...(listeners.get(name) ?? []), handler]);
+        },
+        removeEventListener(name, handler) {
+            listeners.set(name, (listeners.get(name) ?? []).filter((listener) => listener !== handler));
+        },
+        count: () => [...listeners.values()].reduce((total, handlers) => total + handlers.length, 0),
+        ...extra,
+    };
+}
+
+/**
+ * Runs the real mount() and destroy() in the order Alpine calls them during wire:navigate. The page counts the
+ * listeners on `window` and `document`.
+ */
+function terminalPage() {
+    installBrowserGlobals();
+    globalThis.window = eventTarget({ ...globalThis.window, onresize: null });
+    globalThis.document = eventTarget({ ...globalThis.document });
+    const mount = (t, { waitForConnection = true } = {}) => {
+        const { controller } = terminalController({ mode: 'shell', installGlobals: false });
+        controller.mount();
+        if (waitForConnection) {
+            t.mock.timers.tick(100);
+        }
+        return controller;
+    };
+
+    return { mount };
+}
+
+test('leaving the terminal page with wire:navigate closes the socket and removes its timers and listeners', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const page = terminalPage();
+    const controller = page.mount(t);
+    const [socket] = FakeWebSocket.instances;
+    assert.ok(socket, 'the terminal opens a socket after it mounts');
+    socket.open();
+    assert.ok(controller.keepAliveInterval, 'the open socket runs its keepalive');
+
+    controller.destroy();
+
+    assert.deepEqual(socket.closes, [1000]);
+    assert.equal(controller.keepAliveInterval, null);
+    assert.equal(window.count(), 0);
+    assert.equal(document.count(), 0);
+    assert.equal(window.onresize, null);
+
+    // A late timer, token, or reconnect must not open a new socket for the removed page.
+    t.mock.timers.tick(60_000);
+    controller.initializeWebSocket();
+    controller.destroy();
+    controller.cleanup();
+    assert.equal(FakeWebSocket.instances.length, 1);
+    assert.deepEqual(socket.closes, [1000]);
+});
+
+test('leaving the terminal page before the socket opens cancels the connection', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const controller = terminalPage().mount(t, { waitForConnection: false });
+    controller.destroy();
+    t.mock.timers.tick(60_000);
+    assert.equal(FakeWebSocket.instances.length, 0);
+});
+
+test('returning to the terminal page with wire:navigate opens a new working socket', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const page = terminalPage();
+    page.mount(t).destroy();
+    page.mount(t);
+
+    const sockets = FakeWebSocket.instances;
+    assert.equal(sockets.length, 2);
+    assert.deepEqual(sockets[0].closes, [1000]);
+    assert.equal(sockets[1].closes, undefined);
+    assert.equal(typeof sockets[1].onmessage, 'function');
+});
+
+test('returning to the terminal page with the Back button shows only the new terminal', () => {
+    const { controller, terminalElement } = terminalController({ mode: 'shell' });
+    // The Livewire history snapshot of the page still holds the xterm of the old session.
+    terminalElement.children = ['stale xterm'];
+    terminalElement.replaceChildren = function () { this.children = []; };
+    controller.options.createXterm = () => ({
+        term: { options: {}, open: (element) => element.children.push('new xterm'), write() {}, focus() {}, refresh() {} },
+        fitAddon: { fit() {} },
+    });
+
+    controller.setupTerminal();
+    controller.handleSocketMessage({ data: 'pty-ready' });
+    controller.clearAllTimers();
+
+    assert.deepEqual(terminalElement.children, ['new xterm']);
 });

@@ -522,9 +522,12 @@ class Show extends Component
     private function saveServerRole(ServerRole $role): void
     {
         $this->serverRole = $role->value;
-        if (ChangeServerRole::run($this->server, $role)) {
+        $disablesSentinel = ChangeServerRole::run($this->server, $role);
+        if ($role === ServerRole::BUILD) {
             $this->isMetricsEnabled = false;
             $this->isSentinelDebugEnabled = false;
+        }
+        if ($disablesSentinel) {
             $this->dispatch('info', 'Sentinel has been disabled as build servers cannot run Sentinel.');
         }
         $this->submit();

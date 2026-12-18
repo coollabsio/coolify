@@ -38,23 +38,19 @@ class ChangeServerRole
 
     /**
      * Livewire Show::saveServerRole() without the form save that follows it: sets the role (not saved yet; the
-     * caller saves the settings), and stops Sentinel on a build server.
+     * caller saves the settings). The settings model turns Sentinel and metrics off and stops Sentinel when it saves
+     * a build server.
      *
-     * @return bool true when Sentinel was disabled
+     * @return bool true when the save disables Sentinel or metrics
      */
     public function handle(Server $server, ServerRole $role): bool
     {
-        $server->settings->server_role = $role;
-        $server->settings->is_build_server = $role === ServerRole::BUILD;
-        if ($role === ServerRole::BUILD && $server->isSentinelEnabled()) {
-            $server->settings->is_metrics_enabled = false;
-            $server->settings->is_sentinel_debug_enabled = false;
-            $server->settings->is_sentinel_enabled = false;
-            StopSentinel::dispatch($server);
+        $settings = $server->settings;
+        // Read before the new role is set.
+        $disablesSentinel = $role === ServerRole::BUILD && ($settings->is_metrics_enabled || $settings->is_sentinel_enabled);
+        $settings->server_role = $role;
+        $settings->is_build_server = $role === ServerRole::BUILD;
 
-            return true;
-        }
-
-        return false;
+        return $disablesSentinel;
     }
 }

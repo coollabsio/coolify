@@ -11,7 +11,8 @@ uses(TestCase::class);
 
 beforeEach(function () {
     $this->secretFileExecution = (new GithubRunnerExecution)->forceFill(['uuid' => 'abc123']);
-    $this->secretFileConfig = (new GithubRunnerConfig)->forceFill(['docker_mode' => 'none', 'allow_pull_requests' => true]);
+    $this->secretFileConfig = (new GithubRunnerConfig)->forceFill(['docker_mode' => 'none', 'allow_pull_requests' => true])
+        ->setRelation('server', (new Server)->forceFill(['uuid' => 'server1']));
     $this->secretFileDirectory = sys_get_temp_dir().'/runner-secret-'.bin2hex(random_bytes(4));
     mkdir($this->secretFileDirectory);
 });

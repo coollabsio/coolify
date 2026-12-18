@@ -125,7 +125,7 @@ class FillApplicationGeneralSettings
     {
         $otherApplication = $application->otherApplicationBuildingSameImage();
         $message = match (true) {
-            $application->applicationUsingSameImageOutsideAccess($user) !== null => $application->imageOutsideAccessMessage(),
+            $application->resourceUsingSameImageOutsideAccess($user) !== null => $application->imageOutsideAccessMessage(),
             $otherApplication !== null => $application->sharedImageNameMessage($otherApplication),
             default => null,
         };

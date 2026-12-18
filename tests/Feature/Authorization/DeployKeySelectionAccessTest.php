@@ -219,5 +219,5 @@ test('member cannot scan a repository with the key of the Coolify host', functio
         ->set('repository_url', 'git@git.example.com:acme/web.git')
         ->set('branch', 'main')
         ->call('detectRepository')
-        ->assertDispatched('error', fn (string $event, array $params): bool => str_contains((string) ($params[0] ?? ''), 'Only an admin can use the private key'));
+        ->assertForbidden();
 });

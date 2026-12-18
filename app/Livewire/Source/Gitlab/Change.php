@@ -273,7 +273,7 @@ class Change extends Component
     public function testConnection()
     {
         try {
-            $this->authorize('view', $this->gitlab_app);
+            $this->authorize('update', $this->gitlab_app);
 
             [$type, $message] = TestGitOAuthSourceConnection::run($this->gitlab_app);
             $this->dispatch($type, $message);

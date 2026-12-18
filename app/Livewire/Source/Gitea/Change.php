@@ -268,7 +268,7 @@ class Change extends Component
     public function testConnection()
     {
         try {
-            $this->authorize('view', $this->gitea_app);
+            $this->authorize('update', $this->gitea_app);
 
             [$type, $message] = TestGitOAuthSourceConnection::run($this->gitea_app);
             $this->dispatch($type, $message);

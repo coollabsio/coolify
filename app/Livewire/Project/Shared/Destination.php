@@ -137,11 +137,12 @@ class Destination extends Component
                 return 'The provided password is incorrect.';
             }
 
-            $error = ResourceServerOperations::for($this->resource)->remove($network_id, $server_id);
-            if ($error) {
-                $this->dispatchToast($error);
-
-                return;
+            $toast = ResourceServerOperations::for($this->resource)->remove($network_id, $server_id);
+            if ($toast) {
+                $this->dispatchToast($toast);
+                if ($toast[0] === 'error') {
+                    return;
+                }
             }
             $this->loadData();
             $this->dispatch('refresh');

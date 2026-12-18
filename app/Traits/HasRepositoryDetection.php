@@ -12,6 +12,7 @@ use App\Models\GitlabApp;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Support\ValidationPatterns;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Locked;
@@ -76,6 +77,8 @@ trait HasRepositoryDetection
         $this->authorize('create', [Application::class, $environment]);
         try {
             $application = $this->applicationForDetection();
+        } catch (AuthorizationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             handleError($e, $this);
 
