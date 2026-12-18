@@ -164,3 +164,17 @@ test('a Compose file with an include reads the included file from a clone with a
     expect(array_keys(Yaml::parse($application->refresh()->docker_compose_raw)['services']))->toBe(['extra', 'web'])
         ->and($state->atIncludeRead)->toBe('');
 });
+
+test('repository scan fails when Git cannot download a file that it reads', function (string $path) {
+    commitPartialCloneRepository($this->repo);
+    $blob = partialCloneBlob($this->repo, $path);
+    unlink("{$this->repo}/.git/objects/".substr($blob, 0, 2).'/'.substr($blob, 2));
+    $application = (new Application)->forceFill(['git_repository' => "file://{$this->repo}", 'git_branch' => 'main', 'git_commit_sha' => 'HEAD']);
+    $application->setRelation('settings', (new ApplicationSetting)->forceFill(['is_git_shallow_clone_enabled' => true, 'is_git_submodules_enabled' => false]));
+    $application->setRelation('source', null);
+    $application->setRelation('private_key', null);
+
+    runServerCommandsOnThisMachine($this->root);
+
+    expect(fn () => (new RepositoryDetector($application, '/', $this->server))->detect())->toThrow(RuntimeException::class);
+})->with(['Dockerfile' => 'Dockerfile', 'env template' => '.env.example']);

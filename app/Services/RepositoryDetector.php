@@ -44,6 +44,7 @@ class RepositoryDetector
      * Clones the repository without a checkout and without file contents into a folder that only root
      * can read, and lists the files with `git ls-tree`, so no working tree is written to the disk. Git
      * downloads only the contents of the files that the scan reads, so a large repository scans fast.
+     * When Git cannot download such a file, the scan fails, so it never reports a missing port or env template.
      * The scan runs in the script of the clone, because the credentials (a deploy key) exist only until
      * that script exits. Each command is one line because non-root servers send every line through
      * parseCommandsByLineForSudo().
@@ -69,14 +70,15 @@ AWK;
 AWK;
         $summary = '{dockerfiles: map(select(.kind == "dockerfile") | .file), dockerComposeFiles: map(select(.kind == "compose") | .file), envFiles: (map(select(.kind == "env") | {(.file): .content}) | add // {}), dockerfilePorts: (map(select(.kind == "dockerfile") | {(.file): .port}) | add // {})}';
 
+        $readBlob = "{$git} cat-file blob \"\$object\" </dev/null >../blob || exit 1; ";
         $scan = 'tab=$(printf "\t"); '
             ."git -c core.quotePath=false ls-tree -r {$tree} | awk -F '\\t' ".escapeshellarg($classifyFiles)
             .' | while IFS="$tab" read -r kind object file; do case "$kind" in '
-            .'dockerfile) port=$('.$git.' cat-file blob "$object" </dev/null | awk '.escapeshellarg($exposedPort).'); '
+            .'dockerfile) '.$readBlob.'port=$(awk '.escapeshellarg($exposedPort).' ../blob); '
             .'jq -nc --arg file "$file" --argjson port "${port:-null}" \'{kind: "dockerfile", file: $file, port: $port}\' ;; '
             .'compose) jq -nc --arg file "$file" \'{kind: "compose", file: $file}\' ;; '
-            ."env) {$git} cat-file blob \"\$object\" </dev/null | head -c {$maxEnvBytes} | jq -Rsc --arg file \"\$file\" '{kind: \"env\", file: \$file, content: .}' ;; "
-            .'esac; done | jq -sc '.escapeshellarg($summary);
+            ."env) {$readBlob}head -c {$maxEnvBytes} ../blob | jq -Rsc --arg file \"\$file\" '{kind: \"env\", file: \$file, content: .}' ;; "
+            .'esac || exit 1; done >../files && jq -sc '.escapeshellarg($summary).' ../files';
 
         return collect([
             // No `-p` and no `rm -rf` first: mkdir fails when the folder exists, so another user of the server
