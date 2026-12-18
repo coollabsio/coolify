@@ -63,7 +63,7 @@
     const tabButtonBase = 'relative inline-flex h-7 whitespace-nowrap items-center justify-center rounded-md px-2.5 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
     const tabButtonActive = 'bg-white text-black shadow-sm ring-1 ring-neutral-200 dark:bg-white/[0.09] dark:text-fg dark:ring-white/[0.08]';
     const tabButtonInactive = 'text-neutral-500 hover:text-black dark:text-fg-faint dark:hover:text-fg';
-    const tile = 'group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[color-mix(in_srgb,var(--color-app)_95%,white)] dark:hover:bg-[color-mix(in_srgb,var(--color-app)_93%,white)]';
+    const tile = 'group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[var(--color-card)] dark:hover:bg-[color-mix(in_srgb,var(--color-card)_96%,white)]';
 </script>
 
 <div class="contents">

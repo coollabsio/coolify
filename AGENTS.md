@@ -323,6 +323,7 @@ Coolify seeds **instance-owned** rows at primary key `0`. That value is a sentin
 - Blade templates in `resources/views/livewire/`
 - Tailwind CSS v4 with `@tailwindcss/forms` and `@tailwindcss/typography`
 - Vite for asset bundling
+- Two UIs exist at the same time: Livewire (Blade in `resources/views/livewire/`) and Svelte 5 with Inertia (`resources/js/inertia/`). The user switches between them with the `Livewire · switch` / `Svelte · switch` pill (`?ui=livewire` or `?ui=svelte`). Until the Livewire UI is deleted, make each UI change in both: change the Blade view and the Svelte component, and check both views.
 
 ### Laravel 10 Structure (NOT Laravel 11+ slim structure)
 - Middleware in `app/Http/Middleware/` — custom middleware includes `CheckForcePasswordReset`, `DecideWhatToDoWithUser`, `ApiAbility`, `ApiSensitiveData`
