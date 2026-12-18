@@ -50,13 +50,13 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
   - via: batch
     host: golden-server
+    script: 'mkdir -p /data/coolify && chmod 700 /data/coolify || true'
+  - via: batch
+    host: golden-server
     script: 'mkdir -p /data/coolify/applications/goldencompose00000000001-pr-7'
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'cd /artifacts/goldendeploy000000000001 && git log -1 '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' --pretty=%B'"
-  - via: batch
-    host: golden-server
-    script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
   - via: batch
     host: golden-server
     script: "git ls-remote -- 'https://github.com/coollabsio/coolify-examples'"
@@ -69,6 +69,9 @@ calls:
   - via: batch
     host: golden-server
     script: 'rm -rf /tmp/<checkout>'
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
   - via: batch
     host: golden-server
     script: 'docker exec goldendeploy000000000001 rm -f /artifacts/goldendeploy000000000001/docker-compose.yaml'
