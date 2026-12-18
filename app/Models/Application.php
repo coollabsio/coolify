@@ -13,6 +13,7 @@ use App\Services\ConfigurationGenerator;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\DeploymentConfiguration\ConfigurationDiff;
 use App\Services\DeploymentConfiguration\ConfigurationDiffer;
+use App\Services\ImageScan\ResourceScans;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\ValidationPatterns;
@@ -1478,7 +1479,7 @@ class Application extends BaseModel
                 ->filter(fn (Model $database) => $usesRepository($database->image));
             $serviceResources = collect([ServiceApplication::class, ServiceDatabase::class])
                 ->flatMap(fn (string $class) => $class::query()->with('service')->whereRelation('service.environment.project', 'team_id', $teamId)->get())
-                ->filter(fn (Model $resource) => $usesRepository($resource->image));
+                ->filter(fn (Model $resource) => $usesRepository(ResourceScans::configuredImage($resource)));
 
             return $applications->concat($databases)->concat($serviceResources)->values();
         });
@@ -1501,17 +1502,18 @@ class Application extends BaseModel
     }
 
     /**
-     * The images that the services of the Compose file run, from the raw and the parsed file.
+     * The images that the services of the Compose file run, from the raw and the parsed file. Variables in an image
+     * (`registry.example.com/app:${TAG:-latest}`) get the values of the application and of its previews.
      *
      * @return list<string>
      */
     public function composeImages(): array
     {
-        return collect([$this->docker_compose_raw, $this->docker_compose])
+        $images = collect([$this->docker_compose_raw, $this->docker_compose])
             ->filter(fn ($compose) => is_string($compose) && filled($compose))
             ->flatMap(function (string $compose): array {
                 try {
-                    $services = data_get(Yaml::parse($compose), 'services');
+                    $services = data_get(parseDockerComposeYaml($compose), 'services');
                 } catch (\Throwable) {
                     return [];
                 }
@@ -1519,6 +1521,12 @@ class Application extends BaseModel
                 return is_array($services) ? array_column(array_filter($services, 'is_array'), 'image') : [];
             })
             ->filter(fn ($image) => is_string($image))
+            ->unique()
+            ->values()
+            ->all();
+
+        return collect([false, true])
+            ->flatMap(fn (bool $preview): array => ResourceScans::resolveComposeImages($this, $images, $preview))
             ->unique()
             ->values()
             ->all();

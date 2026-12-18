@@ -148,6 +148,11 @@ test('a project-scoped member cannot use the image of a database, service, or Co
             'build_pack' => 'dockercompose',
             'docker_compose_raw' => "services:\n  web:\n    image: 'registry.example.com:5000/blog-db:v1'\n",
         ]),
+        // Docker Compose accepts more collection aliases than the default limit of Symfony YAML.
+        'compose application with many aliases' => ($this->newApplication)($this->blogProduction, [
+            'build_pack' => 'dockercompose',
+            'docker_compose_raw' => "x-env: &env {A: b}\nx-refs: [".implode(', ', array_fill(0, Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES, '*env'))."]\nservices:\n  web:\n    image: 'registry.example.com:5000/blog-db:v1'\n",
+        ]),
     };
 
     $response = buildServerTestPatch($this->developerToken, $this->shopApp, ['docker_registry_image_name' => $imageName]);
@@ -163,6 +168,7 @@ test('a project-scoped member cannot use the image of a database, service, or Co
     ['service application', 'registry.example.com:5000/blog-db'],
     ['service database', 'registry.example.com:5000/blog-db'],
     ['compose application', 'registry.example.com:5000/blog-db'],
+    ['compose application with many aliases', 'registry.example.com:5000/blog-db'],
 ]);
 
 test('a project-scoped member can use an image name that only resources inside the grant run', function () {
