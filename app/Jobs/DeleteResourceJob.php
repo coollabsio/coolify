@@ -34,6 +34,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -70,15 +71,18 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
         }
 
         try {
+            // The stop actions return their errors instead of throwing.
             if ($this->resource instanceof Application) {
                 $this->cancelActiveDeployments($this->resource);
+                $stopErrors = StopApplication::make()->stopOnEachServer($this->resource, previewDeployments: true, dockerCleanup: $this->dockerCleanup);
+                // The cleanup below runs only on the main server, so only a stop error there blocks it.
+                $stopError = Arr::pull($stopErrors, $this->resource->destination->server->id);
+                $this->notifyAdditionalServerStopErrors($stopErrors);
+            } else {
+                $stopError = $this->resource instanceof Service
+                    ? StopService::run($this->resource, $this->deleteConnectedNetworks, $this->dockerCleanup)
+                    : StopDatabase::run($this->resource, dockerCleanup: $this->dockerCleanup, keepAnonymousDataVolume: false);
             }
-            // The stop actions return their errors instead of throwing.
-            $stopError = match (true) {
-                $this->resource instanceof Application => StopApplication::run($this->resource, previewDeployments: true, dockerCleanup: $this->dockerCleanup),
-                $this->resource instanceof Service => StopService::run($this->resource, $this->deleteConnectedNetworks, $this->dockerCleanup),
-                default => StopDatabase::run($this->resource, dockerCleanup: $this->dockerCleanup, keepAnonymousDataVolume: false),
-            };
             if (filled($stopError)) {
                 throw new \RuntimeException($stopError);
             }
@@ -165,6 +169,26 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
             $this->resource->environment_variables()->delete();
             $this->resource->forceDelete();
         });
+    }
+
+    /**
+     * @param  array<int, string>  $errors  the stop errors of the additional servers, by server id
+     */
+    private function notifyAdditionalServerStopErrors(array $errors): void
+    {
+        if ($errors === []) {
+            return;
+        }
+
+        Log::warning('Stopping the application on additional servers failed while deleting it; continuing with deletion.', [
+            'resource_id' => $this->resource->id,
+            'errors' => $errors,
+        ]);
+        $serverNames = $this->resource->additional_servers->whereIn('id', array_keys($errors))->pluck('name')->implode("', '");
+        $this->resource->team()?->notify(new GeneralNotification(
+            "'{$this->resource->name}' was removed from Coolify, but it could not be stopped on server '{$serverNames}', and its containers may still exist there. Error: ".remove_iip(implode(' ', $errors)),
+            success: false,
+        ));
     }
 
     private function isDatabase(): bool

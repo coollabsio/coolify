@@ -5,6 +5,7 @@ use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Jobs\ApplicationDeploymentJob;
+use App\Jobs\DeleteResourceJob;
 use App\Livewire\Project\Database\Sqlite\ConnectApplication;
 use App\Livewire\Project\Service\Storage;
 use App\Livewire\Project\Shared\Destination;
@@ -14,6 +15,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
@@ -23,9 +25,11 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Application\DeploymentSuccess;
+use App\Notifications\Internal\GeneralNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -492,6 +496,30 @@ test('stopping continues on the other servers when one server is not functional'
     $result = StopApplication::run($this->application->fresh());
 
     expect($result)->toContain('main-server')->toContain('extra-server');
+});
+
+test('deleting an application cleans up the main server and warns the team when an additional server does not respond', function () {
+    $this->mainServer->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    $this->mainServer->settings->update(['is_reachable' => true, 'is_usable' => true]);
+    $this->extraServer->settings->update(['is_reachable' => false]);
+    $this->application->persistentStorages()->create(['name' => 'multi-server-data', 'mount_path' => '/data']);
+    $this->application->delete();
+    $this->team->webhookNotificationSettings()->update(['webhook_enabled' => true, 'webhook_url' => 'https://example.com/webhook']);
+    Server::flushIdentityMap();
+    fakeRemoteProcesses([]);
+
+    (new DeleteResourceJob($this->application))->handle();
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker volume rm -f 'multi-server-data'"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'rm -rf '.escapeshellarg($this->application->workdir())));
+    expect(Application::withTrashed()->find($this->application->id))->toBeNull();
+    Notification::assertSentTo(
+        $this->team,
+        GeneralNotification::class,
+        fn (GeneralNotification $notification): bool => ! $notification->success
+            && str_contains($notification->message, "could not be stopped on server 'extra-server'")
+            && str_contains($notification->message, 'Server extra-server is not functional.')
+    );
 });
 
 test('file storages of an application belong to all of its servers', function () {
