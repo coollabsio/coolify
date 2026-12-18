@@ -91,24 +91,6 @@
                     @endif
                     <x-image-scan.security-dot :status="$menuItem['security'] ?? null" />
                 </a>
-                @if ($menuItem['active'] && $menuItem['route'] === 'project.database.configuration' && $pageSections !== [])
-                    <div class="nav-children flex flex-col gap-0.5 py-1"
-                        x-data="{
-                            activeSection: '',
-                            scrollToSection(id) {
-                                this.activeSection = id;
-                                window.scrollToSettingsSection?.(id);
-                            },
-                        }">
-                        @foreach ($pageSections as $section)
-                            <button type="button" class="menu-subitem"
-                                :class="activeSection === '{{ $section['id'] }}' && 'menu-subitem-active'"
-                                @click="scrollToSection('{{ $section['id'] }}')">
-                                <span class="menu-item-label text-left">{{ $section['label'] }}</span>
-                            </button>
-                        @endforeach
-                    </div>
-                @endif
             @endforeach
         @endforeach
     </nav>
