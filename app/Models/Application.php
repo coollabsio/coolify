@@ -2245,7 +2245,9 @@ class Application extends BaseModel
     {
         try {
             ['commands' => $lsRemoteCommand] = $this->generateGitLsRemoteCommands(deployment_uuid: $deployment_uuid, exec_in_docker: false);
-            instant_remote_process([$this->serverGitSshSetupPrefix($deployment_uuid).$this->gitCommandsAsShellCommand($lsRemoteCommand)], $this->destination->server, true);
+            // Only the branch: without a ref, ls-remote lists every branch, tag, and pull request ref of the repository.
+            $branchRef = escapeshellarg('refs/heads/'.$this->git_branch);
+            instant_remote_process([$this->serverGitSshSetupPrefix($deployment_uuid).$this->gitCommandsAsShellCommand($lsRemoteCommand).' '.$branchRef], $this->destination->server, true);
 
             return [
                 'is_accessible' => true,
@@ -3293,6 +3295,10 @@ class Application extends BaseModel
      * Commands that clone the repository on the server and print the Compose file. They run on the
      * server itself, not in a helper container, so the clone uses an absolute folder in /tmp.
      *
+     * The clone has no file contents, and git downloads only the Compose file when the read needs it. So the
+     * read runs in the script of the clone, with the git command that has the credentials of the clone (a deploy
+     * key exists only until that script exits). The clone writes to stderr, so fd 3 keeps stdout for the file.
+     *
      * The file is read from the Git objects, not from a working tree, so no checkout is needed. Only
      * regular files are loaded; a symbolic link (mode 120000) gets a clear error message.
      *
@@ -3301,11 +3307,9 @@ class Application extends BaseModel
     private function composeFileReadCommands(string $uuid): Collection
     {
         $checkoutDir = "/tmp/{$uuid}/checkout";
-        ['command' => $cloneCommand, 'git' => $git] = $this->serverCheckout($uuid, $checkoutDir);
-        $composeFile = ltrim(rtrim($this->base_directory, '/').$this->docker_compose_location, '/');
-        $submoduleCommand = $this->composeFileSubmoduleCommand($git, $composeFile, $checkoutDir);
+        ['script' => $checkoutScript, 'git' => $git, 'composeFile' => $composeFile, 'inSubmodule' => $inSubmodule] = $this->composeFileCheckoutScript($uuid, withoutFileContents: true);
         // Go into the submodule that contains the Compose file, and read the file from the objects of that submodule.
-        $enterSubmodule = $submoduleCommand === null ? '' : ComposeIncludeFlattener::enterSubmoduleScript();
+        $enterSubmodule = $inSubmodule ? ComposeIncludeFlattener::enterSubmoduleScript() : '';
         $readComposeFile = implode(' ', [
             'file='.escapeshellarg($composeFile).';',
             $enterSubmodule,
@@ -3316,8 +3320,8 @@ class Application extends BaseModel
             "120000) echo 'The Docker Compose file is a symbolic link.' >&2; exit 1 ;;",
             "*) echo 'No such file' >&2; exit 1 ;;",
             'esac;',
-            'if [ "$(git cat-file -s "$object")" -gt '.self::MAX_DOCKER_COMPOSE_SIZE_BYTES." ]; then echo '__COOLIFY_COMPOSE_TOO_LARGE__';",
-            'else git cat-file blob "$object"; fi;',
+            'if [ "$('.$git.' cat-file -s "$object" </dev/null)" -gt '.self::MAX_DOCKER_COMPOSE_SIZE_BYTES." ]; then echo '__COOLIFY_COMPOSE_TOO_LARGE__';",
+            'else '.$git.' cat-file blob "$object" </dev/null; fi;',
             '}',
         ]);
 
@@ -3328,10 +3332,40 @@ class Application extends BaseModel
             // `sh -c` script that also runs as root.
             "mkdir -m 700 /tmp/{$uuid}",
             // One sh -c line: the non-root sudo parser would turn `&& if ...; then` into invalid `&& sudo if`.
-            // The submodule step runs in the same script, because a deploy key is removed when the script exits.
-            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; ".($submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}")),
-            'sh -c '.escapeshellarg("cd {$checkoutDir} || exit 1; {$readComposeFile}"),
+            'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; exec 3>&1; {$checkoutScript} && cd {$checkoutDir} && exec >&3 3>&- && { {$readComposeFile}; }"),
         ]);
+    }
+
+    /**
+     * Replaces the clone of composeFileReadCommands() with a clone that has all file contents. The include
+     * resolution reads files in later commands, after the credentials of the first clone are removed.
+     */
+    private function composeFileFullCheckoutCommand(string $uuid): string
+    {
+        ['script' => $checkoutScript] = $this->composeFileCheckoutScript($uuid, withoutFileContents: false);
+
+        return 'sh -c '.escapeshellarg("cd /tmp/{$uuid} || exit 1; rm -rf /tmp/{$uuid}/checkout && {$checkoutScript}");
+    }
+
+    /**
+     * The clone of the Compose file read, and the clone of the Git submodule that contains the Compose file. The
+     * submodule step is in the same script, because a deploy key is removed when the script exits.
+     *
+     * @return array{script: string, git: string, composeFile: string, inSubmodule: bool}
+     */
+    private function composeFileCheckoutScript(string $uuid, bool $withoutFileContents): array
+    {
+        $checkoutDir = "/tmp/{$uuid}/checkout";
+        ['command' => $cloneCommand, 'git' => $git] = $this->serverCheckout($uuid, $checkoutDir, $withoutFileContents);
+        $composeFile = ltrim(rtrim($this->base_directory, '/').$this->docker_compose_location, '/');
+        $submoduleCommand = $this->composeFileSubmoduleCommand($git, $composeFile, $checkoutDir);
+
+        return [
+            'script' => $submoduleCommand === null ? $cloneCommand : "{$cloneCommand} && {$submoduleCommand}",
+            'git' => $git,
+            'composeFile' => $composeFile,
+            'inSubmodule' => $submoduleCommand !== null,
+        ];
     }
 
     /**
@@ -3386,6 +3420,7 @@ class Application extends BaseModel
                 throw new RuntimeException('Docker Compose file exceeds the 5 MiB size limit.');
             }
             if ($composeFileContent !== null && ComposeIncludeFlattener::hasIncludes($composeFileContent)) {
+                instant_remote_process([$this->composeFileFullCheckoutCommand($uuid)], $this->destination->server);
                 $composeFileContent = (new ComposeIncludeFlattener($this->destination->server, "/tmp/{$uuid}/checkout", "/tmp/{$uuid}/flat"))
                     ->flatten(ltrim("{$workdir}{$composeFile}", '/'), trim($workdir, '/'));
             }
