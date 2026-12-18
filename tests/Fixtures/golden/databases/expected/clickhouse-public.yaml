@@ -7,6 +7,7 @@ calls:
     host: golden-server
     script: |-
       echo 'Starting database.'
+      mkdir -p /data/coolify && chmod 700 /data/coolify || true
       mkdir -p /data/coolify/databases/goldenclickhouse00000001
       echo '<file /data/coolify/databases/goldenclickhouse00000001/docker-compose.yml>' | base64 -d | tee /data/coolify/databases/goldenclickhouse00000001/docker-compose.yml > /dev/null
       echo '<file /data/coolify/databases/goldenclickhouse00000001/README.md>' | tee /data/coolify/databases/goldenclickhouse00000001/README.md > /dev/null
