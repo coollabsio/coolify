@@ -103,14 +103,20 @@ class Source extends Component
     {
         if ($toModel) {
             $this->validate();
-            if ($this->gitRepository !== $this->application->getOriginal('git_repository')) {
-                $this->validate(['gitRepository' => ['required', 'string', new ValidGitRepositoryUrl(allowRepositoryPath: true)]]);
-            }
             $attributes = [
                 'git_repository' => $this->gitRepository,
                 'git_branch' => $this->gitBranch,
                 'git_commit_sha' => $this->gitCommitSha,
             ];
+            if ($this->gitRepository !== $this->application->getOriginal('git_repository')) {
+                $this->validate(['gitRepository' => ['required', 'string', new ValidGitRepositoryUrl(allowRepositoryPath: true)]]);
+                $source = $this->application->source;
+                if ($source && ! $source->is_public && $this->application->deploymentType() === 'source') {
+                    $repository = resolveGitSourceRepository($source, $this->gitRepository);
+                    $attributes['git_repository'] = $repository['repository'];
+                    $attributes['repository_project_id'] = $repository['repository_project_id'];
+                }
+            }
             if (gitKnownHostsLines($this->gitSshKnownHosts) !== gitKnownHostsLines($this->loadedGitSshKnownHosts)) {
                 $attributes['git_ssh_known_hosts'] = implode("\n", gitKnownHostsLines($this->gitSshKnownHosts)) ?: null;
             }
@@ -401,34 +407,12 @@ class Source extends Component
             $this->application->update([
                 'source_id' => $source->id,
                 'source_type' => $sourceType,
+                'repository_project_id' => null,
             ]);
             $this->dispatch('configurationChanged');
 
-            ['repository' => $customRepository] = $this->application->customRepository();
-            $repositorySlug = gitRepositorySlug($customRepository);
-            $repository_project_id = null;
-
-            if ($sourceType === GithubApp::class) {
-                $repository = githubApi($source, "repos/{$repositorySlug}");
-                $repository_project_id = data_get($repository, 'data.id');
-            } elseif ($sourceType === GitlabApp::class) {
-                if ($source->isConnected()) {
-                    $encoded = urlencode($repositorySlug);
-                    $project = gitlabApi($source, "/projects/{$encoded}");
-                    $repository_project_id = data_get($project, 'data.id');
-                }
-            } elseif ($sourceType === GiteaApp::class) {
-                if ($source->isConnected()) {
-                    $repositoryPath = collect(explode('/', $repositorySlug, 2))->map(fn ($part) => rawurlencode($part))->implode('/');
-                    $repository = giteaApi($source, "/repos/{$repositoryPath}");
-                    $repository_project_id = data_get($repository, 'data.id');
-                }
-            }
-
-            if (isset($repository_project_id) && $this->application->repository_project_id !== $repository_project_id) {
-                $this->application->repository_project_id = $repository_project_id;
-                $this->application->save();
-            }
+            $repository = resolveGitSourceRepository($source, $this->application->git_repository);
+            $this->application->update(['repository_project_id' => $repository['repository_project_id']]);
 
             $this->application->refresh();
             $this->getSources();

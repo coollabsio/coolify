@@ -17,6 +17,7 @@ use App\Models\ApplicationSetting;
 use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\PrivateKey;
@@ -39,7 +40,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 use Spatie\Url\Url;
@@ -2110,7 +2110,7 @@ class ApplicationsController extends Controller
             $this->authorize('useTeamCredentials', $environment);
             $sourceRepository = $type === 'private-gh-app'
                 ? $this->githubAppRepository($request->github_app_uuid, $request->git_repository, $teamId)
-                : $this->giteaAppRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository);
+                : $this->gitSourceRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository);
             if ($sourceRepository instanceof JsonResponse) {
                 return $sourceRepository;
             }
@@ -3848,12 +3848,13 @@ class ApplicationsController extends Controller
                 $this->authorize('useTeamCredentials', $application);
             }
         }
-        $giteaRepository = null;
-        if ($newSource instanceof GiteaApp) {
-            // Gitea clones and webhooks need owner/name and the repository ID of the new source.
-            $giteaRepository = $this->giteaAppRepository($newSource, (string) $request->input('git_repository', $application->git_repository));
-            if ($giteaRepository instanceof JsonResponse) {
-                return $giteaRepository;
+        $sourceRepository = null;
+        $repositoryChanged = $request->has('git_repository') && $request->input('git_repository') !== $application->git_repository;
+        $source = $newSource ?? ($repositoryChanged && $application->deploymentType() === 'source' ? $application->source : null);
+        if ($source && ! $source->is_public) {
+            $sourceRepository = $this->gitSourceRepository($source, (string) $request->input('git_repository', $application->git_repository));
+            if ($sourceRepository instanceof JsonResponse) {
+                return $sourceRepository;
             }
         }
 
@@ -4066,7 +4067,7 @@ class ApplicationsController extends Controller
         $isPreserveRepositoryEnabled = $request->boolean('is_preserve_repository_enabled');
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
         // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
-        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $giteaRepository, $requestHasHttpBasicAuth): void {
+        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth): void {
             if (isset($useBuildServer)) {
                 $application->settings->is_build_server_enabled = $useBuildServer;
                 $application->settings->save();
@@ -4146,12 +4147,11 @@ class ApplicationsController extends Controller
             if ($newSource && ($application->source_id !== $newSource->id || $application->source_type !== $newSource->getMorphClass())) {
                 $application->source_id = $newSource->id;
                 $application->source_type = $newSource->getMorphClass();
-                // The next deployment fetches the repository ID from a GitHub App.
                 $application->repository_project_id = null;
             }
-            if ($giteaRepository) {
-                $application->git_repository = $giteaRepository['repository'];
-                $application->repository_project_id = $giteaRepository['repository_project_id'];
+            if ($sourceRepository) {
+                $application->git_repository = $sourceRepository['repository'];
+                $application->repository_project_id = $sourceRepository['repository_project_id'];
             }
             if ($requestHasNoindexDomains) {
                 // Must run after fqdn is filled: flags are kept only for domains the app still has.
@@ -5396,67 +5396,22 @@ class ApplicationsController extends Controller
         return ['source' => $githubApp, 'repository' => $gitRepository, 'repository_project_id' => data_get($response->json(), 'id')];
     }
 
-    /**
-     * Check that a connected Gitea App can read the repository.
-     *
-     * @return array{source: GiteaApp, repository: string, repository_project_id: mixed}|JsonResponse
-     */
-    private function giteaAppRepository(?GiteaApp $giteaApp, string $gitRepository): array|JsonResponse
+    private function gitSourceRepository(GithubApp|GitlabApp|GiteaApp|null $source, string $gitRepository): array|JsonResponse
     {
-        if (! $giteaApp?->isConnected()) {
+        if (! $source || ($source instanceof GiteaApp && ! $source->isConnected())) {
             return response()->json(['message' => 'Gitea App not found.'], 404);
         }
 
-        $repositoryPath = $this->giteaRepositoryPath($giteaApp, $gitRepository);
-        if ($repositoryPath === null) {
+        try {
+            return resolveGitSourceRepository($source, $gitRepository);
+        } catch (\InvalidArgumentException $e) {
             return response()->json([
                 'message' => 'Validation failed.',
-                'errors' => ['git_repository' => ['The git_repository must be owner/name or a repository URL on the Gitea instance of the source.']],
+                'errors' => ['git_repository' => [$e->getMessage()]],
             ], 422);
-        }
-
-        try {
-            refreshGiteaToken($giteaApp);
         } catch (\RuntimeException $e) {
-            return response()->json(['message' => $e->getMessage()], 400);
+            return response()->json(['message' => $e->getMessage()], $e->getCode() === 404 ? 404 : 400);
         }
-
-        $response = Http::Gitea($giteaApp->apiUrlBase(), $giteaApp->access_token)
-            ->timeout(20)
-            ->retry(3, 200, throw: false)
-            ->get('/repos/'.collect(explode('/', $repositoryPath))->map(fn (string $part) => rawurlencode($part))->implode('/'));
-
-        if ($response->status() === 404 || $response->status() === 403
-            || ($response->successful() && ! $giteaApp->allowsRepositoryOwner(data_get($response->json(), 'owner.login')))) {
-            return response()->json(['message' => 'Repository not found or not accessible by the Gitea App.'], 404);
-        }
-
-        if (! $response->successful()) {
-            return response()->json(['message' => 'Failed to verify repository access: '.data_get($response->json(), 'message', 'Unknown error')], 400);
-        }
-
-        return ['source' => $giteaApp, 'repository' => $repositoryPath, 'repository_project_id' => data_get($response->json(), 'id')];
-    }
-
-    /**
-     * Get owner/name from owner/name, or from an HTTPS or SSH URL on the Gitea instance of the source.
-     */
-    private function giteaRepositoryPath(GiteaApp $giteaApp, string $gitRepository): ?string
-    {
-        $repository = sshGitUrlToHttps($gitRepository) ?? $gitRepository;
-        if (str_contains($repository, '://')) {
-            if (strtolower((string) parse_url($repository, PHP_URL_HOST)) !== strtolower((string) parse_url($giteaApp->html_url, PHP_URL_HOST))) {
-                return null;
-            }
-            $repository = Str::chopStart((string) parse_url($repository, PHP_URL_PATH), rtrim((string) parse_url($giteaApp->html_url, PHP_URL_PATH), '/'));
-        }
-        $repository = str($repository)->trim('/')->replaceEnd('.git', '')->toString();
-
-        if (! preg_match('#^[\w.-]+/[\w.-]+$#', $repository) || array_intersect(explode('/', $repository), ['.', '..']) !== []) {
-            return null;
-        }
-
-        return $repository;
     }
 
     private function validateDataApplications(Request $request, Server $server)
