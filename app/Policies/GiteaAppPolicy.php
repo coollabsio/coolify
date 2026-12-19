@@ -17,10 +17,11 @@ class GiteaAppPolicy
 
     /**
      * Determine whether the user can view the model.
+     * A public source holds no credentials, so every user can use it.
      */
     public function view(User $user, GiteaApp $giteaApp): bool
     {
-        if ($giteaApp->is_system_wide) {
+        if ($giteaApp->is_system_wide || $giteaApp->is_public) {
             return true;
         }
 
