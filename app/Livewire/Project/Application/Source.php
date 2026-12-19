@@ -411,11 +411,12 @@ class Source extends Component
             ]);
             $this->dispatch('configurationChanged');
 
+            $this->application->refresh();
+            $this->getSources();
+
             $repository = resolveGitSourceRepository($source, $this->application->git_repository);
             $this->application->update(['repository_project_id' => $repository['repository_project_id']]);
 
-            $this->application->refresh();
-            $this->getSources();
             $this->dispatch('success', 'Source updated!');
         } catch (\Throwable $e) {
             return handleError($e, $this);
