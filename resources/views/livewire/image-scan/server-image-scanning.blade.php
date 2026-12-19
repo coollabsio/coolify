@@ -6,7 +6,7 @@
     <livewire:server.navbar :server="$server" />
 
     @php
-        $costText = "Scans use up to {$cpuLimit} CPU and {$memoryLimit} of memory while they run, and about 1.2 GB of disk, plus temporary space for one image.";
+        $costText = "Scans use up to {$cpuLimit} CPU and {$memoryLimit} of memory while they run. The vulnerability database and scanner images use about 4.5 GB of disk space. Allow extra space for saved package lists and temporary space for one image.";
         $pullState = match ($prepareState) {
             'pulling' => 'running',
             'updating_database', 'ready' => 'success',
