@@ -119,6 +119,7 @@ services:
       - WINGS_USERNAME=pterodactyl
     volumes:
       - '/var/run/docker.sock:/var/run/docker.sock'
+      - '/run/wings:/run/wings'
       - '/var/lib/docker/containers/:/var/lib/docker/containers/'
       - '/var/lib/pterodactyl/:/var/lib/pterodactyl/'
       - '/tmp/pterodactyl/:/tmp/pterodactyl/'
