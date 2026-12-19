@@ -282,6 +282,30 @@ test('deleting a user removes their personal data from earlier audit events', fu
         ->and($unrelatedEvent->refresh()->metadata['member_name'])->toBe('Jane Doe');
 });
 
+test('deleting a user redacts nested audit references and preserves other actors', function (string $key) {
+    $user = User::factory()->create(['email' => 'former@example.com']);
+    $reference = AuditEvent::factory()->create([
+        'actor_type' => 'token',
+        'actor_id' => $user->id,
+        'actor_name' => 'Automation',
+        'metadata' => [$key => $user->id, 'details' => ['FORMER@example.com', 'keep']],
+    ]);
+    $actor = AuditEvent::factory()->create([
+        'actor_type' => 'user',
+        'actor_id' => $user->id,
+        'actor_name' => 'Former',
+        'metadata' => null,
+        'resource_name' => null,
+    ]);
+
+    $user->delete();
+
+    expect($reference->refresh()->metadata)->toBe([$key => $user->id, 'details' => ['[deleted user]', 'keep']])
+        ->and($reference->actor_name)->toBe('Automation')
+        ->and($actor->refresh()->actor_name)->toBe('[deleted user]')
+        ->and($actor->metadata)->toBeNull();
+})->with(['target_user_id', 'deleted_user_id']);
+
 test('does not record a user deletion when the password is wrong', function () {
     $rootTeam = Team::factory()->create(['id' => 0]);
     $rootTeam->members()->attach($this->user->id, ['role' => 'admin']);
