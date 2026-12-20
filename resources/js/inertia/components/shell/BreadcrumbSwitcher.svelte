@@ -52,7 +52,7 @@
         <a href={href} use:visit title="Go to {singular}" class="flex h-8 min-w-0 items-center pr-1 pl-2">
             <span class="min-w-0 truncate font-semibold text-black dark:text-fg">{nameOf(switcher.uuid, switcher.label)}</span>
         </a>
-        <button type="button" onclick={toggle} title={plain ? `Switch ${singular}` : 'Switch resource'} class="flex h-8 shrink-0 items-center px-0.5">
+        <button type="button" onclick={toggle} title="Switch {singular}" class="flex h-8 shrink-0 items-center px-0.5">
             <svg class="size-4 shrink-0 text-neutral-400 dark:text-fg-faint" viewBox="0 0 24 24" fill="none">
                 <path d="M8 9l4-4 4 4M8 15l4 4 4-4" stroke="currentColor" stroke-width="1.6"
                     stroke-linecap="round" stroke-linejoin="round" />

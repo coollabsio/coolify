@@ -112,7 +112,7 @@
         }
     }));
 
-    const costText = $derived(`Scans use up to ${scanning.cpuLimit} CPU and ${scanning.memoryLimit} of memory while they run, and about 1.2 GB of disk, plus temporary space for one image.`);
+    const costText = $derived(`Scans use up to ${scanning.cpuLimit} CPU and ${scanning.memoryLimit} of memory while they run. The vulnerability database and scanner images use about 4.5 GB of disk space. Allow extra space for saved package lists and temporary space for one image.`);
     const pullState = $derived.by((): CheckpointStatus => {
         switch (scanning.prepareState) {
             case 'pulling':

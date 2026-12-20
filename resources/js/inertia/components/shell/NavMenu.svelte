@@ -217,7 +217,7 @@
                                 <li class="my-2 border-t border-neutral-200 dark:border-white/[0.06]" aria-hidden="true"></li>
                             {/if}
                             <li>
-                                <a title={child.label} href={child.href} use:visit={child.navigate}
+                                <a title={child.label} href={child.href} use:visit
                                     aria-current={child.active ? 'page' : undefined}
                                     class={['menu-item', child.active && 'menu-item-active', collapsedItem]}>
                                     {#if child.brandIconUrl}
@@ -275,7 +275,7 @@
                                         <Icon name="chevron-down" class={['nav-chevron size-3 -rotate-90 text-coollabs dark:text-fg-faint', collapsedHidden]} />
                                     </button>
                                 {:else}
-                                    <a title={item.label} href={item.href} use:visit={item.navigate}
+                                    <a title={item.label} href={item.href} use:visit
                                         class={['menu-item', item.active && 'menu-item-active', collapsedItem]}>
                                         <Icon name={item.icon ?? ''} class="menu-item-icon" />
                                         <span class={['menu-item-label flex-1', collapsedHidden]}>{item.label}</span>

@@ -21,7 +21,7 @@ final class CanvasBreadcrumbs
      */
     public static function forProject(Project $project, ?Environment $environment = null, string $projectRoute = 'project.show'): array
     {
-        $projects = currentTeam()?->projects()->get() ?? collect();
+        $projects = currentTeam()?->projects()->orderBy('id')->get() ?? collect();
         $switchers = [[
             'title' => 'Projects',
             'label' => $project->name,
@@ -33,7 +33,6 @@ final class CanvasBreadcrumbs
                 'active' => $item->uuid === $project->uuid,
             ])->values()->all(),
             'status' => null,
-            'variant' => 'plain',
         ]];
 
         if ($environment) {

@@ -12,11 +12,11 @@ use App\Models\Project;
 final class ProjectBreadcrumbs
 {
     /**
-     * @return array{context: null, switchers: list<array{title: string, label: string, uuid: string, items: list<array{label: string, uuid: string, href: string, active: bool}>, status: null, variant: 'plain'}>}
+     * @return array{context: null, switchers: list<array{title: string, label: string, uuid: string, items: list<array{label: string, uuid: string, href: string, active: bool}>, status: null, variant?: 'plain'}>}
      */
     public static function forProject(Project $project): array
     {
-        $projects = currentTeam()?->projects()->get() ?? collect();
+        $projects = currentTeam()?->projects()->orderBy('id')->get() ?? collect();
 
         return [
             'context' => null,
@@ -31,7 +31,6 @@ final class ProjectBreadcrumbs
                     'active' => $item->uuid === $project->uuid,
                 ])->values()->all(),
                 'status' => null,
-                'variant' => 'plain',
             ]],
         ];
     }
@@ -40,7 +39,7 @@ final class ProjectBreadcrumbs
      * The project switcher, then the environment switcher of components/top-breadcrumb.blade.php (pages with an
      * environment in the route), with the environments of the project.
      *
-     * @return array{context: null, switchers: list<array{title: string, label: string, uuid: string, items: list<array{label: string, uuid: string, href: string, active: bool}>, status: null, variant: 'plain'}>}
+     * @return array{context: null, switchers: list<array{title: string, label: string, uuid: string, items: list<array{label: string, uuid: string, href: string, active: bool}>, status: null, variant?: 'plain'}>}
      */
     public static function forEnvironment(Project $project, Environment $environment): array
     {

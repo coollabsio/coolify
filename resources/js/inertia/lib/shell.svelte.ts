@@ -8,7 +8,6 @@ export type NavItem = {
     brandIconUrl?: string;
     href?: string | null;
     active: boolean;
-    navigate: boolean;
     warning: boolean;
     sectionStart: boolean;
     children?: NavItem[];
@@ -175,7 +174,7 @@ export function keepSvelteUiInHistory(): void {
 }
 
 /**
- * Keeps the Svelte UI for every link that the browser opens itself: `navigate: false` links (Terminal), plain
+ * Keeps the Svelte UI for every link that the browser opens itself: `navigate: false` links, plain
  * links, and a link opened in a new tab (middle click, Ctrl/Cmd click, the context menu). A link that visit()
  * opens with an Inertia visit (defaultPrevented) keeps its URL.
  */

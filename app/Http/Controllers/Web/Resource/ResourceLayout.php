@@ -67,7 +67,7 @@ final class ResourceLayout
         $team = currentTeam();
         $project = $resolved->project;
         $environment = $resolved->environment;
-        $projects = $team?->projects()->get() ?? collect([$project]);
+        $projects = $team?->projects()->orderBy('id')->get() ?? collect([$project]);
         $environments = $project->environments()->get();
 
         $resources = collect()
@@ -102,7 +102,6 @@ final class ResourceLayout
                         'active' => $item->uuid === $project->uuid,
                     ])->values()->all(),
                     'status' => null,
-                    'variant' => 'plain',
                 ],
                 [
                     'title' => 'Environments',
@@ -192,7 +191,7 @@ final class ResourceLayout
             ['label' => 'Environment Variables', 'route' => 'project.application.environment-variables', 'icon' => 'variables'],
             ['label' => 'Persistent Storage', 'route' => 'project.application.persistent-storage', 'icon' => 'storages'],
             ['label' => 'Backups', 'route' => 'project.application.backup.index', 'icon' => 'database', 'active' => str_starts_with($routeName, 'project.application.backup')],
-            ['label' => 'Terminal', 'route' => 'project.application.command', 'icon' => 'browser-terminal', 'navigate' => false, 'visible' => ! $isSwarm && $canAccessTerminal],
+            ['label' => 'Terminal', 'route' => 'project.application.command', 'icon' => 'browser-terminal', 'visible' => ! $isSwarm && $canAccessTerminal],
             ['label' => 'Files', 'route' => 'project.application.files', 'icon' => 'folder', 'visible' => ! $isSwarm && $canAccessTerminal],
             ['label' => 'Deployment Logs', 'route' => 'project.application.deployment.index', 'icon' => 'time-back', 'active' => str_starts_with($routeName, 'project.application.deployment'), 'badge' => 'deployment'],
             ['label' => 'Runtime Logs', 'route' => 'project.application.logs', 'icon' => 'unordered-list'],
@@ -264,8 +263,8 @@ final class ResourceLayout
             ['label' => 'Persistent Storage', 'route' => 'project.database.persistent-storage', 'icon' => 'storages'],
             ['label' => 'Backups', 'route' => 'project.database.backup.index', 'icon' => 'database', 'visible' => $database->isBackupSolutionAvailable(), 'active' => str_starts_with($routeName, 'project.database.backup')],
             ['label' => 'Servers', 'route' => 'project.database.servers', 'icon' => 'servers'],
-            ['label' => 'Runtime Logs', 'route' => 'project.database.logs', 'icon' => 'unordered-list', 'navigate' => false],
-            ['label' => 'Terminal', 'route' => 'project.database.command', 'icon' => 'browser-terminal', 'navigate' => false, 'visible' => $canAccessTerminal],
+            ['label' => 'Runtime Logs', 'route' => 'project.database.logs', 'icon' => 'unordered-list'],
+            ['label' => 'Terminal', 'route' => 'project.database.command', 'icon' => 'browser-terminal', 'visible' => $canAccessTerminal],
             ['label' => 'Files', 'route' => 'project.database.files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
             ['label' => 'Webhooks', 'route' => 'project.database.webhooks', 'icon' => 'webhook'],
             ['label' => 'Healthcheck', 'route' => 'project.database.healthcheck', 'icon' => 'feedback'],
@@ -309,8 +308,8 @@ final class ResourceLayout
             ['label' => 'Environment Variables', 'route' => 'project.service.environment-variables', 'icon' => 'variables', 'badge' => $service->isDeployable ? null : 'missing-env'],
             ['label' => 'Persistent Storage', 'route' => 'project.service.storages', 'icon' => 'storages'],
             ['label' => 'Backups', 'route' => 'project.service.volume-backups.index', 'icon' => 'database', 'active' => str_starts_with($routeName, 'project.service.volume-backups')],
-            ['label' => 'Runtime Logs', 'route' => 'project.service.logs', 'icon' => 'unordered-list', 'navigate' => false],
-            ['label' => 'Terminal', 'route' => 'project.service.command', 'icon' => 'browser-terminal', 'navigate' => false, 'visible' => $canAccessTerminal],
+            ['label' => 'Runtime Logs', 'route' => 'project.service.logs', 'icon' => 'unordered-list'],
+            ['label' => 'Terminal', 'route' => 'project.service.command', 'icon' => 'browser-terminal', 'visible' => $canAccessTerminal],
             ['label' => 'Files', 'route' => 'project.service.files', 'icon' => 'folder', 'visible' => $canAccessTerminal],
             ['label' => 'Analytics', 'route' => 'project.service.analytics', 'icon' => 'analytics'],
             ['label' => 'Scheduled Tasks', 'route' => 'project.service.scheduled-tasks.show', 'icon' => 'calendar', 'active' => str_starts_with($routeName, 'project.service.scheduled-tasks')],

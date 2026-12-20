@@ -186,7 +186,9 @@ final class Navigation
     }
 
     /**
-     * The shape of the `nav` Inertia prop.
+     * The shape of the `nav` Inertia prop. It has no `navigate`: that flag is for the Blade navbar only (a full load
+     * of the Livewire terminal). The Svelte terminal closes its session when its page unmounts, so every item opens
+     * with an Inertia visit.
      *
      * @return array{showWorkspace: bool, sections: list<array{label: string, items: list<array<string, mixed>>}>, activeSubmenu: string|null, admin: array<string, mixed>|null, subscription: array<string, mixed>|null}
      */
@@ -198,7 +200,6 @@ final class Navigation
             'brandIconUrl' => isset($item['brandIcon']) ? asset('svgs/'.$item['brandIcon'].'.svg') : null,
             'href' => $item['href'] ?? null,
             'active' => (bool) ($item['active'] ?? false),
-            'navigate' => (bool) ($item['navigate'] ?? true),
             'warning' => (bool) ($item['warning'] ?? false),
             'sectionStart' => (bool) ($item['sectionStart'] ?? false),
         ], fn ($value): bool => $value !== null);

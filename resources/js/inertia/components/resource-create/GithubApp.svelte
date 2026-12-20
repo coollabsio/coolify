@@ -55,13 +55,13 @@
         step = 'repository';
     }
 
-    // loadBranches(), with the Smart Scan that follows it.
+    // loadBranches(). The Smart Scan runs in its own request, so the branch shows at once and the scan shows its loading state.
     async function loadBranches(): Promise<void> {
         if (!app || loadingBranches) return;
         const repository = repositories.find((item) => item.id === selectedRepositoryId);
         repositoryError = undefined;
         loadingBranches = true;
-        const answer = await post<{ branches?: string[]; selected?: string; detection?: Detection }>(urls.branches, {
+        const answer = await post<{ branches?: string[]; selected?: string }>(urls.branches, {
             provider: 'github',
             app_id: app.id,
             repository_id: selectedRepositoryId,
@@ -83,7 +83,7 @@
         repositoryName = repository?.name ?? '';
         branches = answer.branches;
         selectedBranch = answer.selected ?? 'main';
-        form.applyDetection(answer.detection);
+        await scan();
     }
 
     async function scan(): Promise<void> {

@@ -220,8 +220,9 @@ class ResourceCreateController extends Controller
     }
 
     /**
-     * "Check repository" of the public repository form (PublicGitRepository::loadBranch()), with the Smart Scan that
-     * follows it when the branch is found.
+     * "Check repository" of the public repository form (PublicGitRepository::loadBranch()). Like Livewire, the client
+     * runs the Smart Scan of a found branch in its own request (scan()), so the branch shows at once and the scan
+     * shows its loading state.
      */
     public function checkPublicRepository(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
@@ -255,14 +256,6 @@ class ResourceCreateController extends Controller
         ]];
         if ($error) {
             return $this->errorToast($error, $answer);
-        }
-        if ($state['branchFound']) {
-            $source = $state['git_source'] instanceof GithubApp ? $state['git_source'] : null;
-            $answer['detection'] = $this->detect(
-                $request, $project_uuid, $environment_uuid,
-                fn (): Application => ScanRepository::unsavedApplication((string) $state['git_repository'], $state['git_branch'], $source),
-                $state['base_directory'],
-            );
         }
 
         return response()->json($answer);
@@ -355,8 +348,8 @@ class ResourceCreateController extends Controller
     }
 
     /**
-     * The branches of a repository of an App (loadBranches() of the private repository forms). For a GitHub App the
-     * Smart Scan follows, as in GithubPrivateRepository::loadBranches().
+     * The branches of a repository of an App (loadBranches() of the private repository forms). The GitHub App form then
+     * runs the Smart Scan in its own request (scan()), as GithubPrivateRepository::loadBranches() does.
      */
     public function branches(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
@@ -389,23 +382,11 @@ class ResourceCreateController extends Controller
 
         $defaultBranch = $validated['default_branch'] ?? 'main';
         $selected = $branches->contains('name', $defaultBranch) ? $defaultBranch : data_get($branches, '0.name', 'main');
-        $answer = [
+
+        return response()->json([
             'branches' => $branches->pluck('name')->filter(fn ($name) => is_string($name))->values()->all(),
             'selected' => $selected,
-        ];
-        if ($app instanceof GithubApp) {
-            $answer['detection'] = $this->detect(
-                $request, $project_uuid, $environment_uuid,
-                fn (): Application => ScanRepository::unsavedApplication(
-                    str($validated['owner'])->trim()->toString().'/'.str($validated['repository'])->trim()->toString(),
-                    $selected,
-                    $app,
-                ),
-                $validated['base_directory'] ?? '/',
-            );
-        }
-
-        return response()->json($answer);
+        ]);
     }
 
     /**

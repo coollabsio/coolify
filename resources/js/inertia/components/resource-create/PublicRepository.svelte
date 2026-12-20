@@ -42,10 +42,9 @@
             rate_limit_remaining: number;
             rate_limit_reset: string | number;
         };
-        detection?: Detection;
     };
 
-    // loadBranch(), with the Smart Scan that follows a found branch.
+    // loadBranch(). The Smart Scan of a found branch runs in its own request, so the branch shows at once and the scan shows its loading state.
     async function checkRepository(event: SubmitEvent): Promise<void> {
         event.preventDefault();
         if (checking) return;
@@ -69,7 +68,10 @@
         gitSource = answer.state.git_source;
         rateLimitRemaining = answer.state.rate_limit_remaining;
         rateLimitReset = answer.state.rate_limit_reset;
-        form.applyDetection(answer.detection);
+        // Livewire loadBranch() returns on an error before the scan.
+        if (answer.ok && branchFound) {
+            await scan();
+        }
     }
 
     async function scan(): Promise<void> {
