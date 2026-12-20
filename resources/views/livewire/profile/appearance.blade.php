@@ -41,7 +41,7 @@
                 <div class="grid gap-3 sm:grid-cols-2">
                     @foreach ([
                         ['value' => 'livewire', 'label' => 'Classic', 'description' => 'The interface that Coolify uses by default.', 'alpha' => false],
-                        ['value' => 'svelte', 'label' => 'New', 'description' => 'The next interface of Coolify. It is still in development.', 'alpha' => true],
+                        ['value' => 'svelte', 'label' => 'New', 'description' => 'The same Coolify, rewritten in Svelte to make it faster.', 'alpha' => true],
                     ] as $option)
                         <button type="button" @click="choose('{{ $option['value'] }}')" :disabled="saving !== null"
                             :aria-pressed="current === '{{ $option['value'] }}'"
@@ -66,7 +66,7 @@
                     @endforeach
                 </div>
                 <x-callout type="warning" title="The new interface is in alpha">
-                    Some pages can be incomplete or work differently from the classic interface. Please
+                    It has the same pages and functions as the classic interface, rewritten in Svelte for faster page loads and a smoother feel. Because it is new, some pages can still have bugs or small differences. Please
                     <a class="underline" href="https://github.com/coollabsio/coolify/issues" target="_blank" rel="noopener">report problems on GitHub</a>.
                     You can switch back here at any time.
                 </x-callout>

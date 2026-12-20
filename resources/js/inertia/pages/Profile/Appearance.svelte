@@ -174,7 +174,7 @@
 
     const interfaceOptions: { value: UiInterface; label: string; description: string; alpha: boolean }[] = [
         { value: 'livewire', label: 'Classic', description: 'The interface that Coolify uses by default.', alpha: false },
-        { value: 'svelte', label: 'New', description: 'The next interface of Coolify. It is still in development.', alpha: true },
+        { value: 'svelte', label: 'New', description: 'The same Coolify, rewritten in Svelte to make it faster.', alpha: true },
     ];
     let savingInterface = $state<UiInterface | null>(null);
 
@@ -473,7 +473,7 @@
                     {/each}
                 </div>
                 <Callout type="warning" title="The new interface is in alpha">
-                    Some pages can be incomplete or work differently from the classic interface. Please
+                    It has the same pages and functions as the classic interface, rewritten in Svelte for faster page loads and a smoother feel. Because it is new, some pages can still have bugs or small differences. Please
                     <a class="underline" href="https://github.com/coollabsio/coolify/issues" target="_blank" rel="noopener">report problems on GitHub</a>.
                     You can switch back here at any time.
                 </Callout>
