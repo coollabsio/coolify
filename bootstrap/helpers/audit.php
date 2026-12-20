@@ -124,6 +124,7 @@ if (! function_exists('auditFailureDeduplicationWindow')) {
             $event === 'webhook.sentinel.signature_failed'
                 && in_array(data_get($context, 'reason'), ['server_not_found', 'subscription_unpaid'], true) => 3600,
             $event === 'api.auth.unauthenticated',
+            $event === 'api.trusted_publisher.token_rejected',
             preg_match('/^(api|mcp)\.auth\.(ability|scope)_denied$/', $event) === 1,
             preg_match('/^webhook\.[a-z0-9_-]+\.signature_failed$/i', $event) === 1 => 300,
             default => null,
@@ -134,8 +135,8 @@ if (! function_exists('auditFailureDeduplicationWindow')) {
 if (! function_exists('shouldRecordAuditEvent')) {
     /**
      * Keep only the first failure per event, source IP, reason, server, webhook target, attempted
-     * email, token and required abilities in each deduplication window. All other events are always
-     * recorded.
+     * email, token, required abilities, issuer and detail in each deduplication window. All other
+     * events are always recorded.
      *
      * @param  array<string, mixed>  $context
      */
@@ -161,6 +162,9 @@ if (! function_exists('shouldRecordAuditEvent')) {
                 Str::lower(trim((string) data_get($context, 'attempted_email'))),
                 $tokenId,
                 data_get($context, 'required_abilities'),
+                // A refused trusted publisher token: each issuer and verified subject gets its own row.
+                data_get($context, 'issuer'),
+                data_get($context, 'detail'),
             ]));
 
             return Cache::add("audit-failure-dedup:{$fingerprint}", true, $window);

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Service;
 
+use App\Models\Application;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\ScheduledDatabaseBackup;
@@ -27,7 +28,12 @@ class BackupExecutions extends Component
     use PreparesBackupDownloads;
     use WithPagination;
 
-    public Service $service;
+    /**
+     * The backup runs of a service stack, or of a Docker Compose application, which has the same kinds of targets.
+     */
+    public ?Service $service = null;
+
+    public ?Application $application = null;
 
     private const SORT_COLUMNS = [
         'target' => 'sort_target',
@@ -57,11 +63,15 @@ class BackupExecutions extends Component
         ];
     }
 
-    public function mount(Service $service): void
+    public function mount(): void
     {
-        abort_unless($service->environment?->project?->team_id === currentTeam()->id, 404);
-        $this->service = $service;
-        $this->authorize('view', $this->service);
+        abort_unless($this->resource()?->environment?->project?->team_id === currentTeam()->id, 404);
+        $this->authorize('view', $this->resource());
+    }
+
+    private function resource(): Service|Application|null
+    {
+        return $this->service ?? $this->application;
     }
 
     public function updatedPerPage(): void
@@ -82,7 +92,7 @@ class BackupExecutions extends Component
 
     public function openExecution(string $executionUuid): void
     {
-        $this->authorize('view', $this->service);
+        $this->authorize('view', $this->resource());
         $execution = $this->executionQuery($executionUuid)->first();
         abort_unless($execution, 404);
         $this->selectedExecution = $this->formatExecutions(collect([$execution]))->first();
@@ -91,7 +101,7 @@ class BackupExecutions extends Component
 
     protected function authorizeBackupDownload(): void
     {
-        $this->authorize('update', $this->service);
+        $this->authorize('manageBackups', $this->resource());
     }
 
     public function downloadExecution(string $executionUuid): void
@@ -128,12 +138,12 @@ class BackupExecutions extends Component
      */
     public function canReadOutput(): bool
     {
-        return auth()->user()?->can('viewSensitive', $this->service) ?? false;
+        return auth()->user()?->can('viewSensitive', $this->resource()) ?? false;
     }
 
     public function render(): View
     {
-        $this->authorize('view', $this->service);
+        $this->authorize('view', $this->resource());
         $executions = $this->executionQuery()->paginate($this->perPage, pageName: 'executionsPage');
         if ($executions->currentPage() > $executions->lastPage()) {
             $this->setPage($executions->lastPage(), 'executionsPage');
@@ -143,6 +153,8 @@ class BackupExecutions extends Component
 
         return view('livewire.project.service.backup-executions', [
             'executions' => $executions,
+            'server' => $this->resource()->destination?->server,
+            'resourceKind' => $this->service ? 'service' : 'application',
             's3Downloads' => $this->s3BackupDownloadsEnabled(),
         ]);
     }
@@ -151,10 +163,12 @@ class BackupExecutions extends Component
     {
         $databaseScheduleIds = ScheduledDatabaseBackup::query()
             ->where('database_type', (new ServiceDatabase)->getMorphClass())
-            ->whereHasMorph('database', [ServiceDatabase::class], fn ($query) => $query->where('service_id', $this->service->id))
+            ->whereHasMorph('database', [ServiceDatabase::class], fn ($query) => $this->service
+                ? $query->where('service_id', $this->service->id)
+                : $query->where('application_id', $this->application->id))
             ->select('id');
         $volumeScheduleIds = ScheduledVolumeBackup::query()
-            ->forService($this->service)
+            ->when($this->service, fn ($query) => $query->forService($this->service), fn ($query) => $query->forApplication($this->application))
             ->select('id');
 
         $fileVolumeType = (new LocalFileVolume)->getMorphClass();
@@ -200,7 +214,7 @@ class BackupExecutions extends Component
             ->whereIn('id', $rows->where('type', 'storage')->pluck('id'))
             ->get()->keyBy('id');
 
-        $serviceTeamId = $this->service->team()?->id;
+        $serviceTeamId = $this->resource()->team()?->id;
         $messageSecrets = null;
         $canReadOutput = $this->canReadOutput();
 
@@ -227,7 +241,7 @@ class BackupExecutions extends Component
                 'size' => $execution->size,
                 'message' => match (true) {
                     ! $canReadOutput => null,
-                    $isDatabase => $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->service)),
+                    $isDatabase => $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->resource())),
                     default => $execution->message,
                 },
                 'filename' => $execution->filename,

@@ -26,7 +26,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Database\BackupMissing;
 use App\Services\CloudflareTunnelService;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\ServerTransfer\ServerTransferClaimer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -162,7 +162,7 @@ test('the tunnel settings of an archive cannot disable its Cloudflare tunnel', f
 test('DNS records of the resources of an archive are not created or replaced', function () {
     fakeCloudflareDns();
     archiveTransferredServer($this->server);
-    $dns = app(CloudflareDnsProvider::class);
+    $dns = app(DnsRecordManager::class);
 
     expect(fn () => $dns->createRecord($this->zone, 'shop.example.com', '203.0.113.10', $this->application->fresh()))
         ->toThrow(RuntimeException::class, 'managed by another Coolify instance')

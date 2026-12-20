@@ -31,6 +31,7 @@ test('REST bridge removes nested database credentials even with sensitive read a
             ['uuid' => 'database-uuid'],
             ['uuid' => 'another-uuid'],
         ]],
+        'total' => null,
     ]);
 })->with([
     'internal_db_url', 'external_db_url', 'password',

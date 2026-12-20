@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: 'echo $HOME'
   - via: batch
     host: golden-server
@@ -156,12 +159,13 @@ files:
                 - traefik.enable=true
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.middlewares.retry-goldenrolling00000000001.retry.attempts=5
                 - traefik.http.routers.http-0-goldenrolling00000000001.entryPoints=http
                 - traefik.http.routers.http-0-goldenrolling00000000001.middlewares=redirect-to-https
                 - 'traefik.http.routers.http-0-goldenrolling00000000001.rule=Host(`rolling.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.http-0-goldenrolling00000000001.service=http-0-goldenrolling00000000001
                 - traefik.http.routers.https-0-goldenrolling00000000001.entryPoints=https
-                - traefik.http.routers.https-0-goldenrolling00000000001.middlewares=gzip-no-media
+                - 'traefik.http.routers.https-0-goldenrolling00000000001.middlewares=gzip-no-media,retry-goldenrolling00000000001'
                 - 'traefik.http.routers.https-0-goldenrolling00000000001.rule=Host(`rolling.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.https-0-goldenrolling00000000001.service=https-0-goldenrolling00000000001
                 - traefik.http.routers.https-0-goldenrolling00000000001.tls.certresolver=letsencrypt
@@ -169,6 +173,7 @@ files:
                 - traefik.http.services.http-0-goldenrolling00000000001.loadbalancer.server.port=80
                 - traefik.http.services.https-0-goldenrolling00000000001.loadbalancer.server.port=80
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
                 - 'caddy_0.handle_path=/*'
@@ -236,12 +241,13 @@ files:
                 - traefik.enable=true
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.middlewares.retry-goldenrolling00000000001.retry.attempts=5
                 - traefik.http.routers.http-0-goldenrolling00000000001.entryPoints=http
                 - traefik.http.routers.http-0-goldenrolling00000000001.middlewares=redirect-to-https
                 - 'traefik.http.routers.http-0-goldenrolling00000000001.rule=Host(`rolling.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.http-0-goldenrolling00000000001.service=http-0-goldenrolling00000000001
                 - traefik.http.routers.https-0-goldenrolling00000000001.entryPoints=https
-                - traefik.http.routers.https-0-goldenrolling00000000001.middlewares=gzip-no-media
+                - 'traefik.http.routers.https-0-goldenrolling00000000001.middlewares=gzip-no-media,retry-goldenrolling00000000001'
                 - 'traefik.http.routers.https-0-goldenrolling00000000001.rule=Host(`rolling.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.https-0-goldenrolling00000000001.service=https-0-goldenrolling00000000001
                 - traefik.http.routers.https-0-goldenrolling00000000001.tls.certresolver=letsencrypt
@@ -249,6 +255,7 @@ files:
                 - traefik.http.services.http-0-goldenrolling00000000001.loadbalancer.server.port=80
                 - traefik.http.services.https-0-goldenrolling00000000001.loadbalancer.server.port=80
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 80}}'
                 - 'caddy_0.handle_path=/*'

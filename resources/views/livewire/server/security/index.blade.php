@@ -14,6 +14,7 @@
             x-data
             x-init="if (['#server-patching-overview-section', '#server-package-updates-section', '#server-held-updates-section'].includes(location.hash)) { window.location.replace(@js(route('server.security.patches', ['server_uuid' => $server->uuid])) + location.hash) }">
             <livewire:server.security.host-key :server_uuid="$server->uuid" />
+            <livewire:server.security.post-quantum-readiness :server_uuid="$server->uuid" />
             <livewire:server.security.terminal-access :server_uuid="$server->uuid" />
         </div>
     </div>

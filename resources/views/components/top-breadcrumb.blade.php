@@ -86,7 +86,8 @@
         : collect();
     $currentTag = $tags->firstWhere('name', $tagName);
     [$dashboardContext, $dashboardContextRoute] = match (true) {
-        request()->routeIs('dashboard') => ['Dashboard', 'dashboard'],
+        // The tabs of the dashboard (App\Services\Dashboard\CheckProviders).
+        request()->routeIs('dashboard', 'security', 'vulnerabilities', 'backups', 'usage') => ['Dashboard', 'dashboard'],
         request()->routeIs('project.index', 'project.canvas.index') => ['Projects', 'project.index'],
         request()->routeIs('terminal') => ['Terminal', 'terminal'],
         request()->routeIs('server.*') => ['Servers', 'server.index'],

@@ -11,6 +11,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -18,6 +19,8 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\ContainerLogArchive;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -42,7 +45,7 @@ class GetLogs extends Component
     public string $errors = '';
 
     #[Locked]
-    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite|null $resource = null;
+    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|null $resource = null;
 
     #[Locked]
     public ServiceApplication|ServiceDatabase|null $servicesubtype = null;
@@ -60,6 +63,12 @@ class GetLogs extends Component
      */
     #[Locked]
     public array $sources = [];
+
+    /**
+     * Sentinel archive file of a removed container. Set, it replaces `docker logs` for $container.
+     */
+    #[Locked]
+    public ?string $archiveFile = null;
 
     public ?string $displayName = null;
 
@@ -180,13 +189,13 @@ class GetLogs extends Component
         return $this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB');
     }
 
-    public function copyLogs(): string
+    /**
+     * @param  bool  $hideSecrets  False returns the same raw output as the live view.
+     */
+    public function copyLogs(bool $hideSecrets = true): string
     {
         if ($this->sources !== []) {
-            return sanitizeLogsForExport(
-                $this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps),
-                $this->logRedactionSecrets(),
-            );
+            return $this->exportText($this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps), $hideSecrets);
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -194,13 +203,16 @@ class GetLogs extends Component
 
         $options = "-n {$this->resolveLogTail()}".($this->showTimeStamps ? ' -t' : '');
 
-        return sanitizeLogsForExport($this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB', $this->showTimeStamps), $this->logRedactionSecrets());
+        return $this->exportText($this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB', $this->showTimeStamps), $hideSecrets);
     }
 
-    public function downloadAllLogs(): string
+    /**
+     * @param  bool  $hideSecrets  False returns the same raw output as the live view.
+     */
+    public function downloadAllLogs(bool $hideSecrets = true): string
     {
         if ($this->sources !== []) {
-            return sanitizeLogsForExport($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $this->logRedactionSecrets());
+            return $this->exportText($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $hideSecrets);
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -208,7 +220,28 @@ class GetLogs extends Component
 
         $command = $this->logCommand($this->showTimeStamps ? '-t' : '');
 
-        return sanitizeLogsForExport($this->runLogCommand($command, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $this->showTimeStamps), $this->logRedactionSecrets());
+        return $this->exportText($this->runLogCommand($command, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $this->showTimeStamps), $hideSecrets);
+    }
+
+    /**
+     * Exported logs are often shared, so only team admins and owners can turn off redaction.
+     * Other users always get the redacted copy.
+     */
+    private function exportText(string $logs, bool $hideSecrets): string
+    {
+        if (! $hideSecrets && $this->canExportRawLogs()) {
+            return $logs;
+        }
+
+        return sanitizeLogsForExport($logs, $this->logRedactionSecrets());
+    }
+
+    private function canExportRawLogs(): bool
+    {
+        $resource = $this->resource ?? $this->servicesubtype?->service;
+        $teamId = $resource ? $resource->team()?->id : $this->server->team_id;
+
+        return $teamId !== null && (auth()->user()?->isAdminOfTeam($teamId) ?? false);
     }
 
     /**
@@ -471,17 +504,34 @@ class GetLogs extends Component
         $server ??= $this->server;
         $container ??= (string) $this->container;
         $options = trim($options);
-        $options = $options === '' ? '' : "{$options} ";
-        $command = $server->isSwarm()
-            ? "docker service logs {$options}{$container}"
-            : "docker logs {$options}{$container}";
-        $command = remoteCommandWithTimeout($command, 30);
+        if ($this->archiveFile !== null) {
+            $command = $this->archiveLogCommand($options);
+        } else {
+            $options = $options === '' ? '' : "{$options} ";
+            $command = $server->isSwarm()
+                ? "docker service logs {$options}{$container}"
+                : "docker logs {$options}{$container}";
+            $command = remoteCommandWithTimeout($command, 30);
+        }
 
         if ($server->isNonRoot()) {
             $command = parseCommandsByLineForSudo(collect($command), $server)[0];
         }
 
         return $command;
+    }
+
+    /**
+     * Translates the `docker logs` options to a read of the archive. A removed container gets no new lines, so `--since` reads nothing.
+     */
+    private function archiveLogCommand(string $options): string
+    {
+        if (str_contains($options, '--since')) {
+            return 'true';
+        }
+        $tail = preg_match('/-n (\d+)/', $options, $matches) === 1 ? (int) $matches[1] : null;
+
+        return ContainerLogArchive::readCommand((string) $this->resource?->uuid, (string) $this->archiveFile, $tail, str_contains($options, '-t')) ?? 'true';
     }
 
     private function runLogCommand(string $command, int $maxBytes, string $limitLabel, bool $timestamped = true): string
@@ -526,17 +576,22 @@ class GetLogs extends Component
 
     /**
      * Container output can contain secrets, so only users who can edit the resource (or the server,
-     * for server-level containers) may read it.
+     * for server-level containers) may read it. The coolify.json read-only lock does not hide logs.
      */
     private function canReadLogs(): bool
     {
-        return auth()->user()?->can('update', $this->resource ?? $this->server) ?? false;
+        if ($this->resource !== null) {
+            return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
+        }
+
+        return auth()->user()?->can('update', $this->server) ?? false;
     }
 
     public function render()
     {
         return view('livewire.project.shared.get-logs', [
             'canReadLogs' => $this->canReadLogs(),
+            'canExportRawLogs' => $this->canExportRawLogs(),
         ]);
     }
 }

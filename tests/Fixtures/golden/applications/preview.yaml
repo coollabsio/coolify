@@ -19,6 +19,8 @@ preview:
   uuid: goldenpreviewpr000000007
   pull_request_id: 7
   pull_request_html_url: 'https://github.com/coollabsio/coolify-examples/pull/7'
+  # A pull request from the repository itself: a fork pull request waits for an admin approval.
+  is_fork_pull_request: false
 server_replies:
   - { match: 'docker version --format', stdout: 27.0.1 }
   - { match: 'docker buildx version', stdout: available }

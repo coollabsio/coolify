@@ -7,6 +7,7 @@ use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\ScheduledTask;
 use App\Models\Server;
+use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -83,4 +84,30 @@ it('deletes orphaned deployments without loading their logs', function () {
         ->and($orphanedDeployment->fresh())->toBeNull()
         ->and($deploymentSelects)->not->toBeEmpty()
         ->and($deploymentSelects->filter(fn (string $query) => str_contains($query, '*')))->toBeEmpty();
+});
+
+it('keeps the databases of a Docker Compose application and deletes those whose service or application is gone', function () {
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0]));
+    Queue::fake();
+
+    $team = Team::factory()->create();
+    $server = Server::factory()->create(['team_id' => $team->id]);
+    $destination = StandaloneDocker::where('server_id', $server->id)->firstOrFail();
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $environment = $project->environments()->first()
+        ?? Environment::factory()->create(['project_id' => $project->id]);
+    $application = Application::factory()->create([
+        'environment_id' => $environment->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+    ]);
+    $applicationDatabase = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'application_id' => $application->id]);
+    $orphanedApplicationDatabase = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'application_id' => PHP_INT_MAX]);
+    $orphanedServiceDatabase = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'service_id' => PHP_INT_MAX]);
+
+    $this->artisan('cleanup:stucked-resources')->assertSuccessful();
+
+    expect(ServiceDatabase::withTrashed()->find($applicationDatabase->id))->not->toBeNull()
+        ->and(ServiceDatabase::withTrashed()->find($orphanedApplicationDatabase->id))->toBeNull()
+        ->and(ServiceDatabase::withTrashed()->find($orphanedServiceDatabase->id))->toBeNull();
 });

@@ -128,27 +128,22 @@ it('does not list resources added to the server after the member was removed', f
         ->assertDontSee('billing-api');
 });
 
-it('does not render the dashboard of a team again for a removed member', function (string $record) {
-    if ($record === 'project') {
-        $this->server->delete();
-    }
-    Project::factory()->create(['team_id' => $this->team->id, 'name' => 'first-project']);
-    $component = Livewire::test(Dashboard::class)->assertSee('first-project');
+it('does not render the dashboard of a team again for a removed member', function () {
+    $component = Livewire::test(Dashboard::class)->assertSee('first-name');
 
     $this->team->members()->detach($this->user->id);
     $this->actingAs($this->user->fresh());
     session(['currentTeam' => $this->user->teams()->where('personal_team', true)->firstOrFail()]);
 
-    $component->call('setProjectSort', 'name-desc')->assertForbidden();
-})->with(['server', 'project']);
+    $component->call('setServerSort', 'name-desc')->assertForbidden();
+});
 
 it('keeps the dashboard of a team working after the member switches to another team', function () {
-    Project::factory()->create(['team_id' => $this->team->id, 'name' => 'first-project']);
-    $component = Livewire::test(Dashboard::class)->assertSee('first-project');
+    $component = Livewire::test(Dashboard::class)->assertSee('first-name');
 
     session(['currentTeam' => $this->user->teams()->where('personal_team', true)->firstOrFail()]);
 
-    $component->call('setProjectSort', 'name-desc')->assertOk();
+    $component->call('setServerSort', 'name-desc')->assertOk();
 });
 
 it('does not list the resources of a team on a mounted tag page for a removed member', function () {

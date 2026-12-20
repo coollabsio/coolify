@@ -35,22 +35,24 @@ main() {
 }
 
 read_arguments() {
-	kind='' summary='' commit='' breaking='' notes='' details=()
+	kind='' summary='' commit='' order='' breaking='' prerelease='' notes='' details=()
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--notes) notes=true ;;
 			--breaking) breaking=true ;;
-			--type | --summary | --detail | --commit)
+			--prerelease) prerelease=true ;;
+			--type | --summary | --detail | --commit | --order)
 				[ $# -ge 2 ] || die "$1 has no value, expected one"
 				case "$1" in
 					--type) kind="$2" ;;
 					--summary) summary="$2" ;;
 					--detail) details+=("$2") ;;
 					--commit) commit="$2" ;;
+					--order) order="$2" ;;
 				esac
 				shift
 				;;
-			*) die "'$1' is not an option, expected --type, --summary, --detail, --breaking, --commit or --notes" ;;
+			*) die "'$1' is not an option, expected --type, --summary, --detail, --breaking, --prerelease, --commit, --order or --notes" ;;
 		esac
 		shift
 	done
@@ -83,6 +85,7 @@ write_change() {
 	local path detail
 	printf '%s\n' "${TYPES[@]}" | grep -qx -- "$kind" || die "the type is '$kind', expected ${TYPES[*]}"
 	[ -n "$summary" ] || die "the summary is empty, expected one sentence"
+	[ -z "$order" ] || [[ "$order" =~ ^[1-9][0-9]*$ ]] || die "the order is '$order', expected a number from 1"
 	if [ -n "$commit" ]; then
 		git rev-parse --verify --quiet "$commit^{commit}" > /dev/null || die "$commit is not a commit of this repository"
 		commit="$(git rev-parse --short "$commit")"
@@ -92,7 +95,9 @@ write_change() {
 	{
 		printf -- '---\ntype: %s\n' "$kind"
 		[ -z "$breaking" ] || printf 'breaking: true\n'
+		[ -z "$prerelease" ] || printf 'prerelease: true\n'
 		[ -z "$commit" ] || printf 'commit: %s\n' "$commit"
+		[ -z "$order" ] || printf 'order: %s\n' "$order"
 		printf -- '---\n%s\n' "$summary"
 		[ "${#details[@]}" = 0 ] || printf '\n'
 		for detail in ${details[@]+"${details[@]}"}; do
@@ -102,26 +107,62 @@ write_change() {
 	ok "$path describes the $BOLD$kind$RESET change"
 }
 
+# Prints the change files of the next release, the same as scripts/release.sh: on next and release/v* only
+# those without a version, the changes since the last prerelease. On other branches all of them except the
+# files with `prerelease: true`, which describe a change only for the prereleases.
+note_files() {
+	local file preview=''
+	[[ "$(git symbolic-ref --quiet --short HEAD 2> /dev/null || true)" =~ ^(next|release/) ]] && preview=true
+	for file in "$CHANGE_DIRECTORY"/*.md; do
+		[ -e "$file" ] || continue
+		if [ -n "$preview" ]; then
+			! grep -q '^version: ' "$file" || continue
+		else
+			! grep -qx 'prerelease: true' "$file" || continue
+		fi
+		printf '%s\n' "$file"
+	done
+}
+
 print_notes() {
-	local section entries
-	compgen -G "$CHANGE_DIRECTORY/*.md" > /dev/null || die "$CHANGE_DIRECTORY has no change files"
+	local section entries files=() file
+	while IFS= read -r file; do
+		files+=("$file")
+	done < <(note_files)
+	[ "${#files[@]}" != 0 ] || die "$CHANGE_DIRECTORY has no change files for the next release"
 	for section in "${SECTIONS[@]}"; do
 		entries="$(awk -v section="$section" '
-			FNR == 1 { fences = 0; type = ""; breaking = 0; summary = "" }
+			function add(i) {
+				if (entry == "") return
+				if (order != "") {
+					for (i = count++; i > 0 && orders[i - 1] > order + 0; i--) {
+						orders[i] = orders[i - 1]
+						ordered[i] = ordered[i - 1]
+					}
+					orders[i] = order + 0
+					ordered[i] = entry
+				} else if (summary ~ / from [^ ]*[0-9][^ ]* to [^ ]*[0-9][^ ]*$/) bumps = bumps entry
+				else entries = entries entry
+				entry = ""
+			}
+			FNR == 1 { add(); fences = 0; type = ""; breaking = 0; order = ""; summary = "" }
 			fences < 2 {
 				if ($0 == "---") fences++
 				else if ($1 == "type:") type = $2
+				else if ($1 == "order:") order = $2
 				else if ($0 == "breaking: true") breaking = 1
 				next
 			}
 			NF && tolower(section) == (breaking ? "breaking changes" : type) {
 				if (summary == "") summary = $0
-				entry = (/^- / ? "  " : "- ") $0 "\n"
-				if (summary ~ / from [^ ]*[0-9][^ ]* to [^ ]*[0-9][^ ]*$/) bumps = bumps entry
-				else entries = entries entry
+				entry = entry (/^- / ? "  " : "- ") $0 "\n"
 			}
-			END { printf "%s%s", entries, bumps }
-		' "$CHANGE_DIRECTORY"/*.md)"
+			END {
+				add()
+				for (i = 0; i < count; i++) printf "%s", ordered[i]
+				printf "%s%s", entries, bumps
+			}
+		' "${files[@]}")"
 		[ -z "$entries" ] || printf '### %s\n\n%s\n\n' "$section" "$entries"
 	done
 }

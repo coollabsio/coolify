@@ -2,6 +2,7 @@
 
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -11,7 +12,9 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 
 const REDACTED = '<REDACTED>';
-const DATABASE_TYPES = ['postgresql', 'redis', 'mongodb', 'mysql', 'mariadb', 'keydb', 'dragonfly', 'clickhouse', 'sqlite'];
+/** A Compose variable `${VAR}`, `${VAR:-default}`, or `${VAR-default}`, with variables in the default. Group 1 is the name, group 2 the default. */
+const COMPOSE_VOLUME_VARIABLE_PATTERN = '/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?-((?:[^{}$]++|\$(?!\{)|(?R))*))?\}/';
+const DATABASE_TYPES = ['postgresql', 'redis', 'mongodb', 'mysql', 'mariadb', 'keydb', 'dragonfly', 'clickhouse', 'influxdb', 'sqlite'];
 const STANDALONE_DATABASE_MODELS = [
     'postgresql' => StandalonePostgresql::class,
     'redis' => StandaloneRedis::class,
@@ -21,6 +24,7 @@ const STANDALONE_DATABASE_MODELS = [
     'keydb' => StandaloneKeydb::class,
     'dragonfly' => StandaloneDragonfly::class,
     'clickhouse' => StandaloneClickhouse::class,
+    'influxdb' => StandaloneInfluxdb::class,
     'sqlite' => StandaloneSqlite::class,
 ];
 // Custom Docker options that Coolify converts to Compose; other options conflict with settings Coolify manages

@@ -3,6 +3,7 @@
 namespace App\Livewire\Server\Security;
 
 use App\Actions\Server\ConfigureAutomaticSecurityUpdates;
+use App\Jobs\ServerAutoSecurityUpdatesCheckJob;
 use App\Jobs\ServerPatchCheckJob;
 use App\Livewire\Concerns\ManagesServerPackageUpdates;
 use App\Models\Server;
@@ -43,6 +44,10 @@ class Patches extends Component
     public bool $autoSecurityUpdates = false;
 
     public string $autoSecurityUpdatesTime = '03:00';
+
+    /** Output of ConfigureAutomaticSecurityUpdates::logCommand(), loaded on request. */
+    #[Locked]
+    public ?string $automaticUpdatesLog = null;
 
     /** Package names are short, so a longer search can match nothing. */
     private const SEARCH_MAX_LENGTH = 100;
@@ -234,7 +239,11 @@ class Patches extends Component
             $this->applyAutomaticSecurityUpdates($enabled, $time);
             $settings->is_auto_security_updates_enabled = $enabled;
             $settings->auto_security_updates_time = $time;
+            $settings->auto_security_updates_last_run = null;
             $settings->save();
+            if ($enabled) {
+                ServerAutoSecurityUpdatesCheckJob::dispatch($this->server);
+            }
             $this->syncSettings();
             $this->dispatch('success', $enabled ? 'Automatic security updates turned on.' : 'Automatic security updates turned off.');
         } catch (\Throwable $e) {
@@ -262,6 +271,25 @@ class Patches extends Component
             throw $e;
         }
         $this->auditPatchAction('auto_security_updates_updated', [...$auditContext, 'result' => 'success']);
+    }
+
+    /**
+     * Reads the timers, the journal, and the log of the automatic updates from the server.
+     */
+    public function loadAutomaticUpdatesLog()
+    {
+        try {
+            $this->authorize('viewSecurity', $this->server);
+            $this->ensureManagedHere();
+            $packageManager = data_get($this->server->settings->patch_check_result, 'package_manager');
+            if (! ConfigureAutomaticSecurityUpdates::supportFor($packageManager)) {
+                throw new \Exception('The update log is available only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.');
+            }
+            $output = trim((string) instant_remote_process([ConfigureAutomaticSecurityUpdates::logCommand($packageManager)], $this->server));
+            $this->automaticUpdatesLog = $output === '' ? 'The server returned no log output.' : $output;
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
     }
 
     /**

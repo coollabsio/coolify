@@ -35,7 +35,6 @@ tests/Feature/ComposeBuildContextDeploymentTest.php reflection
 tests/Feature/ComposeExternalVolumeTest.php reflection
 tests/Feature/ComposeFileLoadCommandsTest.php reflection
 tests/Feature/ComposeImageReuseTest.php reflection
-tests/Feature/ComposeParentBindPathTest.php reflection
 tests/Feature/ContentFilesBeforeComposeUpTest.php reflection
 tests/Feature/CoolifyDefaultEnvironmentVariablesTest.php reflection
 tests/Feature/DatabaseBackupUploadValidationTest.php reflection

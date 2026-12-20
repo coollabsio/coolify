@@ -14,7 +14,7 @@
                 <x-application.settings-section id="github-runners-section" title="GitHub Actions runners"
                     helper="Each workflow job runs in a new container that is deleted after the job.">
                     <x-slot:actions>
-                        <x-beta-badge />
+                        <x-experimental-badge />
                         <a class="button" href="{{ route('server.show', ['server_uuid' => $server->uuid]) }}"
                             {{ wireNavigate() }}>
                             General settings
@@ -34,7 +34,7 @@
                 <x-application.settings-section id="github-runners-section" title="GitHub Actions runners"
                     helper="Each workflow job runs in a new container that is deleted after the job.">
                     <x-slot:actions>
-                        <x-beta-badge />
+                        <x-experimental-badge />
                     </x-slot:actions>
                     <x-empty size="sm" title="Runners are disabled"
                         description="Enable runners to take GitHub Actions workflow jobs on this server."
@@ -68,7 +68,7 @@
                     <x-application.settings-section id="github-runners-section" title="GitHub Actions runners"
                         helper="Each workflow job runs in a new container that is deleted after the job. Use runs-on: [self-hosted, <your label>] in the workflow.">
                         <x-slot:actions>
-                            <x-beta-badge />
+                            <x-experimental-badge />
                             @can('update', $server)
                                 <x-forms.button wire:click="toggleEnabled" wire:loading.attr="disabled"
                                     wire:target="toggleEnabled">
@@ -202,8 +202,8 @@
             @endif
 
             @if ($server->canBuildApplications() && $this->config?->is_enabled)
-                <x-application.settings-section id="github-runners-executions-section" title="Recent runners"
-                    helper="Queued jobs, active runners, and their results. The list updates every 10 seconds." flush>
+                <x-application.settings-section id="github-runners-executions-section" title="Runner history"
+                    helper="Queued jobs, active runners, and their results. The first page updates every 10 seconds." flush>
                     <livewire:server.github-runner-executions :server="$server" />
                 </x-application.settings-section>
             @endif

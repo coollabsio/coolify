@@ -36,6 +36,7 @@ require_once __DIR__.'/Support/BrowserTestHelpers.php';
 require_once __DIR__.'/Support/ManagedDnsTestHelpers.php';
 require_once __DIR__.'/Support/StripeTestHelpers.php';
 require_once __DIR__.'/Support/RemoteProcessTestHelpers.php';
+require_once __DIR__.'/Support/ProjectConfigTestHelpers.php';
 
 /**
  * Trigger the deferred mount of a #[Lazy] Livewire component the way the browser would
@@ -222,6 +223,26 @@ function writtenProxyFile(array $lines, string $file): ?string
 }
 
 /**
+ * The mode that Server::uploadProxyFile() set on the upload before it moved the upload to $file.
+ *
+ * @param  array<int, string>  $lines  remote script lines (see Process::assertRan)
+ */
+function uploadedProxyFileMode(array $lines, string $file): ?string
+{
+    $modes = [];
+    $mode = null;
+    foreach ($lines as $line) {
+        if (preg_match('#chmod ([0-7]+) (/tmp/coolify-upload-[0-9a-f]+)$#', $line, $matches)) {
+            $modes[$matches[2]] = $matches[1];
+        } elseif (preg_match('#mv -f (/tmp/coolify-upload-[0-9a-f]+) '.preg_quote($file, '#').'$#', $line, $matches)) {
+            $mode = $modes[$matches[1]] ?? null;
+        }
+    }
+
+    return $mode;
+}
+
+/**
  * Inserts an environment variable next to one with the same key, like older versions could do.
  * The model refuses such a row, so the insert skips it.
  *
@@ -239,4 +260,13 @@ function insertDuplicateEnvironmentVariable(array $attributes): EnvironmentVaria
     ]);
 
     return EnvironmentVariable::query()->findOrFail($id);
+}
+
+function fakeMldsaPrivateKey(): string
+{
+    $string = fn (string $value): string => pack('N', strlen($value)).$value;
+    $key = "openssh-key-v1\0".$string('none').$string('none').$string('').pack('N', 1)
+        .$string($string('ssh-mldsa44-ed25519').$string(random_bytes(1344)));
+
+    return "-----BEGIN OPENSSH PRIVATE KEY-----\n".chunk_split(base64_encode($key), 70, "\n")."-----END OPENSSH PRIVATE KEY-----\n";
 }

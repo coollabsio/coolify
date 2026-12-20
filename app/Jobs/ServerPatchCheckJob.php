@@ -27,8 +27,9 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
     public $tries = 1;
 
     /**
-     * @param  bool  $manual  A check that a user started from the patches page. It saves the result also for a
-     *                        server that is not functional, and it sends no "updates available" notification.
+     * @param  bool  $manual  A check that a user started from the patches page, or the refresh after a run of the
+     *                        automatic security updates. It saves the result also for a server that is not
+     *                        functional, and it sends no "updates available" notification.
      */
     public function __construct(public Server $server, public bool $manual = false)
     {
@@ -85,7 +86,7 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
 
             $this->ensureAutomaticSecurityUpdates($patchData['package_manager'] ?? null);
 
-            if (! $this->manual && ($patchData['total_updates'] ?? 0) > 0) {
+            if (! $this->manual && $this->hasUpdatesToReport($patchData)) {
                 $team->notify(new ServerPatchCheck($this->server, $patchData));
             }
         } catch (\Throwable $e) {
@@ -100,6 +101,27 @@ class ServerPatchCheckJob implements ShouldBeEncrypted, ShouldQueue
             Cache::forget(self::runningCacheKey($this->server));
             ServerPatchCheckFinished::dispatch($this->server->team_id, $this->server->uuid);
         }
+    }
+
+    /**
+     * True when the check found updates that the user must install. While the automatic security updates are on,
+     * security updates alone are not reported: the next run installs them, and the "Automatic security updates" notification
+     * tells what it installed or that it failed.
+     *
+     * @param  array<string, mixed>  $patchData
+     */
+    private function hasUpdatesToReport(array $patchData): bool
+    {
+        $totalUpdates = (int) ($patchData['total_updates'] ?? 0);
+        $securityUpdates = $patchData['security_updates'] ?? null;
+        $automaticSecurityUpdates = $this->server->settings->is_auto_security_updates_enabled
+            && ConfigureAutomaticSecurityUpdates::supportFor($patchData['package_manager'] ?? null);
+
+        if ($automaticSecurityUpdates && $securityUpdates !== null) {
+            return $totalUpdates - (int) $securityUpdates > 0;
+        }
+
+        return $totalUpdates > 0;
     }
 
     /**

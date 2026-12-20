@@ -10,7 +10,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsHostnameLock;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use Illuminate\Console\Scheduling\Schedule;
@@ -51,7 +51,7 @@ beforeEach(function () {
 function orphanedDnsRecord(object $test, string $hostname = 'app.example.com', bool $forceDelete = false): ManagedDnsRecord
 {
     $application = createDnsTestApplication($test, "https://{$hostname}");
-    $record = app(CloudflareDnsProvider::class)->createRecord($test->zone, $hostname, '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($test->zone, $hostname, '203.0.113.10', $application);
     Application::withoutEvents(fn () => $forceDelete ? $application->forceDelete() : $application->delete());
 
     return $record;
@@ -81,7 +81,7 @@ test('an orphaned owned record is deleted in Cloudflare and forgotten', function
 test('a record with a live reference is not touched', function () {
     $cloudflare = fakeCloudflareDns();
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
     $deleted = createDnsTestApplication($this, 'https://app.example.com');
     $record->addReference($deleted);
     Application::withoutEvents(fn () => $deleted->delete());
@@ -160,7 +160,7 @@ test('an orphan is kept for the next run when Cloudflare fails', function () {
 
 test('a record without references is kept during the grace period and released after it', function () {
     $cloudflare = fakeCloudflareDns();
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10');
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10');
 
     releaseOrphanedDnsRecords();
 
@@ -178,7 +178,7 @@ test('a record without references is kept during the grace period and released a
 
 test('a reference added before the lock is taken keeps the record and the reference', function () {
     $cloudflare = fakeCloudflareDns();
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10');
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10');
     $application = createDnsTestApplication($this, 'https://app.example.com');
     $lock = new class extends ManagedDnsHostnameLock
     {
@@ -211,7 +211,7 @@ test('a not owned orphan is only forgotten and never changed in Cloudflare', fun
         'proxied' => true, 'ttl' => 1, 'comment' => null,
     ]]);
     $application = createDnsTestApplication($this, 'https://app.example.com');
-    $record = app(CloudflareDnsProvider::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
+    $record = app(DnsRecordManager::class)->createRecord($this->zone, 'app.example.com', '203.0.113.10', $application);
     Application::withoutEvents(fn () => $application->delete());
     expect($record->owned)->toBeFalse();
     $requestsBefore = count(Http::recorded());

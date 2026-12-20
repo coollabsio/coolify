@@ -15,12 +15,15 @@ use App\Models\DnsProviderZone;
 use App\Models\DockerCleanupExecution;
 use App\Models\EmailNotificationSettings;
 use App\Models\Environment;
+use App\Models\EnvironmentConfigLink;
+use App\Models\EnvironmentConfigRevision;
 use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GithubRunnerConfig;
 use App\Models\GithubRunnerExecution;
 use App\Models\GitlabApp;
+use App\Models\GotifyNotificationSettings;
 use App\Models\ImageSbom;
 use App\Models\ImageScan;
 use App\Models\ImageScanIgnore;
@@ -33,12 +36,14 @@ use App\Models\LocalPersistentVolume;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
 use App\Models\NotificationThrottle;
+use App\Models\NtfyNotificationSettings;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
 use App\Models\PersonalAccessToken;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\ProjectSetting;
+use App\Models\ProxyConfigurationVersion;
 use App\Models\PushoverNotificationSettings;
 use App\Models\ResourceLink;
 use App\Models\S3Storage;
@@ -57,12 +62,14 @@ use App\Models\ServerSetting;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use App\Models\ServiceTemplateRevision;
 use App\Models\SharedEnvironmentVariable;
 use App\Models\SlackNotificationSettings;
 use App\Models\SslCertificate;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -77,6 +84,7 @@ use App\Models\Tag;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\TelegramNotificationSettings;
+use App\Models\TrustedPublisher;
 use App\Models\User;
 use App\Models\UserChangelogRead;
 use App\Models\VolumeBackupS3Replica;
@@ -109,9 +117,9 @@ final class ServerTransferCoverage
         ManagedDnsRecord::class => ['managed_dns_records.*'],
         ManagedDnsRecordReference::class => ['managed_dns_records.*.references.*'],
         SecretManagerLink::class => [
-            'projects.*.environments.*.applications.*.secret_manager_link',
-            'projects.*.environments.*.databases.*.secret_manager_link',
-            'projects.*.environments.*.services.*.secret_manager_link',
+            'projects.*.environments.*.applications.*.secret_manager_links.*',
+            'projects.*.environments.*.databases.*.secret_manager_links.*',
+            'projects.*.environments.*.services.*.secret_manager_links.*',
         ],
         SslCertificate::class => ['ssl_certificates.*'],
         ImageScanPolicy::class => ['image_scan_policies.*'],
@@ -156,11 +164,18 @@ final class ServerTransferCoverage
             'projects.*.environments.*.databases.*.tags.*',
             'projects.*.environments.*.services.*.tags.*',
         ],
-        ScheduledDatabaseBackup::class => ['projects.*.environments.*.databases.*.scheduled_backups.*'],
+        ScheduledDatabaseBackup::class => [
+            'projects.*.environments.*.databases.*.scheduled_backups.*',
+            'projects.*.environments.*.services.*.databases.*.scheduled_backups.*',
+            'projects.*.environments.*.applications.*.databases.*.scheduled_backups.*',
+        ],
         ScheduledVolumeBackup::class => ['volume_backups.*'],
         Service::class => ['projects.*.environments.*.services.*'],
         ServiceApplication::class => ['projects.*.environments.*.services.*.applications.*'],
-        ServiceDatabase::class => ['projects.*.environments.*.services.*.databases.*'],
+        ServiceDatabase::class => [
+            'projects.*.environments.*.services.*.databases.*',
+            'projects.*.environments.*.applications.*.databases.*',
+        ],
         StandalonePostgresql::class => ['projects.*.environments.*.databases.*'],
         StandaloneMysql::class => ['projects.*.environments.*.databases.*'],
         StandaloneMariadb::class => ['projects.*.environments.*.databases.*'],
@@ -169,6 +184,7 @@ final class ServerTransferCoverage
         StandaloneKeydb::class => ['projects.*.environments.*.databases.*'],
         StandaloneDragonfly::class => ['projects.*.environments.*.databases.*'],
         StandaloneClickhouse::class => ['projects.*.environments.*.databases.*'],
+        StandaloneInfluxdb::class => ['projects.*.environments.*.databases.*'],
         StandaloneSqlite::class => ['projects.*.environments.*.databases.*'],
     ];
 
@@ -205,7 +221,7 @@ final class ServerTransferCoverage
             'sentinel_token' => 'The target makes a new Sentinel token when it claims the server.',
             'sentinel_custom_url' => 'The target sets its own URL when it claims the server.',
             'cloudflare_tunnel_integration_token_id' => 'Exported as cloudflare_tunnel_integration_token_uuid. '.self::LINKED,
-            'patch_check_result' => self::RUNTIME, 'patch_check_error' => self::RUNTIME, 'patch_checked_at' => self::RUNTIME,
+            'patch_check_result' => self::RUNTIME, 'patch_check_error' => self::RUNTIME, 'patch_checked_at' => self::RUNTIME, 'auto_security_updates_last_run' => self::RUNTIME,
             'image_candidate_scans_today' => self::RUNTIME, 'image_candidate_scans_date' => self::RUNTIME,
             'ssh_host_key_pending' => 'A host key that did not match; the target reads the key again over its own connection.',
         ],
@@ -267,7 +283,7 @@ final class ServerTransferCoverage
             'environment_id' => self::LINKED, 'destination_type' => self::LINKED, 'destination_id' => self::LINKED,
             'source_type' => self::LINKED, 'source_id' => self::LINKED, 'private_key_id' => self::LINKED,
         ],
-        ApplicationSetting::class => ['application_id' => self::LINKED],
+        ApplicationSetting::class => ['application_id' => self::LINKED, 'has_unlinked_config_file' => self::RUNTIME],
         ApplicationPreview::class => [
             'application_id' => self::LINKED, 'last_online_at' => self::RUNTIME, 'domain_dns_statuses' => self::RUNTIME,
             'restart_count' => self::RUNTIME, 'restart_limit_reached' => self::RUNTIME, 'last_restart_at' => self::RUNTIME,
@@ -295,7 +311,7 @@ final class ServerTransferCoverage
             'environment_id' => self::LINKED, 'server_id' => self::LINKED, 'destination_type' => self::LINKED, 'destination_id' => self::LINKED,
         ],
         ServiceApplication::class => ['service_id' => self::LINKED, 'is_removed_from_compose' => self::FROM_COMPOSE],
-        ServiceDatabase::class => ['service_id' => self::LINKED, 'is_removed_from_compose' => self::FROM_COMPOSE],
+        ServiceDatabase::class => ['service_id' => self::LINKED, 'application_id' => self::LINKED],
         StandalonePostgresql::class => [
             'destination_type' => self::LINKED, 'destination_id' => self::LINKED, 'environment_id' => self::LINKED,
             'config_hash' => 'Calculated again when the target starts the database.',
@@ -328,6 +344,10 @@ final class ServerTransferCoverage
             'destination_type' => self::LINKED, 'destination_id' => self::LINKED, 'environment_id' => self::LINKED,
             'config_hash' => 'Calculated again when the target starts the database.',
         ],
+        StandaloneInfluxdb::class => [
+            'destination_type' => self::LINKED, 'destination_id' => self::LINKED, 'environment_id' => self::LINKED,
+            'config_hash' => 'Calculated again when the target starts the database.',
+        ],
         StandaloneSqlite::class => [
             'destination_type' => self::LINKED, 'destination_id' => self::LINKED, 'environment_id' => self::LINKED,
             'config_hash' => 'Calculated again when the target starts the database.',
@@ -349,6 +369,8 @@ final class ServerTransferCoverage
      */
     public const NOT_TRANSFERRED = [
         Team::class => 'Instance-wide: the target imports into one of its own teams.',
+        EnvironmentConfigLink::class => 'The coolify.json link belongs to the environment on the source instance; link the environment again on the target.',
+        EnvironmentConfigRevision::class => 'History of the coolify.json link of the source instance.',
         User::class => 'Instance-wide: users are not moved with a server.',
         TeamInvitation::class => 'Team data, not server data.',
         Subscription::class => 'Billing of the source instance.',
@@ -356,7 +378,9 @@ final class ServerTransferCoverage
         OauthSetting::class => 'Settings of the source instance.',
         OauthIdentity::class => 'User login data of the source instance.',
         PersonalAccessToken::class => 'API tokens of the source instance.',
+        TrustedPublisher::class => 'API token settings of the source instance: CI jobs exchange their OIDC tokens there.',
         UserChangelogRead::class => 'User data of the source instance.',
+        ServiceTemplateRevision::class => 'Undo history of template changes on the source instance; the current compose moves with the service.',
         Star::class => 'User data of the source instance: users are not moved with a server.',
         AuditEvent::class => 'Audit log of the source instance.',
         NotificationThrottle::class => 'Runtime state of the source instance.',
@@ -368,6 +392,8 @@ final class ServerTransferCoverage
         TelegramNotificationSettings::class => 'Team notification settings, not server data.',
         PushoverNotificationSettings::class => 'Team notification settings, not server data.',
         WebhookNotificationSettings::class => 'Team notification settings, not server data.',
+        NtfyNotificationSettings::class => 'Team notification settings, not server data.',
+        GotifyNotificationSettings::class => 'Team notification settings, not server data.',
         CloudInitScript::class => 'Team server-creation templates, not server data.',
         ProjectSetting::class => 'Created with the project on the target; it has no settings of its own yet.',
         ApplicationDeploymentQueue::class => 'Deployment history.',
@@ -381,6 +407,7 @@ final class ServerTransferCoverage
         DatabaseBackupS3Replica::class => 'Backup history.',
         VolumeBackupS3Replica::class => 'Backup history.',
         DockerCleanupExecution::class => 'Execution history.',
+        ProxyConfigurationVersion::class => 'Configuration history. The current proxy configuration moves with the server.',
         GithubRunnerExecution::class => 'Execution history. The source stops tracking the runners of the server when it is transferred.',
     ];
 }
