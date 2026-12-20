@@ -6,8 +6,13 @@ use App\Providers\RouteServiceProvider;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Session\TokenMismatchException;
+use Inertia\Inertia;
 use Psr\Log\LogLevel;
+use Stevebauman\Purify\Facades\Purify;
+use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -99,6 +104,36 @@ class Handler extends ExceptionHandler
             }
         }
 
-        return parent::render($request, $e);
+        return $this->svelteErrorPage($request, $e, parent::render($request, $e));
+    }
+
+    /** The statuses that have an error page (resources/views/errors and pages/Error.svelte). */
+    private const ERROR_PAGE_STATUSES = [400, 401, 402, 403, 404, 419, 429, 500, 503];
+
+    /**
+     * An Inertia visit of the Svelte UI that fails gets pages/Error.svelte, the Svelte version of the Blade error
+     * page, which Inertia would otherwise show in a modal over the old page. A full page load keeps the Blade page.
+     * In debug mode a server error (500) keeps the HTML of the exception page, which shows the stack trace.
+     */
+    private function svelteErrorPage(Request $request, Throwable $e, Response $response): Response
+    {
+        $status = $response->getStatusCode();
+        if (! $request->header('X-Inertia')
+            || $response->headers->has('X-Inertia')
+            || $response instanceof JsonResponse
+            || ! in_array($status, self::ERROR_PAGE_STATUSES, true)
+            || ($status === 500 && config('app.debug'))) {
+            return $response;
+        }
+
+        // The message that errors/400.blade.php and errors/500.blade.php show.
+        $message = in_array($status, [400, 500], true) && $e->getMessage() !== '' ? $e->getMessage() : null;
+
+        return Inertia::render('Error', [
+            'title' => 'Coolify',
+            'status' => $status,
+            'message' => $status === 500 && $message !== null ? Purify::clean($message) : $message,
+            'contactUrl' => config('constants.urls.contact'),
+        ])->toResponse($request)->setStatusCode($status);
     }
 }

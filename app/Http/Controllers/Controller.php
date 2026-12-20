@@ -145,13 +145,12 @@ class Controller extends BaseController
 
         [$user, $invitation] = $credentials;
 
-        return view('invitation.accept', [
-            'invitation' => $invitation,
-            'team' => $invitation->team,
-            'alreadyMember' => $user->teams()->where('team_id', $invitation->team_id)->exists(),
-            'formAction' => route('auth.link.accept'),
-            'token' => $token,
-        ]);
+        return $this->invitationPage(
+            $invitation,
+            $user->teams()->where('team_id', $invitation->team_id)->exists(),
+            route('auth.link.accept'),
+            $token,
+        );
     }
 
     public function acceptLink(Request $request): RedirectResponse
@@ -303,12 +302,40 @@ class Controller extends BaseController
 
         $alreadyMember = $user->teams()->where('team_id', $invitation->team->id)->exists();
 
-        return view('invitation.accept', [
-            'invitation' => $invitation,
-            'team' => $invitation->team,
+        return $this->invitationPage(
+            $invitation,
+            $alreadyMember,
+            route('team.invitation.accept', $invitation->uuid),
+            $user->created_by_invitation ? request()->query('token') : null,
+        );
+    }
+
+    /**
+     * The invitation page: invitation/accept.blade.php, or its Svelte version (Invitation/Accept) when the request
+     * uses that stack. Both forms post natively to $formAction.
+     */
+    private function invitationPage(TeamInvitation $invitation, bool $alreadyMember, string $formAction, mixed $token): View|InertiaResponse
+    {
+        $token = is_string($token) && $token !== '' ? $token : null;
+        $request = request();
+        $request->attributes->set(UiStack::HAS_TWO_STACKS_ATTRIBUTE, true);
+        if (UiStack::forRequest($request) !== UiStack::SVELTE) {
+            return view('invitation.accept', [
+                'invitation' => $invitation,
+                'team' => $invitation->team,
+                'alreadyMember' => $alreadyMember,
+                'formAction' => $formAction,
+                'token' => $token,
+            ]);
+        }
+
+        return Inertia::render('Invitation/Accept', [
+            'title' => 'Coolify',
+            'teamName' => $invitation->team->name,
+            'role' => ucfirst($invitation->role),
             'alreadyMember' => $alreadyMember,
-            'formAction' => route('team.invitation.accept', $invitation->uuid),
-            'token' => $user->created_by_invitation ? request()->query('token') : null,
+            'formAction' => $formAction,
+            'token' => $token,
         ]);
     }
 

@@ -29,9 +29,9 @@ final class UiStack
 
     /**
      * Names of the GET routes without Route::ui() that have a Svelte version: the Fortify views of
-     * FortifyServiceProvider::authView() and Controller::verify().
+     * FortifyServiceProvider::authView(), Controller::verify(), and the invitation pages of Controller::invitationPage().
      */
-    private const AUTH_PAGE_ROUTES = ['login', 'register', 'password.request', 'password.reset', 'two-factor.login', 'password.confirm', 'verify.email'];
+    private const AUTH_PAGE_ROUTES = ['login', 'register', 'password.request', 'password.reset', 'two-factor.login', 'password.confirm', 'verify.email', 'auth.link', 'team.invitation.show'];
 
     public static function for(Request $request, Route $route): string
     {
